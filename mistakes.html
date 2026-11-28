@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>我的错题集与重点标记 · 复习刷题中心</title>
+<style>
+  :root {
+    --bg: #f3f6fb;
+    --surface: #ffffff;
+    --surface-2: #f8fafd;
+    --border: #e3e8f0;
+    --border-strong: #cbd5e1;
+    --text: #1e293b;
+    --text-2: #475569;
+    --text-3: #64748b;
+    --primary: #2563eb;
+    --primary-hover: #1d4ed8;
+    --primary-soft: #eff6ff;
+    --primary-border: #bfdbfe;
+    --green: #16a34a;
+    --green-soft: #f0fdf4;
+    --green-border: #bbf7d0;
+    --red: #dc2626;
+    --red-soft: #fef2f2;
+    --red-border: #fecaca;
+    --amber: #d97706;
+    --amber-soft: #fffbeb;
+    --amber-border: #fde68a;
+    --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+    --radius: 14px;
+  }
+
+  [data-theme="eyecare"] {
+    --bg: #eef2e6;
+    --surface: #f7f9f2;
+    --surface-2: #eff3e8;
+    --border: #d8e0cd;
+    --border-strong: #bcc8ad;
+    --text: #222b1e;
+    --text-2: #485442;
+    --text-3: #667360;
+    --primary: #2b6cb0;
+    --primary-soft: #e6f0fa;
+    --primary-border: #b6d2ee;
+  }
+
+  [data-theme="dark"] {
+    --bg: #0f172a;
+    --surface: #1e293b;
+    --surface-2: #172033;
+    --border: #334155;
+    --border-strong: #475569;
+    --text: #f1f5f9;
+    --text-2: #cbd5e1;
+    --text-3: #94a3b8;
+    --primary: #60a5fa;
+    --primary-hover: #3b82f6;
+    --primary-soft: rgba(59, 130, 246, 0.16);
+    --primary-border: rgba(96, 165, 250, 0.4);
+    --green: #4ade80;
+    --green-soft: rgba(34, 197, 94, 0.14);
+    --green-border: rgba(74, 222, 128, 0.35);
+    --red: #f87171;
+    --red-soft: rgba(239, 68, 68, 0.14);
+    --red-border: rgba(248, 113, 113, 0.35);
+    --amber: #fbbf24;
+    --amber-soft: rgba(245, 158, 11, 0.14);
+    --amber-border: rgba(251, 191, 36, 0.35);
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.65;
+    min-height: 100vh;
+  }
+
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    box-shadow: var(--shadow-sm);
+  }
+  .topbar-inner {
+    max-width: 980px;
+    margin: 0 auto;
+    padding: 12px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .top-left { display: flex; align-items: center; gap: 12px; }
+  .title { font-size: 16.5px; font-weight: 800; }
+  .btn {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    padding: 6px 13px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .btn:hover { background: var(--surface-2); border-color: var(--border-strong); }
+  .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .btn-primary:hover { background: var(--primary-hover); }
+
+  .container {
+    max-width: 980px;
+    margin: 0 auto;
+    padding: 22px 20px 64px;
+  }
+
+  .notice {
+    background: var(--primary-soft);
+    border: 1px solid var(--primary-border);
+    color: var(--text-2);
+    border-radius: 12px;
+    padding: 12px 16px;
+    font-size: 13.5px;
+    margin-bottom: 16px;
+  }
+
+  .toolbar {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 16px;
+    margin-bottom: 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .pills { display: flex; gap: 8px; flex-wrap: wrap; }
+  .pill {
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text-2);
+    padding: 5px 13px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .pill.active {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: #fff;
+  }
+  .toggle-ans {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    color: var(--text-2);
+    cursor: pointer;
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px 22px;
+    margin-bottom: 14px;
+    box-shadow: var(--shadow-sm);
+  }
+  .card.is-wrong { border-left: 4px solid var(--red); }
+  .card.is-flag { border-left: 4px solid var(--amber); }
+
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+  .meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; }
+  .tag {
+    padding: 2px 8px;
+    border-radius: 6px;
+    font-weight: 700;
+    background: var(--primary-soft);
+    color: var(--primary);
+  }
+  .tag-err { background: var(--red-soft); color: var(--red); }
+  .tag-flag { background: var(--amber-soft); color: var(--amber); }
+  .source-txt { color: var(--text-3); }
+
+  .stem {
+    margin: 0 0 12px;
+    font-size: 15.5px;
+    font-weight: 600;
+  }
+  .opt-list { display: grid; gap: 6px; margin-bottom: 12px; }
+  .opt {
+    padding: 8px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    font-size: 14px;
+  }
+  .opt.correct { background: var(--green-soft); border-color: var(--green-border); color: var(--green); font-weight: 600; }
+  .opt.wrong { background: var(--red-soft); border-color: var(--red-border); color: var(--red); }
+
+  .ans-box {
+    margin-top: 10px;
+    padding: 13px 15px;
+    border-radius: 10px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-left: 3.5px solid var(--green);
+    font-size: 14px;
+  }
+  .ans-line { font-weight: 700; color: var(--green); margin-bottom: 6px; }
+  .user-line { font-size: 13px; color: var(--red); margin-bottom: 6px; }
+  .exp { white-space: pre-line; color: var(--text); }
+
+  .card-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .empty {
+    background: var(--surface);
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--radius);
+    padding: 48px 24px;
+    text-align: center;
+    color: var(--text-3);
+  }
+  .empty h3 { margin: 0 0 8px; color: var(--text); font-size: 17px; }
+  .empty p { margin: 0 0 18px; font-size: 14px; }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="top-left">
+      <a class="btn" href="index.html">← 返回主页</a>
+      <span class="title">我的错题集与重点标记</span>
+    </div>
+    <button class="btn" id="btnTheme" type="button">护眼</button>
+  </div>
+</header>
+
+<main class="container">
+  <div class="notice">
+    提示：在任意试卷中点击<strong>「交卷核对」</strong>后，所有答错的客观题会自动收录到这里；你手动点击<strong>「标记」</strong>的重点题也会自动汇总在此处（当前保存在本机浏览器，后续可接入账户云端同步）。
+  </div>
+
+  <div class="toolbar">
+    <div class="pills" id="filterPills">
+      <button class="pill active" data-tab="all" type="button">全部 <span id="cntAll">0</span></button>
+      <button class="pill" data-tab="wrong" type="button">错题集 <span id="cntWrong">0</span></button>
+      <button class="pill" data-tab="flagged" type="button">重点标记 <span id="cntFlag">0</span></button>
+    </div>
+    <label class="toggle-ans">
+      <input type="checkbox" id="chkShowAns" checked />
+      直接显示答案与解析（关闭可用于默背自测）
+    </label>
+  </div>
+
+  <div id="listWrap"></div>
+</main>
+
+<script src="data/catalog.js"></script>
+<script src="data/llm-mock-01.js"></script>
+<script>
+const THEME_KEY = "exam_hub_theme_v1";
+const THEMES = ["light", "eyecare", "dark"];
+const THEME_LABELS = { light: "护眼", eyecare: "深色", dark: "浅色" };
+let activeTab = "all";
+let showAns = true;
+
+function getTheme() {
+  try { return localStorage.getItem(THEME_KEY) || "light"; } catch (e) { return "light"; }
+}
+function applyTheme(t) {
+  document.documentElement.setAttribute("data-theme", t === "light" ? "" : t);
+  document.getElementById("btnTheme").textContent = THEME_LABELS[t] || "护眼";
+  try { localStorage.setItem(THEME_KEY, t); } catch (e) {}
+}
+
+function escapeHtml(str) {
+  return String(str || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+function isObjective(q) {
+  return q.type === "单选题" || q.type === "多选题" || q.type === "判断题" || q.type === "填空题";
+}
+function isAnswered(saved, num) {
+  const ans = saved.answers && saved.answers[num];
+  if (Array.isArray(ans)) return ans.length > 0;
+  if (typeof ans === "string") return ans.trim().length > 0;
+  return false;
+}
+function normalizeBlank(str) {
+  return String(str || "").trim().toLowerCase().replace(/[\s\-_，。,.]/g, "");
+}
+function checkObjective(q, saved) {
+  if (!isObjective(q)) return null;
+  if (!isAnswered(saved, q.num)) return false;
+  const userAns = saved.answers[q.num];
+  if (q.type === "填空题") {
+    const norm = normalizeBlank(userAns);
+    const accepts = (q.accept || [q.answer]).map(normalizeBlank);
+    return accepts.includes(norm);
+  }
+  const u = Array.isArray(userAns) ? [...userAns].sort().join("") : "";
+  const c = [...q.answer].sort().join("");
+  return u === c;
+}
+function formatRef(q) {
+  if (q.type === "判断题") return q.answer[0] === "A" ? "A. 对" : "B. 错";
+  if (Array.isArray(q.answer)) return q.answer.join("、");
+  return q.answer;
+}
+function formatUserAns(q, ans) {
+  if (ans == null) return "未作答";
+  if (Array.isArray(ans)) {
+    if (!ans.length) return "未作答";
+    if (q.type === "判断题") return ans[0] === "A" ? "A. 对" : "B. 错";
+    return ans.join("、");
+  }
+  return String(ans).trim() || "未作答";
+}
+
+function collectItems() {
+  const subMap = Object.fromEntries(EXAM_CATALOG.subjects.map(s => [s.id, s.name]));
+  const items = [];
+  EXAM_CATALOG.exams.forEach(exam => {
+    const bank = window.EXAM_BANKS && window.EXAM_BANKS[exam.id];
+    if (!bank) return;
+    let saved = {};
+    try {
+      const raw = localStorage.getItem(exam.storageKey);
+      if (raw) saved = JSON.parse(raw) || {};
+    } catch (e) {}
+    bank.questions.forEach(q => {
+      const isFlagged = !!(saved.flags && saved.flags[q.num]);
+      const isWrong = !!(saved.graded && isObjective(q) && checkObjective(q, saved) === false);
+      if (isWrong || isFlagged) {
+        items.push({
+          exam,
+          subjectName: subMap[exam.subjectId] || "综合",
+          q,
+          isWrong,
+          isFlagged,
+          userAns: saved.answers ? saved.answers[q.num] : null
+        });
+      }
+    });
+  });
+  return items;
+}
+
+function render() {
+  const all = collectItems();
+  const wrongs = all.filter(x => x.isWrong);
+  const flags = all.filter(x => x.isFlagged);
+
+  document.getElementById("cntAll").textContent = all.length;
+  document.getElementById("cntWrong").textContent = wrongs.length;
+  document.getElementById("cntFlag").textContent = flags.length;
+
+  document.querySelectorAll("[data-tab]").forEach(b => {
+    b.classList.toggle("active", b.dataset.tab === activeTab);
+  });
+
+  const list = activeTab === "wrong" ? wrongs : (activeTab === "flagged" ? flags : all);
+  const wrap = document.getElementById("listWrap");
+
+  if (!list.length) {
+    wrap.innerHTML = `<div class="empty">
+      <h3>这里还是空的</h3>
+      <p>去做套卷并点击“交卷核对”，或者随手标记重点题，它们就会自动汇总到这里。</p>
+      <a class="btn btn-primary" href="index.html">去题库刷题</a>
+    </div>`;
+    return;
+  }
+
+  wrap.innerHTML = list.map(item => {
+    const { exam, subjectName, q, isWrong, isFlagged, userAns } = item;
+    const cls = isWrong ? "is-wrong" : "is-flag";
+    const optsHtml = (q.options && q.options.length) ? `<div class="opt-list">${q.options.map(o => {
+      let oCls = "opt";
+      if (showAns) {
+        if (q.answer.includes(o.label)) oCls += " correct";
+        else if (Array.isArray(userAns) && userAns.includes(o.label)) oCls += " wrong";
+      }
+      return `<div class="${oCls}"><strong>${o.label}.</strong> ${escapeHtml(o.text)}</div>`;
+    }).join("")}</div>` : "";
+
+    const ansHtml = showAns ? `<div class="ans-box">
+      ${isWrong ? `<div class="user-line">你的作答：${escapeHtml(formatUserAns(q, userAns))}</div>` : ""}
+      <div class="ans-line">参考答案：${isObjective(q) ? escapeHtml(formatRef(q)) : "见下方要点"}</div>
+      <div class="exp">${escapeHtml(isObjective(q) ? q.explanation : q.answer)}</div>
+    </div>` : "";
+
+    return `<article class="card ${cls}">
+      <div class="card-head">
+        <div class="meta">
+          <span class="tag">${escapeHtml(subjectName)}</span>
+          <span class="tag">${escapeHtml(q.type)} · 第 ${q.num} 题</span>
+          ${isWrong ? `<span class="tag tag-err">答错/未做</span>` : ""}
+          ${isFlagged ? `<span class="tag tag-flag">已标记</span>` : ""}
+          <span class="source-txt">${escapeHtml(exam.title)}</span>
+        </div>
+        <div class="card-actions">
+          <a class="btn" href="${exam.url}?q=${q.num}">去原卷查看</a>
+          ${isFlagged ? `<button class="btn" data-unflag="${exam.storageKey}" data-q="${q.num}" type="button">取消标记</button>` : ""}
+        </div>
+      </div>
+      <p class="stem">${escapeHtml(q.stem)}</p>
+      ${optsHtml}
+      ${ansHtml}
+    </article>`;
+  }).join("");
+}
+
+document.getElementById("filterPills").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-tab]");
+  if (!b) return;
+  activeTab = b.dataset.tab;
+  render();
+});
+
+document.getElementById("chkShowAns").addEventListener("change", (e) => {
+  showAns = e.target.checked;
+  render();
+});
+
+document.getElementById("listWrap").addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-unflag]");
+  if (!btn) return;
+  const key = btn.dataset.unflag;
+  const num = Number(btn.dataset.q);
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw) {
+      const saved = JSON.parse(raw);
+      if (saved.flags) delete saved.flags[num];
+      localStorage.setItem(key, JSON.stringify(saved));
+    }
+  } catch (err) {}
+  render();
+});
+
+document.getElementById("btnTheme").addEventListener("click", () => {
+  const cur = getTheme();
+  applyTheme(THEMES[(THEMES.indexOf(cur) + 1) % THEMES.length]);
+});
+
+applyTheme(getTheme());
+render();
+</script>
+</body>
+</html>
