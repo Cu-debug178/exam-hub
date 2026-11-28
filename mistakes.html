@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>我的错题集与重点标记 · 复习刷题中心</title>
 <style>
   :root {
@@ -70,7 +70,7 @@
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
   }
 
-  * { box-sizing: border-box; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   body {
     margin: 0;
     font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
@@ -91,21 +91,20 @@
   .topbar-inner {
     max-width: 980px;
     margin: 0 auto;
-    padding: 12px 20px;
+    padding: 10px 16px;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
+    gap: 10px;
   }
-  .top-left { display: flex; align-items: center; gap: 12px; }
-  .title { font-size: 16.5px; font-weight: 800; }
+  .top-left { display: flex; align-items: center; gap: 10px; }
+  .title { font-size: 16px; font-weight: 800; }
   .btn {
     border: 1px solid var(--border);
     background: var(--surface);
     color: var(--text);
-    padding: 6px 13px;
-    border-radius: 8px;
+    padding: 6px 12px;
+    border-radius: 9px;
     font-size: 13px;
     font-weight: 600;
     cursor: pointer;
@@ -113,6 +112,7 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
+    white-space: nowrap;
   }
   .btn:hover { background: var(--surface-2); border-color: var(--border-strong); }
   .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
@@ -121,7 +121,7 @@
   .container {
     max-width: 980px;
     margin: 0 auto;
-    padding: 22px 20px 64px;
+    padding: 18px 16px calc(56px + env(safe-area-inset-bottom));
   }
 
   .notice {
@@ -129,29 +129,34 @@
     border: 1px solid var(--primary-border);
     color: var(--text-2);
     border-radius: 12px;
-    padding: 12px 16px;
-    font-size: 13.5px;
-    margin-bottom: 16px;
+    padding: 11px 14px;
+    font-size: 13px;
+    margin-bottom: 14px;
   }
 
   .toolbar {
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius);
-    padding: 12px 16px;
-    margin-bottom: 18px;
+    padding: 12px 14px;
+    margin-bottom: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .toolbar-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 10px;
     flex-wrap: wrap;
   }
-  .pills { display: flex; gap: 8px; flex-wrap: wrap; }
+  .pills { display: flex; gap: 7px; flex-wrap: wrap; }
   .pill {
     border: 1px solid var(--border);
     background: var(--surface-2);
     color: var(--text-2);
-    padding: 5px 13px;
+    padding: 5px 12px;
     border-radius: 999px;
     font-size: 13px;
     font-weight: 600;
@@ -175,8 +180,8 @@
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius);
-    padding: 20px 22px;
-    margin-bottom: 14px;
+    padding: 18px 18px;
+    margin-bottom: 13px;
     box-shadow: var(--shadow-sm);
   }
   .card.is-wrong { border-left: 4px solid var(--red); }
@@ -190,7 +195,7 @@
     flex-wrap: wrap;
     margin-bottom: 10px;
   }
-  .meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; }
+  .meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; }
   .tag {
     padding: 2px 8px;
     border-radius: 6px;
@@ -198,6 +203,7 @@
     background: var(--primary-soft);
     color: var(--primary);
   }
+  .tag-green { background: var(--green-soft); color: var(--green); }
   .tag-err { background: var(--red-soft); color: var(--red); }
   .tag-flag { background: var(--amber-soft); color: var(--amber); }
   .source-txt { color: var(--text-3); }
@@ -206,42 +212,42 @@
     margin: 0 0 12px;
     font-size: 15.5px;
     font-weight: 600;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
   }
   .opt-list { display: grid; gap: 6px; margin-bottom: 12px; }
   .opt {
     padding: 8px 12px;
-    border-radius: 8px;
+    border-radius: 9px;
     border: 1px solid var(--border);
     background: var(--surface-2);
     font-size: 14px;
+    overflow-wrap: anywhere;
   }
   .opt.correct { background: var(--green-soft); border-color: var(--green-border); color: var(--green); font-weight: 600; }
   .opt.wrong { background: var(--red-soft); border-color: var(--red-border); color: var(--red); }
 
   .ans-box {
     margin-top: 10px;
-    padding: 13px 15px;
+    padding: 12px 14px;
     border-radius: 10px;
     background: var(--surface-2);
     border: 1px solid var(--border);
     border-left: 3.5px solid var(--green);
     font-size: 14px;
   }
-  .ans-line { font-weight: 700; color: var(--green); margin-bottom: 6px; }
-  .user-line { font-size: 13px; color: var(--red); margin-bottom: 6px; }
-  .exp { white-space: pre-line; color: var(--text); }
+  .ans-line { font-weight: 700; color: var(--green); margin-bottom: 4px; }
+  .user-line { font-size: 13px; color: var(--red); margin-bottom: 4px; }
+  .exp { white-space: pre-line; color: var(--text); margin-top: 4px; }
 
-  .card-actions {
-    display: flex;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
+  .card-actions { display: flex; gap: 7px; flex-wrap: wrap; }
 
   .empty {
     background: var(--surface);
     border: 1px dashed var(--border-strong);
     border-radius: var(--radius);
-    padding: 48px 24px;
+    padding: 44px 20px;
     text-align: center;
     color: var(--text-3);
   }
@@ -254,8 +260,8 @@
 <header class="topbar">
   <div class="topbar-inner">
     <div class="top-left">
-      <a class="btn" href="index.html">← 返回主页</a>
-      <span class="title">我的错题集与重点标记</span>
+      <a class="btn" href="index.html">← 主页</a>
+      <span class="title">我的错题集与标记</span>
     </div>
     <button class="btn" id="btnTheme" type="button">护眼</button>
   </div>
@@ -263,14 +269,17 @@
 
 <main class="container">
   <div class="notice">
-    提示：在任意试卷中点击<strong>「交卷核对」</strong>后，所有答错的客观题会自动收录到这里；你手动点击<strong>「标记」</strong>的重点题也会自动汇总在此处（当前保存在本机浏览器，后续可接入账户云端同步）。
+    跨科目自动汇总：模拟卷交卷答错的题目、Java Web 刷题答错或加入错题的题目、以及手动标记的重点题都会自动出现在这里。
   </div>
 
   <div class="toolbar">
-    <div class="pills" id="filterPills">
-      <button class="pill active" data-tab="all" type="button">全部 <span id="cntAll">0</span></button>
-      <button class="pill" data-tab="wrong" type="button">错题集 <span id="cntWrong">0</span></button>
-      <button class="pill" data-tab="flagged" type="button">重点标记 <span id="cntFlag">0</span></button>
+    <div class="toolbar-row">
+      <div class="pills" id="subjectPills"></div>
+      <div class="pills" id="filterPills">
+        <button class="pill active" data-tab="all" type="button">全部 <span id="cntAll">0</span></button>
+        <button class="pill" data-tab="wrong" type="button">错题集 <span id="cntWrong">0</span></button>
+        <button class="pill" data-tab="flagged" type="button">重点标记 <span id="cntFlag">0</span></button>
+      </div>
     </div>
     <label class="toggle-ans">
       <input type="checkbox" id="chkShowAns" checked />
@@ -283,10 +292,12 @@
 
 <script src="data/catalog.js"></script>
 <script src="data/llm-mock-01.js"></script>
+<script src="data/java-web-bank.js"></script>
 <script>
 const THEME_KEY = "exam_hub_theme_v1";
 const THEMES = ["light", "eyecare", "dark"];
 const THEME_LABELS = { light: "护眼", eyecare: "深色", dark: "浅色" };
+let activeSubject = "all";
 let activeTab = "all";
 let showAns = true;
 
@@ -302,7 +313,7 @@ function applyTheme(t) {
 function escapeHtml(str) {
   return String(str || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
-function isObjective(q) {
+function isPaperObjective(q) {
   return q.type === "单选题" || q.type === "多选题" || q.type === "判断题" || q.type === "填空题";
 }
 function isAnswered(saved, num) {
@@ -314,8 +325,8 @@ function isAnswered(saved, num) {
 function normalizeBlank(str) {
   return String(str || "").trim().toLowerCase().replace(/[\s\-_，。,.]/g, "");
 }
-function checkObjective(q, saved) {
-  if (!isObjective(q)) return null;
+function checkPaperObjective(q, saved) {
+  if (!isPaperObjective(q)) return null;
   if (!isAnswered(saved, q.num)) return false;
   const userAns = saved.answers[q.num];
   if (q.type === "填空题") {
@@ -327,12 +338,12 @@ function checkObjective(q, saved) {
   const c = [...q.answer].sort().join("");
   return u === c;
 }
-function formatRef(q) {
+function formatPaperRef(q) {
   if (q.type === "判断题") return q.answer[0] === "A" ? "A. 对" : "B. 错";
   if (Array.isArray(q.answer)) return q.answer.join("、");
   return q.answer;
 }
-function formatUserAns(q, ans) {
+function formatPaperUserAns(q, ans) {
   if (ans == null) return "未作答";
   if (Array.isArray(ans)) {
     if (!ans.length) return "未作答";
@@ -345,6 +356,7 @@ function formatUserAns(q, ans) {
 function collectItems() {
   const subMap = Object.fromEntries(EXAM_CATALOG.subjects.map(s => [s.id, s.name]));
   const items = [];
+
   EXAM_CATALOG.exams.forEach(exam => {
     const bank = window.EXAM_BANKS && window.EXAM_BANKS[exam.id];
     if (!bank) return;
@@ -353,30 +365,83 @@ function collectItems() {
       const raw = localStorage.getItem(exam.storageKey);
       if (raw) saved = JSON.parse(raw) || {};
     } catch (e) {}
+
+    if (exam.kind === "bank") {
+      const recs = saved.records || {};
+      bank.questions.forEach(q => {
+        const rec = recs[q.id];
+        if (!rec || rec.status !== "mistake") return;
+        items.push({
+          kind: "bank",
+          exam,
+          subjectId: exam.subjectId,
+          subjectName: subMap[exam.subjectId] || "综合",
+          sourceLabel: q.s,
+          qId: q.id,
+          typeLabel: q.tl,
+          numLabel: `#${q.n}`,
+          stem: q.stem,
+          options: (q.opts || []).map(o => ({ label: o.k, text: o.t })),
+          refText: q.ans || (q.fb ? `${q.fb}（待核验）` : "暂无官方答案"),
+          isCorrectOpt: (opt) => {
+            if (q.qt === "true_false") return (opt.text === q.ans);
+            return (q.ans || "").toUpperCase().includes(opt.label);
+          },
+          userAnsText: rec.lastAnswer || "未记录",
+          explanation: q.exp || "",
+          isWrong: true,
+          isFlagged: false,
+          jumpUrl: `${exam.url}?qid=${encodeURIComponent(q.id)}`
+        });
+      });
+      return;
+    }
+
     bank.questions.forEach(q => {
       const isFlagged = !!(saved.flags && saved.flags[q.num]);
-      const isWrong = !!(saved.graded && isObjective(q) && checkObjective(q, saved) === false);
-      if (isWrong || isFlagged) {
-        items.push({
-          exam,
-          subjectName: subMap[exam.subjectId] || "综合",
-          q,
-          isWrong,
-          isFlagged,
-          userAns: saved.answers ? saved.answers[q.num] : null
-        });
-      }
+      const isWrong = !!(saved.graded && isPaperObjective(q) && checkPaperObjective(q, saved) === false);
+      if (!isWrong && !isFlagged) return;
+      const userAns = saved.answers ? saved.answers[q.num] : null;
+      items.push({
+        kind: "paper",
+        exam,
+        subjectId: exam.subjectId,
+        subjectName: subMap[exam.subjectId] || "综合",
+        sourceLabel: exam.title,
+        qId: String(q.num),
+        typeLabel: q.type,
+        numLabel: `第 ${q.num} 题`,
+        stem: q.stem,
+        options: q.options || [],
+        refText: isPaperObjective(q) ? formatPaperRef(q) : "见下方要点",
+        isCorrectOpt: (opt) => Array.isArray(q.answer) && q.answer.includes(opt.label),
+        userAnsText: formatPaperUserAns(q, userAns),
+        explanation: isPaperObjective(q) ? (q.explanation || "") : (q.answer || ""),
+        isWrong,
+        isFlagged,
+        jumpUrl: `${exam.url}?q=${q.num}`
+      });
     });
   });
+
   return items;
 }
 
 function render() {
-  const all = collectItems();
-  const wrongs = all.filter(x => x.isWrong);
-  const flags = all.filter(x => x.isFlagged);
+  const allRaw = collectItems();
 
-  document.getElementById("cntAll").textContent = all.length;
+  const subWrap = document.getElementById("subjectPills");
+  subWrap.innerHTML = `<button class="pill ${activeSubject === "all" ? "active" : ""}" data-sub="all" type="button">全部科目 (${allRaw.length})</button>` +
+    EXAM_CATALOG.subjects.map(s => {
+      const c = allRaw.filter(x => x.subjectId === s.id).length;
+      return `<button class="pill ${activeSubject === s.id ? "active" : ""}" data-sub="${s.id}" type="button">${s.name} (${c})</button>`;
+    }).join("");
+
+  const bySub = activeSubject === "all" ? allRaw : allRaw.filter(x => x.subjectId === activeSubject);
+  const wrongs = bySub.filter(x => x.isWrong);
+  const flags = bySub.filter(x => x.isFlagged);
+
+  document.getElementById("cntAll").textContent = bySub.length;
   document.getElementById("cntWrong").textContent = wrongs.length;
   document.getElementById("cntFlag").textContent = flags.length;
 
@@ -384,56 +449,64 @@ function render() {
     b.classList.toggle("active", b.dataset.tab === activeTab);
   });
 
-  const list = activeTab === "wrong" ? wrongs : (activeTab === "flagged" ? flags : all);
+  const list = activeTab === "wrong" ? wrongs : (activeTab === "flagged" ? flags : bySub);
   const wrap = document.getElementById("listWrap");
 
   if (!list.length) {
     wrap.innerHTML = `<div class="empty">
       <h3>这里还是空的</h3>
-      <p>去做套卷并点击“交卷核对”，或者随手标记重点题，它们就会自动汇总到这里。</p>
-      <a class="btn btn-primary" href="index.html">去题库刷题</a>
+      <p>去刷几道题，答错或手动标记的重点题都会自动汇总到这里。</p>
+      <a class="btn btn-primary" href="index.html">回主页刷题</a>
     </div>`;
     return;
   }
 
   wrap.innerHTML = list.map(item => {
-    const { exam, subjectName, q, isWrong, isFlagged, userAns } = item;
-    const cls = isWrong ? "is-wrong" : "is-flag";
-    const optsHtml = (q.options && q.options.length) ? `<div class="opt-list">${q.options.map(o => {
+    const cls = item.isWrong ? "is-wrong" : "is-flag";
+    const isGreen = item.subjectId === "java-web";
+    const optsHtml = item.options.length ? `<div class="opt-list">${item.options.map(o => {
       let oCls = "opt";
-      if (showAns) {
-        if (q.answer.includes(o.label)) oCls += " correct";
-        else if (Array.isArray(userAns) && userAns.includes(o.label)) oCls += " wrong";
-      }
+      if (showAns && item.isCorrectOpt(o)) oCls += " correct";
       return `<div class="${oCls}"><strong>${o.label}.</strong> ${escapeHtml(o.text)}</div>`;
     }).join("")}</div>` : "";
 
     const ansHtml = showAns ? `<div class="ans-box">
-      ${isWrong ? `<div class="user-line">你的作答：${escapeHtml(formatUserAns(q, userAns))}</div>` : ""}
-      <div class="ans-line">参考答案：${isObjective(q) ? escapeHtml(formatRef(q)) : "见下方要点"}</div>
-      <div class="exp">${escapeHtml(isObjective(q) ? q.explanation : q.answer)}</div>
+      ${item.isWrong ? `<div class="user-line">最近作答：${escapeHtml(item.userAnsText)}</div>` : ""}
+      <div class="ans-line">参考答案：${escapeHtml(item.refText)}</div>
+      ${item.explanation ? `<div class="exp">${escapeHtml(item.explanation)}</div>` : ""}
     </div>` : "";
+
+    const removeBtn = item.kind === "bank"
+      ? `<button class="btn" data-remove-bank="${item.exam.storageKey}" data-qid="${escapeHtml(item.qId)}" type="button">移出错题</button>`
+      : (item.isFlagged ? `<button class="btn" data-unflag="${item.exam.storageKey}" data-q="${item.qId}" type="button">取消标记</button>` : "");
 
     return `<article class="card ${cls}">
       <div class="card-head">
         <div class="meta">
-          <span class="tag">${escapeHtml(subjectName)}</span>
-          <span class="tag">${escapeHtml(q.type)} · 第 ${q.num} 题</span>
-          ${isWrong ? `<span class="tag tag-err">答错/未做</span>` : ""}
-          ${isFlagged ? `<span class="tag tag-flag">已标记</span>` : ""}
-          <span class="source-txt">${escapeHtml(exam.title)}</span>
+          <span class="tag ${isGreen ? "tag-green" : ""}">${escapeHtml(item.subjectName)}</span>
+          <span class="tag">${escapeHtml(item.typeLabel)} · ${escapeHtml(item.numLabel)}</span>
+          ${item.isWrong ? `<span class="tag tag-err">错题</span>` : ""}
+          ${item.isFlagged ? `<span class="tag tag-flag">标记</span>` : ""}
+          <span class="source-txt">${escapeHtml(item.sourceLabel)}</span>
         </div>
         <div class="card-actions">
-          <a class="btn" href="${exam.url}?q=${q.num}">去原卷查看</a>
-          ${isFlagged ? `<button class="btn" data-unflag="${exam.storageKey}" data-q="${q.num}" type="button">取消标记</button>` : ""}
+          <a class="btn" href="${item.jumpUrl}">去原题练习</a>
+          ${removeBtn}
         </div>
       </div>
-      <p class="stem">${escapeHtml(q.stem)}</p>
+      <p class="stem">${escapeHtml(item.stem)}</p>
       ${optsHtml}
       ${ansHtml}
     </article>`;
   }).join("");
 }
+
+document.getElementById("subjectPills").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-sub]");
+  if (!b) return;
+  activeSubject = b.dataset.sub;
+  render();
+});
 
 document.getElementById("filterPills").addEventListener("click", (e) => {
   const b = e.target.closest("[data-tab]");
@@ -448,19 +521,38 @@ document.getElementById("chkShowAns").addEventListener("change", (e) => {
 });
 
 document.getElementById("listWrap").addEventListener("click", (e) => {
-  const btn = e.target.closest("[data-unflag]");
-  if (!btn) return;
-  const key = btn.dataset.unflag;
-  const num = Number(btn.dataset.q);
-  try {
-    const raw = localStorage.getItem(key);
-    if (raw) {
-      const saved = JSON.parse(raw);
-      if (saved.flags) delete saved.flags[num];
-      localStorage.setItem(key, JSON.stringify(saved));
-    }
-  } catch (err) {}
-  render();
+  const unflagBtn = e.target.closest("[data-unflag]");
+  if (unflagBtn) {
+    const key = unflagBtn.dataset.unflag;
+    const num = Number(unflagBtn.dataset.q);
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw) {
+        const saved = JSON.parse(raw);
+        if (saved.flags) delete saved.flags[num];
+        localStorage.setItem(key, JSON.stringify(saved));
+      }
+    } catch (err) {}
+    render();
+    return;
+  }
+
+  const rmBankBtn = e.target.closest("[data-remove-bank]");
+  if (rmBankBtn) {
+    const key = rmBankBtn.dataset.removeBank;
+    const qid = rmBankBtn.dataset.qid;
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw) {
+        const saved = JSON.parse(raw);
+        if (saved.records && saved.records[qid]) {
+          saved.records[qid].status = "mastered";
+          localStorage.setItem(key, JSON.stringify(saved));
+        }
+      }
+    } catch (err) {}
+    render();
+  }
 });
 
 document.getElementById("btnTheme").addEventListener("click", () => {

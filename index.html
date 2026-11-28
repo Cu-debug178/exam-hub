@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>复习刷题中心 · Exam Hub</title>
 <style>
   :root {
@@ -72,7 +72,7 @@
     --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.35);
   }
 
-  * { box-sizing: border-box; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   body {
     margin: 0;
     font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
@@ -94,23 +94,23 @@
   .topbar-inner {
     max-width: 1120px;
     margin: 0 auto;
-    padding: 12px 20px;
+    padding: 10px 16px;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 10px;
     flex-wrap: wrap;
   }
   .brand {
     display: flex;
     align-items: center;
-    gap: 11px;
+    gap: 10px;
     text-decoration: none;
     color: inherit;
   }
   .brand-badge {
-    width: 36px;
-    height: 36px;
+    width: 34px;
+    height: 34px;
     border-radius: 10px;
     background: var(--primary);
     color: #fff;
@@ -120,20 +120,20 @@
     font-size: 16px;
     flex-shrink: 0;
   }
-  .brand-title { font-size: 16.5px; font-weight: 800; line-height: 1.25; }
+  .brand-title { font-size: 16px; font-weight: 800; line-height: 1.25; }
   .brand-sub { font-size: 12px; color: var(--text-3); }
 
   .nav-actions {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 7px;
     flex-wrap: wrap;
   }
   .btn {
     border: 1px solid var(--border);
     background: var(--surface);
     color: var(--text);
-    padding: 7px 14px;
+    padding: 7px 13px;
     border-radius: 9px;
     font-size: 13px;
     font-weight: 600;
@@ -141,7 +141,7 @@
     text-decoration: none;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     transition: all 0.15s ease;
     white-space: nowrap;
   }
@@ -165,58 +165,58 @@
   .container {
     max-width: 1120px;
     margin: 0 auto;
-    padding: 26px 20px 64px;
+    padding: 20px 16px calc(56px + env(safe-area-inset-bottom));
   }
 
   .hero {
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius);
-    padding: 24px 26px;
-    margin-bottom: 22px;
+    padding: 22px 24px;
+    margin-bottom: 18px;
     box-shadow: var(--shadow-sm);
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 20px;
+    gap: 18px;
     flex-wrap: wrap;
   }
   .hero h1 {
     margin: 0 0 6px;
-    font-size: 24px;
+    font-size: 22px;
     font-weight: 800;
     letter-spacing: -0.02em;
   }
   .hero p {
     margin: 0;
     color: var(--text-2);
-    font-size: 14.5px;
-    max-width: 600px;
+    font-size: 14px;
+    max-width: 580px;
   }
   .hero-stats {
-    display: flex;
-    gap: 12px;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(92px, 1fr));
+    gap: 10px;
+    width: auto;
   }
   .stat-card {
-    min-width: 108px;
-    padding: 12px 16px;
+    padding: 10px 14px;
     border-radius: 12px;
     background: var(--surface-2);
     border: 1px solid var(--border);
   }
-  .stat-num { font-size: 22px; font-weight: 800; color: var(--primary); line-height: 1.2; }
+  .stat-num { font-size: 21px; font-weight: 800; color: var(--primary); line-height: 1.2; }
   .stat-num.red { color: var(--red); }
   .stat-num.amber { color: var(--amber); }
-  .stat-label { font-size: 12px; color: var(--text-3); margin-top: 2px; }
+  .stat-label { font-size: 11.5px; color: var(--text-3); margin-top: 2px; }
 
   .toolbar {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 10px;
     flex-wrap: wrap;
-    margin-bottom: 16px;
+    margin-bottom: 14px;
   }
   .tabs {
     display: flex;
@@ -242,28 +242,25 @@
   }
 
   .section-title {
-    font-size: 16px;
+    font-size: 15.5px;
     font-weight: 700;
     margin: 26px 0 12px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
   }
 
   .exam-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
-    gap: 16px;
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    gap: 14px;
   }
   .exam-card {
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius);
-    padding: 20px 22px;
+    padding: 18px 20px;
     box-shadow: var(--shadow-sm);
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 13px;
     transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
   }
   .exam-card:hover {
@@ -286,10 +283,15 @@
     color: var(--primary);
     border: 1px solid var(--primary-border);
   }
+  .subject-tag.green {
+    background: var(--green-soft);
+    color: var(--green);
+    border-color: var(--green-border);
+  }
   .date-tag { font-size: 12px; color: var(--text-3); }
   .exam-title {
     margin: 0;
-    font-size: 18px;
+    font-size: 17.5px;
     font-weight: 800;
     color: var(--text);
   }
@@ -337,6 +339,7 @@
     border-radius: 999px;
     transition: width 0.25s ease;
   }
+  .progress-fill.green { background: var(--green); }
   .progress-meta {
     display: flex;
     gap: 10px;
@@ -356,31 +359,24 @@
   }
   .card-actions .btn {
     flex: 1;
+    min-height: 42px;
     justify-content: center;
     padding: 9px 12px;
   }
 
   .roadmap-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-    gap: 14px;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    gap: 12px;
   }
   .roadmap-card {
     background: var(--surface);
     border: 1px dashed var(--border-strong);
     border-radius: var(--radius);
-    padding: 16px 18px;
+    padding: 15px 17px;
   }
-  .roadmap-card h3 {
-    margin: 0 0 6px;
-    font-size: 15px;
-    font-weight: 700;
-  }
-  .roadmap-card p {
-    margin: 0;
-    font-size: 13px;
-    color: var(--text-3);
-  }
+  .roadmap-card h3 { margin: 0 0 5px; font-size: 14.5px; font-weight: 700; }
+  .roadmap-card p { margin: 0; font-size: 13px; color: var(--text-3); }
 
   .modal-backdrop {
     display: none;
@@ -406,9 +402,12 @@
   .modal-actions { display: flex; justify-content: flex-end; gap: 10px; }
 
   @media (max-width: 640px) {
-    .hero { padding: 18px; }
-    .hero h1 { font-size: 20px; }
+    .brand-sub { display: none; }
+    .hero { padding: 16px; }
+    .hero h1 { font-size: 19px; }
+    .hero-stats { width: 100%; }
     .exam-grid { grid-template-columns: 1fr; }
+    .btn { padding: 6px 10px; font-size: 12.5px; }
   }
 </style>
 </head>
@@ -420,16 +419,16 @@
       <div class="brand-badge">考</div>
       <div>
         <div class="brand-title">复习刷题中心</div>
-        <div class="brand-sub">多科目题库 · 错题集 · 自动保存进度</div>
+        <div class="brand-sub">多科目题库 · 错题集 · 手机端适配</div>
       </div>
     </a>
     <nav class="nav-actions">
       <a class="btn" href="mistakes.html">
-        错题集 / 标记
+        错题集
         <span class="pill-badge" id="navMistakeCount">0</span>
       </a>
       <button class="btn" id="btnTheme" type="button">护眼</button>
-      <button class="btn" id="btnAccount" type="button">账户（规划中）</button>
+      <button class="btn" id="btnAccount" type="button">账户</button>
     </nav>
   </div>
 </header>
@@ -438,16 +437,16 @@
   <section class="hero">
     <div>
       <h1>课程考试复习平台</h1>
-      <p>汇集各科目模拟卷与专项题库，支持刷题/背题切换、自动判分与跨试卷错题汇总。进度实时保存在本地浏览器，无需登录即可直接开刷。</p>
+      <p>支持整卷模拟测验与逐题专项刷题，错题自动汇总到统一错题集。记录实时保存在本机浏览器，手机和电脑均可直接开刷。</p>
     </div>
     <div class="hero-stats">
       <div class="stat-card">
         <div class="stat-num" id="statDone">0</div>
-        <div class="stat-label">累计已刷题</div>
+        <div class="stat-label">累计已刷</div>
       </div>
       <div class="stat-card">
         <div class="stat-num red" id="statWrong">0</div>
-        <div class="stat-label">错题本收录</div>
+        <div class="stat-label">错题收录</div>
       </div>
       <div class="stat-card">
         <div class="stat-num amber" id="statFlag">0</div>
@@ -469,8 +468,8 @@
 
 <div class="modal-backdrop" id="accountModal" role="dialog" aria-modal="true" aria-labelledby="accTitle">
   <div class="modal-card">
-    <h3 class="modal-title" id="accTitle">账户与云端同步（即将推出）</h3>
-    <p class="modal-desc">目前你的刷题记录、标记和错题集会自动保存在当前浏览器的本地存储中，刷新或关闭网页都不会丢失。<br><br>后续接入 Cloudflare D1 数据库后，将支持轻量注册登录，方便你在手机和电脑之间同步错题集。</p>
+    <h3 class="modal-title" id="accTitle">账户与云端同步（规划中）</h3>
+    <p class="modal-desc">当前所有科目的刷题进度、标记和错题集都会自动保存在本机浏览器里，刷新或关闭页面不会丢失。<br><br>后续接入 Cloudflare D1 后将开放轻量登录，实现手机与电脑跨设备同步错题集。</p>
     <div class="modal-actions">
       <button class="btn btn-primary" id="btnCloseAccount" type="button">知道了</button>
     </div>
@@ -479,6 +478,7 @@
 
 <script src="data/catalog.js"></script>
 <script src="data/llm-mock-01.js"></script>
+<script src="data/java-web-bank.js"></script>
 <script>
 const THEME_KEY = "exam_hub_theme_v1";
 const THEMES = ["light", "eyecare", "dark"];
@@ -486,13 +486,8 @@ const THEME_LABELS = { light: "护眼", eyecare: "深色", dark: "浅色" };
 let activeSubject = "all";
 
 function getTheme() {
-  try {
-    return localStorage.getItem(THEME_KEY) || "light";
-  } catch (e) {
-    return "light";
-  }
+  try { return localStorage.getItem(THEME_KEY) || "light"; } catch (e) { return "light"; }
 }
-
 function applyTheme(t) {
   document.documentElement.setAttribute("data-theme", t === "light" ? "" : t);
   document.getElementById("btnTheme").textContent = THEME_LABELS[t] || "护眼";
@@ -502,19 +497,16 @@ function applyTheme(t) {
 function isObjective(q) {
   return q.type === "单选题" || q.type === "多选题" || q.type === "判断题" || q.type === "填空题";
 }
-
 function isAnswered(saved, num) {
   const ans = saved.answers && saved.answers[num];
   if (Array.isArray(ans)) return ans.length > 0;
   if (typeof ans === "string") return ans.trim().length > 0;
   return false;
 }
-
 function normalizeBlank(str) {
   return String(str || "").trim().toLowerCase().replace(/[\s\-_，。,.]/g, "");
 }
-
-function checkObjective(q, saved) {
+function checkPaperObjective(q, saved) {
   if (!isObjective(q)) return null;
   if (!isAnswered(saved, q.num)) return false;
   const userAns = saved.answers[q.num];
@@ -536,16 +528,30 @@ function readExamStats(exam) {
   } catch (e) {}
   const bank = window.EXAM_BANKS && window.EXAM_BANKS[exam.id];
   const qs = bank ? bank.questions : [];
+
+  if (exam.kind === "bank") {
+    const recs = saved.records || {};
+    let done = 0, wrong = 0, mastered = 0;
+    qs.forEach(q => {
+      const r = recs[q.id];
+      if (!r) return;
+      if (r.attempts > 0) done++;
+      if (r.status === "mistake") wrong++;
+      if (r.status === "mastered") mastered++;
+    });
+    return { kind: "bank", done, wrong, mastered, flags: 0, right: mastered, graded: done > 0, total: qs.length || exam.questionCount };
+  }
+
   let done = 0, flags = 0, wrong = 0, right = 0;
   qs.forEach(q => {
     if (isAnswered(saved, q.num)) done++;
     if (saved.flags && saved.flags[q.num]) flags++;
     if (saved.graded && isObjective(q)) {
-      if (checkObjective(q, saved)) right++;
+      if (checkPaperObjective(q, saved)) right++;
       else wrong++;
     }
   });
-  return { done, flags, wrong, right, graded: !!saved.graded, total: qs.length || exam.questionCount };
+  return { kind: "paper", done, flags, wrong, right, mastered: 0, graded: !!saved.graded, total: qs.length || exam.questionCount };
 }
 
 function renderTabs() {
@@ -582,10 +588,15 @@ function renderDashboard() {
     const sub = subjectMap[exam.subjectId] || { name: "综合" };
     const st = statsMap[exam.id];
     const pct = st.total ? Math.round((st.done / st.total) * 100) : 0;
+    const isGreen = exam.subjectId === "java-web";
+    const metaHtml = exam.kind === "bank"
+      ? `${st.mastered ? `<span class="meta-ok">已掌握 ${st.mastered}</span>` : `<span>支持按测试来源与题型抽题</span>`}${st.wrong ? `<span class="meta-err">错题 ${st.wrong}</span>` : ""}`
+      : `${st.graded ? `<span class="meta-ok">客观答对 ${st.right}</span><span class="meta-err">错题/未做 ${st.wrong}</span>` : `<span>交卷核对后自动收录错题</span>`}${st.flags ? `<span class="meta-flag">已标记 ${st.flags} 题</span>` : ""}`;
+
     return `<article class="exam-card">
       <div class="card-top">
-        <span class="subject-tag">${sub.name}</span>
-        <span class="date-tag">共 ${st.total} 题 · ${exam.totalScore} 分</span>
+        <span class="subject-tag ${isGreen ? "green" : ""}">${sub.name}</span>
+        <span class="date-tag">共 ${st.total} 题${exam.totalScore ? ` · ${exam.totalScore} 分` : ""}</span>
       </div>
       <div>
         <h2 class="exam-title">${exam.title}</h2>
@@ -599,11 +610,8 @@ function renderDashboard() {
           <span>刷题进度</span>
           <strong>${st.done} / ${st.total} (${pct}%)</strong>
         </div>
-        <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>
-        <div class="progress-meta">
-          ${st.graded ? `<span class="meta-ok">客观答对 ${st.right}</span><span class="meta-err">错题/未做 ${st.wrong}</span>` : `<span>交卷核对后自动收录错题</span>`}
-          ${st.flags ? `<span class="meta-flag">已标记 ${st.flags} 题</span>` : ""}
-        </div>
+        <div class="progress-bar"><div class="progress-fill ${isGreen ? "green" : ""}" style="width:${pct}%"></div></div>
+        <div class="progress-meta">${metaHtml}</div>
       </div>
       <div class="card-actions">
         <a class="btn btn-primary" href="${exam.url}">${st.done > 0 ? "继续刷题" : "开始刷题"}</a>
@@ -630,8 +638,7 @@ document.getElementById("subjectTabs").addEventListener("click", (e) => {
 
 document.getElementById("btnTheme").addEventListener("click", () => {
   const cur = getTheme();
-  const next = THEMES[(THEMES.indexOf(cur) + 1) % THEMES.length];
-  applyTheme(next);
+  applyTheme(THEMES[(THEMES.indexOf(cur) + 1) % THEMES.length]);
 });
 
 const accModal = document.getElementById("accountModal");
