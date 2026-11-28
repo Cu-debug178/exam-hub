@@ -442,9 +442,9 @@ function renderBottomBar() {
   const scopeLabel = activeMod === "overview" ? "全量题库" : `${activeMod} 模块`;
   document.getElementById("bottomHint").textContent = `当前正在看【${scopeLabel}】，随时切换刷题：`;
   document.getElementById("bottomBtns").innerHTML = `
+    <a class="btn btn-primary" href="exam.html?id=llm-mock-01&mode=do">权威模拟卷</a>
     <a class="btn btn-green" href="exam.html?id=llm-721-bank&mode=drill${modQuery}">刷题模式</a>
     <a class="btn" href="exam.html?id=llm-721-bank&mode=study${modQuery}">背题模式</a>
-    <a class="btn btn-primary" href="exam.html?id=llm-mock-01&mode=do">模拟卷自测</a>
   `;
 }
 
@@ -504,8 +504,8 @@ function renderMain() {
           <p>${desc}</p>
         </div>
         <div class="mod-cta">
+          <a class="btn btn-primary" href="exam.html?id=llm-mock-01&mode=do">去做 41 题权威模拟卷</a>
           <a class="btn btn-green" href="exam.html?id=llm-721-bank&mode=drill">进入 721 题刷题</a>
-          <a class="btn btn-primary" href="exam.html?id=llm-mock-01&mode=do">去做 41 题模拟卷</a>
         </div>
       </section>
 

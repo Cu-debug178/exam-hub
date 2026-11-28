@@ -22,7 +22,7 @@ window.EXAM_CATALOG = {
       defaultDrawCount: 41,
       url: "exam.html?id=llm-mock-01",
       dataScript: "data/llm-mock-01.js",
-      tags: ["41 题 / 100 分", "含简答论述", "三种模式通用"],
+      tags: ["权威首推", "41 题 / 100 分", "含简答论述", "三种模式通用"],
       updatedAt: "2026-11-28"
     },
     {

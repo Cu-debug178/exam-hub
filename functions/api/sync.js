@@ -23,7 +23,7 @@ export async function onRequestGet({ request, env }) {
   }
 
   return json({
-    user: { id: user.id, username: user.username, displayName: user.displayName },
+    user: { id: user.id, username: user.username, displayName: user.displayName, role: user.role || "user" },
     progress,
   });
 }

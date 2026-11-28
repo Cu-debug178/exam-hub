@@ -36,7 +36,7 @@ export async function onRequestPost({ request, env }) {
   const { saltHex, hashHex } = await hashPassword(p.password);
   const nowIso = new Date().toISOString();
   const inserted = await env.DB.prepare(
-    "INSERT INTO users (username, display_name, password_hash, password_salt, created_at) VALUES (?, ?, ?, ?, ?)"
+    "INSERT INTO users (username, display_name, role, password_hash, password_salt, created_at) VALUES (?, ?, 'user', ?, ?, ?)"
   )
     .bind(u.username, displayName, hashHex, saltHex, nowIso)
     .run();
@@ -46,7 +46,7 @@ export async function onRequestPost({ request, env }) {
 
   return json(
     {
-      user: { id: userId, username: u.username, displayName },
+      user: { id: userId, username: u.username, displayName, role: "user" },
     },
     201,
     { "set-cookie": sessionCookieHeader(sess.token, sess.maxAge) }

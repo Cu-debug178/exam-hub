@@ -24,7 +24,7 @@ export async function onRequestPost({ request, env }) {
   }
 
   const user = await env.DB.prepare(
-    "SELECT id, username, display_name, password_hash, password_salt FROM users WHERE username = ?"
+    "SELECT id, username, display_name, role, password_hash, password_salt FROM users WHERE username = ?"
   )
     .bind(username)
     .first();
@@ -46,6 +46,7 @@ export async function onRequestPost({ request, env }) {
         id: user.id,
         username: user.username,
         displayName: user.display_name,
+        role: user.role || "user",
       },
     },
     200,

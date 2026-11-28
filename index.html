@@ -271,6 +271,11 @@
     transition: border-color 0.14s ease;
   }
   .content-box:hover { border-color: var(--primary); }
+  .content-box.featured {
+    background: var(--primary-soft);
+    border-color: var(--primary-border);
+  }
+  .content-box.featured strong { color: var(--primary); }
   .content-box strong { display: block; font-size: 13.5px; color: var(--text); }
   .content-box span { font-size: 11.5px; color: var(--text-3); }
 
@@ -335,7 +340,7 @@
     <div class="hero-top">
       <div>
         <h1>选择课程，开始高效复习</h1>
-        <p>每门课程统一集成<strong>思维导图考点手册</strong>、<strong>全量分类题库</strong>与<strong>综合模拟卷</strong>，支持<strong>做题 / 背题 / 刷题</strong>三种模式（电脑全键盘 + 手机直点）。</p>
+        <p>每门课程以<strong>权威综合模拟卷</strong>为核心，配套<strong>全量分类题库</strong>与<strong>在线 PDF 思维导图手册</strong>，支持<strong>做题 / 背题 / 刷题</strong>三种模式（电脑全键盘 + 手机直点）。</p>
       </div>
       <div class="hero-stats">
         <div class="stat-card">
@@ -357,22 +362,22 @@
       <div class="guide-step">
         <span class="guide-num">1</span>
         <div>
-          <strong>先看导图与考点手册</strong>
-          <span>直接在线阅读两份 PDF 的矢量思维导图、100 个核心考点与易错陷阱。</span>
+          <strong>先刷权威综合模拟卷</strong>
+          <span>41 题 100 分整卷模拟考，最贴近考试标准，交卷统一判分并自动收录错题。</span>
         </div>
       </div>
       <div class="guide-step">
         <span class="guide-num">2</span>
         <div>
           <strong>全量 721 题分类刷题</strong>
-          <span>支持「做题 / 背题 / 刷题」三种模式，按模块和题型逐个击破。</span>
+          <span>支持「做题 / 背题 / 刷题」三种模式，按 M1–M7 模块和 5 大题型逐个击破。</span>
         </div>
       </div>
       <div class="guide-step">
         <span class="guide-num">3</span>
         <div>
-          <strong>模拟卷自测 + 错题复盘</strong>
-          <span>41 题 100 分整卷模拟考，所有错题自动汇总到个人云端错题本。</span>
+          <strong>对照 PDF 导图查漏补缺</strong>
+          <span>直接在线阅读两份 PDF 的矢量思维导图、100 个核心考点与易错避坑清单。</span>
         </div>
       </div>
     </div>
@@ -387,7 +392,7 @@
     <article class="course-card">
       <div class="course-top">
         <span class="course-pill">本学期主修课程</span>
-        <span style="font-size:12.5px;color:var(--text-3)">共 762 题 · 100 核心考点</span>
+        <span style="font-size:12.5px;color:var(--text-3)">权威模拟卷 + 721 题库 + 100 考点</span>
       </div>
       <div>
         <h3 class="course-title">大模型技术与应用</h3>
@@ -395,17 +400,17 @@
       </div>
 
       <div class="contents-list">
-        <a class="content-box" href="guide.html?book=431">
-          <strong>📖 导图与手册</strong>
-          <span>431 + 290 双手册在线读</span>
+        <a class="content-box featured" href="exam.html?id=llm-mock-01&mode=do">
+          <strong>📝 权威模拟卷</strong>
+          <span>41 题 100 分 · 最优先</span>
         </a>
         <a class="content-box" href="exam.html?id=llm-721-bank&mode=drill">
           <strong>⚡ 全量 721 题</strong>
           <span>单/多/填/判/论 3 模式</span>
         </a>
-        <a class="content-box" href="exam.html?id=llm-mock-01&mode=do">
-          <strong>📝 综合模拟卷</strong>
-          <span>41 题 100 分整卷自测</span>
+        <a class="content-box" href="guide.html?book=431">
+          <strong>📖 导图与手册</strong>
+          <span>431 + 290 双手册在线读</span>
         </a>
       </div>
 

@@ -484,7 +484,12 @@
       .eh-auth-submit:disabled{opacity:.5;cursor:not-allowed}
       .eh-auth-note{margin-top:12px;font-size:12px;color:var(--text-3,#64748b);line-height:1.55}
       .eh-profile-box{background:var(--surface-2,#f8fafd);border:1px solid var(--border,#e3e8f0);border-radius:12px;padding:14px;margin-bottom:14px;font-size:14px}
-      .eh-profile-box strong{display:block;font-size:16px;margin-bottom:4px}
+      .eh-profile-box strong{display:inline-flex;align-items:center;gap:6px;font-size:16px;margin-bottom:4px}
+      .eh-role-badge{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:700;background:var(--amber-soft,#fffbeb);color:var(--amber,#d97706);border:1px solid var(--amber-border,#fde68a)}
+      .eh-admin-box{background:var(--surface-2,#f8fafd);border:1px solid var(--primary-border,#bfdbfe);border-radius:12px;padding:12px 14px;margin-bottom:14px;font-size:12.5px}
+      .eh-admin-title{font-weight:800;color:var(--primary,#2563eb);margin-bottom:6px;display:flex;justify-content:space-between;align-items:center}
+      .eh-admin-users{max-height:132px;overflow-y:auto;margin-top:8px;border-top:1px solid var(--border,#e3e8f0);padding-top:6px;display:grid;gap:4px}
+      .eh-admin-row{display:flex;justify-content:space-between;gap:8px;color:var(--text-2,#475569)}
       .eh-auth-logout{width:100%;min-height:42px;border:1px solid var(--red-border,#fecaca);border-radius:10px;background:var(--red-soft,#fef2f2);color:var(--red,#dc2626);font-size:14px;font-weight:700;cursor:pointer}
     `;
     document.head.appendChild(style);
@@ -506,13 +511,18 @@
     });
   }
 
+  function escHtml(s) {
+    return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
   function renderAuthModalBody() {
     const body = document.getElementById("ehAuthBody");
     const heading = document.getElementById("ehAuthHeading");
     if (!body) return;
 
     if (currentUser) {
-      heading.textContent = "已登录账户";
+      const admin = currentUser.role === "admin";
+      heading.textContent = admin ? "管理员账户" : "已登录账户";
       const statusText =
         syncStatus === "syncing"
           ? "正在与云端同步..."
@@ -521,13 +531,36 @@
           : "已开启云端同步（手机/电脑互通，与其他人完全隔离）";
       body.innerHTML = `
         <div class="eh-profile-box">
-          <strong>${currentUser.displayName}</strong>
-          <div style="color:var(--text-3,#64748b);font-size:13px">用户名：${currentUser.username}</div>
+          <strong>${escHtml(currentUser.displayName)}${admin ? `<span class="eh-role-badge">管理员</span>` : ""}</strong>
+          <div style="color:var(--text-3,#64748b);font-size:13px">用户名：${escHtml(currentUser.username)}</div>
           <div style="color:var(--green,#16a34a);font-size:12.5px;margin-top:6px;font-weight:600">● ${statusText}</div>
         </div>
+        ${admin ? `<div class="eh-admin-box" id="ehAdminBox"><div class="eh-admin-title"><span>管理员概览</span><span style="font-size:11px;color:var(--text-3)">/api/admin/overview</span></div><div id="ehAdminContent" style="color:var(--text-3)">正在读取站点统计...</div></div>` : ""}
         <button class="eh-auth-logout" id="ehBtnLogout" type="button">退出登录（切回游客隔离空间）</button>
         <p class="eh-auth-note">退出后本机将切回独立游客空间，公用电脑上不同同学切换账号绝不会串错题。</p>
       `;
+      if (admin) {
+        fetch("/api/admin/overview", { credentials: "same-origin" })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => {
+            const box = document.getElementById("ehAdminContent");
+            if (!box || !data || !data.stats) return;
+            const rows = (data.users || [])
+              .map(
+                (u) =>
+                  `<div class="eh-admin-row"><span>${escHtml(u.username)}${u.role === "admin" ? " [管理]" : ""}</span><span>已同步 ${u.syncedExams} 套题库</span></div>`
+              )
+              .join("");
+            box.innerHTML = `
+              <div>注册用户 <b>${data.stats.totalUsers}</b> 人 · 在线会话 <b>${data.stats.activeSessions}</b> · 云端记录 <b>${data.stats.totalProgressRows}</b> 条</div>
+              <div class="eh-admin-users">${rows || "<div>暂无用户</div>"}</div>
+            `;
+          })
+          .catch(() => {
+            const box = document.getElementById("ehAdminContent");
+            if (box) box.textContent = "管理统计暂不可用";
+          });
+      }
       document.getElementById("ehBtnLogout").addEventListener("click", async () => {
         await logout();
         closeAuthModal();
@@ -609,9 +642,11 @@
   function updateAccountButton(btnEl) {
     if (!btnEl) return;
     if (currentUser) {
-      const dot = syncStatus === "syncing" ? "↻" : "●";
+      const dot = syncStatus === "syncing" ? "↻" : (currentUser.role === "admin" ? "★" : "●");
       btnEl.textContent = `${dot} ${currentUser.displayName}`;
-      btnEl.title = "已登录云同步账号，点击查看或退出";
+      btnEl.title = currentUser.role === "admin"
+        ? "已登录管理员账号，点击查看管理概览或退出"
+        : "已登录云同步账号，点击查看或退出";
     } else {
       btnEl.textContent = "登录 / 注册";
       btnEl.title = "登录账号以开启跨设备云端错题同步";
@@ -624,6 +659,7 @@
     login,
     logout,
     getUser: () => currentUser,
+    isAdmin: () => !!(currentUser && currentUser.role === "admin"),
     getSyncStatus: () => syncStatus,
     onChange: (fn) => {
       listeners.push(fn);

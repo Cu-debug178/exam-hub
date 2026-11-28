@@ -94,7 +94,7 @@ export async function getAuthUser(request, env) {
   if (!token) return null;
   const now = Date.now();
   const row = await env.DB.prepare(
-    `SELECT u.id, u.username, u.display_name, s.expires_at
+    `SELECT u.id, u.username, u.display_name, u.role, s.expires_at
      FROM sessions s
      JOIN users u ON u.id = s.user_id
      WHERE s.token = ?`
@@ -110,8 +110,20 @@ export async function getAuthUser(request, env) {
     id: row.id,
     username: row.username,
     displayName: row.display_name,
+    role: row.role || "user",
     token,
   };
+}
+
+export function isAdmin(user) {
+  return !!(user && user.role === "admin");
+}
+
+export async function requireAdmin(request, env) {
+  const user = await getAuthUser(request, env);
+  if (!user) return { ok: false, response: json({ error: "请先登录" }, 401) };
+  if (!isAdmin(user)) return { ok: false, response: json({ error: "需要管理员权限" }, 403) };
+  return { ok: true, user };
 }
 
 export function validateUsername(raw) {

@@ -9,6 +9,7 @@ export async function onRequestGet({ request, env }) {
         id: user.id,
         username: user.username,
         displayName: user.displayName,
+        role: user.role || "user",
       },
     },
     200

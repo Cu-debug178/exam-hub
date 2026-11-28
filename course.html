@@ -192,6 +192,7 @@
     transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
   }
   .panel-card:hover { border-color: var(--primary-border); transform: translateY(-2px); box-shadow: var(--shadow-md); }
+  .panel-card.featured { border: 1.5px solid var(--primary); }
   .badge-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
   .tag {
     font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px;
@@ -269,7 +270,7 @@
   <section class="course-hero">
     <div>
       <h1>大模型技术与应用 · 考试复习大厅</h1>
-      <p>将你的两份 PDF 思维导图手册、721 道全量分类题库与 41 题综合模拟卷整合到同一空间。建议按「看导图 → 刷全量题库 → 模拟卷自测」三步推进。</p>
+      <p>以<strong>权威 41 题综合模拟卷</strong>为首推核心，配套 721 道全量分类题库与两份 PDF 思维导图手册。建议先刷模拟卷摸底，再进全量题库与导图手册查漏补缺。</p>
     </div>
     <div class="hero-stats">
       <div class="stat-box">
@@ -287,36 +288,45 @@
     </div>
   </section>
 
-  <!-- Step 1: Online PDF Handbooks & Mindmaps -->
+  <!-- Step 1: Authoritative Comprehensive Mock Exam & Mistakes -->
   <div class="step-head">
     <span class="step-num">1</span>
-    <h2 class="step-title">知识导图与考点手册（PDF 在线直读）</h2>
-    <span class="step-desc">高清矢量导图 + 100 核心考点 + 一键跳转刷题</span>
+    <h2 class="step-title">权威综合模拟卷 & 错题复盘（优先推荐）</h2>
+    <span class="step-desc">最权威 100 分整卷自测 + 云端错题本</span>
   </div>
   <div class="two-col">
-    <article class="panel-card">
+    <article class="panel-card featured">
       <div class="badge-row">
-        <span class="tag">思维导图手册 · 431 题版</span>
-        <span class="meta-right">7 大模块 · 100 考点 · 50 论述要点</span>
+        <span class="tag">★ 最权威 · 经典整卷模拟 · 100 分</span>
+        <span class="meta-right">共 41 题 · 含简答与论述自评</span>
       </div>
-      <h3 class="card-title">大模型 431 题 · 分块思维导图与知识点手册</h3>
-      <p class="card-sub">在线缩放查看全景及 M1–M7 矢量思维导图、100 个核心知识点定义与考题情境速记、以及 50 道论述题 3 步采分要点。每个模块均配有直达刷题按钮。</p>
-      <div class="btn-row-2">
-        <a class="btn btn-primary" href="guide.html?book=431">直接在线阅读手册 →</a>
-        <a class="btn btn-green" href="exam.html?id=llm-721-bank&mode=drill">直接进刷题模式</a>
+      <h3 class="card-title">大模型模拟卷 · 复习刷题版</h3>
+      <p class="card-sub">最贴近考试标准的权威整卷：默认<strong>做题模式</strong>（右侧/底部答题卡 + 交卷统一判分 + 主观题对照要点自评），也可在顶栏一键切背题模式或逐题刷题模式。</p>
+      <div class="progress-box">
+        <div class="progress-row"><span>模拟卷作答进度</span><strong id="mockProgText">0 / 41 (0%)</strong></div>
+        <div class="progress-bar"><div class="progress-fill" id="mockProgBar" style="width:0%"></div></div>
+      </div>
+      <div class="btn-row-3">
+        <a class="btn btn-primary" href="exam.html?id=llm-mock-01&mode=do">做题模式（推荐）</a>
+        <a class="btn" href="exam.html?id=llm-mock-01&mode=study">背题模式</a>
+        <a class="btn btn-green" href="exam.html?id=llm-mock-01&mode=drill">刷题模式</a>
       </div>
     </article>
 
     <article class="panel-card">
       <div class="badge-row">
-        <span class="tag tag-amber">填空判断手册 · 290 题版</span>
-        <span class="meta-right">112 填空 + 178 判断 · 易错陷阱</span>
+        <span class="tag" style="background:var(--red-soft);color:var(--red);border-color:var(--red-border)">错题集 & 重点标记</span>
+        <span class="meta-right" id="mistakeSummaryRight">自动收录 · 云端同步</span>
       </div>
-      <h3 class="card-title">大模型 290 题 · 填空判断分类与避坑手册</h3>
-      <p class="card-sub">在线查看填空/判断专属思维导图、每个模块高频易错「错」题避坑清单以及填空核心词速览，看完可直接一键专练填空题或判断题。</p>
+      <h3 class="card-title">我的错题集与考前冲刺本</h3>
+      <p class="card-sub">在做题模式交卷答错、或在刷题模式答错/手动标记的题目都会自动汇总在这里。支持隐藏答案默背自测，以及一键用刷题模式专练全部错题。</p>
+      <div class="progress-box">
+        <div class="progress-row"><span>当前收录错题 / 重点标记</span><strong id="mistakeBoxText">0 错题 · 0 标记</strong></div>
+        <div style="font-size:12px;color:var(--text-3)">登录右上角账号后，手机和电脑自动同步且互不串题。</div>
+      </div>
       <div class="btn-row-2">
-        <a class="btn btn-primary" href="guide.html?book=290">直接在线阅读手册 →</a>
-        <a class="btn btn-green" href="exam.html?id=llm-721-bank&mode=drill&type=%E5%88%A4%E6%96%AD%E9%A2%98">专练判断题 / 填空</a>
+        <a class="btn btn-primary" href="mistakes.html">查看全部错题集</a>
+        <a class="btn btn-green" href="exam.html?id=llm-721-bank&mode=drill&onlyMistakes=1">刷题模式专练错题</a>
       </div>
     </article>
   </div>
@@ -349,45 +359,36 @@
     </div>
   </article>
 
-  <!-- Step 3: Comprehensive Mock Exam & Mistakes -->
+  <!-- Step 3: Online PDF Handbooks & Mindmaps -->
   <div class="step-head">
     <span class="step-num">3</span>
-    <h2 class="step-title">综合模拟卷自测 & 错题复盘</h2>
-    <span class="step-desc">经典整卷交卷判分形式 + 云端错题本</span>
+    <h2 class="step-title">知识导图与考点手册（PDF 在线直读）</h2>
+    <span class="step-desc">高清矢量导图 + 100 核心考点 + 一键跳转刷题</span>
   </div>
   <div class="two-col">
     <article class="panel-card">
       <div class="badge-row">
-        <span class="tag">经典整卷模拟 · 100 分</span>
-        <span class="meta-right">共 41 题 · 含简答与论述自评</span>
+        <span class="tag">思维导图手册 · 431 题版</span>
+        <span class="meta-right">7 大模块 · 100 考点 · 50 论述要点</span>
       </div>
-      <h3 class="card-title">大模型模拟卷 · 复习刷题版</h3>
-      <p class="card-sub">保留经典整卷形式：默认<strong>做题模式</strong>（右侧/底部答题卡 + 交卷统一判分 + 主观题对照要点自评），也可在顶栏一键切背题模式或逐题刷题模式。</p>
-      <div class="progress-box">
-        <div class="progress-row"><span>模拟卷作答进度</span><strong id="mockProgText">0 / 41 (0%)</strong></div>
-        <div class="progress-bar"><div class="progress-fill" id="mockProgBar" style="width:0%"></div></div>
-      </div>
-      <div class="btn-row-3">
-        <a class="btn btn-primary" href="exam.html?id=llm-mock-01&mode=do">做题模式</a>
-        <a class="btn" href="exam.html?id=llm-mock-01&mode=study">背题模式</a>
-        <a class="btn btn-green" href="exam.html?id=llm-mock-01&mode=drill">刷题模式</a>
+      <h3 class="card-title">大模型 431 题 · 分块思维导图与知识点手册</h3>
+      <p class="card-sub">在线缩放查看全景及 M1–M7 矢量思维导图、100 个核心知识点定义与考题情境速记、以及 50 道论述题 3 步采分要点。每个模块均配有直达刷题按钮。</p>
+      <div class="btn-row-2">
+        <a class="btn btn-primary" href="guide.html?book=431">直接在线阅读手册 →</a>
+        <a class="btn btn-green" href="exam.html?id=llm-721-bank&mode=drill">直接进刷题模式</a>
       </div>
     </article>
 
     <article class="panel-card">
       <div class="badge-row">
-        <span class="tag" style="background:var(--red-soft);color:var(--red);border-color:var(--red-border)">错题集 & 重点标记</span>
-        <span class="meta-right" id="mistakeSummaryRight">自动收录 · 云端同步</span>
+        <span class="tag tag-amber">填空判断手册 · 290 题版</span>
+        <span class="meta-right">112 填空 + 178 判断 · 易错陷阱</span>
       </div>
-      <h3 class="card-title">我的错题集与考前冲刺本</h3>
-      <p class="card-sub">在做题模式交卷答错、或在刷题模式答错/手动标记的题目都会自动汇总在这里。支持隐藏答案默背自测，以及一键用刷题模式专练全部错题。</p>
-      <div class="progress-box">
-        <div class="progress-row"><span>当前收录错题 / 重点标记</span><strong id="mistakeBoxText">0 错题 · 0 标记</strong></div>
-        <div style="font-size:12px;color:var(--text-3)">登录右上角账号后，手机和电脑自动同步且互不串题。</div>
-      </div>
+      <h3 class="card-title">大模型 290 题 · 填空判断分类与避坑手册</h3>
+      <p class="card-sub">在线查看填空/判断专属思维导图、每个模块高频易错「错」题避坑清单以及填空核心词速览，看完可直接一键专练填空题或判断题。</p>
       <div class="btn-row-2">
-        <a class="btn btn-primary" href="mistakes.html">查看全部错题集</a>
-        <a class="btn btn-green" href="exam.html?id=llm-721-bank&mode=drill&onlyMistakes=1">刷题模式专练错题</a>
+        <a class="btn btn-primary" href="guide.html?book=290">直接在线阅读手册 →</a>
+        <a class="btn btn-green" href="exam.html?id=llm-721-bank&mode=drill&type=%E5%88%A4%E6%96%AD%E9%A2%98">专练判断题 / 填空</a>
       </div>
     </article>
   </div>
