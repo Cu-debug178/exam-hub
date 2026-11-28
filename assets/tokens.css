@@ -1,0 +1,84 @@
+/*
+ * Exam Hub · 共享设计变量（纸张 + 墨色 + 赭石标注）
+ * 统一管理浅色 / 护眼 / 深色三套主题与大字号开关，零外部字体/CDN 依赖。
+ */
+:root {
+  --bg: #f4f1ea;
+  --surface: #fffdf8;
+  --surface-2: #f0ece3;
+  --border: #e3ddd0;
+  --border-strong: #cfc6b4;
+  --text: #1e2320;
+  --text-2: #4b514c;
+  --text-3: #7b7f78;
+  --primary: #2b2f36;
+  --primary-hover: #1c1f24;
+  --primary-soft: #ebe8e1;
+  --primary-border: #c9c3b6;
+  --on-primary: #fffdf8;
+  --accent: #b86a1b;
+  --accent-soft: #f6ead9;
+  --green: #2f7d4a;
+  --green-soft: #e8f3eb;
+  --green-border: #b7d8c0;
+  --red: #b4382c;
+  --red-soft: #f8e9e6;
+  --red-border: #e6bcb5;
+  --amber: #b86a1b;
+  --amber-soft: #f6ead9;
+  --amber-border: #e5c79f;
+  --shadow-sm: 0 1px 2px rgba(30, 35, 32, 0.06);
+  --shadow-md: 0 10px 28px rgba(30, 35, 32, 0.12);
+  --radius: 10px;
+  --font-ui: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+  --font-size-base: 15px;
+}
+
+[data-theme="eyecare"] {
+  --bg: #e9eedf;
+  --surface: #f4f7ec;
+  --surface-2: #e3e9d6;
+  --border: #d2dbc2;
+  --border-strong: #b7c3a3;
+  --text: #222b1e;
+  --text-2: #485442;
+  --text-3: #687360;
+  --primary: #2f3b2a;
+  --primary-hover: #212a1d;
+  --primary-soft: #dfe6d2;
+  --primary-border: #b7c3a3;
+  --on-primary: #f4f7ec;
+}
+
+[data-theme="dark"] {
+  --bg: #151614;
+  --surface: #1d1f1c;
+  --surface-2: #252723;
+  --border: #33362f;
+  --border-strong: #474a42;
+  --text: #ebe7de;
+  --text-2: #c2bdb2;
+  --text-3: #8f8b82;
+  --primary: #ebe7de;
+  --primary-hover: #ffffff;
+  --primary-soft: rgba(235, 231, 222, 0.08);
+  --primary-border: rgba(235, 231, 222, 0.28);
+  --on-primary: #151614;
+  --accent: #e0a050;
+  --accent-soft: rgba(224, 160, 80, 0.14);
+  --green: #6cc08a;
+  --green-soft: rgba(108, 192, 138, 0.14);
+  --green-border: rgba(108, 192, 138, 0.35);
+  --red: #ef8a7e;
+  --red-soft: rgba(239, 138, 126, 0.14);
+  --red-border: rgba(239, 138, 126, 0.35);
+  --amber: #e0a050;
+  --amber-soft: rgba(224, 160, 80, 0.14);
+  --amber-border: rgba(224, 160, 80, 0.35);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-md: 0 12px 30px rgba(0, 0, 0, 0.48);
+}
+
+[data-font="large"] {
+  --font-size-base: 17px;
+}

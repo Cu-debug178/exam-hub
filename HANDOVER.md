@@ -72,14 +72,15 @@
 
 ```text
 exam-hub/
-├── index.html                     # 平台主页：云同步状态条、三步复习引导、课程卡片入口
-├── course.html                    # 课程复习大厅：按优先级展示 ①权威模拟卷+错题本 ②721全量题库 ③PDF导图手册
+├── index.html                     # 平台主页：总览统计、同步状态与课程入口列表
+├── course.html                    # 课程复习大厅：按优先级展示 ①模拟卷 ②721+109简答+综合练习 ③错题本 ④导图手册
 ├── guide.html                     # 在线 PDF 思维导图与考点手册阅读器（431 + 290 双手册）
-├── exam.html                      # 通用三模式刷题引擎（做题模式 / 背题模式 / 刷题模式）
+├── exam.html                      # 通用三模式刷题引擎（做题模式 / 背题模式 / 刷题模式，支持 ?concept=&random=1）
 ├── mistakes.html                  # 跨题库云端错题集与重点标记本
 ├── _routes.json                   # 仅路由 /api/* 到 Pages Functions
 ├── ASSETS & CODE:
-│   └── assets/account.js          # 前端账号弹窗、管理员概览、命名空间隔离存储、防抖云同步、统一判分与主题切换
+│   ├── assets/tokens.css          # 共享设计变量（浅色/护眼/深色三套主题与大字号，纸张+墨色+赭石标注）
+│   └── assets/account.js          # 账号同步、mix 跨库路由（loadMixProgress/saveMixProgress）、emitChange(kind) 与判分引擎
 ├── BACKEND (Cloudflare Pages Functions):
 │   └── functions/
 │       ├── _auth.js               # PBKDF2 加密、Session Cookie、getAuthUser / isAdmin / requireAdmin
@@ -89,9 +90,10 @@ exam-hub/
 │           └── admin/overview.js  # 管理员全站概览统计接口
 ├── DATA (零外部依赖纯前端数据):
 │   └── data/
-│       ├── catalog.js             # 科目与题库注册表（权威模拟卷排首位）
+│       ├── catalog.js             # 科目与题库注册表（权威模拟卷排首位，含虚拟 mix 题库 llm-all）
 │       ├── llm-mock-01.js         # 大模型权威模拟卷（41 题 / 100 分，含简答与论述）
 │       ├── llm-721-bank.js        # 大模型 721 题全题型分类题库（M1–M7：单选257/多选124/填空112/判断178/论述50）
+│       ├── llm-short-109.js       # 大模型简答题 109 题（M1–M7，含参考答案与评分说明）
 │       └── llm-guide-data.js      # 两份 PDF 手册结构化数据（100 核心考点 + 16 张矢量 SVG 导图）
 ├── COMPATIBILITY REDIRECTS:
 │   └── subjects/llm/{mock-01,bank}.html  # 旧链接保留参数无缝跳转到 exam.html
@@ -117,14 +119,19 @@ exam-hub/
 
 ### 6.1 新增一套模拟卷或题库
 1. 在 `data/` 下新增数据文件（参考 `data/llm-mock-01.js` 的 `paper` 格式或 `data/llm-721-bank.js` 的 `bank` 格式），挂载到 `window.EXAM_BANKS["<new-id>"]`。
-2. 在 `data/catalog.js` 的 `exams` 数组中注册该题库。
-3. 在 `index.html`、`course.html`、`exam.html`、`mistakes.html` 中引入新数据 `<script src="data/<file>.js"></script>`，并在 `course.html` 增加入口卡片。
+2. 在 `data/catalog.js` 的 `exams` 数组中注册该题库，并将其 ID 加入对应科目 `kind: "mix"` 综合题库（如 `llm-all`）的 `sources` 数组及 `questionCount` 中，使跨库练习与按考点联练自动纳入新题库。
+3. 在 `index.html`、`course.html`、`exam.html`、`mistakes.html` 中引入新数据 `<script src="data/<file>.js"></script>`，并在 `index.html` / `course.html` 增加入口行。
 
-### 6.2 本地校验与发布上线
+### 6.2 核心前端约定（切勿破坏）
+- **事件分级（`ExamAccount.onChange`）**：回调接收 `{ user, syncStatus, kind }`。`saveProgress` 与 `pushProgressToCloud` 仅发 `kind: "status"`；`exam.html` 仅在 `kind === "data"` 时重载进度并 `rerenderPreservingFocus()`，防止打字或中文输入法组合期间销毁输入框导致丢焦点。
+- **跨库综合练习（`kind: "mix"`）**：`ExamAccount.buildMixBank` 聚合 `sources` 中各实体题库，并为模拟卷等无标签题目自动匹配 100 个核心考点与模块；`loadMixProgress` / `saveMixProgress` 按 `<srcId>::<qid>` 将进度拆回来源题库，`graded` 仅存内存不落盘。
+- **URL 参数**：`exam.html` 支持 `id`、`mode`、`module`、`type`、`concept`、`keyword`、`count`、`random=1`、`onlyMistakes=1`、`qid`。
+
+### 6.3 本地校验与发布上线
 ```bash
 cd /home/cudebug/workspaces/exam-hub
 # 1. 语法检查前端 JS 与 Functions ESM
-node --check assets/account.js data/catalog.js data/llm-mock-01.js data/llm-721-bank.js data/llm-guide-data.js
+node --check assets/account.js data/catalog.js data/llm-mock-01.js data/llm-721-bank.js data/llm-short-109.js data/llm-guide-data.js
 for f in functions/_auth.js functions/api/sync.js functions/api/auth/*.js functions/api/admin/*.js; do
   node --input-type=module --check < "$f"
 done
@@ -132,7 +139,8 @@ done
 git add -A && git commit -m "feat: ..." && git push origin main
 ```
 
-### 6.3 原始资料来源（Google Drive 备份参考）
+### 6.4 原始资料来源（Google Drive 备份参考）
 - `大模型431题_分块思维导图与知识点手册.pdf`（已完整结构化入 `data/llm-721-bank.js` 与 `data/llm-guide-data.js`）
 - `大模型290题_填空判断分类与思维导图手册.pdf`（已完整结构化入 `data/llm-721-bank.js` 与 `data/llm-guide-data.js`）
+- `简答题.pdf`（109 道简答题，已完整结构化入 `data/llm-short-109.js`）
 - 模拟卷源 HTML 已结构化入 `data/llm-mock-01.js`

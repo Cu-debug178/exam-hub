@@ -3,81 +3,18 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>我的错题集与重点标记 · 复习刷题中心</title>
+<title>错题集与重点标记 · 复习刷题中心</title>
+<link rel="stylesheet" href="assets/tokens.css" />
 <style>
-  :root {
-    --bg: #f3f6fb;
-    --surface: #ffffff;
-    --surface-2: #f8fafd;
-    --border: #e3e8f0;
-    --border-strong: #cbd5e1;
-    --text: #1e293b;
-    --text-2: #475569;
-    --text-3: #64748b;
-    --primary: #2563eb;
-    --primary-hover: #1d4ed8;
-    --primary-soft: #eff6ff;
-    --primary-border: #bfdbfe;
-    --green: #16a34a;
-    --green-soft: #f0fdf4;
-    --green-border: #bbf7d0;
-    --red: #dc2626;
-    --red-soft: #fef2f2;
-    --red-border: #fecaca;
-    --amber: #d97706;
-    --amber-soft: #fffbeb;
-    --amber-border: #fde68a;
-    --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
-    --radius: 14px;
-  }
-
-  [data-theme="eyecare"] {
-    --bg: #eef2e6;
-    --surface: #f7f9f2;
-    --surface-2: #eff3e8;
-    --border: #d8e0cd;
-    --border-strong: #bcc8ad;
-    --text: #222b1e;
-    --text-2: #485442;
-    --text-3: #667360;
-    --primary: #2b6cb0;
-    --primary-soft: #e6f0fa;
-    --primary-border: #b6d2ee;
-  }
-
-  [data-theme="dark"] {
-    --bg: #0f172a;
-    --surface: #1e293b;
-    --surface-2: #172033;
-    --border: #334155;
-    --border-strong: #475569;
-    --text: #f1f5f9;
-    --text-2: #cbd5e1;
-    --text-3: #94a3b8;
-    --primary: #60a5fa;
-    --primary-hover: #3b82f6;
-    --primary-soft: rgba(59, 130, 246, 0.16);
-    --primary-border: rgba(96, 165, 250, 0.4);
-    --green: #4ade80;
-    --green-soft: rgba(34, 197, 94, 0.14);
-    --green-border: rgba(74, 222, 128, 0.35);
-    --red: #f87171;
-    --red-soft: rgba(239, 68, 68, 0.14);
-    --red-border: rgba(248, 113, 113, 0.35);
-    --amber: #fbbf24;
-    --amber-soft: rgba(245, 158, 11, 0.14);
-    --amber-border: rgba(251, 191, 36, 0.35);
-    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
-  }
-
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   body {
     margin: 0;
-    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+    font-family: var(--font-ui);
     background: var(--bg);
     color: var(--text);
     line-height: 1.65;
     min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
   }
 
   .topbar {
@@ -86,26 +23,26 @@
     z-index: 30;
     background: var(--surface);
     border-bottom: 1px solid var(--border);
-    box-shadow: var(--shadow-sm);
   }
   .topbar-inner {
-    max-width: 980px;
+    max-width: 920px;
     margin: 0 auto;
-    padding: 10px 16px;
+    min-height: 50px;
+    padding: 8px 18px;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    flex-wrap: wrap;
   }
   .top-left, .top-right { display: flex; align-items: center; gap: 8px; }
-  .title { font-size: 16px; font-weight: 800; }
+  .title { font-size: 15.5px; font-weight: 800; }
+
   .btn {
     border: 1px solid var(--border);
     background: var(--surface);
     color: var(--text);
     padding: 6px 12px;
-    border-radius: 9px;
+    border-radius: 8px;
     font-size: 13px;
     font-weight: 600;
     cursor: pointer;
@@ -116,99 +53,93 @@
     white-space: nowrap;
   }
   .btn:hover { background: var(--surface-2); border-color: var(--border-strong); }
-  .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
-  .btn-green { background: var(--green); border-color: var(--green); color: #fff; }
-  [data-theme="dark"] .btn-green { color: #052e16; }
+  .btn-primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+  .btn-primary:hover { background: var(--primary-hover); }
 
   .container {
-    max-width: 980px;
+    max-width: 920px;
     margin: 0 auto;
-    padding: 18px 16px calc(56px + env(safe-area-inset-bottom));
+    padding: 20px 18px calc(60px + env(safe-area-inset-bottom));
   }
 
-  .notice {
-    background: var(--primary-soft);
-    border: 1px solid var(--primary-border);
-    color: var(--text-2);
-    border-radius: 12px;
-    padding: 11px 14px;
-    font-size: 13px;
-    margin-bottom: 14px;
-  }
-
+  /* 顶部工具条：无外框，以细线分割 */
   .toolbar {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 12px 14px;
-    margin-bottom: 16px;
+    padding-bottom: 14px;
+    margin-bottom: 6px;
+    border-bottom: 1px solid var(--border);
     display: flex;
     flex-direction: column;
     gap: 10px;
   }
   .toolbar-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-  .pills { display: flex; gap: 7px; flex-wrap: wrap; }
+  .pills { display: flex; gap: 6px; flex-wrap: wrap; }
   .pill {
     border: 1px solid var(--border);
-    background: var(--surface-2);
+    background: var(--surface);
     color: var(--text-2);
-    padding: 5px 12px;
+    padding: 4px 11px;
     border-radius: 999px;
-    font-size: 13px;
+    font-size: 12.5px;
     font-weight: 600;
     cursor: pointer;
   }
-  .pill.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .pill.active { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+  .sync-note { font-size: 12.5px; color: var(--text-3); }
   .toggle-ans { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); cursor: pointer; }
+  .toggle-ans input { accent-color: var(--primary); }
 
+  /* 错题条目：单层白底卡片，内部答案区不套框（仅左竖线） */
   .card {
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius);
-    padding: 18px;
-    margin-bottom: 13px;
+    padding: 18px 20px;
+    margin-top: 12px;
     box-shadow: var(--shadow-sm);
   }
-  .card.is-wrong { border-left: 4px solid var(--red); }
-  .card.is-flag { border-left: 4px solid var(--amber); }
+  .card.is-wrong { border-left: 3.5px solid var(--red); }
+  .card.is-flag { border-left: 3.5px solid var(--accent); }
 
   .card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
-  .meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; }
-  .tag { padding: 2px 8px; border-radius: 6px; font-weight: 700; background: var(--primary-soft); color: var(--primary); }
-  .tag-err { background: var(--red-soft); color: var(--red); }
-  .tag-flag { background: var(--amber-soft); color: var(--amber); }
-  .source-txt { color: var(--text-3); }
+  .meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--text-3); }
+  .tag { font-weight: 700; color: var(--text-2); }
+  .tag-err { color: var(--red); }
+  .tag-flag { color: var(--accent); }
 
-  .stem { margin: 0 0 12px; font-size: 15.5px; font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
-  .opt-list { display: grid; gap: 6px; margin-bottom: 12px; }
-  .opt { padding: 8px 12px; border-radius: 9px; border: 1px solid var(--border); background: var(--surface-2); font-size: 14px; overflow-wrap: anywhere; }
-  .opt.correct { background: var(--green-soft); border-color: var(--green-border); color: var(--green); font-weight: 600; }
+  .stem { margin: 0 0 12px; font-size: 15.5px; font-weight: 500; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+  .opt-list { display: grid; gap: 4px; margin-bottom: 12px; padding-left: 2px; }
+  .opt { padding: 4px 0; font-size: 14px; color: var(--text-2); overflow-wrap: anywhere; }
+  .opt.correct { color: var(--green); font-weight: 700; }
 
   .ans-box {
     margin-top: 10px;
-    padding: 12px 14px;
-    border-radius: 10px;
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-    border-left: 3.5px solid var(--green);
+    padding: 2px 0 2px 12px;
+    border-left: 3px solid var(--green);
     font-size: 14px;
   }
-  .ans-line { font-weight: 700; color: var(--green); margin-bottom: 4px; }
-  .user-line { font-size: 13px; color: var(--red); margin-bottom: 4px; }
-  .exp { white-space: pre-line; color: var(--text); margin-top: 4px; }
+  .ans-line { font-weight: 700; color: var(--green); margin-bottom: 3px; }
+  .user-line { font-size: 13px; color: var(--red); margin-bottom: 3px; }
+  .exp { white-space: pre-line; color: var(--text-2); font-size: 13.5px; margin-top: 4px; }
 
-  .card-actions { display: flex; gap: 7px; flex-wrap: wrap; }
+  .card-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .text-btn {
+    border: none;
+    background: transparent;
+    color: var(--text-3);
+    padding: 3px 6px;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: none;
+  }
+  .text-btn:hover { color: var(--text); }
 
   .empty {
-    background: var(--surface);
-    border: 1px dashed var(--border-strong);
-    border-radius: var(--radius);
-    padding: 44px 20px;
+    padding: 56px 16px;
     text-align: center;
     color: var(--text-3);
   }
-  .empty h3 { margin: 0 0 8px; color: var(--text); font-size: 17px; }
-  .empty p { margin: 0 0 18px; font-size: 14px; }
+  .empty p { margin: 0 0 16px; font-size: 14.5px; }
 </style>
 </head>
 <body>
@@ -216,36 +147,35 @@
 <header class="topbar">
   <div class="topbar-inner">
     <div class="top-left">
-      <a class="btn" href="index.html">← 主页</a>
-      <span class="title">我的错题集与标记</span>
+      <a class="btn" href="index.html">← 首页</a>
+      <span class="title">错题集</span>
     </div>
     <div class="top-right">
       <button class="btn" id="btnTheme" type="button">护眼</button>
-      <button class="btn btn-primary" id="btnAccount" type="button">登录 / 注册</button>
+      <button class="btn btn-primary" id="btnAccount" type="button">登录</button>
     </div>
   </div>
 </header>
 
 <main class="container">
-  <div class="notice" id="noticeBox">
-    正在加载当前账户的错题记录...
-  </div>
-
   <div class="toolbar">
     <div class="toolbar-row">
       <div class="pills" id="examPills"></div>
-      <div class="pills" id="filterPills">
-        <button class="pill active" data-tab="all" type="button">全部 <span id="cntAll">0</span></button>
-        <button class="pill" data-tab="wrong" type="button">错题集 <span id="cntWrong">0</span></button>
-        <button class="pill" data-tab="flagged" type="button">重点标记 <span id="cntFlag">0</span></button>
-      </div>
+      <span class="sync-note" id="noticeBox">游客 · 仅本机</span>
     </div>
     <div class="toolbar-row">
-      <label class="toggle-ans">
-        <input type="checkbox" id="chkShowAns" checked />
-        直接显示答案与解析（关闭可用于默背自测）
-      </label>
-      <div id="drillWrongWrap"></div>
+      <div class="pills" id="filterPills">
+        <button class="pill active" data-tab="all" type="button">全部 <span id="cntAll">0</span></button>
+        <button class="pill" data-tab="wrong" type="button">错题 <span id="cntWrong">0</span></button>
+        <button class="pill" data-tab="flagged" type="button">标记 <span id="cntFlag">0</span></button>
+      </div>
+      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+        <label class="toggle-ans">
+          <input type="checkbox" id="chkShowAns" checked />
+          显示答案
+        </label>
+        <div id="drillWrongWrap"></div>
+      </div>
     </div>
   </div>
 
@@ -255,8 +185,13 @@
 <script src="data/catalog.js"></script>
 <script src="data/llm-mock-01.js"></script>
 <script src="data/llm-721-bank.js"></script>
+<script src="data/llm-short-109.js"></script>
 <script src="assets/account.js"></script>
 <script>
+/**
+ * 跨题库错题集与重点标记本：
+ * 从各实体题库（跳过 kind === "mix"）聚合错题与标记；全部题库下「专练错题」跳转至 llm-all 跨库刷题。
+ */
 let activeExam = "all";
 let activeTab = "all";
 let showAns = true;
@@ -265,9 +200,13 @@ function escapeHtml(str) {
   return String(str || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
+function getRealExams() {
+  return (EXAM_CATALOG.exams || []).filter(e => e.kind !== "mix");
+}
+
 function collectItems() {
   const items = [];
-  EXAM_CATALOG.exams.forEach(exam => {
+  getRealExams().forEach(exam => {
     const bank = ExamAccount.normalizeBank(exam, window.EXAM_BANKS && window.EXAM_BANKS[exam.id]);
     if (!bank) return;
     const p = ExamAccount.loadProgress(exam.id);
@@ -290,16 +229,17 @@ function collectItems() {
 function render() {
   const user = ExamAccount.getUser();
   document.getElementById("noticeBox").textContent = user
-    ? `当前账户：${user.displayName}（错题集已独立隔离并自动同步至云端，手机和电脑登录同一账号随时查看）`
-    : "当前为本机游客模式（仅存在你自己的浏览器中，不会和同学串题；点右上角「登录 / 注册」即可开启跨设备云同步）。";
+    ? `已同步 · ${user.displayName}`
+    : "游客 · 仅本机";
 
+  const realExams = getRealExams();
   const allRaw = collectItems();
 
   document.getElementById("examPills").innerHTML =
-    `<button class="pill ${activeExam === "all" ? "active" : ""}" data-exam="all" type="button">全部题库 (${allRaw.length})</button>` +
-    EXAM_CATALOG.exams.map(e => {
+    `<button class="pill ${activeExam === "all" ? "active" : ""}" data-exam="all" type="button">全部 (${allRaw.length})</button>` +
+    realExams.map(e => {
       const c = allRaw.filter(x => x.exam.id === e.id).length;
-      return `<button class="pill ${activeExam === e.id ? "active" : ""}" data-exam="${e.id}" type="button">${escapeHtml(e.title.split("·")[0].trim())} (${c})</button>`;
+      return `<button class="pill ${activeExam === e.id ? "active" : ""}" data-exam="${e.id}" type="button">${escapeHtml(e.shortLabel || e.title.split("·")[0].trim())} (${c})</button>`;
     }).join("");
 
   const byExam = activeExam === "all" ? allRaw : allRaw.filter(x => x.exam.id === activeExam);
@@ -314,8 +254,9 @@ function render() {
 
   const drillWrap = document.getElementById("drillWrongWrap");
   if (wrongs.length) {
-    const targetExam = activeExam === "all" ? wrongs[0].exam.id : activeExam;
-    drillWrap.innerHTML = `<a class="btn btn-green" href="exam.html?id=${encodeURIComponent(targetExam)}&mode=drill&onlyMistakes=1">用刷题模式专练错题 →</a>`;
+    const mixExam = (EXAM_CATALOG.exams || []).find(e => e.kind === "mix");
+    const targetExam = activeExam === "all" ? (mixExam ? mixExam.id : wrongs[0].exam.id) : activeExam;
+    drillWrap.innerHTML = `<a class="btn btn-primary" href="exam.html?id=${encodeURIComponent(targetExam)}&mode=drill&onlyMistakes=1">专练错题 →</a>`;
   } else {
     drillWrap.innerHTML = "";
   }
@@ -325,9 +266,8 @@ function render() {
 
   if (!list.length) {
     wrap.innerHTML = `<div class="empty">
-      <h3>这里还是空的</h3>
-      <p>在做题模式交卷核对，或在刷题模式答错/手动标记的题目都会自动汇总到这里。</p>
-      <a class="btn btn-primary" href="index.html">回主页刷题</a>
+      <p>暂无错题或标记</p>
+      <a class="btn btn-primary" href="index.html">去刷题</a>
     </div>`;
     return;
   }
@@ -344,8 +284,8 @@ function render() {
     }).join("")}</div>` : "";
 
     const ansHtml = showAns ? `<div class="ans-box">
-      ${isWrong ? `<div class="user-line">最近作答：${escapeHtml(ExamAccount.formatUserAnswer(q, userAns))}</div>` : ""}
-      <div class="ans-line">参考答案：${ExamAccount.isObjective(q) ? escapeHtml(ExamAccount.formatRefAnswer(q)) : "见下方要点"}</div>
+      ${isWrong ? `<div class="user-line">作答：${escapeHtml(ExamAccount.formatUserAnswer(q, userAns))}</div>` : ""}
+      <div class="ans-line">答案：${ExamAccount.isObjective(q) ? escapeHtml(ExamAccount.formatRefAnswer(q)) : "要点"}</div>
       <div class="exp">${escapeHtml(ExamAccount.isObjective(q) ? (q.exp || q.ans) : q.ans)}</div>
     </div>` : "";
 
@@ -353,15 +293,15 @@ function render() {
       <div class="card-head">
         <div class="meta">
           <span class="tag">${escapeHtml(q.tl)}</span>
-          ${q.groupLabel ? `<span class="tag">${escapeHtml(q.groupLabel)}</span>` : ""}
-          ${isWrong ? `<span class="tag tag-err">错题</span>` : ""}
-          ${isFlagged ? `<span class="tag tag-flag">重点标记</span>` : ""}
-          <span class="source-txt">${escapeHtml(exam.title)} · ${escapeHtml(q.ref)}</span>
+          ${q.groupLabel ? `<span>${escapeHtml(q.groupLabel)}</span>` : ""}
+          ${isWrong ? `<span class="tag-err">错题</span>` : ""}
+          ${isFlagged ? `<span class="tag-flag">标记</span>` : ""}
+          <span>${escapeHtml(exam.shortLabel || exam.title)} · ${escapeHtml(q.ref)}</span>
         </div>
         <div class="card-actions">
-          <a class="btn" href="exam.html?id=${encodeURIComponent(exam.id)}&mode=drill&qid=${encodeURIComponent(q.id)}">刷题重练</a>
-          ${isWrong ? `<button class="btn" data-rm-mistake="${exam.id}" data-qid="${escapeHtml(q.id)}" type="button">移出错题</button>` : ""}
-          ${isFlagged ? `<button class="btn" data-rm-flag="${exam.id}" data-qid="${escapeHtml(q.id)}" type="button">取消标记</button>` : ""}
+          <a class="text-btn" href="exam.html?id=${encodeURIComponent(exam.id)}&mode=drill&qid=${encodeURIComponent(q.id)}">重练</a>
+          ${isWrong ? `<button class="text-btn" data-rm-mistake="${exam.id}" data-qid="${escapeHtml(q.id)}" type="button">移出错题</button>` : ""}
+          ${isFlagged ? `<button class="text-btn" data-rm-flag="${exam.id}" data-qid="${escapeHtml(q.id)}" type="button">取消标记</button>` : ""}
         </div>
       </div>
       <p class="stem">${escapeHtml(q.stem)}</p>

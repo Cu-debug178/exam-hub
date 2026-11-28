@@ -21,3 +21,27 @@ This repository is the standalone **Exam Hub** multi-subject exam review & cloud
 4. **Static Free-Tier Preservation**: Keep `_routes.json` scoped strictly to `["/api/*"]` so static files never consume Pages Functions invocations.
 5. **Security (Public Repository)**: NEVER commit plaintext passwords, session tokens, or API keys into any tracked file. All admin endpoints under `functions/api/admin/*` MUST call `requireAdmin(request, env)` from `functions/_auth.js`. Admin user is `zhoushoutong` (`role = 'admin'`).
 6. **Before Pushing**: Always run `node --check` on edited JS/inline scripts and `node --input-type=module --check` on edited `functions/**/*.js`, then `git push origin main` and verify live deployment status.
+
+These rules define the hard boundaries and core principles for AI coding agents working on this project. Follow the guardrails strictly, while exercising creative freedom within them.
+
+1. Color & Visual Style
+
+Hard Rule — No Blue-Purple Gradients: Never use blue-to-purple, indigo-to-violet, or generic "AI/SaaS neon" gradients on backgrounds, buttons, cards, borders, or text highlights.
+
+Creative Direction: Choose a palette that genuinely fits the product's domain and mood (whether minimal, editorial, warm, bold, or high-contrast). Prioritize intentional color choices, clear readability, and visual restraint over default templates.
+
+2. Layout & Visual Hierarchy
+
+Hard Rule — No Card-in-Card Nesting: Never nest a bordered, shadowed, or elevated card inside another card. Keep container boxing to a maximum of one visual layer per region.
+
+Creative Direction: Build hierarchy primarily through typography, whitespace, alignment, and layout rhythm rather than wrapping every group of elements in boxes. Let the content breathe and carry the structure.
+
+3. UI Copy vs. Code Comments
+
+Keep the UI Self-Evident: Do not clutter the interface with unnecessary explanations, obvious usage instructions (e.g., "Welcome! Enter your text below and click submit..."), or filler subtitles. Show only what the end user actually needs to act or understand.
+
+Put Context in Code Comments (For AI & Devs): Move all non-user-facing explanations into code comments instead of rendering them in the DOM.
+
+Module/File Headers: Briefly note the module's responsibility and key data flow when helpful for future context retrieval.
+
+Explain Why, Not What: Avoid redundant comments that restate the code. Document design trade-offs, business constraints, edge cases, and non-obvious layout or state logic so future iterations (by humans or AI) do not accidentally break them.

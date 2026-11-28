@@ -3,82 +3,18 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>大模型技术与应用 · 课程复习大厅</title>
+<title>大模型技术与应用 · 复习大厅</title>
+<link rel="stylesheet" href="assets/tokens.css" />
 <style>
-  :root {
-    --bg: #f3f6fb;
-    --surface: #ffffff;
-    --surface-2: #f8fafd;
-    --border: #e3e8f0;
-    --border-strong: #cbd5e1;
-    --text: #1e293b;
-    --text-2: #475569;
-    --text-3: #64748b;
-    --primary: #2563eb;
-    --primary-hover: #1d4ed8;
-    --primary-soft: #eff6ff;
-    --primary-border: #bfdbfe;
-    --green: #16a34a;
-    --green-soft: #f0fdf4;
-    --green-border: #bbf7d0;
-    --red: #dc2626;
-    --red-soft: #fef2f2;
-    --red-border: #fecaca;
-    --amber: #d97706;
-    --amber-soft: #fffbeb;
-    --amber-border: #fde68a;
-    --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
-    --shadow-md: 0 10px 26px rgba(15, 23, 42, 0.08);
-    --radius: 15px;
-  }
-
-  [data-theme="eyecare"] {
-    --bg: #eef2e6;
-    --surface: #f7f9f2;
-    --surface-2: #eff3e8;
-    --border: #d8e0cd;
-    --border-strong: #bcc8ad;
-    --text: #222b1e;
-    --text-2: #485442;
-    --text-3: #667360;
-    --primary: #2b6cb0;
-    --primary-soft: #e6f0fa;
-    --primary-border: #b6d2ee;
-  }
-
-  [data-theme="dark"] {
-    --bg: #0f172a;
-    --surface: #1e293b;
-    --surface-2: #172033;
-    --border: #334155;
-    --border-strong: #475569;
-    --text: #f1f5f9;
-    --text-2: #cbd5e1;
-    --text-3: #94a3b8;
-    --primary: #60a5fa;
-    --primary-hover: #3b82f6;
-    --primary-soft: rgba(59, 130, 246, 0.16);
-    --primary-border: rgba(96, 165, 250, 0.4);
-    --green: #4ade80;
-    --green-soft: rgba(34, 197, 94, 0.14);
-    --green-border: rgba(74, 222, 128, 0.35);
-    --red: #f87171;
-    --red-soft: rgba(239, 68, 68, 0.14);
-    --red-border: rgba(248, 113, 113, 0.35);
-    --amber: #fbbf24;
-    --amber-soft: rgba(245, 158, 11, 0.14);
-    --amber-border: rgba(251, 191, 36, 0.35);
-    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
-  }
-
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   body {
     margin: 0;
-    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+    font-family: var(--font-ui);
     background: var(--bg);
     color: var(--text);
     line-height: 1.65;
     min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
   }
 
   .topbar {
@@ -87,28 +23,27 @@
     z-index: 30;
     background: var(--surface);
     border-bottom: 1px solid var(--border);
-    box-shadow: var(--shadow-sm);
   }
   .topbar-inner {
-    max-width: 1100px;
+    max-width: 960px;
     margin: 0 auto;
-    padding: 10px 16px;
+    min-height: 50px;
+    padding: 8px 18px;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    flex-wrap: wrap;
   }
-  .crumb { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; }
-  .crumb-sep { color: var(--text-3); }
-  .nav-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .crumb { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; min-width: 0; }
+  .crumb-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nav-actions { display: flex; align-items: center; gap: 7px; flex-shrink: 0; }
 
   .btn {
     border: 1px solid var(--border);
     background: var(--surface);
     color: var(--text);
-    padding: 7px 13px;
-    border-radius: 9px;
+    padding: 6px 12px;
+    border-radius: 8px;
     font-size: 13px;
     font-weight: 600;
     cursor: pointer;
@@ -118,131 +53,131 @@
     justify-content: center;
     gap: 5px;
     white-space: nowrap;
-    transition: all 0.14s ease;
   }
   .btn:hover { background: var(--surface-2); border-color: var(--border-strong); }
-  .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .btn-primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
   .btn-primary:hover { background: var(--primary-hover); }
-  .btn-green { background: var(--green); border-color: var(--green); color: #fff; }
-  [data-theme="dark"] .btn-green { color: #052e16; }
 
   .pill-badge {
-    background: var(--red-soft); color: var(--red); border: 1px solid var(--red-border);
-    padding: 0 7px; border-radius: 999px; font-size: 11.5px; font-weight: 700;
+    background: var(--red-soft);
+    color: var(--red);
+    padding: 0 6px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 700;
   }
 
   .container {
-    max-width: 1100px;
+    max-width: 960px;
     margin: 0 auto;
-    padding: 20px 16px calc(60px + env(safe-area-inset-bottom));
+    padding: 26px 18px calc(64px + env(safe-area-inset-bottom));
   }
 
-  .course-hero {
+  .course-head {
+    padding-bottom: 18px;
+    margin-bottom: 24px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .course-head h1 { margin: 0; font-size: 23px; font-weight: 800; letter-spacing: -0.02em; }
+  .stats-line {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    font-size: 13.5px;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .stats-line strong { font-size: 16px; color: var(--text); margin-right: 3px; }
+  .stats-line strong.red { color: var(--red); }
+  .stats-line strong.green { color: var(--green); }
+
+  .sec-label {
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    color: var(--text-3);
+    margin: 26px 0 10px;
+  }
+  .sec-label:first-of-type { margin-top: 0; }
+
+  /* 每个区域最多一层框 */
+  .panel {
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius);
-    padding: 24px;
-    margin-bottom: 22px;
+    padding: 18px 22px;
     box-shadow: var(--shadow-sm);
+  }
+  .panel.featured {
+    border: 1.5px solid var(--accent);
+  }
+
+  .panel-row {
+    padding: 16px 0;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+  }
+  .panel-row:first-child { padding-top: 2px; }
+  .panel-row:last-child { padding-bottom: 2px; border-bottom: none; }
+
+  .row-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 20px;
+    gap: 10px;
     flex-wrap: wrap;
   }
-  .course-hero h1 { margin: 0 0 6px; font-size: 23px; font-weight: 800; letter-spacing: -0.02em; }
-  .course-hero p { margin: 0; color: var(--text-2); font-size: 14px; max-width: 600px; }
-  .hero-stats { display: grid; grid-template-columns: repeat(3, minmax(92px, 1fr)); gap: 10px; }
-  .stat-box { background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px; }
-  .stat-num { font-size: 21px; font-weight: 800; color: var(--primary); line-height: 1.2; }
-  .stat-num.red { color: var(--red); }
-  .stat-num.green { color: var(--green); }
-  .stat-lbl { font-size: 11.5px; color: var(--text-3); margin-top: 2px; }
+  .row-title-wrap { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .row-title { margin: 0; font-size: 17px; font-weight: 800; }
+  .accent-tag {
+    font-size: 11.5px;
+    font-weight: 800;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .row-meta { font-size: 12.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
 
-  .step-head {
+  .prog-line {
     display: flex;
     align-items: center;
-    gap: 10px;
-    margin: 24px 0 12px;
+    gap: 12px;
+    font-size: 12.5px;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
   }
-  .step-num {
-    width: 26px; height: 26px; border-radius: 50%;
-    background: var(--primary); color: #fff;
-    display: grid; place-items: center;
-    font-size: 13px; font-weight: 800; flex-shrink: 0;
-  }
-  .step-title { margin: 0; font-size: 17px; font-weight: 800; }
-  .step-desc { font-size: 13px; color: var(--text-3); margin-left: auto; }
+  .progress-bar { flex: 1; height: 4px; background: var(--surface-2); border-radius: 999px; overflow: hidden; }
+  .progress-fill { height: 100%; background: var(--accent); border-radius: 999px; transition: width 0.25s ease; }
 
-  .two-col {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
-    gap: 14px;
-  }
+  .btn-group { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn-group .btn { min-height: 36px; }
 
-  .panel-card {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 20px 22px;
-    box-shadow: var(--shadow-sm);
-    display: flex;
-    flex-direction: column;
-    gap: 13px;
-    transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
-  }
-  .panel-card:hover { border-color: var(--primary-border); transform: translateY(-2px); box-shadow: var(--shadow-md); }
-  .panel-card.featured { border: 1.5px solid var(--primary); }
-  .badge-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-  .tag {
-    font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px;
-    background: var(--primary-soft); color: var(--primary); border: 1px solid var(--primary-border);
-  }
-  .tag-green { background: var(--green-soft); color: var(--green); border-color: var(--green-border); }
-  .tag-amber { background: var(--amber-soft); color: var(--amber); border-color: var(--amber-border); }
-  .meta-right { font-size: 12px; color: var(--text-3); }
-
-  .card-title { margin: 0; font-size: 18px; font-weight: 800; }
-  .card-sub { margin: 0; font-size: 13.5px; color: var(--text-2); }
-
-  .progress-box {
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 11px 13px;
-  }
-  .progress-row { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--text-2); margin-bottom: 6px; }
-  .progress-bar { height: 7px; background: var(--border); border-radius: 999px; overflow: hidden; }
-  .progress-fill { height: 100%; background: var(--primary); border-radius: 999px; transition: width 0.25s ease; }
-
-  .mod-chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 7px;
-  }
+  .mod-chips { display: flex; flex-wrap: wrap; gap: 6px; }
   .mod-chip {
     text-decoration: none;
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 600;
     color: var(--text-2);
     background: var(--surface-2);
     border: 1px solid var(--border);
-    padding: 5px 11px;
+    padding: 4px 10px;
     border-radius: 999px;
-    transition: all 0.14s ease;
   }
-  .mod-chip:hover { border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }
-
-  .btn-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-top: auto; }
-  .btn-row-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: auto; }
-  .btn-row-2 .btn, .btn-row-3 .btn { min-height: 42px; padding: 8px 8px; }
+  .mod-chip:hover { border-color: var(--primary); color: var(--primary); }
 
   @media (max-width: 640px) {
-    .course-hero { padding: 18px; }
-    .course-hero h1 { font-size: 19px; }
-    .hero-stats { width: 100%; }
-    .step-desc { display: none; }
-    .two-col { grid-template-columns: 1fr; }
+    .container { padding: 18px 14px 48px; }
+    .panel { padding: 16px; }
+    .course-head h1 { font-size: 20px; }
+    .crumb-name { display: none; }
   }
 </style>
 </head>
@@ -251,9 +186,8 @@
 <header class="topbar">
   <div class="topbar-inner">
     <div class="crumb">
-      <a class="btn" href="index.html">← 全部课程</a>
-      <span class="crumb-sep">/</span>
-      <span>大模型技术与应用</span>
+      <a class="btn" href="index.html">← 首页</a>
+      <span class="crumb-name">大模型技术与应用</span>
     </div>
     <nav class="nav-actions">
       <a class="btn" href="mistakes.html">
@@ -261,185 +195,185 @@
         <span class="pill-badge" id="navMistakeCount">0</span>
       </a>
       <button class="btn" id="btnTheme" type="button">护眼</button>
-      <button class="btn btn-primary" id="btnAccount" type="button">登录 / 注册</button>
+      <button class="btn btn-primary" id="btnAccount" type="button">登录</button>
     </nav>
   </div>
 </header>
 
 <main class="container">
-  <section class="course-hero">
-    <div>
-      <h1>大模型技术与应用 · 考试复习大厅</h1>
-      <p>以<strong>权威 41 题综合模拟卷</strong>为首推核心，配套 721 道全量分类题库与两份 PDF 思维导图手册。建议先刷模拟卷摸底，再进全量题库与导图手册查漏补缺。</p>
+  <section class="course-head">
+    <h1>大模型技术与应用</h1>
+    <div class="stats-line">
+      <span>已做 <strong id="statDone">0</strong></span>
+      <span>错题 <strong class="red" id="statWrong">0</strong></span>
+      <span>掌握 <strong class="green" id="statMastered">0</strong></span>
     </div>
-    <div class="hero-stats">
-      <div class="stat-box">
-        <div class="stat-num" id="statDone">0</div>
-        <div class="stat-lbl">累计已做题</div>
+  </section>
+
+  <!-- 1. 权威模拟卷永远排在首位 -->
+  <div class="sec-label">权威模拟卷</div>
+  <section class="panel featured">
+    <div class="panel-row">
+      <div class="row-head">
+        <div class="row-title-wrap">
+          <span class="accent-tag">优先</span>
+          <h2 class="row-title">大模型模拟卷 · 复习刷题版</h2>
+        </div>
+        <span class="row-meta">41 题 · 100 分</span>
       </div>
-      <div class="stat-box">
-        <div class="stat-num red" id="statWrong">0</div>
-        <div class="stat-lbl">当前错题</div>
+      <div class="prog-line">
+        <div class="progress-bar"><div class="progress-fill" id="mockProgBar" style="width:0%"></div></div>
+        <span id="mockProgText">0 / 41</span>
       </div>
-      <div class="stat-box">
-        <div class="stat-num green" id="statMastered">0</div>
-        <div class="stat-lbl">已掌握</div>
+      <div class="btn-group">
+        <a class="btn btn-primary" href="exam.html?id=llm-mock-01&mode=do">做题</a>
+        <a class="btn" href="exam.html?id=llm-mock-01&mode=study">背题</a>
+        <a class="btn" href="exam.html?id=llm-mock-01&mode=drill">刷题</a>
       </div>
     </div>
   </section>
 
-  <!-- Step 1: Authoritative Comprehensive Mock Exam & Mistakes -->
-  <div class="step-head">
-    <span class="step-num">1</span>
-    <h2 class="step-title">权威综合模拟卷 & 错题复盘（优先推荐）</h2>
-    <span class="step-desc">最权威 100 分整卷自测 + 云端错题本</span>
-  </div>
-  <div class="two-col">
-    <article class="panel-card featured">
-      <div class="badge-row">
-        <span class="tag">★ 最权威 · 经典整卷模拟 · 100 分</span>
-        <span class="meta-right">共 41 题 · 含简答与论述自评</span>
+  <!-- 2. 分类题库与跨库综合练习 -->
+  <div class="sec-label">题库与综合练习</div>
+  <section class="panel">
+    <div class="panel-row">
+      <div class="row-head">
+        <h2 class="row-title">全量分类题库</h2>
+        <span class="row-meta">721 题 · 单选 / 多选 / 填空 / 判断 / 论述</span>
       </div>
-      <h3 class="card-title">大模型模拟卷 · 复习刷题版</h3>
-      <p class="card-sub">最贴近考试标准的权威整卷：默认<strong>做题模式</strong>（右侧/底部答题卡 + 交卷统一判分 + 主观题对照要点自评），也可在顶栏一键切背题模式或逐题刷题模式。</p>
-      <div class="progress-box">
-        <div class="progress-row"><span>模拟卷作答进度</span><strong id="mockProgText">0 / 41 (0%)</strong></div>
-        <div class="progress-bar"><div class="progress-fill" id="mockProgBar" style="width:0%"></div></div>
+      <div class="prog-line">
+        <div class="progress-bar"><div class="progress-fill" id="bank721ProgBar" style="width:0%"></div></div>
+        <span id="bank721ProgText">0 / 721</span>
       </div>
-      <div class="btn-row-3">
-        <a class="btn btn-primary" href="exam.html?id=llm-mock-01&mode=do">做题模式（推荐）</a>
-        <a class="btn" href="exam.html?id=llm-mock-01&mode=study">背题模式</a>
-        <a class="btn btn-green" href="exam.html?id=llm-mock-01&mode=drill">刷题模式</a>
-      </div>
-    </article>
-
-    <article class="panel-card">
-      <div class="badge-row">
-        <span class="tag" style="background:var(--red-soft);color:var(--red);border-color:var(--red-border)">错题集 & 重点标记</span>
-        <span class="meta-right" id="mistakeSummaryRight">自动收录 · 云端同步</span>
-      </div>
-      <h3 class="card-title">我的错题集与考前冲刺本</h3>
-      <p class="card-sub">在做题模式交卷答错、或在刷题模式答错/手动标记的题目都会自动汇总在这里。支持隐藏答案默背自测，以及一键用刷题模式专练全部错题。</p>
-      <div class="progress-box">
-        <div class="progress-row"><span>当前收录错题 / 重点标记</span><strong id="mistakeBoxText">0 错题 · 0 标记</strong></div>
-        <div style="font-size:12px;color:var(--text-3)">登录右上角账号后，手机和电脑自动同步且互不串题。</div>
-      </div>
-      <div class="btn-row-2">
-        <a class="btn btn-primary" href="mistakes.html">查看全部错题集</a>
-        <a class="btn btn-green" href="exam.html?id=llm-721-bank&mode=drill&onlyMistakes=1">刷题模式专练错题</a>
-      </div>
-    </article>
-  </div>
-
-  <!-- Step 2: Full 721 Question Bank -->
-  <div class="step-head">
-    <span class="step-num">2</span>
-    <h2 class="step-title">全量 721 题专项题库（5 大题型 · M1–M7 分类）</h2>
-    <span class="step-desc">支持按模块、按题型、按关键词自由抽题</span>
-  </div>
-  <article class="panel-card">
-    <div class="badge-row">
-      <span class="tag tag-green">全量题库 · 721 题</span>
-      <span class="meta-right">单选 257 · 多选 124 · 填空 112 · 判断 178 · 论述 50</span>
-    </div>
-    <h3 class="card-title">大模型 721 题 · 全题型分类刷题</h3>
-    <p class="card-sub">三种模式自由切换：<strong>做题模式</strong>（一组做完交卷出分）、<strong>背题模式</strong>（直接展开答案与采分要点）、<strong>刷题模式</strong>（逐题即答即出答案，电脑全键盘 + 手机大按钮直点）。</p>
-    <div class="progress-box">
-      <div class="progress-row"><span>全量题库进度</span><strong id="bank721ProgText">0 / 721 (0%)</strong></div>
-      <div class="progress-bar"><div class="progress-fill" id="bank721ProgBar" style="width:0%"></div></div>
-    </div>
-    <div>
-      <div style="font-size:12.5px;color:var(--text-3);margin-bottom:7px;font-weight:600">按知识模块直接开刷（刷题模式）：</div>
       <div class="mod-chips" id="modQuickChips"></div>
+      <div class="btn-group">
+        <a class="btn btn-primary" href="exam.html?id=llm-721-bank&mode=drill">刷题</a>
+        <a class="btn" href="exam.html?id=llm-721-bank&mode=do">做题</a>
+        <a class="btn" href="exam.html?id=llm-721-bank&mode=study">背题</a>
+      </div>
     </div>
-    <div class="btn-row-3">
-      <a class="btn btn-primary" href="exam.html?id=llm-721-bank&mode=do">做题模式</a>
-      <a class="btn" href="exam.html?id=llm-721-bank&mode=study">背题模式</a>
-      <a class="btn btn-green" href="exam.html?id=llm-721-bank&mode=drill">刷题模式（推荐）</a>
+
+    <div class="panel-row">
+      <div class="row-head">
+        <h2 class="row-title">简答题库</h2>
+        <span class="row-meta">109 题 · M1–M7</span>
+      </div>
+      <div class="prog-line">
+        <div class="progress-bar"><div class="progress-fill" id="short109ProgBar" style="width:0%"></div></div>
+        <span id="short109ProgText">0 / 109</span>
+      </div>
+      <div class="btn-group">
+        <a class="btn btn-primary" href="exam.html?id=llm-short-109&mode=drill">刷题</a>
+        <a class="btn" href="exam.html?id=llm-short-109&mode=do">做题</a>
+        <a class="btn" href="exam.html?id=llm-short-109&mode=study">背题</a>
+      </div>
     </div>
-  </article>
 
-  <!-- Step 3: Online PDF Handbooks & Mindmaps -->
-  <div class="step-head">
-    <span class="step-num">3</span>
-    <h2 class="step-title">知识导图与考点手册（PDF 在线直读）</h2>
-    <span class="step-desc">高清矢量导图 + 100 核心考点 + 一键跳转刷题</span>
-  </div>
-  <div class="two-col">
-    <article class="panel-card">
-      <div class="badge-row">
-        <span class="tag">思维导图手册 · 431 题版</span>
-        <span class="meta-right">7 大模块 · 100 考点 · 50 论述要点</span>
+    <div class="panel-row">
+      <div class="row-head">
+        <h2 class="row-title">综合练习</h2>
+        <span class="row-meta">871 题跨库 · 模拟卷 + 721 + 简答 109</span>
       </div>
-      <h3 class="card-title">大模型 431 题 · 分块思维导图与知识点手册</h3>
-      <p class="card-sub">在线缩放查看全景及 M1–M7 矢量思维导图、100 个核心知识点定义与考题情境速记、以及 50 道论述题 3 步采分要点。每个模块均配有直达刷题按钮。</p>
-      <div class="btn-row-2">
-        <a class="btn btn-primary" href="guide.html?book=431">直接在线阅读手册 →</a>
-        <a class="btn btn-green" href="exam.html?id=llm-721-bank&mode=drill">直接进刷题模式</a>
+      <div class="btn-group">
+        <a class="btn btn-primary" href="exam.html?id=llm-all&mode=drill">刷题</a>
+        <a class="btn" href="exam.html?id=llm-all&mode=drill&count=all">按考点练</a>
       </div>
-    </article>
+    </div>
+  </section>
 
-    <article class="panel-card">
-      <div class="badge-row">
-        <span class="tag tag-amber">填空判断手册 · 290 题版</span>
-        <span class="meta-right">112 填空 + 178 判断 · 易错陷阱</span>
+  <!-- 3. 错题本 -->
+  <div class="sec-label">错题与标记</div>
+  <section class="panel">
+    <div class="panel-row">
+      <div class="row-head">
+        <h2 class="row-title">错题集</h2>
+        <span class="row-meta" id="mistakeBoxText">0 错题 · 0 标记</span>
       </div>
-      <h3 class="card-title">大模型 290 题 · 填空判断分类与避坑手册</h3>
-      <p class="card-sub">在线查看填空/判断专属思维导图、每个模块高频易错「错」题避坑清单以及填空核心词速览，看完可直接一键专练填空题或判断题。</p>
-      <div class="btn-row-2">
-        <a class="btn btn-primary" href="guide.html?book=290">直接在线阅读手册 →</a>
-        <a class="btn btn-green" href="exam.html?id=llm-721-bank&mode=drill&type=%E5%88%A4%E6%96%AD%E9%A2%98">专练判断题 / 填空</a>
+      <div class="btn-group">
+        <a class="btn btn-primary" href="mistakes.html">查看错题</a>
+        <a class="btn" href="exam.html?id=llm-all&mode=drill&onlyMistakes=1">专练错题</a>
       </div>
-    </article>
-  </div>
+    </div>
+  </section>
+
+  <!-- 4. 导图与手册 -->
+  <div class="sec-label">导图与手册</div>
+  <section class="panel">
+    <div class="panel-row">
+      <div class="row-head">
+        <h2 class="row-title">431 题 · 思维导图与考点手册</h2>
+        <span class="row-meta">7 模块 · 100 考点 · 50 论述</span>
+      </div>
+      <div class="btn-group">
+        <a class="btn btn-primary" href="guide.html?book=431">阅读</a>
+        <a class="btn" href="exam.html?id=llm-721-bank&mode=drill">刷题</a>
+      </div>
+    </div>
+
+    <div class="panel-row">
+      <div class="row-head">
+        <h2 class="row-title">290 题 · 填空判断手册</h2>
+        <span class="row-meta">112 填空 · 178 判断</span>
+      </div>
+      <div class="btn-group">
+        <a class="btn btn-primary" href="guide.html?book=290">阅读</a>
+        <a class="btn" href="exam.html?id=llm-721-bank&mode=drill&type=%E5%88%A4%E6%96%AD%E9%A2%98">专练判断</a>
+      </div>
+    </div>
+  </section>
 </main>
 
 <script src="data/catalog.js"></script>
 <script src="data/llm-mock-01.js"></script>
 <script src="data/llm-721-bank.js"></script>
+<script src="data/llm-short-109.js"></script>
 <script src="assets/account.js"></script>
 <script>
+/**
+ * 课程复习大厅：按「模拟卷 → 分类题库与综合练习 → 错题本 → 导图手册」顺序展示入口，
+ * 统计时遍历 catalog 实体题库（跳过 kind === "mix"）并同步更新三套题库各自进度。
+ */
 const MODULES = (window.EXAM_BANKS["llm-721-bank"] && window.EXAM_BANKS["llm-721-bank"].modules) || [];
 document.getElementById("modQuickChips").innerHTML = MODULES.map(m =>
   `<a class="mod-chip" href="exam.html?id=llm-721-bank&mode=drill&module=${m.id}">${m.short}</a>`
 ).join("");
 
+function setBar(barId, textId, done, total) {
+  const pct = total ? Math.round((done / total) * 100) : 0;
+  document.getElementById(textId).textContent = `${done} / ${total} (${pct}%)`;
+  document.getElementById(barId).style.width = pct + "%";
+}
+
 function renderStats() {
-  const mExam = EXAM_CATALOG.exams.find(e => e.id === "llm-mock-01");
-  const bExam = EXAM_CATALOG.exams.find(e => e.id === "llm-721-bank");
-  const mBank = ExamAccount.normalizeBank(mExam, window.EXAM_BANKS["llm-mock-01"]);
-  const bBank = ExamAccount.normalizeBank(bExam, window.EXAM_BANKS["llm-721-bank"]);
-  const mp = ExamAccount.loadProgress("llm-mock-01");
-  const bp = ExamAccount.loadProgress("llm-721-bank");
+  let totalDone = 0, totalWrong = 0, totalFlag = 0, totalMastered = 0;
+  const perExam = {};
 
-  let mDone = 0, bDone = 0, totalWrong = 0, totalFlag = 0, totalMastered = 0;
-  mBank.questions.forEach(q => {
-    if (ExamAccount.isAnswered(mp, q.id)) mDone++;
-    if (mp.mistakes[q.id]) totalWrong++;
-    if (mp.flags[q.id]) totalFlag++;
-    if (mp.mastered[q.id]) totalMastered++;
-  });
-  bBank.questions.forEach(q => {
-    if (ExamAccount.isAnswered(bp, q.id)) bDone++;
-    if (bp.mistakes[q.id]) totalWrong++;
-    if (bp.flags[q.id]) totalFlag++;
-    if (bp.mastered[q.id]) totalMastered++;
+  EXAM_CATALOG.exams.forEach(exam => {
+    if (exam.kind === "mix") return;
+    const bank = ExamAccount.normalizeBank(exam, window.EXAM_BANKS && window.EXAM_BANKS[exam.id]);
+    if (!bank) return;
+    const p = ExamAccount.loadProgress(exam.id);
+    let done = 0;
+    bank.questions.forEach(q => {
+      if (ExamAccount.isAnswered(p, q.id)) done++;
+      if (p.mistakes[q.id]) totalWrong++;
+      if (p.flags[q.id]) totalFlag++;
+      if (p.mastered[q.id]) totalMastered++;
+    });
+    totalDone += done;
+    perExam[exam.id] = { done, total: bank.questions.length };
   });
 
-  document.getElementById("statDone").textContent = mDone + bDone;
+  document.getElementById("statDone").textContent = totalDone;
   document.getElementById("statWrong").textContent = totalWrong;
   document.getElementById("statMastered").textContent = totalMastered;
   document.getElementById("navMistakeCount").textContent = totalWrong + totalFlag;
 
-  const bPct = Math.round((bDone / bBank.questions.length) * 100);
-  document.getElementById("bank721ProgText").textContent = `${bDone} / ${bBank.questions.length} (${bPct}%)`;
-  document.getElementById("bank721ProgBar").style.width = bPct + "%";
+  if (perExam["llm-mock-01"]) setBar("mockProgBar", "mockProgText", perExam["llm-mock-01"].done, perExam["llm-mock-01"].total);
+  if (perExam["llm-721-bank"]) setBar("bank721ProgBar", "bank721ProgText", perExam["llm-721-bank"].done, perExam["llm-721-bank"].total);
+  if (perExam["llm-short-109"]) setBar("short109ProgBar", "short109ProgText", perExam["llm-short-109"].done, perExam["llm-short-109"].total);
 
-  const mPct = Math.round((mDone / mBank.questions.length) * 100);
-  document.getElementById("mockProgText").textContent = `${mDone} / ${mBank.questions.length} (${mPct}%)`;
-  document.getElementById("mockProgBar").style.width = mPct + "%";
-
-  document.getElementById("mistakeBoxText").textContent = `${totalWrong} 道错题 · ${totalFlag} 道重点标记`;
+  document.getElementById("mistakeBoxText").textContent = `${totalWrong} 错题 · ${totalFlag} 标记`;
 }
 
 const btnTheme = document.getElementById("btnTheme");

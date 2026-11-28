@@ -1,8 +1,22 @@
+/**
+ * Exam Hub · 前端账号、隔离存储、云端同步、混合题库路由与统一判分引擎
+ *
+ * 职责与关键数据流：
+ * 1. 多账号严格隔离存储：按 `eh_v2::<guest | u:username>::<examId>` 读写 localStorage，
+ *    登录后经 `/api/sync` 与 Cloudflare D1 双向合并同步。
+ * 2. 事件分级（emitChange(kind)）：
+ *    - `kind === "status"`：由本地保存或后台云推送触发，仅用于更新状态指示，严禁触发做题页全量重绘（否则输入法与光标会丢焦点）。
+ *    - `kind === "data"`：由初始化、云端拉取、登录/注册/登出触发，允许页面重新加载进度并重绘。
+ * 3. 虚拟混合题库（kind === "mix"，如 `llm-all`）：
+ *    - `buildMixBank` 将同科目多个实体题库聚合并为无考点标注的题（如模拟卷）按题干自动归类考点与模块。
+ *    - `loadMixProgress` / `saveMixProgress` 通过 `<srcId>::<qid>` 前缀把作答与错题路由回各自来源题库，混合模式本身的 `graded` 仅存内存不落盘。
+ */
 (function () {
   const THEME_KEY = "exam_hub_theme_v1";
   const THEMES = ["light", "eyecare", "dark"];
   const THEME_LABELS = { light: "护眼", eyecare: "深色", dark: "浅色" };
   const NS_PREFIX = "eh_v2::";
+  const PROGRESS_FIELDS = ["answers", "flags", "mistakes", "mastered", "selfScores"];
 
   const FILL_SYNONYMS = {
     kvcache: ["kv缓存", "键值缓存", "kv-cache"],
@@ -20,10 +34,12 @@
   let listeners = [];
   let syncStatus = "local"; // local | syncing | synced | error
 
-  function emitChange() {
+  // kind: "status" (save/push status change only) | "data" (auth/cloud pull changed underlying progress)
+  function emitChange(kind) {
+    const eventKind = kind || "data";
     listeners.forEach((fn) => {
       try {
-        fn({ user: currentUser, syncStatus });
+        fn({ user: currentUser, syncStatus, kind: eventKind });
       } catch (e) {}
     });
   }
@@ -133,7 +149,8 @@
 
     if (currentUser) {
       syncStatus = "syncing";
-      emitChange();
+      // status 事件不会触发做题页整页重绘，避免打断填空/简答输入焦点
+      emitChange("status");
       clearTimeout(syncTimers[examId]);
       syncTimers[examId] = setTimeout(() => {
         pushProgressToCloud(examId, norm);
@@ -155,7 +172,7 @@
     } catch (e) {
       syncStatus = "error";
     }
-    emitChange();
+    emitChange("status");
   }
 
   function mergeProgress(localP, cloudP) {
@@ -179,19 +196,19 @@
   async function syncFromCloud(mergeGuest) {
     if (!currentUser) return;
     syncStatus = "syncing";
-    emitChange();
+    emitChange("status");
     try {
       const res = await fetch("/api/sync", { credentials: "same-origin" });
       if (!res.ok) {
         syncStatus = "error";
-        emitChange();
+        emitChange("data");
         return;
       }
       const data = await res.json();
       const cloudMap = data.progress || {};
-      const examIds = (window.EXAM_CATALOG && window.EXAM_CATALOG.exams ? window.EXAM_CATALOG.exams : []).map(
-        (e) => e.id
-      );
+      const examIds = (window.EXAM_CATALOG && window.EXAM_CATALOG.exams ? window.EXAM_CATALOG.exams : [])
+        .filter((e) => e.kind !== "mix")
+        .map((e) => e.id);
       const allIds = [...new Set([...examIds, ...Object.keys(cloudMap)])];
       const toUpload = {};
 
@@ -232,7 +249,7 @@
     } catch (e) {
       syncStatus = "error";
     }
-    emitChange();
+    emitChange("data");
   }
 
   async function init() {
@@ -251,7 +268,7 @@
       // Offline or static preview without functions
     }
     syncStatus = "local";
-    emitChange();
+    emitChange("data");
     return null;
   }
 
@@ -289,12 +306,12 @@
     } catch (e) {}
     currentUser = null;
     syncStatus = "local";
-    emitChange();
+    emitChange("data");
   }
 
   /* Normalized Question Bank Adapter */
   function normalizeBank(examMeta, rawBank) {
-    if (!rawBank) return null;
+    if (!examMeta || examMeta.kind === "mix" || !rawBank) return null;
     if (examMeta.kind === "paper") {
       const typeMap = {
         "单选题": "single_choice",
@@ -353,7 +370,7 @@
       ans: String(q.ans || ""),
       accept: null,
       exp: q.exp || "",
-      points: [],
+      points: q.pts || [],
     }));
     return {
       id: examMeta.id,
@@ -364,6 +381,166 @@
       modules: rawBank.modules || [],
       questions,
     };
+  }
+
+  /* Virtual Cross-Bank Aggregator */
+  function buildMixBank(examMeta) {
+    if (!examMeta) return null;
+    const sources = Array.isArray(examMeta.sources) ? examMeta.sources : [];
+    const catalogExams = (window.EXAM_CATALOG && window.EXAM_CATALOG.exams) || [];
+    const loaded = [];
+    const modMap = {};
+    const conceptToMod = {};
+    let modules = [];
+
+    for (const srcId of sources) {
+      const srcMeta = catalogExams.find((e) => e.id === srcId);
+      const raw = window.EXAM_BANKS && window.EXAM_BANKS[srcId];
+      const bank = normalizeBank(srcMeta, raw);
+      if (!bank) continue;
+      if (!modules.length && bank.modules && bank.modules.length) {
+        modules = bank.modules;
+      }
+      (bank.modules || []).forEach((m) => {
+        if (m && m.id && !modMap[m.id]) modMap[m.id] = m.short || m.name || m.id;
+      });
+      bank.questions.forEach((q) => {
+        if (q.group && q.concepts && q.concepts.length) {
+          q.concepts.forEach((c) => {
+            if (c && !conceptToMod[c]) conceptToMod[c] = q.group;
+          });
+        }
+      });
+      loaded.push({ srcId, srcMeta, bank });
+    }
+
+    const normKey = (s) => String(s || "").toLowerCase().replace(/\s+/g, "");
+    const sortedConcepts = Object.keys(conceptToMod)
+      .map((name) => ({ name, key: normKey(name), mod: conceptToMod[name] }))
+      .filter((c) => c.key)
+      .sort((a, b) => b.key.length - a.key.length);
+    const GENERIC_CONCEPTS = new Set(["推理", "解码"]);
+
+    const questions = [];
+    loaded.forEach(({ srcId, srcMeta, bank }) => {
+      const srcLabel = (srcMeta && srcMeta.shortLabel) || srcId;
+      bank.questions.forEach((q) => {
+        let concepts = Array.isArray(q.concepts) ? [...q.concepts] : [];
+        let group = q.group || "";
+        let groupLabel = q.groupLabel || "";
+
+        // 模拟卷等未预标考点的题目：按考点名长度倒序匹配题干，避免短词重复误判
+        if (!concepts.length && sortedConcepts.length) {
+          let rest = normKey(q.stem);
+          const hits = [];
+          for (const c of sortedConcepts) {
+            if (rest.includes(c.key)) {
+              hits.push(c.name);
+              rest = rest.split(c.key).join("#");
+            }
+          }
+          const specific = hits.filter((n) => !GENERIC_CONCEPTS.has(n));
+          concepts = specific.length ? specific : hits;
+        }
+        if (!group && concepts.length) {
+          group = conceptToMod[concepts[0]] || "";
+        }
+        if (!groupLabel && group) {
+          groupLabel = modMap[group] || group;
+        }
+
+        questions.push(
+          Object.assign({}, q, {
+            id: srcId + "::" + q.id,
+            srcId,
+            srcLabel,
+            score: 0,
+            group,
+            groupLabel,
+            concepts,
+          })
+        );
+      });
+    });
+
+    return {
+      id: examMeta.id,
+      title: examMeta.title,
+      kind: "mix",
+      totalScore: null,
+      sections: [],
+      modules,
+      questions,
+    };
+  }
+
+  function loadMixProgress(sources) {
+    const out = emptyProgress();
+    (sources || []).forEach((src) => {
+      const p = loadProgress(src);
+      const prefix = src + "::";
+      PROGRESS_FIELDS.forEach((field) => {
+        const srcMap = p[field] || {};
+        for (const [k, v] of Object.entries(srcMap)) {
+          out[field][prefix + k] = v;
+        }
+      });
+      if (p.updatedAt > out.updatedAt) out.updatedAt = p.updatedAt;
+    });
+    // 混合模式判分状态仅保留在内存，避免跨组复用误露答案
+    out.graded = false;
+    return out;
+  }
+
+  function stableStringify(obj) {
+    if (obj === null || typeof obj !== "object") return JSON.stringify(obj);
+    if (Array.isArray(obj)) return "[" + obj.map(stableStringify).join(",") + "]";
+    const keys = Object.keys(obj).sort();
+    return "{" + keys.map((k) => JSON.stringify(k) + ":" + stableStringify(obj[k])).join(",") + "}";
+  }
+
+  function fieldsEqual(a, b) {
+    for (const f of PROGRESS_FIELDS) {
+      if (stableStringify(a[f] || {}) !== stableStringify(b[f] || {})) return false;
+    }
+    return true;
+  }
+
+  function saveMixProgress(sources, merged) {
+    const srcList = sources || [];
+    const buckets = {};
+    srcList.forEach((src) => {
+      buckets[src] = { answers: {}, flags: {}, mistakes: {}, mastered: {}, selfScores: {} };
+    });
+
+    const m = normalizeProgress(merged);
+    PROGRESS_FIELDS.forEach((field) => {
+      for (const [fullKey, val] of Object.entries(m[field] || {})) {
+        const sep = fullKey.indexOf("::");
+        if (sep <= 0) continue;
+        const src = fullKey.slice(0, sep);
+        const origKey = fullKey.slice(sep + 2);
+        if (buckets[src]) {
+          buckets[src][field][origKey] = val;
+        }
+      }
+    });
+
+    srcList.forEach((src) => {
+      const cur = loadProgress(src);
+      const next = {
+        answers: buckets[src].answers,
+        flags: buckets[src].flags,
+        mistakes: buckets[src].mistakes,
+        mastered: buckets[src].mastered,
+        selfScores: buckets[src].selfScores,
+        graded: cur.graded,
+        updatedAt: cur.updatedAt,
+      };
+      if (!fieldsEqual(cur, next)) {
+        saveProgress(src, next);
+      }
+    });
   }
 
   function isObjective(q) {
@@ -466,31 +643,30 @@
     style.textContent = `
       .eh-auth-backdrop{display:none;position:fixed;inset:0;background:rgba(15,23,42,.52);z-index:90;place-items:center;padding:18px}
       .eh-auth-backdrop.open{display:grid}
-      .eh-auth-card{width:100%;max-width:400px;background:var(--surface,#fff);color:var(--text,#1e293b);border:1px solid var(--border,#e3e8f0);border-radius:16px;padding:22px;box-shadow:0 16px 40px rgba(0,0,0,.22);font-family:inherit}
+      .eh-auth-card{width:100%;max-width:390px;background:var(--surface,#fff);color:var(--text,#1e2320);border:1px solid var(--border,#e3ddd0);border-radius:14px;padding:22px;box-shadow:0 16px 40px rgba(0,0,0,.22);font-family:inherit}
       .eh-auth-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
       .eh-auth-head h3{margin:0;font-size:17px;font-weight:800}
-      .eh-auth-close{border:1px solid var(--border,#e3e8f0);background:var(--surface-2,#f8fafd);color:var(--text-2,#475569);border-radius:8px;padding:4px 10px;font-size:13px;font-weight:600;cursor:pointer}
-      .eh-auth-tabs{display:grid;grid-template-columns:1fr 1fr;background:var(--surface-2,#f8fafd);border:1px solid var(--border,#e3e8f0);border-radius:10px;padding:3px;gap:3px;margin-bottom:16px}
-      .eh-auth-tab{border:none;background:transparent;color:var(--text-2,#475569);padding:7px;border-radius:7px;font-size:13.5px;font-weight:700;cursor:pointer}
-      .eh-auth-tab.active{background:var(--primary,#2563eb);color:#fff}
+      .eh-auth-close{border:1px solid var(--border,#e3ddd0);background:var(--surface-2,#f0ece3);color:var(--text-2,#4b514c);border-radius:8px;padding:4px 10px;font-size:13px;font-weight:600;cursor:pointer}
+      .eh-auth-tabs{display:grid;grid-template-columns:1fr 1fr;background:var(--surface-2,#f0ece3);border:1px solid var(--border,#e3ddd0);border-radius:10px;padding:3px;gap:3px;margin-bottom:16px}
+      .eh-auth-tab{border:none;background:transparent;color:var(--text-2,#4b514c);padding:7px;border-radius:7px;font-size:13.5px;font-weight:700;cursor:pointer}
+      .eh-auth-tab.active{background:var(--primary,#2b2f36);color:var(--on-primary,#fff)}
       .eh-auth-field{margin-bottom:12px}
-      .eh-auth-field label{display:block;font-size:12.5px;font-weight:700;color:var(--text-2,#475569);margin-bottom:5px}
-      .eh-auth-field input{width:100%;min-height:42px;padding:8px 12px;border:1.5px solid var(--border,#e3e8f0);border-radius:10px;background:var(--surface-2,#f8fafd);color:var(--text,#1e293b);font-size:15px;outline:none;box-sizing:border-box}
-      .eh-auth-field input:focus{border-color:var(--primary,#2563eb);background:var(--surface,#fff)}
-      .eh-auth-check{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text-2,#475569);margin:10px 0 14px;cursor:pointer}
-      .eh-auth-err{display:none;margin-bottom:12px;padding:9px 12px;border-radius:9px;background:var(--red-soft,#fef2f2);border:1px solid var(--red-border,#fecaca);color:var(--red,#dc2626);font-size:13px;font-weight:600}
+      .eh-auth-field label{display:block;font-size:12.5px;font-weight:700;color:var(--text-2,#4b514c);margin-bottom:5px}
+      .eh-auth-field input{width:100%;min-height:42px;padding:8px 12px;border:1.5px solid var(--border,#e3ddd0);border-radius:10px;background:var(--surface-2,#f0ece3);color:var(--text,#1e2320);font-size:15px;outline:none;box-sizing:border-box}
+      .eh-auth-field input:focus{border-color:var(--primary,#2b2f36);background:var(--surface,#fff)}
+      .eh-auth-check{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text-2,#4b514c);margin:10px 0 14px;cursor:pointer}
+      .eh-auth-err{display:none;margin-bottom:12px;padding:9px 12px;border-radius:9px;background:var(--red-soft,#f8e9e6);border:1px solid var(--red-border,#e6bcb5);color:var(--red,#b4382c);font-size:13px;font-weight:600}
       .eh-auth-err.show{display:block}
-      .eh-auth-submit{width:100%;min-height:44px;border:none;border-radius:10px;background:var(--primary,#2563eb);color:#fff;font-size:15px;font-weight:700;cursor:pointer}
+      .eh-auth-submit{width:100%;min-height:44px;border:none;border-radius:10px;background:var(--primary,#2b2f36);color:var(--on-primary,#fff);font-size:15px;font-weight:700;cursor:pointer}
       .eh-auth-submit:disabled{opacity:.5;cursor:not-allowed}
-      .eh-auth-note{margin-top:12px;font-size:12px;color:var(--text-3,#64748b);line-height:1.55}
-      .eh-profile-box{background:var(--surface-2,#f8fafd);border:1px solid var(--border,#e3e8f0);border-radius:12px;padding:14px;margin-bottom:14px;font-size:14px}
+      .eh-profile-box{padding:4px 0 14px;margin-bottom:14px;border-bottom:1px solid var(--border,#e3ddd0);font-size:14px}
       .eh-profile-box strong{display:inline-flex;align-items:center;gap:6px;font-size:16px;margin-bottom:4px}
-      .eh-role-badge{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:700;background:var(--amber-soft,#fffbeb);color:var(--amber,#d97706);border:1px solid var(--amber-border,#fde68a)}
-      .eh-admin-box{background:var(--surface-2,#f8fafd);border:1px solid var(--primary-border,#bfdbfe);border-radius:12px;padding:12px 14px;margin-bottom:14px;font-size:12.5px}
-      .eh-admin-title{font-weight:800;color:var(--primary,#2563eb);margin-bottom:6px;display:flex;justify-content:space-between;align-items:center}
-      .eh-admin-users{max-height:132px;overflow-y:auto;margin-top:8px;border-top:1px solid var(--border,#e3e8f0);padding-top:6px;display:grid;gap:4px}
-      .eh-admin-row{display:flex;justify-content:space-between;gap:8px;color:var(--text-2,#475569)}
-      .eh-auth-logout{width:100%;min-height:42px;border:1px solid var(--red-border,#fecaca);border-radius:10px;background:var(--red-soft,#fef2f2);color:var(--red,#dc2626);font-size:14px;font-weight:700;cursor:pointer}
+      .eh-role-badge{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:700;background:var(--amber-soft,#f6ead9);color:var(--amber,#b86a1b)}
+      .eh-admin-box{padding:0 0 14px;margin-bottom:14px;border-bottom:1px solid var(--border,#e3ddd0);font-size:12.5px}
+      .eh-admin-title{font-weight:800;color:var(--accent,#b86a1b);margin-bottom:6px;display:flex;justify-content:space-between;align-items:center}
+      .eh-admin-users{max-height:132px;overflow-y:auto;margin-top:8px;padding-top:6px;display:grid;gap:4px}
+      .eh-admin-row{display:flex;justify-content:space-between;gap:8px;color:var(--text-2,#4b514c)}
+      .eh-auth-logout{width:100%;min-height:42px;border:1px solid var(--red-border,#e6bcb5);border-radius:10px;background:var(--red-soft,#f8e9e6);color:var(--red,#b4382c);font-size:14px;font-weight:700;cursor:pointer}
     `;
     document.head.appendChild(style);
 
@@ -499,7 +675,7 @@
     wrap.id = "ehAuthBackdrop";
     wrap.innerHTML = `<div class="eh-auth-card" role="dialog" aria-modal="true" aria-label="账户与云同步">
       <div class="eh-auth-head">
-        <h3 id="ehAuthHeading">账户登录 · 错题云同步</h3>
+        <h3 id="ehAuthHeading">账户登录</h3>
         <button class="eh-auth-close" id="ehAuthClose" type="button">关闭</button>
       </div>
       <div id="ehAuthBody"></div>
@@ -522,22 +698,21 @@
 
     if (currentUser) {
       const admin = currentUser.role === "admin";
-      heading.textContent = admin ? "管理员账户" : "已登录账户";
+      heading.textContent = admin ? "管理员账户" : "账户";
       const statusText =
         syncStatus === "syncing"
-          ? "正在与云端同步..."
+          ? "正在同步..."
           : syncStatus === "error"
-          ? "云同步稍后重试（已保存在本机）"
-          : "已开启云端同步（手机/电脑互通，与其他人完全隔离）";
+          ? "同步待重试（已保存本机）"
+          : "云同步已开启";
       body.innerHTML = `
         <div class="eh-profile-box">
           <strong>${escHtml(currentUser.displayName)}${admin ? `<span class="eh-role-badge">管理员</span>` : ""}</strong>
-          <div style="color:var(--text-3,#64748b);font-size:13px">用户名：${escHtml(currentUser.username)}</div>
-          <div style="color:var(--green,#16a34a);font-size:12.5px;margin-top:6px;font-weight:600">● ${statusText}</div>
+          <div style="color:var(--text-3);font-size:13px">@${escHtml(currentUser.username)}</div>
+          <div style="color:var(--green);font-size:12.5px;margin-top:6px;font-weight:600">● ${statusText}</div>
         </div>
-        ${admin ? `<div class="eh-admin-box" id="ehAdminBox"><div class="eh-admin-title"><span>管理员概览</span><span style="font-size:11px;color:var(--text-3)">/api/admin/overview</span></div><div id="ehAdminContent" style="color:var(--text-3)">正在读取站点统计...</div></div>` : ""}
-        <button class="eh-auth-logout" id="ehBtnLogout" type="button">退出登录（切回游客隔离空间）</button>
-        <p class="eh-auth-note">退出后本机将切回独立游客空间，公用电脑上不同同学切换账号绝不会串错题。</p>
+        ${admin ? `<div class="eh-admin-box" id="ehAdminBox"><div class="eh-admin-title"><span>站点统计</span><span style="font-size:11px;color:var(--text-3)">/api/admin/overview</span></div><div id="ehAdminContent" style="color:var(--text-3)">加载中...</div></div>` : ""}
+        <button class="eh-auth-logout" id="ehBtnLogout" type="button">退出登录</button>
       `;
       if (admin) {
         fetch("/api/admin/overview", { credentials: "same-origin" })
@@ -548,17 +723,17 @@
             const rows = (data.users || [])
               .map(
                 (u) =>
-                  `<div class="eh-admin-row"><span>${escHtml(u.username)}${u.role === "admin" ? " [管理]" : ""}</span><span>已同步 ${u.syncedExams} 套题库</span></div>`
+                  `<div class="eh-admin-row"><span>${escHtml(u.username)}${u.role === "admin" ? " [管理]" : ""}</span><span>${u.syncedExams} 套</span></div>`
               )
               .join("");
             box.innerHTML = `
-              <div>注册用户 <b>${data.stats.totalUsers}</b> 人 · 在线会话 <b>${data.stats.activeSessions}</b> · 云端记录 <b>${data.stats.totalProgressRows}</b> 条</div>
+              <div>用户 <b>${data.stats.totalUsers}</b> · 会话 <b>${data.stats.activeSessions}</b> · 记录 <b>${data.stats.totalProgressRows}</b></div>
               <div class="eh-admin-users">${rows || "<div>暂无用户</div>"}</div>
             `;
           })
           .catch(() => {
             const box = document.getElementById("ehAdminContent");
-            if (box) box.textContent = "管理统计暂不可用";
+            if (box) box.textContent = "统计暂不可用";
           });
       }
       document.getElementById("ehBtnLogout").addEventListener("click", async () => {
@@ -568,29 +743,28 @@
       return;
     }
 
-    heading.textContent = modalTab === "register" ? "注册专属刷题账号" : "登录刷题账号";
+    heading.textContent = modalTab === "register" ? "注册" : "登录";
     body.innerHTML = `
       <div class="eh-auth-tabs">
         <button class="eh-auth-tab ${modalTab === "login" ? "active" : ""}" data-atab="login" type="button">登录</button>
-        <button class="eh-auth-tab ${modalTab === "register" ? "active" : ""}" data-atab="register" type="button">注册新账号</button>
+        <button class="eh-auth-tab ${modalTab === "register" ? "active" : ""}" data-atab="register" type="button">注册</button>
       </div>
       <div class="eh-auth-err" id="ehAuthErr"></div>
       <form id="ehAuthForm">
         <div class="eh-auth-field">
-          <label for="ehUsername">用户名（支持中文/英文/数字）</label>
-          <input id="ehUsername" type="text" autocomplete="username" placeholder="例如：周守铜 或 zst2026" required />
+          <label for="ehUsername">用户名</label>
+          <input id="ehUsername" type="text" autocomplete="username" required />
         </div>
         <div class="eh-auth-field">
-          <label for="ehPassword">密码（至少 4 位）</label>
-          <input id="ehPassword" type="password" autocomplete="${modalTab === "register" ? "new-password" : "current-password"}" placeholder="设置或输入密码" required />
+          <label for="ehPassword">密码</label>
+          <input id="ehPassword" type="password" autocomplete="${modalTab === "register" ? "new-password" : "current-password"}" required />
         </div>
         <label class="eh-auth-check">
           <input id="ehMergeGuest" type="checkbox" ${modalTab === "register" ? "checked" : ""} />
-          <span>将本机当前游客的刷题进度与错题合并到此账号</span>
+          <span>合并本机游客进度</span>
         </label>
-        <button class="eh-auth-submit" id="ehSubmitBtn" type="submit">${modalTab === "register" ? "注册并同步云端" : "登录并同步云端"}</button>
+        <button class="eh-auth-submit" id="ehSubmitBtn" type="submit">${modalTab === "register" ? "注册" : "登录"}</button>
       </form>
-      <p class="eh-auth-note">每个账号的错题集和刷题进度独立保存在 Cloudflare D1 云端数据库中，跨手机/电脑自动同步，互不干扰。</p>
     `;
 
     body.querySelectorAll("[data-atab]").forEach((b) => {
@@ -619,10 +793,10 @@
         }
         closeAuthModal();
       } catch (err) {
-        errEl.textContent = err.message || "操作失败，请重试";
+        errEl.textContent = err.message || "操作失败";
         errEl.classList.add("show");
         btn.disabled = false;
-        btn.textContent = modalTab === "register" ? "注册并同步云端" : "登录并同步云端";
+        btn.textContent = modalTab === "register" ? "注册" : "登录";
       }
     });
   }
@@ -644,12 +818,10 @@
     if (currentUser) {
       const dot = syncStatus === "syncing" ? "↻" : (currentUser.role === "admin" ? "★" : "●");
       btnEl.textContent = `${dot} ${currentUser.displayName}`;
-      btnEl.title = currentUser.role === "admin"
-        ? "已登录管理员账号，点击查看管理概览或退出"
-        : "已登录云同步账号，点击查看或退出";
+      btnEl.title = currentUser.role === "admin" ? "管理员账户" : "云同步已开启";
     } else {
-      btnEl.textContent = "登录 / 注册";
-      btnEl.title = "登录账号以开启跨设备云端错题同步";
+      btnEl.textContent = "登录";
+      btnEl.title = "登录账号以开启云端同步";
     }
   }
 
@@ -669,8 +841,11 @@
     },
     loadProgress,
     saveProgress,
+    loadMixProgress,
+    saveMixProgress,
     emptyProgress,
     normalizeBank,
+    buildMixBank,
     isObjective,
     checkAnswer,
     isAnswered,
