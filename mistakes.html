@@ -269,7 +269,7 @@
 
 <main class="container">
   <div class="notice">
-    跨科目自动汇总：模拟卷交卷答错的题目、Java Web 刷题答错或加入错题的题目、以及手动标记的重点题都会自动出现在这里。
+    跨科目自动汇总：模拟卷交卷答错的题目、大模型 721 题与 Java Web 374 题中答错或加入错题的题目、以及手动标记的重点题都会自动出现在这里。
   </div>
 
   <div class="toolbar">
@@ -292,6 +292,7 @@
 
 <script src="data/catalog.js"></script>
 <script src="data/llm-mock-01.js"></script>
+<script src="data/llm-721-bank.js"></script>
 <script src="data/java-web-bank.js"></script>
 <script>
 const THEME_KEY = "exam_hub_theme_v1";
@@ -368,21 +369,25 @@ function collectItems() {
 
     if (exam.kind === "bank") {
       const recs = saved.records || {};
+      const modMap = bank.modules ? Object.fromEntries(bank.modules.map(m => [m.id, m.short])) : {};
       bank.questions.forEach(q => {
         const rec = recs[q.id];
         if (!rec || rec.status !== "mistake") return;
+        const sourceLabel = q.s || (q.m ? (modMap[q.m] || q.m) : exam.title);
         items.push({
           kind: "bank",
           exam,
           subjectId: exam.subjectId,
           subjectName: subMap[exam.subjectId] || "综合",
-          sourceLabel: q.s,
+          sourceLabel,
           qId: q.id,
           typeLabel: q.tl,
-          numLabel: `#${q.n}`,
+          numLabel: q.ref || `#${q.n}`,
           stem: q.stem,
           options: (q.opts || []).map(o => ({ label: o.k, text: o.t })),
-          refText: q.ans || (q.fb ? `${q.fb}（待核验）` : "暂无官方答案"),
+          refText: q.qt === "multiple_choice"
+            ? (q.ans || "").split("").join("、")
+            : (q.ans || (q.fb ? `${q.fb}（待核验）` : "暂无官方答案")),
           isCorrectOpt: (opt) => {
             if (q.qt === "true_false") return (opt.text === q.ans);
             return (q.ans || "").toUpperCase().includes(opt.label);

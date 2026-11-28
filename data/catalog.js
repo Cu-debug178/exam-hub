@@ -6,7 +6,7 @@ window.EXAM_CATALOG = {
       id: "llm",
       name: "大模型技术",
       shortName: "大模型",
-      description: "涵盖 Transformer、提示工程、LoRA 微调、分布式并行、多模态与推理部署等核心考点。",
+      description: "涵盖 M1–M7 七大知识模块、100 个核心考点，提供 721 题全题型专项题库与 41 题综合模拟卷。",
       accent: "#2563eb"
     },
     {
@@ -18,6 +18,20 @@ window.EXAM_CATALOG = {
     }
   ],
   exams: [
+    {
+      id: "llm-721-bank",
+      kind: "bank",
+      subjectId: "llm",
+      title: "大模型 721 题 · 全题型专项题库",
+      subtitle: "合并 431 题 + 290 题（单选 257 / 多选 124 / 填空 112 / 判断 178 / 论述 50）",
+      questionCount: 721,
+      totalScore: null,
+      storageKey: "exam_hub_llm721_v1",
+      url: "subjects/llm/bank.html",
+      dataScript: "data/llm-721-bank.js",
+      tags: ["全 5 种题型", "M1–M7 分类", "手机端优化"],
+      updatedAt: "2026-11-28"
+    },
     {
       id: "llm-mock-01",
       kind: "paper",
@@ -49,8 +63,8 @@ window.EXAM_CATALOG = {
   ],
   roadmap: [
     {
-      title: "大模型专项题库",
-      desc: "简答题专项、填空判断高频考点、更多套模拟卷持续扩充中。"
+      title: "大模型简答题与更多套卷",
+      desc: "继续补充简答题专项与冲刺模拟卷，支持模拟考随机组卷。"
     },
     {
       title: "更多课程科目",

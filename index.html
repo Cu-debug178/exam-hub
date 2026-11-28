@@ -478,6 +478,7 @@
 
 <script src="data/catalog.js"></script>
 <script src="data/llm-mock-01.js"></script>
+<script src="data/llm-721-bank.js"></script>
 <script src="data/java-web-bank.js"></script>
 <script>
 const THEME_KEY = "exam_hub_theme_v1";
@@ -590,7 +591,7 @@ function renderDashboard() {
     const pct = st.total ? Math.round((st.done / st.total) * 100) : 0;
     const isGreen = exam.subjectId === "java-web";
     const metaHtml = exam.kind === "bank"
-      ? `${st.mastered ? `<span class="meta-ok">已掌握 ${st.mastered}</span>` : `<span>支持按测试来源与题型抽题</span>`}${st.wrong ? `<span class="meta-err">错题 ${st.wrong}</span>` : ""}`
+      ? `${st.mastered ? `<span class="meta-ok">已掌握 ${st.mastered}</span>` : `<span>支持按分类与题型自由抽题</span>`}${st.wrong ? `<span class="meta-err">错题 ${st.wrong}</span>` : ""}`
       : `${st.graded ? `<span class="meta-ok">客观答对 ${st.right}</span><span class="meta-err">错题/未做 ${st.wrong}</span>` : `<span>交卷核对后自动收录错题</span>`}${st.flags ? `<span class="meta-flag">已标记 ${st.flags} 题</span>` : ""}`;
 
     return `<article class="exam-card">

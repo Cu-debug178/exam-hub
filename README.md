@@ -10,10 +10,12 @@ exam-hub/
 ├── mistakes.html                # 跨科目错题集与重点标记本（按科目/类型筛选）
 ├── data/
 │   ├── catalog.js               # 科目与试卷总目录配置（新增科目/题库在此注册）
+│   ├── llm-721-bank.js          # 大模型 721 题全题型题库（单选257/多选124/填空112/判断178/论述50）
 │   ├── llm-mock-01.js           # 大模型模拟卷（41 题）题库数据
 │   └── java-web-bank.js         # Java Web 专项题库（374 题，迁移精简自 QuizDesk）
 ├── subjects/
 │   ├── llm/
+│   │   ├── bank.html            # 大模型 721 题专项刷题页（全 5 题型 + M1–M7 分类 + 手机优化）
 │   │   └── mock-01.html         # 大模型模拟卷 · 整卷刷题页
 │   └── java-web/
 │       └── practice.html        # Java Web 专项刷题页（逐题专注 + 手机端底部操作栏优化）
