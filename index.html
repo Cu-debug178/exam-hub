@@ -28,8 +28,8 @@
     --amber-soft: #fffbeb;
     --amber-border: #fde68a;
     --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
-    --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.08);
-    --radius: 14px;
+    --shadow-md: 0 12px 28px rgba(15, 23, 42, 0.08);
+    --radius: 16px;
   }
 
   [data-theme="eyecare"] {
@@ -69,7 +69,6 @@
     --amber-soft: rgba(245, 158, 11, 0.14);
     --amber-border: rgba(251, 191, 36, 0.35);
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
-    --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.35);
   }
 
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -92,7 +91,7 @@
     box-shadow: var(--shadow-sm);
   }
   .topbar-inner {
-    max-width: 1120px;
+    max-width: 1060px;
     margin: 0 auto;
     padding: 10px 16px;
     display: flex;
@@ -101,34 +100,16 @@
     gap: 10px;
     flex-wrap: wrap;
   }
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    text-decoration: none;
-    color: inherit;
-  }
+  .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: inherit; }
   .brand-badge {
-    width: 34px;
-    height: 34px;
-    border-radius: 10px;
-    background: var(--primary);
-    color: #fff;
-    display: grid;
-    place-items: center;
-    font-weight: 800;
-    font-size: 16px;
-    flex-shrink: 0;
+    width: 34px; height: 34px; border-radius: 10px;
+    background: var(--primary); color: #fff;
+    display: grid; place-items: center; font-weight: 800; font-size: 16px;
   }
   .brand-title { font-size: 16px; font-weight: 800; line-height: 1.25; }
   .brand-sub { font-size: 12px; color: var(--text-3); }
+  .nav-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 
-  .nav-actions {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    flex-wrap: wrap;
-  }
   .btn {
     border: 1px solid var(--border);
     background: var(--surface);
@@ -141,178 +122,157 @@
     text-decoration: none;
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 5px;
-    transition: all 0.15s ease;
     white-space: nowrap;
+    transition: all 0.14s ease;
   }
-  .btn:hover { border-color: var(--border-strong); background: var(--surface-2); }
-  .btn-primary {
-    background: var(--primary);
-    border-color: var(--primary);
-    color: #fff;
-  }
-  .btn-primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); }
+  .btn:hover { background: var(--surface-2); border-color: var(--border-strong); }
+  .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .btn-primary:hover { background: var(--primary-hover); }
+  .btn-green { background: var(--green); border-color: var(--green); color: #fff; }
+  [data-theme="dark"] .btn-green { color: #052e16; }
+
   .pill-badge {
-    background: var(--red-soft);
-    color: var(--red);
-    border: 1px solid var(--red-border);
-    padding: 0 7px;
-    border-radius: 999px;
-    font-size: 11.5px;
-    font-weight: 700;
+    background: var(--red-soft); color: var(--red); border: 1px solid var(--red-border);
+    padding: 0 7px; border-radius: 999px; font-size: 11.5px; font-weight: 700;
   }
 
   .container {
-    max-width: 1120px;
+    max-width: 1060px;
     margin: 0 auto;
-    padding: 20px 16px calc(56px + env(safe-area-inset-bottom));
+    padding: 22px 16px calc(60px + env(safe-area-inset-bottom));
   }
 
+  /* Account / Sync Bar */
+  .sync-bar {
+    background: var(--primary-soft);
+    border: 1px solid var(--primary-border);
+    border-radius: 12px;
+    padding: 10px 14px;
+    margin-bottom: 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    font-size: 13px;
+    color: var(--text-2);
+  }
+  .sync-bar.logged { background: var(--green-soft); border-color: var(--green-border); }
+
+  /* Hero & Learning Path */
   .hero {
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius);
-    padding: 22px 24px;
-    margin-bottom: 18px;
+    padding: 26px 26px 22px;
+    margin-bottom: 22px;
     box-shadow: var(--shadow-sm);
+  }
+  .hero-top {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 18px;
     flex-wrap: wrap;
+    margin-bottom: 20px;
   }
-  .hero h1 {
-    margin: 0 0 6px;
-    font-size: 22px;
-    font-weight: 800;
-    letter-spacing: -0.02em;
-  }
-  .hero p {
-    margin: 0;
-    color: var(--text-2);
-    font-size: 14px;
-    max-width: 580px;
-  }
-  .hero-stats {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(92px, 1fr));
-    gap: 10px;
-    width: auto;
-  }
-  .stat-card {
-    padding: 10px 14px;
-    border-radius: 12px;
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-  }
+  .hero h1 { margin: 0 0 6px; font-size: 24px; font-weight: 800; letter-spacing: -0.02em; }
+  .hero p { margin: 0; color: var(--text-2); font-size: 14.5px; max-width: 580px; }
+  .hero-stats { display: grid; grid-template-columns: repeat(3, minmax(92px, 1fr)); gap: 10px; }
+  .stat-card { background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px; }
   .stat-num { font-size: 21px; font-weight: 800; color: var(--primary); line-height: 1.2; }
   .stat-num.red { color: var(--red); }
   .stat-num.amber { color: var(--amber); }
   .stat-label { font-size: 11.5px; color: var(--text-3); margin-top: 2px; }
 
-  .toolbar {
+  .steps-guide {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+    padding-top: 18px;
+    border-top: 1px solid var(--border);
+  }
+  .guide-step {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 13px 15px;
+    display: flex;
+    gap: 11px;
+    align-items: flex-start;
+  }
+  .guide-num {
+    width: 24px; height: 24px; border-radius: 50%;
+    background: var(--primary); color: #fff;
+    display: grid; place-items: center;
+    font-size: 12.5px; font-weight: 800; flex-shrink: 0; margin-top: 1px;
+  }
+  .guide-step strong { display: block; font-size: 14px; margin-bottom: 2px; }
+  .guide-step span { font-size: 12.5px; color: var(--text-2); }
+
+  .section-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
-    flex-wrap: wrap;
-    margin-bottom: 14px;
+    margin: 22px 0 12px;
   }
-  .tabs {
-    display: flex;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
-  .tab-btn {
-    border: 1px solid var(--border);
-    background: var(--surface);
-    color: var(--text-2);
-    padding: 6px 14px;
-    border-radius: 999px;
-    font-size: 13.5px;
-    font-weight: 600;
-    cursor: pointer;
-    transition: all 0.15s ease;
-  }
-  .tab-btn:hover { border-color: var(--primary-border); color: var(--primary); }
-  .tab-btn.active {
-    background: var(--primary);
-    border-color: var(--primary);
-    color: #fff;
-  }
+  .section-head h2 { margin: 0; font-size: 17px; font-weight: 800; }
 
-  .section-title {
-    font-size: 15.5px;
-    font-weight: 700;
-    margin: 26px 0 12px;
-  }
-
-  .exam-grid {
+  /* Course Card */
+  .course-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-    gap: 14px;
+    grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+    gap: 16px;
   }
-  .exam-card {
+  .course-card {
     background: var(--surface);
-    border: 1px solid var(--border);
+    border: 1.5px solid var(--primary-border);
     border-radius: var(--radius);
-    padding: 18px 20px;
+    padding: 22px 24px;
     box-shadow: var(--shadow-sm);
     display: flex;
     flex-direction: column;
-    gap: 13px;
-    transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+    gap: 15px;
+    transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
   }
-  .exam-card:hover {
-    border-color: var(--primary-border);
-    transform: translateY(-2px);
-    box-shadow: var(--shadow-md);
-  }
-  .card-top {
-    display: flex;
+  .course-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); border-color: var(--primary); }
+  .course-card.coming {
+    border: 1.5px dashed var(--border-strong);
+    background: var(--surface-2);
+    justify-content: center;
     align-items: center;
-    justify-content: space-between;
+    text-align: center;
+    min-height: 220px;
+  }
+  .course-card.coming:hover { transform: none; box-shadow: none; border-color: var(--border-strong); }
+
+  .course-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .course-pill {
+    font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px;
+    background: var(--primary-soft); color: var(--primary); border: 1px solid var(--primary-border);
+  }
+  .course-title { margin: 0; font-size: 21px; font-weight: 800; }
+  .course-desc { margin: 0; font-size: 14px; color: var(--text-2); }
+
+  .contents-list {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
     gap: 8px;
   }
-  .subject-tag {
-    font-size: 12px;
-    font-weight: 700;
-    padding: 3px 10px;
-    border-radius: 999px;
-    background: var(--primary-soft);
-    color: var(--primary);
-    border: 1px solid var(--primary-border);
-  }
-  .subject-tag.green {
-    background: var(--green-soft);
-    color: var(--green);
-    border-color: var(--green-border);
-  }
-  .date-tag { font-size: 12px; color: var(--text-3); }
-  .exam-title {
-    margin: 0;
-    font-size: 17.5px;
-    font-weight: 800;
-    color: var(--text);
-  }
-  .exam-sub {
-    margin: 4px 0 0;
-    font-size: 13.5px;
-    color: var(--text-2);
-  }
-  .tag-row {
-    display: flex;
-    gap: 6px;
-    flex-wrap: wrap;
-  }
-  .mini-tag {
-    font-size: 12px;
-    color: var(--text-3);
+  .content-box {
     background: var(--surface-2);
     border: 1px solid var(--border);
-    padding: 2px 8px;
-    border-radius: 6px;
+    border-radius: 10px;
+    padding: 10px 10px;
+    text-decoration: none;
+    color: inherit;
+    transition: border-color 0.14s ease;
   }
+  .content-box:hover { border-color: var(--primary); }
+  .content-box strong { display: block; font-size: 13.5px; color: var(--text); }
+  .content-box span { font-size: 11.5px; color: var(--text-3); }
 
   .progress-wrap {
     background: var(--surface-2);
@@ -320,94 +280,26 @@
     border-radius: 10px;
     padding: 11px 13px;
   }
-  .progress-head {
-    display: flex;
-    justify-content: space-between;
-    font-size: 12.5px;
-    color: var(--text-2);
-    margin-bottom: 7px;
-  }
-  .progress-bar {
-    height: 7px;
-    background: var(--border);
-    border-radius: 999px;
-    overflow: hidden;
-  }
-  .progress-fill {
-    height: 100%;
-    background: var(--primary);
-    border-radius: 999px;
-    transition: width 0.25s ease;
-  }
-  .progress-fill.green { background: var(--green); }
-  .progress-meta {
-    display: flex;
-    gap: 10px;
-    flex-wrap: wrap;
-    margin-top: 8px;
-    font-size: 12px;
-    color: var(--text-3);
-  }
-  .meta-ok { color: var(--green); font-weight: 600; }
-  .meta-err { color: var(--red); font-weight: 600; }
-  .meta-flag { color: var(--amber); font-weight: 600; }
+  .progress-head { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--text-2); margin-bottom: 6px; }
+  .progress-bar { height: 7px; background: var(--border); border-radius: 999px; overflow: hidden; }
+  .progress-fill { height: 100%; background: var(--primary); border-radius: 999px; transition: width 0.25s ease; }
 
-  .card-actions {
-    display: flex;
-    gap: 10px;
-    margin-top: auto;
-  }
-  .card-actions .btn {
-    flex: 1;
-    min-height: 42px;
-    justify-content: center;
-    padding: 9px 12px;
-  }
-
-  .roadmap-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-    gap: 12px;
-  }
-  .roadmap-card {
-    background: var(--surface);
-    border: 1px dashed var(--border-strong);
-    border-radius: var(--radius);
-    padding: 15px 17px;
-  }
-  .roadmap-card h3 { margin: 0 0 5px; font-size: 14.5px; font-weight: 700; }
-  .roadmap-card p { margin: 0; font-size: 13px; color: var(--text-3); }
-
-  .modal-backdrop {
-    display: none;
-    position: fixed;
-    inset: 0;
-    background: rgba(15, 23, 42, 0.5);
-    z-index: 60;
-    place-items: center;
-    padding: 20px;
-  }
-  .modal-backdrop.open { display: grid; }
-  .modal-card {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 14px;
-    max-width: 420px;
+  .enter-btn {
     width: 100%;
-    padding: 22px;
-    box-shadow: var(--shadow-md);
+    min-height: 46px;
+    font-size: 15px;
+    font-weight: 700;
+    border-radius: 11px;
   }
-  .modal-title { font-size: 17px; font-weight: 700; margin: 0 0 8px; }
-  .modal-desc { font-size: 14px; color: var(--text-2); margin: 0 0 18px; line-height: 1.65; }
-  .modal-actions { display: flex; justify-content: flex-end; gap: 10px; }
 
-  @media (max-width: 640px) {
+  @media (max-width: 720px) {
     .brand-sub { display: none; }
-    .hero { padding: 16px; }
-    .hero h1 { font-size: 19px; }
+    .hero { padding: 18px; }
+    .hero h1 { font-size: 20px; }
     .hero-stats { width: 100%; }
-    .exam-grid { grid-template-columns: 1fr; }
-    .btn { padding: 6px 10px; font-size: 12.5px; }
+    .steps-guide { grid-template-columns: 1fr; }
+    .course-grid { grid-template-columns: 1fr; }
+    .contents-list { grid-template-columns: 1fr; }
   }
 </style>
 </head>
@@ -419,7 +311,7 @@
       <div class="brand-badge">考</div>
       <div>
         <div class="brand-title">复习刷题中心</div>
-        <div class="brand-sub">多科目题库 · 错题集 · 手机端适配</div>
+        <div class="brand-sub">课程手册 · 全量题库 · 模拟自测 · 云端错题本</div>
       </div>
     </a>
     <nav class="nav-actions">
@@ -428,154 +320,145 @@
         <span class="pill-badge" id="navMistakeCount">0</span>
       </a>
       <button class="btn" id="btnTheme" type="button">护眼</button>
-      <button class="btn" id="btnAccount" type="button">账户</button>
+      <button class="btn btn-primary" id="btnAccount" type="button">登录 / 注册</button>
     </nav>
   </div>
 </header>
 
 <main class="container">
+  <div class="sync-bar" id="syncBar">
+    <span id="syncText">游客模式：进度仅保存在你当前设备的浏览器里（不会和同学串题）；登录账号可跨手机/电脑云端同步错题本。</span>
+    <button class="btn" id="btnStripAuth" type="button">登录 / 注册</button>
+  </div>
+
   <section class="hero">
-    <div>
-      <h1>课程考试复习平台</h1>
-      <p>支持整卷模拟测验与逐题专项刷题，错题自动汇总到统一错题集。记录实时保存在本机浏览器，手机和电脑均可直接开刷。</p>
+    <div class="hero-top">
+      <div>
+        <h1>选择课程，开始高效复习</h1>
+        <p>每门课程统一集成<strong>思维导图考点手册</strong>、<strong>全量分类题库</strong>与<strong>综合模拟卷</strong>，支持<strong>做题 / 背题 / 刷题</strong>三种模式（电脑全键盘 + 手机直点）。</p>
+      </div>
+      <div class="hero-stats">
+        <div class="stat-card">
+          <div class="stat-num" id="statDone">0</div>
+          <div class="stat-label">累计已做</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-num red" id="statWrong">0</div>
+          <div class="stat-label">错题收录</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-num amber" id="statFlag">0</div>
+          <div class="stat-label">重点标记</div>
+        </div>
+      </div>
     </div>
-    <div class="hero-stats">
-      <div class="stat-card">
-        <div class="stat-num" id="statDone">0</div>
-        <div class="stat-label">累计已刷</div>
+
+    <div class="steps-guide">
+      <div class="guide-step">
+        <span class="guide-num">1</span>
+        <div>
+          <strong>先看导图与考点手册</strong>
+          <span>直接在线阅读两份 PDF 的矢量思维导图、100 个核心考点与易错陷阱。</span>
+        </div>
       </div>
-      <div class="stat-card">
-        <div class="stat-num red" id="statWrong">0</div>
-        <div class="stat-label">错题收录</div>
+      <div class="guide-step">
+        <span class="guide-num">2</span>
+        <div>
+          <strong>全量 721 题分类刷题</strong>
+          <span>支持「做题 / 背题 / 刷题」三种模式，按模块和题型逐个击破。</span>
+        </div>
       </div>
-      <div class="stat-card">
-        <div class="stat-num amber" id="statFlag">0</div>
-        <div class="stat-label">重点标记</div>
+      <div class="guide-step">
+        <span class="guide-num">3</span>
+        <div>
+          <strong>模拟卷自测 + 错题复盘</strong>
+          <span>41 题 100 分整卷模拟考，所有错题自动汇总到个人云端错题本。</span>
+        </div>
       </div>
     </div>
   </section>
 
-  <div class="toolbar">
-    <div class="tabs" id="subjectTabs"></div>
-    <a class="btn btn-primary" href="mistakes.html">打开我的错题集 →</a>
+  <div class="section-head">
+    <h2>我的课程</h2>
+    <a class="btn" href="mistakes.html">查看我的错题集 →</a>
   </div>
 
-  <div class="exam-grid" id="examGrid"></div>
+  <div class="course-grid">
+    <article class="course-card">
+      <div class="course-top">
+        <span class="course-pill">本学期主修课程</span>
+        <span style="font-size:12.5px;color:var(--text-3)">共 762 题 · 100 核心考点</span>
+      </div>
+      <div>
+        <h3 class="course-title">大模型技术与应用</h3>
+        <p class="course-desc">完整覆盖 M1–M7 七大模块：基础与工程、Transformer、训练与并行、推理压缩、提示工程、多模态与智能体。</p>
+      </div>
 
-  <h2 class="section-title">后续更新计划</h2>
-  <div class="roadmap-grid" id="roadmapGrid"></div>
+      <div class="contents-list">
+        <a class="content-box" href="guide.html?book=431">
+          <strong>📖 导图与手册</strong>
+          <span>431 + 290 双手册在线读</span>
+        </a>
+        <a class="content-box" href="exam.html?id=llm-721-bank&mode=drill">
+          <strong>⚡ 全量 721 题</strong>
+          <span>单/多/填/判/论 3 模式</span>
+        </a>
+        <a class="content-box" href="exam.html?id=llm-mock-01&mode=do">
+          <strong>📝 综合模拟卷</strong>
+          <span>41 题 100 分整卷自测</span>
+        </a>
+      </div>
+
+      <div class="progress-wrap">
+        <div class="progress-head">
+          <span>课程总复习进度</span>
+          <strong id="llmProgText">0 / 762 (0%)</strong>
+        </div>
+        <div class="progress-bar"><div class="progress-fill" id="llmProgBar" style="width:0%"></div></div>
+      </div>
+
+      <a class="btn btn-primary enter-btn" href="course.html?subject=llm">进入「大模型技术与应用」复习大厅 →</a>
+    </article>
+
+    <article class="course-card coming">
+      <div style="font-size:28px;opacity:.6">＋</div>
+      <h3 style="margin:0;font-size:16.5px;color:var(--text-2)">更多课程即将加入</h3>
+      <p style="margin:0;font-size:13px;color:var(--text-3);max-width:260px">后续添加其他科目后将自动出现在这里，统一共享做题/背题/刷题三模式与云端错题本。</p>
+    </article>
+  </div>
 </main>
-
-<div class="modal-backdrop" id="accountModal" role="dialog" aria-modal="true" aria-labelledby="accTitle">
-  <div class="modal-card">
-    <h3 class="modal-title" id="accTitle">账户与云端同步（规划中）</h3>
-    <p class="modal-desc">当前所有科目的刷题进度、标记和错题集都会自动保存在本机浏览器里，刷新或关闭页面不会丢失。<br><br>后续接入 Cloudflare D1 后将开放轻量登录，实现手机与电脑跨设备同步错题集。</p>
-    <div class="modal-actions">
-      <button class="btn btn-primary" id="btnCloseAccount" type="button">知道了</button>
-    </div>
-  </div>
-</div>
 
 <script src="data/catalog.js"></script>
 <script src="data/llm-mock-01.js"></script>
 <script src="data/llm-721-bank.js"></script>
-<script src="data/java-web-bank.js"></script>
+<script src="assets/account.js"></script>
 <script>
-const THEME_KEY = "exam_hub_theme_v1";
-const THEMES = ["light", "eyecare", "dark"];
-const THEME_LABELS = { light: "护眼", eyecare: "深色", dark: "浅色" };
-let activeSubject = "all";
-
-function getTheme() {
-  try { return localStorage.getItem(THEME_KEY) || "light"; } catch (e) { return "light"; }
-}
-function applyTheme(t) {
-  document.documentElement.setAttribute("data-theme", t === "light" ? "" : t);
-  document.getElementById("btnTheme").textContent = THEME_LABELS[t] || "护眼";
-  try { localStorage.setItem(THEME_KEY, t); } catch (e) {}
-}
-
-function isObjective(q) {
-  return q.type === "单选题" || q.type === "多选题" || q.type === "判断题" || q.type === "填空题";
-}
-function isAnswered(saved, num) {
-  const ans = saved.answers && saved.answers[num];
-  if (Array.isArray(ans)) return ans.length > 0;
-  if (typeof ans === "string") return ans.trim().length > 0;
-  return false;
-}
-function normalizeBlank(str) {
-  return String(str || "").trim().toLowerCase().replace(/[\s\-_，。,.]/g, "");
-}
-function checkPaperObjective(q, saved) {
-  if (!isObjective(q)) return null;
-  if (!isAnswered(saved, q.num)) return false;
-  const userAns = saved.answers[q.num];
-  if (q.type === "填空题") {
-    const norm = normalizeBlank(userAns);
-    const accepts = (q.accept || [q.answer]).map(normalizeBlank);
-    return accepts.includes(norm);
-  }
-  const u = Array.isArray(userAns) ? [...userAns].sort().join("") : "";
-  const c = [...q.answer].sort().join("");
-  return u === c;
-}
-
-function readExamStats(exam) {
-  let saved = {};
-  try {
-    const raw = localStorage.getItem(exam.storageKey);
-    if (raw) saved = JSON.parse(raw) || {};
-  } catch (e) {}
-  const bank = window.EXAM_BANKS && window.EXAM_BANKS[exam.id];
-  const qs = bank ? bank.questions : [];
-
-  if (exam.kind === "bank") {
-    const recs = saved.records || {};
-    let done = 0, wrong = 0, mastered = 0;
-    qs.forEach(q => {
-      const r = recs[q.id];
-      if (!r) return;
-      if (r.attempts > 0) done++;
-      if (r.status === "mistake") wrong++;
-      if (r.status === "mastered") mastered++;
-    });
-    return { kind: "bank", done, wrong, mastered, flags: 0, right: mastered, graded: done > 0, total: qs.length || exam.questionCount };
-  }
-
-  let done = 0, flags = 0, wrong = 0, right = 0;
-  qs.forEach(q => {
-    if (isAnswered(saved, q.num)) done++;
-    if (saved.flags && saved.flags[q.num]) flags++;
-    if (saved.graded && isObjective(q)) {
-      if (checkPaperObjective(q, saved)) right++;
-      else wrong++;
-    }
-  });
-  return { kind: "paper", done, flags, wrong, right, mastered: 0, graded: !!saved.graded, total: qs.length || exam.questionCount };
-}
-
-function renderTabs() {
-  const wrap = document.getElementById("subjectTabs");
-  const allBtn = `<button class="tab-btn ${activeSubject === "all" ? "active" : ""}" data-sub="all" type="button">全部科目 (${EXAM_CATALOG.exams.length})</button>`;
-  const subBtns = EXAM_CATALOG.subjects.map(s => {
-    const cnt = EXAM_CATALOG.exams.filter(e => e.subjectId === s.id).length;
-    return `<button class="tab-btn ${activeSubject === s.id ? "active" : ""}" data-sub="${s.id}" type="button">${s.name} (${cnt})</button>`;
-  }).join("");
-  wrap.innerHTML = allBtn + subBtns;
-}
-
 function renderDashboard() {
-  const subjectMap = Object.fromEntries(EXAM_CATALOG.subjects.map(s => [s.id, s]));
-  let totalDone = 0, totalWrong = 0, totalFlag = 0;
+  const user = ExamAccount.getUser();
+  const bar = document.getElementById("syncBar");
+  const txt = document.getElementById("syncText");
+  const btn = document.getElementById("btnStripAuth");
+  if (user) {
+    bar.classList.add("logged");
+    txt.textContent = `已登录账号：${user.displayName}（云端 D1 自动同步中，手机和电脑互通，与其他同学完全隔离）`;
+    btn.textContent = "账号管理";
+  } else {
+    bar.classList.remove("logged");
+    txt.textContent = "游客模式：进度保存在本机浏览器（不会和同学串题）；注册登录后可跨手机/电脑云端同步错题本。";
+    btn.textContent = "登录 / 注册";
+  }
 
-  const statsMap = {};
+  let totalDone = 0, totalWrong = 0, totalFlag = 0, totalQuestions = 0;
   EXAM_CATALOG.exams.forEach(exam => {
-    const st = readExamStats(exam);
-    statsMap[exam.id] = st;
-    totalDone += st.done;
-    totalWrong += st.wrong;
-    totalFlag += st.flags;
+    const bank = ExamAccount.normalizeBank(exam, window.EXAM_BANKS && window.EXAM_BANKS[exam.id]);
+    if (!bank) return;
+    const p = ExamAccount.loadProgress(exam.id);
+    totalQuestions += bank.questions.length;
+    bank.questions.forEach(q => {
+      if (ExamAccount.isAnswered(p, q.id)) totalDone++;
+      if (p.mistakes[q.id]) totalWrong++;
+      if (p.flags[q.id]) totalFlag++;
+    });
   });
 
   document.getElementById("statDone").textContent = totalDone;
@@ -583,73 +466,26 @@ function renderDashboard() {
   document.getElementById("statFlag").textContent = totalFlag;
   document.getElementById("navMistakeCount").textContent = totalWrong + totalFlag;
 
-  const visibleExams = EXAM_CATALOG.exams.filter(e => activeSubject === "all" || e.subjectId === activeSubject);
-  const grid = document.getElementById("examGrid");
-  grid.innerHTML = visibleExams.map(exam => {
-    const sub = subjectMap[exam.subjectId] || { name: "综合" };
-    const st = statsMap[exam.id];
-    const pct = st.total ? Math.round((st.done / st.total) * 100) : 0;
-    const isGreen = exam.subjectId === "java-web";
-    const metaHtml = exam.kind === "bank"
-      ? `${st.mastered ? `<span class="meta-ok">已掌握 ${st.mastered}</span>` : `<span>支持按分类与题型自由抽题</span>`}${st.wrong ? `<span class="meta-err">错题 ${st.wrong}</span>` : ""}`
-      : `${st.graded ? `<span class="meta-ok">客观答对 ${st.right}</span><span class="meta-err">错题/未做 ${st.wrong}</span>` : `<span>交卷核对后自动收录错题</span>`}${st.flags ? `<span class="meta-flag">已标记 ${st.flags} 题</span>` : ""}`;
-
-    return `<article class="exam-card">
-      <div class="card-top">
-        <span class="subject-tag ${isGreen ? "green" : ""}">${sub.name}</span>
-        <span class="date-tag">共 ${st.total} 题${exam.totalScore ? ` · ${exam.totalScore} 分` : ""}</span>
-      </div>
-      <div>
-        <h2 class="exam-title">${exam.title}</h2>
-        <p class="exam-sub">${exam.subtitle}</p>
-      </div>
-      <div class="tag-row">
-        ${exam.tags.map(t => `<span class="mini-tag">${t}</span>`).join("")}
-      </div>
-      <div class="progress-wrap">
-        <div class="progress-head">
-          <span>刷题进度</span>
-          <strong>${st.done} / ${st.total} (${pct}%)</strong>
-        </div>
-        <div class="progress-bar"><div class="progress-fill ${isGreen ? "green" : ""}" style="width:${pct}%"></div></div>
-        <div class="progress-meta">${metaHtml}</div>
-      </div>
-      <div class="card-actions">
-        <a class="btn btn-primary" href="${exam.url}">${st.done > 0 ? "继续刷题" : "开始刷题"}</a>
-        <a class="btn" href="${exam.url}?mode=study">背题模式</a>
-      </div>
-    </article>`;
-  }).join("");
-
-  document.getElementById("roadmapGrid").innerHTML = EXAM_CATALOG.roadmap.map(item => `
-    <div class="roadmap-card">
-      <h3>${item.title}</h3>
-      <p>${item.desc}</p>
-    </div>
-  `).join("");
+  const pct = totalQuestions ? Math.round((totalDone / totalQuestions) * 100) : 0;
+  document.getElementById("llmProgText").textContent = `${totalDone} / ${totalQuestions} (${pct}%)`;
+  document.getElementById("llmProgBar").style.width = pct + "%";
 }
 
-document.getElementById("subjectTabs").addEventListener("click", (e) => {
-  const btn = e.target.closest("[data-sub]");
-  if (!btn) return;
-  activeSubject = btn.dataset.sub;
-  renderTabs();
+const btnTheme = document.getElementById("btnTheme");
+ExamAccount.applyTheme(ExamAccount.getTheme(), btnTheme);
+btnTheme.addEventListener("click", () => ExamAccount.cycleTheme(btnTheme));
+
+const btnAccount = document.getElementById("btnAccount");
+btnAccount.addEventListener("click", () => ExamAccount.openAuthModal());
+document.getElementById("btnStripAuth").addEventListener("click", () => ExamAccount.openAuthModal());
+
+ExamAccount.onChange(() => {
+  ExamAccount.updateAccountButton(btnAccount);
   renderDashboard();
 });
 
-document.getElementById("btnTheme").addEventListener("click", () => {
-  const cur = getTheme();
-  applyTheme(THEMES[(THEMES.indexOf(cur) + 1) % THEMES.length]);
-});
-
-const accModal = document.getElementById("accountModal");
-document.getElementById("btnAccount").addEventListener("click", () => accModal.classList.add("open"));
-document.getElementById("btnCloseAccount").addEventListener("click", () => accModal.classList.remove("open"));
-accModal.addEventListener("click", (e) => { if (e.target === accModal) accModal.classList.remove("open"); });
-
-applyTheme(getTheme());
-renderTabs();
 renderDashboard();
+ExamAccount.init();
 </script>
 </body>
 </html>

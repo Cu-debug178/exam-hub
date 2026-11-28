@@ -1,0 +1,698 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>知识导图与考点手册 · 大模型技术与应用</title>
+<style>
+  :root {
+    --bg: #f3f6fb;
+    --surface: #ffffff;
+    --surface-2: #f8fafd;
+    --border: #e3e8f0;
+    --border-strong: #cbd5e1;
+    --text: #1e293b;
+    --text-2: #475569;
+    --text-3: #64748b;
+    --primary: #2563eb;
+    --primary-hover: #1d4ed8;
+    --primary-soft: #eff6ff;
+    --primary-border: #bfdbfe;
+    --green: #16a34a;
+    --green-soft: #f0fdf4;
+    --green-border: #bbf7d0;
+    --red: #dc2626;
+    --red-soft: #fef2f2;
+    --red-border: #fecaca;
+    --amber: #d97706;
+    --amber-soft: #fffbeb;
+    --amber-border: #fde68a;
+    --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+    --shadow-md: 0 10px 26px rgba(15, 23, 42, 0.08);
+    --radius: 14px;
+  }
+
+  [data-theme="eyecare"] {
+    --bg: #eef2e6;
+    --surface: #f7f9f2;
+    --surface-2: #eff3e8;
+    --border: #d8e0cd;
+    --border-strong: #bcc8ad;
+    --text: #222b1e;
+    --text-2: #485442;
+    --text-3: #667360;
+    --primary: #2b6cb0;
+    --primary-soft: #e6f0fa;
+    --primary-border: #b6d2ee;
+  }
+
+  [data-theme="dark"] {
+    --bg: #0f172a;
+    --surface: #1e293b;
+    --surface-2: #172033;
+    --border: #334155;
+    --border-strong: #475569;
+    --text: #f1f5f9;
+    --text-2: #cbd5e1;
+    --text-3: #94a3b8;
+    --primary: #60a5fa;
+    --primary-hover: #3b82f6;
+    --primary-soft: rgba(59, 130, 246, 0.16);
+    --primary-border: rgba(96, 165, 250, 0.4);
+    --green: #4ade80;
+    --green-soft: rgba(34, 197, 94, 0.14);
+    --green-border: rgba(74, 222, 128, 0.35);
+    --red: #f87171;
+    --red-soft: rgba(239, 68, 68, 0.14);
+    --red-border: rgba(248, 113, 113, 0.35);
+    --amber: #fbbf24;
+    --amber-soft: rgba(245, 158, 11, 0.14);
+    --amber-border: rgba(251, 191, 36, 0.35);
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
+  }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.65;
+    min-height: 100vh;
+    padding-bottom: 84px;
+  }
+
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    box-shadow: var(--shadow-sm);
+  }
+  .topbar-inner {
+    max-width: 1160px;
+    margin: 0 auto;
+    padding: 9px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .top-left, .top-right { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .book-switch {
+    display: inline-flex;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 3px;
+    gap: 2px;
+  }
+  .book-btn {
+    border: none;
+    background: transparent;
+    color: var(--text-2);
+    padding: 5px 12px;
+    border-radius: 7px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .book-btn.active { background: var(--primary); color: #fff; }
+
+  .btn {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    padding: 6px 12px;
+    border-radius: 9px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    white-space: nowrap;
+  }
+  .btn:hover { background: var(--surface-2); border-color: var(--border-strong); }
+  .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .btn-primary:hover { background: var(--primary-hover); }
+  .btn-green { background: var(--green); border-color: var(--green); color: #fff; }
+  [data-theme="dark"] .btn-green { color: #052e16; }
+
+  /* Horizontal Module Ribbon */
+  .mod-strip {
+    position: sticky;
+    top: 52px;
+    z-index: 35;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+  }
+  .mod-strip-inner {
+    max-width: 1160px;
+    margin: 0 auto;
+    padding: 8px 16px;
+    display: flex;
+    gap: 7px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .mod-strip-inner::-webkit-scrollbar { display: none; }
+  .mod-pill {
+    flex: 0 0 auto;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text-2);
+    padding: 5px 13px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .mod-pill.active { background: var(--primary-soft); border-color: var(--primary); color: var(--primary); }
+
+  .container {
+    max-width: 1160px;
+    margin: 0 auto;
+    padding: 18px 16px 32px;
+  }
+
+  /* Module Hero & Direct Practice Bar */
+  .mod-hero {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px 22px;
+    margin-bottom: 16px;
+    box-shadow: var(--shadow-sm);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .mod-hero h1 { margin: 0 0 6px; font-size: 20px; font-weight: 800; }
+  .mod-hero p { margin: 0; font-size: 14px; color: var(--text-2); max-width: 660px; }
+  .mod-cta { display: flex; gap: 8px; flex-wrap: wrap; }
+
+  /* Mindmap Canvas */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+    margin-bottom: 16px;
+    box-shadow: var(--shadow-sm);
+  }
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+  }
+  .card-head h2 { margin: 0; font-size: 16px; font-weight: 800; }
+  .zoom-bar { display: flex; align-items: center; gap: 6px; }
+  .zoom-val { font-size: 12.5px; color: var(--text-3); min-width: 42px; text-align: center; font-variant-numeric: tabular-nums; }
+
+  .svg-viewport {
+    width: 100%;
+    max-height: 70vh;
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: #f8fafc;
+    -webkit-overflow-scrolling: touch;
+  }
+  .svg-stage {
+    transform-origin: top left;
+    display: inline-block;
+    min-width: 100%;
+  }
+  .svg-stage svg {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  /* Distribution Table */
+  .table-wrap { overflow-x: auto; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13.5px;
+    min-width: 560px;
+  }
+  th, td {
+    padding: 9px 10px;
+    border-bottom: 1px solid var(--border);
+    text-align: center;
+  }
+  th { background: var(--surface-2); color: var(--text-2); font-weight: 700; }
+  td:first-child, th:first-child { text-align: left; }
+  tr.mod-row { cursor: pointer; }
+  tr.mod-row:hover { background: var(--surface-2); }
+
+  /* Search & Concept Cards */
+  .search-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+  }
+  .search-input {
+    flex: 1;
+    min-width: 220px;
+    padding: 9px 13px;
+    border: 1.5px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface-2);
+    color: var(--text);
+    font-size: 14.5px;
+    outline: none;
+  }
+  .search-input:focus { border-color: var(--primary); background: var(--surface); }
+
+  .concept-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 12px;
+  }
+  .concept-card {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .concept-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .concept-name { font-size: 15.5px; font-weight: 800; color: var(--text); }
+  .concept-branch { font-size: 11.5px; padding: 2px 8px; border-radius: 999px; background: var(--primary-soft); color: var(--primary); font-weight: 600; }
+  .concept-def { font-size: 13.5px; color: var(--text); }
+  .concept-scene { font-size: 12.5px; color: var(--text-2); background: var(--surface); border: 1px dashed var(--border-strong); border-radius: 8px; padding: 6px 9px; }
+  .concept-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; padding-top: 4px; font-size: 12px; color: var(--text-3); }
+  .concept-link { color: var(--primary); text-decoration: none; font-weight: 700; }
+  .concept-link:hover { text-decoration: underline; }
+
+  /* Traps & Essays */
+  .trap-list { display: grid; gap: 9px; }
+  .trap-item {
+    padding: 11px 14px;
+    border-radius: 10px;
+    background: var(--red-soft);
+    border: 1px solid var(--red-border);
+    border-left: 4px solid var(--red);
+    font-size: 13.5px;
+  }
+  .trap-item strong { color: var(--red); }
+  .trap-exp { font-size: 12.5px; color: var(--text-2); margin-top: 4px; }
+
+  .essay-item {
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    padding: 13px 15px;
+    margin-bottom: 10px;
+    background: var(--surface-2);
+  }
+  .essay-item summary {
+    cursor: pointer;
+    font-weight: 700;
+    font-size: 14.5px;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .essay-pair { font-size: 12px; padding: 2px 8px; border-radius: 6px; background: var(--amber-soft); color: var(--amber); font-weight: 700; }
+  .essay-body { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); font-size: 13.5px; white-space: pre-line; }
+
+  /* Floating Bottom Launch Bar */
+  .bottom-cta {
+    position: fixed;
+    left: 0; right: 0; bottom: 0;
+    z-index: 40;
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    padding: 9px 14px calc(9px + env(safe-area-inset-bottom));
+    box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.06);
+  }
+  .bottom-cta-inner {
+    max-width: 1160px;
+    margin: 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .bottom-hint { font-size: 13px; color: var(--text-2); font-weight: 600; }
+  .bottom-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+  .bottom-btns .btn { min-height: 38px; }
+
+  @media (max-width: 680px) {
+    .mod-strip { position: static; }
+    .bottom-hint { display: none; }
+    .bottom-btns { width: 100%; display: grid; grid-template-columns: repeat(3, 1fr); }
+    .bottom-btns .btn { padding: 8px 6px; font-size: 12.5px; }
+    .mod-hero { padding: 16px; }
+    .mod-hero h1 { font-size: 18px; }
+    .concept-grid { grid-template-columns: 1fr; }
+    .book-btn { padding: 5px 8px; font-size: 12px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="top-left">
+      <a class="btn" href="course.html?subject=llm">← 返回课程</a>
+      <div class="book-switch" role="tablist">
+        <button class="book-btn active" data-book="431" type="button">431题 · 综合手册</button>
+        <button class="book-btn" data-book="290" type="button">290题 · 填空判断手册</button>
+      </div>
+    </div>
+    <div class="top-right">
+      <button class="btn" id="btnTheme" type="button">护眼</button>
+      <button class="btn" id="btnAccount" type="button">登录 / 注册</button>
+    </div>
+  </div>
+</header>
+
+<nav class="mod-strip" aria-label="知识模块导航">
+  <div class="mod-strip-inner" id="modStrip"></div>
+</nav>
+
+<main class="container" id="mainContainer"></main>
+
+<div class="bottom-cta">
+  <div class="bottom-cta-inner">
+    <span class="bottom-hint" id="bottomHint">看完导图趁热打铁，马上进题库巩固：</span>
+    <div class="bottom-btns" id="bottomBtns"></div>
+  </div>
+</div>
+
+<script src="data/catalog.js"></script>
+<script src="data/llm-guide-data.js"></script>
+<script src="data/llm-721-bank.js"></script>
+<script src="assets/account.js"></script>
+<script>
+const GUIDE = window.LLM_GUIDE;
+const BANK721 = window.EXAM_BANKS["llm-721-bank"];
+const params = new URLSearchParams(location.search);
+
+let activeBook = params.get("book") === "290" ? "290" : "431";
+let activeMod = params.get("module") || "overview";
+let zoomPct = 100;
+let conceptSearch = "";
+
+function escapeHtml(str) {
+  return String(str || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+function renderModStrip() {
+  const pills = [{ id: "overview", label: "全景导图 & 总表" }].concat(
+    GUIDE.taxonomy.map(m => ({ id: m.id, label: `${m.id} ${m.short_name}` }))
+  );
+  document.getElementById("modStrip").innerHTML = pills.map(p =>
+    `<button class="mod-pill ${activeMod === p.id ? "active" : ""}" data-mod="${p.id}" type="button">${escapeHtml(p.label)}</button>`
+  ).join("");
+  document.querySelectorAll(".book-btn").forEach(b => b.classList.toggle("active", b.dataset.book === activeBook));
+}
+
+function renderBottomBar() {
+  const modQuery = activeMod === "overview" ? "" : `&module=${encodeURIComponent(activeMod)}`;
+  const scopeLabel = activeMod === "overview" ? "全量题库" : `${activeMod} 模块`;
+  document.getElementById("bottomHint").textContent = `当前正在看【${scopeLabel}】，随时切换刷题：`;
+  document.getElementById("bottomBtns").innerHTML = `
+    <a class="btn btn-green" href="exam.html?id=llm-721-bank&mode=drill${modQuery}">刷题模式</a>
+    <a class="btn" href="exam.html?id=llm-721-bank&mode=study${modQuery}">背题模式</a>
+    <a class="btn btn-primary" href="exam.html?id=llm-mock-01&mode=do">模拟卷自测</a>
+  `;
+}
+
+function applyZoom() {
+  const stage = document.getElementById("svgStage");
+  const val = document.getElementById("zoomVal");
+  if (stage) stage.style.width = zoomPct + "%";
+  if (val) val.textContent = zoomPct + "%";
+}
+
+function renderConceptCards(list) {
+  if (!list.length) return `<p style="color:var(--text-3);font-size:14px">未找到匹配知识点，请更换关键词。</p>`;
+  return `<div class="concept-grid">${list.map(c => {
+    const total = c.counts.single + c.counts.multi + c.counts.essay + c.counts.fill + c.counts.judge;
+    return `<div class="concept-card">
+      <div class="concept-top">
+        <span class="concept-name">${escapeHtml(c.name)}</span>
+        <span class="concept-branch">${escapeHtml(c.module)} · ${escapeHtml(c.branch)}</span>
+      </div>
+      <div class="concept-def">${escapeHtml(c.definition)}</div>
+      ${c.scenario ? `<div class="concept-scene">高频情境：${escapeHtml(c.scenario)}</div>` : ""}
+      <div class="concept-foot">
+        <span>关联 ${total} 题（单${c.counts.single}/多${c.counts.multi}/填${c.counts.fill}/判${c.counts.judge}/论${c.counts.essay}）</span>
+        <a class="concept-link" href="exam.html?id=llm-721-bank&mode=drill&keyword=${encodeURIComponent(c.name)}">刷此考点 →</a>
+      </div>
+    </div>`;
+  }).join("")}</div>`;
+}
+
+function renderMain() {
+  renderModStrip();
+  renderBottomBar();
+  zoomPct = window.innerWidth < 680 ? 180 : 100;
+
+  const container = document.getElementById("mainContainer");
+  const svgMap = activeBook === "290" ? GUIDE.svg290 : GUIDE.svg431;
+  const svgHtml = svgMap[activeMod] || svgMap.overview || "";
+
+  if (activeMod === "overview") {
+    const filteredConcepts = GUIDE.concepts.filter(c => {
+      if (!conceptSearch.trim()) return true;
+      const kw = conceptSearch.trim().toLowerCase();
+      return (c.name + " " + c.definition + " " + c.scenario + " " + c.branch + " " + c.module).toLowerCase().includes(kw);
+    });
+
+    const title = activeBook === "290"
+      ? "大模型 290 题（填空 · 判断）分类与思维导图手册"
+      : "大模型 431 题（单选 · 多选 · 论述）分块思维导图与知识点手册";
+    const desc = activeBook === "290"
+      ? "完整覆盖 112 道填空题 + 178 道判断题，涵盖 7 大知识模块与高频判断避坑陷阱。点击任意模块即可查看细分导图与专项刷题。"
+      : "完整覆盖 257 道单选题 + 124 道多选题 + 50 道论述题，一图贯通 7 大模块与 100 个核心考点。";
+
+    container.innerHTML = `
+      <section class="mod-hero">
+        <div>
+          <h1>${title}</h1>
+          <p>${desc}</p>
+        </div>
+        <div class="mod-cta">
+          <a class="btn btn-green" href="exam.html?id=llm-721-bank&mode=drill">进入 721 题刷题</a>
+          <a class="btn btn-primary" href="exam.html?id=llm-mock-01&mode=do">去做 41 题模拟卷</a>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>全景矢量思维导图（支持缩放与滑动查看）</h2>
+          <div class="zoom-bar">
+            <button class="btn" id="btnZoomOut" type="button">－</button>
+            <span class="zoom-val" id="zoomVal">${zoomPct}%</span>
+            <button class="btn" id="btnZoomIn" type="button">＋</button>
+            <button class="btn" id="btnZoomReset" type="button">适配</button>
+          </div>
+        </div>
+        <div class="svg-viewport"><div class="svg-stage" id="svgStage">${svgHtml}</div></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>7 大知识模块 × 5 大题型分布总表（点击行进入模块详解）</h2>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>知识模块</th><th>考点</th><th>单选</th><th>多选</th><th>填空</th><th>判断</th><th>论述</th><th>合计</th></tr>
+            </thead>
+            <tbody>
+              ${GUIDE.stats.map(s => `<tr class="mod-row" data-jump-mod="${s.id}">
+                <td><strong>${s.id}</strong> ${escapeHtml(s.name)}</td>
+                <td>${s.concepts}</td><td>${s.single}</td><td>${s.multi}</td><td>${s.fill}</td><td>${s.judge}</td><td>${s.essay}</td>
+                <td><strong>${s.totalAll}</strong></td>
+              </tr>`).join("")}
+              <tr style="background:var(--surface-2);font-weight:800">
+                <td>总计（全题库 721 题）</td><td>100</td><td>257</td><td>124</td><td>112</td><td>178</td><td>50</td><td>721</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>100 核心考点速记检索</h2>
+        </div>
+        <div class="search-bar">
+          <input class="search-input" id="conceptSearchInput" type="search" value="${escapeHtml(conceptSearch)}" placeholder="搜知识点名称、定义或情境（如 LoRA、KV Cache、CLIP、ReAct...）" />
+        </div>
+        <div id="conceptGridWrap">${renderConceptCards(filteredConcepts)}</div>
+      </section>
+    `;
+    applyZoom();
+    return;
+  }
+
+  const mod = GUIDE.taxonomy.find(m => m.id === activeMod) || GUIDE.taxonomy[0];
+  const st = GUIDE.stats.find(s => s.id === mod.id);
+  const modConcepts = GUIDE.concepts.filter(c => c.module === mod.id);
+  const modEssays = BANK721.questions.filter(q => q.m === mod.id && q.qt === "essay");
+  const modTraps = BANK721.questions.filter(q => q.m === mod.id && q.qt === "true_false" && q.ans === "错");
+  const modFills = BANK721.questions.filter(q => q.m === mod.id && q.qt === "fill_blank");
+
+  const extraSection = activeBook === "290"
+    ? `<section class="card">
+        <div class="card-head">
+          <h2>本模块高频易错判断陷阱（以下说法均为「错」，共 ${modTraps.length} 题）</h2>
+          <a class="btn btn-green" href="exam.html?id=llm-721-bank&mode=drill&module=${mod.id}&type=${encodeURIComponent("判断题")}">专练本模块判断题 →</a>
+        </div>
+        <div class="trap-list">
+          ${modTraps.map(q => `<div class="trap-item">
+            <div><strong>✘ ${escapeHtml(q.ref)}</strong> ${escapeHtml(q.stem)}</div>
+            ${q.exp ? `<div class="trap-exp">正解依据：${escapeHtml(q.exp)}</div>` : ""}
+          </div>`).join("")}
+        </div>
+      </section>
+      <section class="card">
+        <div class="card-head">
+          <h2>本模块填空题速览（共 ${modFills.length} 题）</h2>
+          <a class="btn btn-primary" href="exam.html?id=llm-721-bank&mode=drill&module=${mod.id}&type=${encodeURIComponent("填空题")}">专练本模块填空题 →</a>
+        </div>
+        <div class="concept-grid">
+          ${modFills.map(q => `<div class="concept-card">
+            <div class="concept-top"><span class="concept-name">${escapeHtml(q.ans)}</span><span class="concept-branch">${escapeHtml(q.ref)}</span></div>
+            <div class="concept-def">${escapeHtml(q.stem)}</div>
+          </div>`).join("")}
+        </div>
+      </section>`
+    : `<section class="card">
+        <div class="card-head">
+          <h2>本模块论述题 3 步采分要点（共 ${modEssays.length} 题，点击展开）</h2>
+          <a class="btn btn-primary" href="exam.html?id=llm-721-bank&mode=study&module=${mod.id}&type=${encodeURIComponent("论述题")}">去背题模式刷论述 →</a>
+        </div>
+        ${modEssays.map(q => `<details class="essay-item">
+          <summary>
+            <span>${escapeHtml(q.ref)} · ${escapeHtml(q.stem)}</span>
+            <span class="essay-pair">${escapeHtml((q.cs || []).join(" × "))}</span>
+          </summary>
+          <div class="essay-body"><strong>采分要点：</strong>\n${escapeHtml(q.ans)}${q.exp ? `\n\n<span style="color:var(--text-3)">${escapeHtml(q.exp)}</span>` : ""}</div>
+        </details>`).join("")}
+      </section>`;
+
+  container.innerHTML = `
+    <section class="mod-hero">
+      <div>
+        <h1>${mod.id} · ${escapeHtml(mod.name)}</h1>
+        <p>${escapeHtml(mod.desc)}（共 ${st.concepts} 考点 · 单选 ${st.single} / 多选 ${st.multi} / 填空 ${st.fill} / 判断 ${st.judge} / 论述 ${st.essay}）</p>
+      </div>
+      <div class="mod-cta">
+        <a class="btn btn-green" href="exam.html?id=llm-721-bank&mode=drill&module=${mod.id}">刷本模块题库</a>
+        <a class="btn" href="exam.html?id=llm-721-bank&mode=study&module=${mod.id}">背本模块题</a>
+        <a class="btn btn-primary" href="exam.html?id=llm-721-bank&mode=do&module=${mod.id}">做题自测</a>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>${mod.id} 高清矢量思维导图（${activeBook === "290" ? "填空·判断版" : "综合 431 题版"}）</h2>
+        <div class="zoom-bar">
+          <button class="btn" id="btnZoomOut" type="button">－</button>
+          <span class="zoom-val" id="zoomVal">${zoomPct}%</span>
+          <button class="btn" id="btnZoomIn" type="button">＋</button>
+          <button class="btn" id="btnZoomReset" type="button">适配</button>
+        </div>
+      </div>
+      <div class="svg-viewport"><div class="svg-stage" id="svgStage">${svgHtml}</div></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>本模块核心知识点速记（共 ${modConcepts.length} 个）</h2>
+      </div>
+      ${renderConceptCards(modConcepts)}
+    </section>
+
+    ${extraSection}
+  `;
+  applyZoom();
+}
+
+document.querySelectorAll(".book-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    activeBook = btn.dataset.book;
+    renderMain();
+  });
+});
+
+document.getElementById("modStrip").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-mod]");
+  if (!b) return;
+  activeMod = b.dataset.mod;
+  renderMain();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+});
+
+document.getElementById("mainContainer").addEventListener("click", (e) => {
+  if (e.target.id === "btnZoomIn") { zoomPct = Math.min(320, zoomPct + 30); applyZoom(); return; }
+  if (e.target.id === "btnZoomOut") { zoomPct = Math.max(80, zoomPct - 30); applyZoom(); return; }
+  if (e.target.id === "btnZoomReset") { zoomPct = 100; applyZoom(); return; }
+  const row = e.target.closest("[data-jump-mod]");
+  if (row) {
+    activeMod = row.dataset.jumpMod;
+    renderMain();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+});
+
+document.getElementById("mainContainer").addEventListener("input", (e) => {
+  if (e.target.id === "conceptSearchInput") {
+    conceptSearch = e.target.value;
+    const list = GUIDE.concepts.filter(c => {
+      if (!conceptSearch.trim()) return true;
+      const kw = conceptSearch.trim().toLowerCase();
+      return (c.name + " " + c.definition + " " + c.scenario + " " + c.branch + " " + c.module).toLowerCase().includes(kw);
+    });
+    const wrap = document.getElementById("conceptGridWrap");
+    if (wrap) wrap.innerHTML = renderConceptCards(list);
+  }
+});
+
+const btnTheme = document.getElementById("btnTheme");
+ExamAccount.applyTheme(ExamAccount.getTheme(), btnTheme);
+btnTheme.addEventListener("click", () => ExamAccount.cycleTheme(btnTheme));
+
+const btnAccount = document.getElementById("btnAccount");
+btnAccount.addEventListener("click", () => ExamAccount.openAuthModal());
+ExamAccount.onChange(() => ExamAccount.updateAccountButton(btnAccount));
+
+renderMain();
+ExamAccount.init();
+</script>
+</body>
+</html>
