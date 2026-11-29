@@ -3,181 +3,151 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>大模型技术与应用 · 复习大厅</title>
+<title>科目复习空间 · 个人学习图书馆</title>
 <link rel="stylesheet" href="assets/tokens.css" />
+<link rel="stylesheet" href="assets/library.css" />
 <style>
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  body {
+  /* 科目内部独立复习空间：详细统计（进度/正确率/掌握度三项独立） + 实体书架 + 模块速达 */
+  .subject-hero {
+    padding-bottom: 16px;
+    margin-bottom: 18px;
+    border-bottom: 1px solid var(--border);
+  }
+  .subject-hero-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+  }
+  .subject-hero h1 {
     margin: 0;
-    font-family: var(--font-ui);
-    background: var(--bg);
-    color: var(--text);
-    line-height: 1.65;
-    min-height: 100vh;
-    -webkit-font-smoothing: antialiased;
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
   }
-
-  .topbar {
-    position: sticky;
-    top: 0;
-    z-index: 30;
-    background: var(--surface);
-    border-bottom: 1px solid var(--border);
-  }
-  .topbar-inner {
-    max-width: 960px;
-    margin: 0 auto;
-    min-height: 50px;
-    padding: 8px 18px;
+  .subject-tools {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-  }
-  .crumb { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; min-width: 0; }
-  .crumb-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .nav-actions { display: flex; align-items: center; gap: 7px; flex-shrink: 0; }
-
-  .btn {
-    border: 1px solid var(--border);
-    background: var(--surface);
-    color: var(--text);
-    padding: 6px 12px;
-    border-radius: 8px;
-    font-size: 13px;
-    font-weight: 600;
-    cursor: pointer;
-    text-decoration: none;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 5px;
-    white-space: nowrap;
-  }
-  .btn:hover { background: var(--surface-2); border-color: var(--border-strong); }
-  .btn-primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
-  .btn-primary:hover { background: var(--primary-hover); }
-
-  .pill-badge {
-    background: var(--red-soft);
-    color: var(--red);
-    padding: 0 6px;
-    border-radius: 999px;
-    font-size: 11.5px;
-    font-weight: 700;
-  }
-
-  .container {
-    max-width: 960px;
-    margin: 0 auto;
-    padding: 26px 18px calc(64px + env(safe-area-inset-bottom));
-  }
-
-  .course-head {
-    padding-bottom: 18px;
-    margin-bottom: 24px;
-    border-bottom: 1px solid var(--border);
-    display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: 16px;
+    gap: 6px;
     flex-wrap: wrap;
   }
-  .course-head h1 { margin: 0; font-size: 23px; font-weight: 800; letter-spacing: -0.02em; }
-  .stats-line {
+
+  /* 独立维度指标行（无套娃卡片，纯排版与细线） */
+  .metrics-bar {
     display: flex;
     align-items: center;
     gap: 18px;
-    font-size: 13.5px;
+    flex-wrap: wrap;
+    font-size: 13px;
     color: var(--text-2);
     font-variant-numeric: tabular-nums;
   }
-  .stats-line strong { font-size: 16px; color: var(--text); margin-right: 3px; }
-  .stats-line strong.red { color: var(--red); }
-  .stats-line strong.green { color: var(--green); }
-
-  .sec-label {
-    font-size: 12px;
+  .metric-item {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 5px;
+    text-decoration: none;
+    color: inherit;
+  }
+  .metric-item strong {
+    font-size: 16px;
     font-weight: 800;
-    letter-spacing: 0.04em;
+    color: var(--text);
+  }
+  .metric-item strong.accent { color: var(--accent); }
+  .metric-item strong.green { color: var(--green); }
+  .metric-item strong.red { color: var(--red); }
+
+  .subject-prog-row {
+    margin-top: 10px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 12px;
     color: var(--text-3);
-    margin: 26px 0 10px;
+    font-variant-numeric: tabular-nums;
   }
-  .sec-label:first-of-type { margin-top: 0; }
+  .subject-prog-track {
+    flex: 1;
+    height: 5px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    overflow: hidden;
+  }
+  .subject-prog-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--accent);
+    transition: width 0.28s ease;
+  }
 
-  /* 每个区域最多一层框 */
-  .panel {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 18px 22px;
-    box-shadow: var(--shadow-sm);
-  }
-  .panel.featured {
-    border: 1.5px solid var(--accent);
-  }
-
-  .panel-row {
-    padding: 16px 0;
-    border-bottom: 1px solid var(--border);
-    display: flex;
-    flex-direction: column;
-    gap: 11px;
-  }
-  .panel-row:first-child { padding-top: 2px; }
-  .panel-row:last-child { padding-bottom: 2px; border-bottom: none; }
-
-  .row-head {
-    display: flex;
+  .manage-banner {
+    display: none;
     align-items: center;
     justify-content: space-between;
     gap: 10px;
     flex-wrap: wrap;
+    padding: 10px 14px;
+    margin-bottom: 16px;
+    background: var(--surface);
+    border: 1px solid var(--amber-border);
+    border-radius: var(--radius);
+    font-size: 13px;
   }
-  .row-title-wrap { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .row-title { margin: 0; font-size: 17px; font-weight: 800; }
-  .accent-tag {
-    font-size: 11.5px;
-    font-weight: 800;
-    padding: 2px 8px;
-    border-radius: 999px;
-    background: var(--accent-soft);
-    color: var(--accent);
-  }
-  .row-meta { font-size: 12.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+  .manage-banner.show { display: flex; }
 
-  .prog-line {
+  .module-quick-sec {
+    margin-top: 26px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+  }
+  .mod-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .mod-link {
     display: flex;
     align-items: center;
-    gap: 12px;
-    font-size: 12.5px;
-    color: var(--text-2);
-    font-variant-numeric: tabular-nums;
-  }
-  .progress-bar { flex: 1; height: 4px; background: var(--surface-2); border-radius: 999px; overflow: hidden; }
-  .progress-fill { height: 100%; background: var(--accent); border-radius: 999px; transition: width 0.25s ease; }
-
-  .btn-group { display: flex; gap: 8px; flex-wrap: wrap; }
-  .btn-group .btn { min-height: 36px; }
-
-  .mod-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-  .mod-chip {
-    text-decoration: none;
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--text-2);
-    background: var(--surface-2);
+    justify-content: space-between;
+    gap: 8px;
+    padding: 9px 12px;
+    background: var(--surface);
     border: 1px solid var(--border);
-    padding: 4px 10px;
-    border-radius: 999px;
+    border-radius: 8px;
+    text-decoration: none;
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
   }
-  .mod-chip:hover { border-color: var(--primary); color: var(--primary); }
+  .mod-link:hover {
+    background: var(--surface-2);
+    border-color: var(--border-strong);
+  }
+  .mod-link small {
+    color: var(--text-3);
+    font-weight: 600;
+    flex-shrink: 0;
+  }
+
+  .book-sub-caption {
+    margin-top: 3px;
+    font-size: 11.5px;
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 
   @media (max-width: 640px) {
-    .container { padding: 18px 14px 48px; }
-    .panel { padding: 16px; }
-    .course-head h1 { font-size: 20px; }
-    .crumb-name { display: none; }
+    .subject-hero h1 { font-size: 19px; }
+    .metrics-bar { gap: 12px 14px; font-size: 12.5px; }
+    .metric-item strong { font-size: 15px; }
+    .mod-grid { grid-template-columns: 1fr; }
   }
 </style>
 </head>
@@ -185,209 +155,517 @@
 
 <header class="topbar">
   <div class="topbar-inner">
-    <div class="crumb">
-      <a class="btn" href="index.html">← 首页</a>
-      <span class="crumb-name">大模型技术与应用</span>
+    <div class="brand-group">
+      <a class="btn" href="index.html">← 书架</a>
+      <span class="brand-title-link hide-xs" id="topSubjectName">科目空间</span>
     </div>
     <nav class="nav-actions">
-      <a class="btn" href="mistakes.html">
-        错题集
-        <span class="pill-badge" id="navMistakeCount">0</span>
-      </a>
+      <a class="btn" id="navImportLink" href="import.html">导入资料</a>
+      <button class="btn" id="btnManageBooks" type="button">整理</button>
       <button class="btn" id="btnTheme" type="button">护眼</button>
-      <button class="btn btn-primary" id="btnAccount" type="button">登录</button>
+      <button class="btn btn-primary btn-compact" id="btnAccount" type="button">登录</button>
     </nav>
   </div>
 </header>
 
-<main class="container">
-  <section class="course-head">
-    <h1>大模型技术与应用</h1>
-    <div class="stats-line">
-      <span>已做 <strong id="statDone">0</strong></span>
-      <span>错题 <strong class="red" id="statWrong">0</strong></span>
-      <span>掌握 <strong class="green" id="statMastered">0</strong></span>
+<main class="page-container">
+  <!-- 科目详情与独立维度统计 -->
+  <section class="subject-hero">
+    <div class="subject-hero-top">
+      <h1 id="heroSubjectTitle">加载中</h1>
+      <div class="subject-tools">
+        <button class="btn btn-ghost btn-sm" id="btnCollapsePrefs" type="button">动效与收纳</button>
+        <a class="btn btn-sm" id="btnHeroMistakes" href="mistakes.html">
+          错题与收藏 <span class="pill-badge" id="heroMistakeBadge">0</span>
+        </a>
+      </div>
+    </div>
+    <div class="metrics-bar" id="metricsBar"></div>
+    <div class="subject-prog-row">
+      <div class="subject-prog-track"><div class="subject-prog-fill" id="subjProgFill" style="width:0%"></div></div>
+      <span id="subjProgText">0 / 0 (0%)</span>
     </div>
   </section>
 
-  <!-- 1. 权威模拟卷永远排在首位 -->
-  <div class="sec-label">权威模拟卷</div>
-  <section class="panel featured">
-    <div class="panel-row">
-      <div class="row-head">
-        <div class="row-title-wrap">
-          <span class="accent-tag">优先</span>
-          <h2 class="row-title">大模型模拟卷 · 复习刷题版</h2>
-        </div>
-        <span class="row-meta">41 题 · 100 分</span>
-      </div>
-      <div class="prog-line">
-        <div class="progress-bar"><div class="progress-fill" id="mockProgBar" style="width:0%"></div></div>
-        <span id="mockProgText">0 / 41</span>
-      </div>
-      <div class="btn-group">
-        <a class="btn btn-primary" href="exam.html?id=llm-mock-01&mode=do">做题</a>
-        <a class="btn" href="exam.html?id=llm-mock-01&mode=study">背题</a>
-        <a class="btn" href="exam.html?id=llm-mock-01&mode=drill">刷题</a>
-      </div>
+  <!-- 继续上次复习快捷入口 -->
+  <div id="resumeWrap"></div>
+
+  <!-- 整理书架条 -->
+  <section class="manage-banner" id="manageBanner">
+    <strong>整理科目书架</strong>
+    <div style="display:flex;gap:6px;flex-wrap:wrap">
+      <button class="btn btn-sm" id="btnResetBookOrder" type="button">恢复默认排序</button>
+      <button class="btn btn-sm" id="btnExpandAllBooks" type="button">全部展开</button>
+      <button class="btn btn-sm" id="btnFoldAllBooks" type="button">全部收纳</button>
+      <button class="btn btn-primary btn-sm" id="btnDoneManage" type="button">完成</button>
     </div>
   </section>
 
-  <!-- 2. 分类题库与跨库综合练习 -->
-  <div class="sec-label">题库与综合练习</div>
-  <section class="panel">
-    <div class="panel-row">
-      <div class="row-head">
-        <h2 class="row-title">全量分类题库</h2>
-        <span class="row-meta">721 题 · 单选 / 多选 / 填空 / 判断 / 论述</span>
-      </div>
-      <div class="prog-line">
-        <div class="progress-bar"><div class="progress-fill" id="bank721ProgBar" style="width:0%"></div></div>
-        <span id="bank721ProgText">0 / 721</span>
-      </div>
-      <div class="mod-chips" id="modQuickChips"></div>
-      <div class="btn-group">
-        <a class="btn btn-primary" href="exam.html?id=llm-721-bank&mode=drill">刷题</a>
-        <a class="btn" href="exam.html?id=llm-721-bank&mode=do">做题</a>
-        <a class="btn" href="exam.html?id=llm-721-bank&mode=study">背题</a>
-      </div>
-    </div>
+  <!-- 资料书架区（所有资料统一以书本呈现，权威模拟卷默认排首位） -->
+  <div id="bookshelfWrap"></div>
 
-    <div class="panel-row">
-      <div class="row-head">
-        <h2 class="row-title">简答题库</h2>
-        <span class="row-meta">109 题 · M1–M7</span>
-      </div>
-      <div class="prog-line">
-        <div class="progress-bar"><div class="progress-fill" id="short109ProgBar" style="width:0%"></div></div>
-        <span id="short109ProgText">0 / 109</span>
-      </div>
-      <div class="btn-group">
-        <a class="btn btn-primary" href="exam.html?id=llm-short-109&mode=drill">刷题</a>
-        <a class="btn" href="exam.html?id=llm-short-109&mode=do">做题</a>
-        <a class="btn" href="exam.html?id=llm-short-109&mode=study">背题</a>
-      </div>
-    </div>
-
-    <div class="panel-row">
-      <div class="row-head">
-        <h2 class="row-title">综合练习</h2>
-        <span class="row-meta">871 题跨库 · 模拟卷 + 721 + 简答 109</span>
-      </div>
-      <div class="btn-group">
-        <a class="btn btn-primary" href="exam.html?id=llm-all&mode=drill">刷题</a>
-        <a class="btn" href="exam.html?id=llm-all&mode=drill&count=all">按考点练</a>
-      </div>
-    </div>
-  </section>
-
-  <!-- 3. 错题本 -->
-  <div class="sec-label">错题与标记</div>
-  <section class="panel">
-    <div class="panel-row">
-      <div class="row-head">
-        <h2 class="row-title">错题集</h2>
-        <span class="row-meta" id="mistakeBoxText">0 错题 · 0 标记</span>
-      </div>
-      <div class="btn-group">
-        <a class="btn btn-primary" href="mistakes.html">查看错题</a>
-        <a class="btn" href="exam.html?id=llm-all&mode=drill&onlyMistakes=1">专练错题</a>
-      </div>
-    </div>
-  </section>
-
-  <!-- 4. 导图与手册 -->
-  <div class="sec-label">导图与手册</div>
-  <section class="panel">
-    <div class="panel-row">
-      <div class="row-head">
-        <h2 class="row-title">431 题 · 思维导图与考点手册</h2>
-        <span class="row-meta">7 模块 · 100 考点 · 50 论述</span>
-      </div>
-      <div class="btn-group">
-        <a class="btn btn-primary" href="guide.html?book=431">阅读</a>
-        <a class="btn" href="exam.html?id=llm-721-bank&mode=drill">刷题</a>
-      </div>
-    </div>
-
-    <div class="panel-row">
-      <div class="row-head">
-        <h2 class="row-title">290 题 · 填空判断手册</h2>
-        <span class="row-meta">112 填空 · 178 判断</span>
-      </div>
-      <div class="btn-group">
-        <a class="btn btn-primary" href="guide.html?book=290">阅读</a>
-        <a class="btn" href="exam.html?id=llm-721-bank&mode=drill&type=%E5%88%A4%E6%96%AD%E9%A2%98">专练判断</a>
-      </div>
-    </div>
-  </section>
+  <!-- 按模块快速直达（可折叠收纳） -->
+  <section class="module-quick-sec" id="moduleQuickSec" style="display:none"></section>
 </main>
+
+<!-- 单本资料设置弹窗 -->
+<div class="eh-modal-backdrop" id="bookEditModal" role="dialog" aria-modal="true" aria-label="资料设置">
+  <div class="eh-modal-card">
+    <div class="eh-modal-head">
+      <h3 id="bookEditTitle">资料设置</h3>
+      <button class="btn btn-sm" id="closeBookEdit" type="button">完成</button>
+    </div>
+    <div class="eh-modal-field">
+      <label>封面配色</label>
+      <div class="swatch-row" id="editBookSwatches"></div>
+    </div>
+    <div class="eh-modal-field">
+      <label>操作</label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn btn-sm" id="btnBookFoldToggle" type="button">收纳此书</button>
+        <button class="btn btn-sm" id="btnBookSummaryEdit" type="button">编辑收纳摘要</button>
+        <button class="btn btn-danger btn-sm" id="btnBookDeleteCustom" type="button" style="display:none">删除导入资料</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="eh-toast" id="ehToast"></div>
 
 <script src="data/catalog.js"></script>
 <script src="data/llm-mock-01.js"></script>
 <script src="data/llm-721-bank.js"></script>
 <script src="data/llm-short-109.js"></script>
+<script src="data/llm-guide-data.js"></script>
+<script src="data/llm-short-handbook.js"></script>
 <script src="assets/account.js"></script>
+<script src="assets/study-core.js"></script>
 <script>
 /**
- * 课程复习大厅：按「模拟卷 → 分类题库与综合练习 → 错题本 → 导图手册」顺序展示入口，
- * 统计时遍历 catalog 实体题库（跳过 kind === "mix"）并同步更新三套题库各自进度。
+ * 科目独立复习空间（书架式布局）：
+ * - 权威模拟卷默认始终排在首位；
+ * - 科目内所有资料统一以实体精装书本呈现，每本书拥有独立动态进度条；
+ * - 详细统计（总进度 / 客观正确率 / 掌握数 / 错题 / 标记）独立呈现，互不混淆；
+ * - 提供「继续上次复习」一键恢复上次学习现场，所有练习入口自动携带原位返回上下文。
  */
-const MODULES = (window.EXAM_BANKS["llm-721-bank"] && window.EXAM_BANKS["llm-721-bank"].modules) || [];
-document.getElementById("modQuickChips").innerHTML = MODULES.map(m =>
-  `<a class="mod-chip" href="exam.html?id=llm-721-bank&mode=drill&module=${m.id}">${m.short}</a>`
-).join("");
+const params = new URLSearchParams(location.search);
+const subjectId = params.get("subject") || "llm";
+let manageMode = false;
+let editingBookId = null;
+let toastTimer = null;
 
-function setBar(barId, textId, done, total) {
-  const pct = total ? Math.round((done / total) * 100) : 0;
-  document.getElementById(textId).textContent = `${done} / ${total} (${pct}%)`;
-  document.getElementById(barId).style.width = pct + "%";
+function showToast(msg) {
+  const el = document.getElementById("ehToast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 1600);
 }
 
-function renderStats() {
-  let totalDone = 0, totalWrong = 0, totalFlag = 0, totalMastered = 0;
-  const perExam = {};
+function renderSwatches(containerId, activeColor, onPick) {
+  const wrap = document.getElementById(containerId);
+  wrap.innerHTML = StudyCore.BOOK_COLORS.map(
+    (c) => `<button type="button" class="swatch-dot ${c.id === activeColor ? "active" : ""}" data-swatch="${c.id}" title="${c.name}" style="background:${c.spine}"></button>`
+  ).join("");
+  wrap.onclick = (e) => {
+    const b = e.target.closest("[data-swatch]");
+    if (b) onPick(b.dataset.swatch);
+  };
+}
 
-  EXAM_CATALOG.exams.forEach(exam => {
-    if (exam.kind === "mix") return;
-    const bank = ExamAccount.normalizeBank(exam, window.EXAM_BANKS && window.EXAM_BANKS[exam.id]);
-    if (!bank) return;
-    const p = ExamAccount.loadProgress(exam.id);
-    let done = 0;
-    bank.questions.forEach(q => {
-      if (ExamAccount.isAnswered(p, q.id)) done++;
-      if (p.mistakes[q.id]) totalWrong++;
-      if (p.flags[q.id]) totalFlag++;
-      if (p.mastered[q.id]) totalMastered++;
-    });
-    totalDone += done;
-    perExam[exam.id] = { done, total: bank.questions.length };
+function renderResumeStrip() {
+  const wrap = document.getElementById("resumeWrap");
+  const last = StudyCore.Nav.getLastSession(subjectId);
+  if (!last || !last.url) {
+    wrap.innerHTML = "";
+    return;
+  }
+  const esc = StudyCore.escHtml;
+  wrap.innerHTML = `<a class="resume-strip" href="${esc(last.url)}">
+    <div class="resume-info">
+      <span class="resume-kicker">继续上次复习</span>
+      <span class="resume-title">${esc(last.title)}${last.subtitle ? " · " + esc(last.subtitle) : ""}</span>
+    </div>
+    <span class="resume-cta">继续 →</span>
+  </a>`;
+}
+
+function bookCaptionText(book, prog) {
+  if (book.bookKind === "mistakes") {
+    return `${prog.wrong} 错题 · ${prog.flagged} 标记`;
+  }
+  if (book.bookKind === "exam" && prog.accuracy !== null) {
+    return `${prog.done}/${prog.total} 题 · 正确率 ${prog.accuracy}%`;
+  }
+  if (book.bookKind === "mix") {
+    return `${prog.done}/${prog.total} 去重题`;
+  }
+  if (book.bookKind === "concepts") {
+    return `已复习 ${prog.done}/${prog.total} 考点`;
+  }
+  if (book.bookKind === "short-handbook") {
+    return `已复习 ${prog.done}/${prog.total} 简答`;
+  }
+  return `${prog.done}/${prog.total}`;
+}
+
+function renderBookCard(book, idx, total) {
+  const esc = StudyCore.escHtml;
+  const prog = StudyCore.Progress.computeBook(book);
+  const colorCls = "book-c-" + (book.color || "ochre");
+  const caption = bookCaptionText(book, prog);
+  const isPracticeUrl = book.url.startsWith("exam.html") || book.url.startsWith("mistakes.html");
+
+  const quickModesHtml = !manageMode && Array.isArray(book.quickModes) && book.quickModes.length > 1
+    ? `<div class="book-quick-modes">${book.quickModes.map(
+        (qm) => `<a class="book-mode-link" data-open-book-url="${esc(qm.url)}" data-book-title="${esc(book.title)}" href="${esc(qm.url)}">${esc(qm.label)}</a>`
+      ).join("")}</div>`
+    : "";
+
+  const manageBar = manageMode
+    ? `<div class="book-manage-bar">
+        <div style="display:flex;gap:3px">
+          <button type="button" class="book-manage-btn" data-move-book="${esc(book.id)}" data-dir="-1" ${idx === 0 ? "disabled" : ""} title="前移">←</button>
+          <button type="button" class="book-manage-btn" data-move-book="${esc(book.id)}" data-dir="1" ${idx === total - 1 ? "disabled" : ""} title="后移">→</button>
+        </div>
+        <div style="display:flex;gap:3px">
+          <button type="button" class="book-manage-btn" data-fold-book="${esc(book.id)}">收纳</button>
+          <button type="button" class="book-manage-btn" data-edit-book="${esc(book.id)}">设置</button>
+        </div>
+      </div>`
+    : "";
+
+  return `<div class="book-slot ${colorCls}" data-anchor-id="book-${esc(book.id)}">
+    <a class="book-cover" ${isPracticeUrl ? `data-open-book-url="${esc(book.url)}" data-book-title="${esc(book.title)}"` : ""} href="${esc(book.url)}">
+      ${book.badge ? `<span class="book-ribbon">${esc(book.badge)}</span>` : ""}
+      <span class="book-cover-title">${esc(book.title)}</span>
+    </a>
+    <div class="book-prog" title="${esc(caption)}">
+      <div class="book-prog-track"><div class="book-prog-fill" style="width:${prog.pct}%"></div></div>
+      <span class="book-prog-pct">${prog.pct}%</span>
+    </div>
+    <div class="book-sub-caption">${esc(caption)}</div>
+    ${quickModesHtml}
+    ${manageBar}
+  </div>`;
+}
+
+function renderFoldedBookStrip(book) {
+  const esc = StudyCore.escHtml;
+  const prog = StudyCore.Progress.computeBook(book);
+  const colorCls = "book-c-" + (book.color || "ochre");
+  const foldKey = `book::${subjectId}::${book.id}`;
+  const cueHtml = StudyCore.Collapse.renderCueHtml(foldKey, book.summary || book.title, book.keywords || []);
+
+  return `<div class="folded-book-strip ${colorCls}" data-unfold-book="${esc(book.id)}">
+    <div class="folded-strip-main">
+      <span class="folded-strip-title">${esc(book.title)}</span>
+      <span class="folded-strip-summary">${cueHtml}</span>
+    </div>
+    <div class="folded-strip-right">
+      <span>${prog.pct}%</span>
+      <a class="btn btn-sm" href="${esc(book.url)}" onclick="event.stopPropagation()">打开</a>
+      <button type="button" class="btn btn-ghost btn-sm" data-unfold-book="${esc(book.id)}">展开</button>
+    </div>
+  </div>`;
+}
+
+function renderModuleQuickSection() {
+  const sec = document.getElementById("moduleQuickSec");
+  if (subjectId !== "llm" || !window.LLM_GUIDE) {
+    sec.style.display = "none";
+    return;
+  }
+  sec.style.display = "";
+  const esc = StudyCore.escHtml;
+  const foldKey = `course::${subjectId}::modules`;
+  const collapsed = StudyCore.Collapse.isCollapsed(foldKey, false);
+  const defaultSum = "按 M1–M7 七大模块直达跨库刷题或导图阅读。";
+  const cueHtml = StudyCore.Collapse.renderCueHtml(foldKey, defaultSum, ["M1–M7", "按模块刷题"]);
+
+  sec.innerHTML = `<div class="eh-fold ${collapsed ? "is-collapsed" : ""}" data-fold-key="${foldKey}">
+    <div class="shelf-group-head eh-fold-head" data-toggle-fold="${foldKey}">
+      <div style="min-width:0;flex:1">
+        <div style="display:flex;align-items:center;gap:7px">
+          <span class="eh-fold-chevron">▾</span>
+          <span class="shelf-group-title">按模块快速刷题</span>
+        </div>
+        <div class="eh-fold-cue">${cueHtml}</div>
+      </div>
+      <div class="shelf-group-actions eh-no-fold">
+        <button type="button" class="eh-edit-summary-btn" data-edit-summary="${foldKey}" data-edit-label="按模块快速刷题" data-default-sum="${esc(defaultSum)}" title="编辑摘要">✎</button>
+      </div>
+    </div>
+    <div class="eh-fold-body"><div class="eh-fold-inner">
+      <div class="mod-grid">
+        ${LLM_GUIDE.taxonomy.map((m) => {
+          const st = LLM_GUIDE.stats.find((x) => x.id === m.id);
+          const url = `exam.html?id=llm-all&mode=drill&module=${encodeURIComponent(m.id)}`;
+          return `<a class="mod-link" data-open-book-url="${esc(url)}" data-book-title="${esc(m.id + " " + m.short_name)}" href="${esc(url)}">
+            <span><strong>${esc(m.id)}</strong> ${esc(m.short_name)}</span>
+            <small>${st ? st.concepts + " 考点" : "刷题"} →</small>
+          </a>`;
+        }).join("")}
+      </div>
+    </div></div>
+  </div>`;
+}
+
+function renderPage() {
+  const subj = StudyCore.Library.getSubjectById(subjectId);
+  if (!subj) {
+    location.href = "index.html";
+    return;
+  }
+  const esc = StudyCore.escHtml;
+  document.title = `${subj.name} · 个人学习图书馆`;
+  document.getElementById("topSubjectName").textContent = subj.name;
+  document.getElementById("heroSubjectTitle").textContent = subj.name;
+  document.getElementById("navImportLink").href = `import.html?subject=${encodeURIComponent(subj.id)}`;
+  document.getElementById("btnHeroMistakes").href = `mistakes.html?subject=${encodeURIComponent(subj.id)}`;
+
+  const sp = StudyCore.Progress.computeSubject(subj.id);
+  document.getElementById("heroMistakeBadge").textContent = sp.wrong + sp.flagged;
+  document.getElementById("metricsBar").innerHTML = `
+    <span class="metric-item">学习进度 <strong class="accent">${sp.pct}%</strong></span>
+    <span class="metric-item">客观正确率 <strong>${sp.accuracy !== null ? sp.accuracy + "%" : "--"}</strong></span>
+    <span class="metric-item">已掌握 <strong class="green">${sp.mastered}</strong></span>
+    <a class="metric-item" href="mistakes.html?subject=${encodeURIComponent(subj.id)}&tab=wrong">错题 <strong class="red">${sp.wrong}</strong></a>
+    <a class="metric-item" href="mistakes.html?subject=${encodeURIComponent(subj.id)}&tab=flagged">标记 <strong>${sp.flagged}</strong></a>
+  `;
+  document.getElementById("subjProgFill").style.width = sp.pct + "%";
+  document.getElementById("subjProgText").textContent = `${sp.doneUnits} / ${sp.totalUnits} 去重单元 (${sp.pct}%)`;
+
+  renderResumeStrip();
+
+  const manageBtn = document.getElementById("btnManageBooks");
+  manageBtn.classList.toggle("btn-accent", manageMode);
+  manageBtn.textContent = manageMode ? "完成" : "整理";
+  document.getElementById("manageBanner").classList.toggle("show", manageMode);
+
+  const books = StudyCore.Library.getBooksForSubject(subj.id);
+  const expanded = books.filter((b) => !b.folded);
+  const folded = books.filter((b) => b.folded);
+
+  const wrap = document.getElementById("bookshelfWrap");
+  if (!books.length) {
+    wrap.innerHTML = `<div style="text-align:center;padding:42px 16px;color:var(--text-3)">
+      <p style="margin:0 0 14px">该科目书架尚未放入学习资料</p>
+      <a class="btn btn-primary" href="import.html?subject=${encodeURIComponent(subj.id)}">导入第一份资料</a>
+    </div>`;
+  } else {
+    const gridHtml = expanded.length
+      ? `<div class="bookshelf-grid">${expanded.map((b, i) => renderBookCard(b, i, expanded.length)).join("")}</div>`
+      : "";
+    const foldedHtml = folded.length
+      ? `<div class="folded-shelf-list">${folded.map(renderFoldedBookStrip).join("")}</div>`
+      : "";
+    wrap.innerHTML = gridHtml + foldedHtml;
+  }
+
+  renderModuleQuickSection();
+}
+
+function moveBook(bookId, dir) {
+  const lib = StudyCore.Library.load();
+  const order = StudyCore.Library.getBooksForSubject(subjectId).map((b) => b.id);
+  const idx = order.indexOf(bookId);
+  const next = idx + dir;
+  if (idx < 0 || next < 0 || next >= order.length) return;
+  [order[idx], order[next]] = [order[next], order[idx]];
+  lib.bookOrders[subjectId] = order;
+  StudyCore.Library.save(lib);
+  renderPage();
+}
+
+function openBookEditModal(bookId) {
+  const book = StudyCore.Library.getBooksForSubject(subjectId).find((b) => b.id === bookId);
+  if (!book) return;
+  editingBookId = book.id;
+  document.getElementById("bookEditTitle").textContent = book.title;
+  renderSwatches("editBookSwatches", book.color, (colorId) => {
+    const lib = StudyCore.Library.load();
+    lib.bookColors[book.id] = colorId;
+    StudyCore.Library.save(lib);
+    openBookEditModal(book.id);
+    renderPage();
   });
-
-  document.getElementById("statDone").textContent = totalDone;
-  document.getElementById("statWrong").textContent = totalWrong;
-  document.getElementById("statMastered").textContent = totalMastered;
-  document.getElementById("navMistakeCount").textContent = totalWrong + totalFlag;
-
-  if (perExam["llm-mock-01"]) setBar("mockProgBar", "mockProgText", perExam["llm-mock-01"].done, perExam["llm-mock-01"].total);
-  if (perExam["llm-721-bank"]) setBar("bank721ProgBar", "bank721ProgText", perExam["llm-721-bank"].done, perExam["llm-721-bank"].total);
-  if (perExam["llm-short-109"]) setBar("short109ProgBar", "short109ProgText", perExam["llm-short-109"].done, perExam["llm-short-109"].total);
-
-  document.getElementById("mistakeBoxText").textContent = `${totalWrong} 错题 · ${totalFlag} 标记`;
+  document.getElementById("btnBookFoldToggle").textContent = book.folded ? "展开此书" : "收纳此书";
+  const delBtn = document.getElementById("btnBookDeleteCustom");
+  delBtn.style.display = book.matId ? "" : "none";
+  delBtn.dataset.matId = book.matId || "";
+  document.getElementById("bookEditModal").classList.add("open");
 }
 
+function openPracticeFromCourse(url, title, anchorId) {
+  const subj = StudyCore.Library.getSubjectById(subjectId);
+  StudyCore.Nav.openPractice(url, {
+    subjectId,
+    bookId: "course-" + subjectId,
+    pageKey: "course::" + subjectId,
+    sourcePage: "course.html",
+    sourceTitle: subj ? subj.name : "科目书架",
+    sourceLabel: "返回科目书架",
+    sourceUrl: `course.html?subject=${encodeURIComponent(subjectId)}`,
+    anchorId: anchorId || "",
+    scrollY: window.scrollY,
+  });
+}
+
+/* ==================== Event Bindings ==================== */
+document.getElementById("btnManageBooks").addEventListener("click", () => {
+  manageMode = !manageMode;
+  renderPage();
+});
+document.getElementById("btnDoneManage").addEventListener("click", () => {
+  manageMode = false;
+  renderPage();
+});
+document.getElementById("btnCollapsePrefs").addEventListener("click", () => {
+  StudyCore.Collapse.openSettingsModal(() => renderPage());
+});
+document.getElementById("btnResetBookOrder").addEventListener("click", () => {
+  const lib = StudyCore.Library.load();
+  delete lib.bookOrders[subjectId];
+  StudyCore.Library.save(lib);
+  renderPage();
+  showToast("已恢复默认排序（权威模拟卷首位）");
+});
+document.getElementById("btnExpandAllBooks").addEventListener("click", () => {
+  const lib = StudyCore.Library.load();
+  StudyCore.Library.getBooksForSubject(subjectId).forEach((b) => delete lib.foldedBooks[b.id]);
+  StudyCore.Library.save(lib);
+  renderPage();
+  showToast("已全部展开");
+});
+document.getElementById("btnFoldAllBooks").addEventListener("click", () => {
+  const lib = StudyCore.Library.load();
+  StudyCore.Library.getBooksForSubject(subjectId).forEach((b) => { lib.foldedBooks[b.id] = true; });
+  StudyCore.Library.save(lib);
+  renderPage();
+  showToast("已全部收纳");
+});
+
+document.getElementById("bookshelfWrap").addEventListener("click", (e) => {
+  const moveBtn = e.target.closest("[data-move-book]");
+  if (moveBtn) { moveBook(moveBtn.dataset.moveBook, Number(moveBtn.dataset.dir)); return; }
+  const foldBtn = e.target.closest("[data-fold-book]");
+  if (foldBtn) {
+    const lib = StudyCore.Library.load();
+    lib.foldedBooks[foldBtn.dataset.foldBook] = true;
+    StudyCore.Library.save(lib);
+    renderPage();
+    return;
+  }
+  const unfoldBtn = e.target.closest("[data-unfold-book]");
+  if (unfoldBtn) {
+    const lib = StudyCore.Library.load();
+    delete lib.foldedBooks[unfoldBtn.dataset.unfoldBook];
+    StudyCore.Library.save(lib);
+    renderPage();
+    return;
+  }
+  const editBtn = e.target.closest("[data-edit-book]");
+  if (editBtn) { openBookEditModal(editBtn.dataset.editBook); return; }
+
+  const practiceLink = e.target.closest("[data-open-book-url]");
+  if (practiceLink) {
+    e.preventDefault();
+    const slot = practiceLink.closest("[data-anchor-id]");
+    openPracticeFromCourse(practiceLink.dataset.openBookUrl, practiceLink.dataset.bookTitle, slot ? slot.dataset.anchorId : "");
+  }
+});
+
+document.getElementById("moduleQuickSec").addEventListener("click", (e) => {
+  const editSum = e.target.closest("[data-edit-summary]");
+  if (editSum) {
+    e.stopPropagation();
+    StudyCore.Collapse.openSummaryEditorModal(
+      editSum.dataset.editSummary,
+      editSum.dataset.editLabel,
+      editSum.dataset.defaultSum,
+      ["M1–M7"],
+      () => renderPage()
+    );
+    return;
+  }
+  const toggle = e.target.closest("[data-toggle-fold]");
+  if (toggle && !e.target.closest(".eh-no-fold, a, button, input, select, textarea")) {
+    const next = StudyCore.Collapse.toggle(toggle.dataset.toggleFold, false);
+    const box = toggle.closest(".eh-fold");
+    if (box) box.classList.toggle("is-collapsed", next);
+    return;
+  }
+  const practiceLink = e.target.closest("[data-open-book-url]");
+  if (practiceLink) {
+    e.preventDefault();
+    openPracticeFromCourse(practiceLink.dataset.openBookUrl, practiceLink.dataset.bookTitle, "");
+  }
+});
+
+// Book edit modal
+document.getElementById("closeBookEdit").addEventListener("click", () => document.getElementById("bookEditModal").classList.remove("open"));
+document.getElementById("bookEditModal").addEventListener("click", (e) => {
+  if (e.target.id === "bookEditModal") e.target.classList.remove("open");
+});
+document.getElementById("btnBookFoldToggle").addEventListener("click", () => {
+  if (!editingBookId) return;
+  const lib = StudyCore.Library.load();
+  if (lib.foldedBooks[editingBookId]) delete lib.foldedBooks[editingBookId];
+  else lib.foldedBooks[editingBookId] = true;
+  StudyCore.Library.save(lib);
+  document.getElementById("bookEditModal").classList.remove("open");
+  renderPage();
+});
+document.getElementById("btnBookSummaryEdit").addEventListener("click", () => {
+  const book = StudyCore.Library.getBooksForSubject(subjectId).find((b) => b.id === editingBookId);
+  if (!book) return;
+  document.getElementById("bookEditModal").classList.remove("open");
+  StudyCore.Collapse.openSummaryEditorModal(
+    `book::${subjectId}::${book.id}`,
+    book.title,
+    book.summary || "",
+    book.keywords || [],
+    () => renderPage()
+  );
+});
+document.getElementById("btnBookDeleteCustom").addEventListener("click", (e) => {
+  const matId = e.target.dataset.matId;
+  if (!matId) return;
+  StudyCore.Library.deleteCustomMaterial(matId);
+  document.getElementById("bookEditModal").classList.remove("open");
+  renderPage();
+  showToast("已移出书架");
+});
+
+// Restore scroll position if returning from exam/mistakes
+function restoreIfNeeded() {
+  const res = StudyCore.Nav.getRestoreState("course::" + subjectId);
+  if (res && res.ctx && res.isExplicitReturn) {
+    StudyCore.Nav.scrollToAnchorAndHighlight(res.ctx.anchorId, res.ctx.scrollY, res.ctx.anchorOffset, true);
+    res.consume();
+  }
+}
+
+window.addEventListener("pageshow", () => {
+  renderPage();
+  restoreIfNeeded();
+});
+
+// Theme & Account
 const btnTheme = document.getElementById("btnTheme");
-ExamAccount.applyTheme(ExamAccount.getTheme(), btnTheme);
+ExamAccount.applyTheme(ExamAccount.getTheme(), btnTheme, false);
 btnTheme.addEventListener("click", () => ExamAccount.cycleTheme(btnTheme));
 
 const btnAccount = document.getElementById("btnAccount");
 btnAccount.addEventListener("click", () => ExamAccount.openAuthModal());
 ExamAccount.onChange(() => {
   ExamAccount.updateAccountButton(btnAccount);
-  renderStats();
+  renderPage();
 });
 
-renderStats();
+renderPage();
+restoreIfNeeded();
 ExamAccount.init();
 </script>
 </body>

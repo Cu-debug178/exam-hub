@@ -53,17 +53,28 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 32px;
+    gap: 4px;
+    min-width: 32px;
     height: 32px;
+    padding: 0 9px;
     border-radius: 8px;
     border: 1px solid var(--border);
     background: var(--surface);
     color: var(--text);
     text-decoration: none;
+    font-size: 12.5px;
     font-weight: 700;
+    white-space: nowrap;
     flex-shrink: 0;
   }
+  .back-link.has-origin {
+    background: var(--accent-soft);
+    border-color: var(--amber-border);
+    color: var(--accent);
+  }
   .back-link:hover { background: var(--surface-2); border-color: var(--border-strong); }
+  .back-link.has-origin:hover { background: var(--amber-border); color: var(--text); }
+  .back-label-text { display: inline; }
   .brand-title {
     font-size: 14px;
     font-weight: 700;
@@ -611,10 +622,11 @@
   @media (max-width: 520px) {
     .topbar-inner { padding: 5px 8px; gap: 4px; }
     .top-actions { gap: 4px; }
-    .back-link { width: 28px; height: 28px; }
+    .back-link { min-width: 28px; height: 28px; padding: 0 6px; font-size: 11.5px; }
+    .back-link .back-label-text { max-width: 44px; overflow: hidden; text-overflow: ellipsis; }
     .mode-btn { padding: 4px 7px; font-size: 12px; }
     .btn { padding: 4px 7px; font-size: 12px; }
-    .btn-compact { max-width: 82px; }
+    .btn-compact { max-width: 72px; }
   }
 </style>
 </head>
@@ -648,6 +660,7 @@
       <div class="result-top">
         <div class="score-group" id="scoreGroup"></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn btn-primary" id="btnReturnOriginBanner" type="button" style="display:none">← 返回原位置</button>
           <button class="btn" id="btnFilterWrongBanner" type="button">只看错题</button>
           <button class="btn" id="btnContinueEdit" type="button">继续修改</button>
         </div>
@@ -806,42 +819,75 @@
 <script src="data/llm-721-bank.js"></script>
 <script src="data/llm-short-109.js"></script>
 <script src="assets/account.js"></script>
+<script src="assets/study-core.js"></script>
 <script>
 /**
  * 通用三模式刷题页（做题 / 背题 / 刷题）。
  * - 混合题库（examMeta.kind === "mix"，如 llm-all）通过 ExamAccount.buildMixBank 动态聚合同科目题库，
  *   作答与错题经 loadMixProgress/saveMixProgress 按 `<srcId>::<qid>` 路由回各自来源题库，graded 仅存内存。
+ * - 自动兼容自定义导入的新题库（StudyCore.Library.getAllExamsForSubject / resolveRawBank）。
+ * - 精准原位返回：通过 StudyCore.Nav.getReturnContext() 识别来源考点/手册/错题集，
+ *   页内返回、刷题完成结果页、做题交卷结果条与空状态均精准返回原页面与原考点位置。
  * - ExamAccount.onChange 仅在 `kind === "data"` 时重载并重绘，且通过 rerenderPreservingFocus 保留输入焦点与光标；
  *   `kind === "status"`（本地输入保存与后台云推状态）只更新账号按钮，避免打断填空/中文输入法。
  */
 const params = new URLSearchParams(location.search);
 const examId = params.get("id") || "llm-mock-01";
-const SUBJECT_EXAMS = (EXAM_CATALOG.exams || []).slice();
-const examMeta = SUBJECT_EXAMS.find(e => e.id === examId) || SUBJECT_EXAMS[0];
+const ALL_SUBJECTS = StudyCore.Library.getAllSubjects();
+const SUBJECT_EXAMS = ALL_SUBJECTS.flatMap(s => StudyCore.Library.getAllExamsForSubject(s.id));
+const examMeta = SUBJECT_EXAMS.find(e => e.id === examId) || (EXAM_CATALOG.exams || [])[0];
 const SAME_SUBJECT_EXAMS = SUBJECT_EXAMS.filter(e => e.subjectId === examMeta.subjectId);
 const MIX_EXAM = SAME_SUBJECT_EXAMS.find(e => e.kind === "mix") || null;
 const IS_MIX = examMeta.kind === "mix";
 
+const returnCtx = StudyCore.Nav.getReturnContext();
+const rootReturnCtx = StudyCore.Nav.getRootOriginContext(returnCtx);
+
 function buildBankForMeta(meta) {
   if (!meta) return null;
   if (meta.kind === "mix") return ExamAccount.buildMixBank(meta);
-  return ExamAccount.normalizeBank(meta, window.EXAM_BANKS && window.EXAM_BANKS[meta.id]);
+  return ExamAccount.normalizeBank(meta, StudyCore.Library.resolveRawBank(meta.id));
 }
 
 const BANK = buildBankForMeta(examMeta);
-document.title = `${BANK.title} · 复习刷题中心`;
+document.title = `${BANK.title} · 个人学习图书馆`;
 document.getElementById("brandTitle").textContent = BANK.title;
-document.querySelector(".back-link").href = `course.html?subject=${encodeURIComponent(examMeta.subjectId || "llm")}`;
+
+const fallbackCourseUrl = `course.html?subject=${encodeURIComponent(examMeta.subjectId || "llm")}`;
+const backLinkEl = document.querySelector(".back-link");
+if (returnCtx) {
+  backLinkEl.classList.add("has-origin");
+  const shortLbl = (returnCtx.sourceLabel || "返回原位").replace(/^返回/, "") || "原位";
+  backLinkEl.innerHTML = `← <span class="back-label-text">${StudyCore.escHtml(shortLbl)}</span>`;
+  backLinkEl.title = `返回：${returnCtx.sourceTitle || returnCtx.sourceUrl}`;
+  backLinkEl.href = StudyCore.Nav.buildUrlWithParams(returnCtx.sourceUrl, { restore: returnCtx.token });
+  backLinkEl.addEventListener("click", (e) => {
+    e.preventDefault();
+    StudyCore.Nav.returnToOrigin(returnCtx, fallbackCourseUrl);
+  });
+  const bannerBack = document.getElementById("btnReturnOriginBanner");
+  if (bannerBack) {
+    bannerBack.style.display = "";
+    bannerBack.textContent = `← ${returnCtx.sourceLabel || "返回原位置"}`;
+    bannerBack.addEventListener("click", () => StudyCore.Nav.returnToOrigin(returnCtx, fallbackCourseUrl));
+  }
+} else {
+  backLinkEl.href = fallbackCourseUrl;
+}
+
+function getMixSources() {
+  return (BANK && Array.isArray(BANK.sources) && BANK.sources.length) ? BANK.sources : (examMeta.sources || []);
+}
 
 function loadAllProgress() {
-  if (IS_MIX) return ExamAccount.loadMixProgress(examMeta.sources || []);
+  if (IS_MIX) return ExamAccount.loadMixProgress(getMixSources());
   return ExamAccount.loadProgress(BANK.id);
 }
 
 function persist() {
   if (IS_MIX) {
     // 混合模式 graded 仅存内存，saveMixProgress 只把五项字段拆回来源题库
-    ExamAccount.saveMixProgress(examMeta.sources || [], progress);
+    ExamAccount.saveMixProgress(getMixSources(), progress);
   } else {
     progress = ExamAccount.saveProgress(BANK.id, progress);
   }
@@ -852,6 +898,39 @@ let mode = "do"; // do | study | drill
 let listFilter = "all"; // all | todo | flagged | wrong
 let listSearch = "";
 let peeks = {};
+let studyHidden = {}; // 背题模式下允许用户独立折叠单题答案解析
+
+function saveExamLiveState() {
+  const curQ = mode === "drill" ? currentDrillQ() : null;
+  const subParts = [mode === "do" ? "做题模式" : mode === "study" ? "背题模式" : "刷题模式"];
+  if (prefs.concept) subParts.push(`考点：${prefs.concept}`);
+  else if (prefs.module && prefs.module !== "all") subParts.push(prefs.module);
+  if (curQ) subParts.push(`${drill.idx + 1}/${activeQueue.length}`);
+
+  const resumeParams = new URLSearchParams();
+  resumeParams.set("id", BANK.id);
+  resumeParams.set("mode", mode);
+  if (prefs.module !== "all") resumeParams.set("module", prefs.module);
+  if (prefs.type !== "all") resumeParams.set("type", prefs.type);
+  if (prefs.concept) resumeParams.set("concept", prefs.concept);
+  if (prefs.keyword.trim()) resumeParams.set("keyword", prefs.keyword.trim());
+  if (prefs.onlyMistakes) resumeParams.set("onlyMistakes", "1");
+  if (prefs.count >= 999) resumeParams.set("count", "all");
+  else resumeParams.set("count", String(prefs.count));
+  if (curQ && mode === "drill") resumeParams.set("idx", String(drill.idx));
+
+  StudyCore.Nav.saveLiveReading("exam::" + BANK.id, {
+    subjectId: examMeta.subjectId || "llm",
+    bookId: "book-" + BANK.id,
+    sourcePage: "exam.html",
+    sessionTitle: BANK.title,
+    sessionSubtitle: subParts.join(" · "),
+    resumeUrl: "exam.html?" + resumeParams.toString(),
+    moduleId: prefs.module,
+    anchorId: curQ ? curQ.id : "",
+    scrollY: document.getElementById("paperCol") ? document.getElementById("paperCol").scrollTop : 0,
+  });
+}
 
 let prefs = {
   module: "all",
@@ -1039,7 +1118,7 @@ function renderListCard(q, displayIdx) {
   const isStudy = mode === "study";
   const flagged = !!progress.flags[q.id];
   const inMistakes = !!progress.mistakes[q.id];
-  const showAns = isStudy || progress.graded || !!peeks[q.id];
+  const showAns = (isStudy && !studyHidden[q.id]) || progress.graded || !!peeks[q.id];
   const objRes = (progress.graded && ExamAccount.isObjective(q)) ? ExamAccount.checkAnswer(q, progress.answers[q.id]) : null;
   const isMulti = q.qt === "multiple_choice";
   const isTF = q.qt === "true_false";
@@ -1116,7 +1195,7 @@ function renderListCard(q, displayIdx) {
         ${badge}
       </div>
       <div class="q-actions">
-        ${!isStudy ? `<button class="text-btn ${showAns ? "open" : ""}" data-peek="${escapeHtml(q.id)}" type="button">${showAns ? "收起" : "答案"}</button>` : ""}
+        <button class="text-btn ${showAns ? "open" : ""}" data-peek="${escapeHtml(q.id)}" type="button">${showAns ? "收起答案" : "展开答案"}</button>
         <button class="text-btn ${inMistakes ? "mistake" : ""}" data-lmistake="${escapeHtml(q.id)}" type="button">${inMistakes ? "已收错题" : "错题"}</button>
         <button class="text-btn ${flagged ? "flagged" : ""}" data-flag="${escapeHtml(q.id)}" type="button">${flagged ? "已标记" : "标记"}</button>
       </div>
@@ -1350,6 +1429,7 @@ function drillGoNext() {
   drill.idx++;
   resetDrillQuestion();
   renderDrillView();
+  saveExamLiveState();
   document.getElementById("drillStage").scrollTop = 0;
 }
 
@@ -1359,6 +1439,7 @@ function drillGoPrev() {
   drill.idx--;
   resetDrillQuestion();
   renderDrillView();
+  saveExamLiveState();
   document.getElementById("drillStage").scrollTop = 0;
 }
 
@@ -1377,6 +1458,12 @@ function renderDrillView() {
     bottom.style.display = "none";
     const totalObj = drill.correct + drill.wrong;
     const acc = totalObj > 0 ? Math.round((drill.correct / totalObj) * 100) : 100;
+    const originBtnHtml = returnCtx
+      ? `<button class="btn btn-primary" id="btnDrillReturnOrigin" type="button">← ${escapeHtml(returnCtx.sourceLabel || "返回原位置")}</button>`
+      : "";
+    const rootBtnHtml = (rootReturnCtx && returnCtx && rootReturnCtx.token !== returnCtx.token)
+      ? `<button class="btn" id="btnDrillReturnRoot" type="button">返回最初手册</button>`
+      : "";
     inner.innerHTML = `<section class="report-card">
       <div style="font-size:13px;color:var(--text-3);font-weight:700">本组完成</div>
       <div class="report-score">${totalObj > 0 ? acc + "%" : "已完成"}</div>
@@ -1387,8 +1474,10 @@ function renderDrillView() {
         <div class="report-stat"><strong>${formatDuration(Date.now() - drill.startedAt)}</strong><span>用时</span></div>
       </div>
       <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+        ${originBtnHtml}
+        ${rootBtnHtml}
         ${drill.wrongIds.length ? `<button class="btn" id="btnDrillRetryWrong" type="button">重刷错题 (${drill.wrongIds.length})</button>` : ""}
-        <button class="btn btn-primary" id="btnDrillRestart" type="button">再来一组</button>
+        <button class="btn ${returnCtx ? "" : "btn-primary"}" id="btnDrillRestart" type="button">再来一组</button>
       </div>
     </section>`;
     return;
@@ -1400,7 +1489,10 @@ function renderDrillView() {
     bottom.style.display = "none";
     inner.innerHTML = `<section class="empty-state">
       <p>没有符合条件的题目</p>
-      <button class="btn btn-primary" id="btnDrillResetFilter" type="button">重置筛选</button>
+      <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+        ${returnCtx ? `<button class="btn btn-primary" id="btnDrillReturnOrigin" type="button">← ${escapeHtml(returnCtx.sourceLabel || "返回原位置")}</button>` : ""}
+        <button class="btn ${returnCtx ? "" : "btn-primary"}" id="btnDrillResetFilter" type="button">重置筛选</button>
+      </div>
     </section>`;
     return;
   }
@@ -1515,6 +1607,7 @@ function renderAll() {
   syncHeaderControls();
   if (mode === "drill") renderDrillView();
   else renderListView();
+  saveExamLiveState();
 }
 
 function rerenderPreservingFocus() {
@@ -1699,15 +1792,28 @@ document.getElementById("btnClearScope").addEventListener("click", resetAllFilte
 /* 列表作答与操作 */
 document.getElementById("paperContainer").addEventListener("click", (e) => {
   const conceptLink = e.target.closest("[data-concept-link]");
-  if (conceptLink && !MIX_EXAM) {
+  if (conceptLink) {
     e.preventDefault();
-    prefs.concept = conceptLink.dataset.conceptLink;
-    prefs.count = 999;
-    rebuildQueue();
-    renderAll();
+    if (!MIX_EXAM) {
+      prefs.concept = conceptLink.dataset.conceptLink;
+      prefs.count = 999;
+      rebuildQueue();
+      renderAll();
+      return;
+    }
+    StudyCore.Nav.openPractice(conceptLink.getAttribute("href"), {
+      subjectId: examMeta.subjectId || "llm",
+      bookId: "book-" + BANK.id,
+      pageKey: "exam::" + BANK.id,
+      sourcePage: "exam.html",
+      sourceTitle: BANK.title,
+      sourceLabel: "返回原题",
+      sourceUrl: location.pathname.split("/").pop() + location.search,
+      parentToken: returnCtx ? returnCtx.token : "",
+      scrollY: 0,
+    });
     return;
   }
-  if (conceptLink) return;
 
   if (e.target.closest("#btnListResetFilter")) {
     resetAllFilters();
@@ -1762,7 +1868,11 @@ document.getElementById("paperContainer").addEventListener("click", (e) => {
   const peekBtn = e.target.closest("[data-peek]");
   if (peekBtn) {
     const qid = peekBtn.dataset.peek;
-    peeks[qid] = !peeks[qid];
+    if (mode === "study") {
+      studyHidden[qid] = !studyHidden[qid];
+    } else {
+      peeks[qid] = !peeks[qid];
+    }
     renderListView();
     return;
   }
@@ -1845,18 +1955,33 @@ document.getElementById("btnFilterWrongBanner").addEventListener("click", () => 
 /* 刷题模式交互 */
 document.getElementById("drillInner").addEventListener("click", (e) => {
   const conceptLink = e.target.closest("[data-concept-link]");
-  if (conceptLink && !MIX_EXAM) {
+  if (conceptLink) {
     e.preventDefault();
-    prefs.concept = conceptLink.dataset.conceptLink;
-    prefs.count = 999;
-    rebuildQueue();
-    renderAll();
+    if (!MIX_EXAM) {
+      prefs.concept = conceptLink.dataset.conceptLink;
+      prefs.count = 999;
+      rebuildQueue();
+      renderAll();
+      return;
+    }
+    StudyCore.Nav.openPractice(conceptLink.getAttribute("href"), {
+      subjectId: examMeta.subjectId || "llm",
+      bookId: "book-" + BANK.id,
+      pageKey: "exam::" + BANK.id,
+      sourcePage: "exam.html",
+      sourceTitle: BANK.title,
+      sourceLabel: "返回原题",
+      sourceUrl: location.pathname.split("/").pop() + location.search,
+      parentToken: returnCtx ? returnCtx.token : "",
+      scrollY: 0,
+    });
     return;
   }
-  if (conceptLink) return;
 
   const opt = e.target.closest("[data-dopt]");
   if (opt) { drillSelectOption(opt.dataset.dopt); return; }
+  if (e.target.closest("#btnDrillReturnOrigin")) { StudyCore.Nav.returnToOrigin(returnCtx, fallbackCourseUrl); return; }
+  if (e.target.closest("#btnDrillReturnRoot")) { StudyCore.Nav.returnToOrigin(rootReturnCtx, fallbackCourseUrl); return; }
   if (e.target.closest("#btnDrillMultiSubmit")) { drillSubmitMulti(); return; }
   if (e.target.closest("#btnDrillFillSubmit")) { drillSubmitFill(); return; }
   if (e.target.closest("#btnDrillEssayReveal")) { drillRevealEssay(); return; }
@@ -2002,6 +2127,7 @@ document.getElementById("btnApplyFilter").addEventListener("click", () => {
     if (prefs.onlyMistakes) q.set("onlyMistakes", "1");
     q.set("count", prefs.count >= 999 ? "all" : String(prefs.count));
     if (prefs.random) q.set("random", "1");
+    if (returnCtx && returnCtx.token) q.set("ret", returnCtx.token);
     location.href = "exam.html?" + q.toString();
     return;
   }
@@ -2106,6 +2232,10 @@ if (targetQid && mode === "drill" && BANK.questions.some(q => q.id === String(ta
   rebuildQueue([String(targetQid)]);
 } else {
   rebuildQueue();
+  const resumeIdx = Number(params.get("idx"));
+  if (mode === "drill" && Number.isInteger(resumeIdx) && resumeIdx > 0 && resumeIdx < activeQueue.length) {
+    drill.idx = resumeIdx;
+  }
 }
 renderAll();
 

@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>学习资料阅读 · 个人学习图书馆</title>
+<link rel="stylesheet" href="assets/tokens.css" />
+<link rel="stylesheet" href="assets/library.css" />
+<style>
+  .reader-head {
+    padding-bottom: 14px;
+    margin-bottom: 18px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .reader-head-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .reader-head h1 { margin: 0; font-size: 20px; font-weight: 800; }
+  .reader-meta { font-size: 12.5px; color: var(--text-3); }
+  .prog-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 12.5px;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .prog-track { flex: 1; height: 4px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+  .prog-fill { height: 100%; border-radius: 999px; background: var(--green); transition: width 0.25s ease; }
+
+  .mod-block { margin-bottom: 22px; }
+  .mod-head { padding: 8px 0; border-bottom: 1.5px solid var(--border-strong); margin-bottom: 10px; }
+  .mod-title { margin: 0; font-size: 16px; font-weight: 800; }
+
+  .ch-block {
+    margin: 10px 0 16px;
+    padding-left: 10px;
+    border-left: 2.5px solid var(--border-strong);
+  }
+  .ch-head { padding: 4px 0 8px; }
+  .ch-title { margin: 0; font-size: 14px; font-weight: 800; color: var(--text-2); }
+
+  .pt-list { display: flex; flex-direction: column; gap: 10px; }
+  .pt-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 15px;
+    scroll-margin-top: 86px;
+  }
+  .pt-card.is-reviewed { border-left: 3.5px solid var(--green); }
+  .pt-title { margin: 0; font-size: 15px; font-weight: 800; }
+  .pt-content {
+    margin-top: 8px;
+    font-size: 14px;
+    color: var(--text);
+    white-space: pre-wrap;
+    line-height: 1.7;
+  }
+  .pt-foot {
+    margin-top: 9px;
+    padding-top: 7px;
+    border-top: 1px dashed var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 12px;
+  }
+  .raw-pre {
+    white-space: pre-wrap;
+    font-family: var(--font-ui);
+    font-size: 13.5px;
+    line-height: 1.7;
+    color: var(--text-2);
+    margin: 0;
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand-group">
+      <a class="btn" id="btnBack" href="index.html">← 课程</a>
+      <span class="brand-title-link" id="topTitle">学习资料</span>
+    </div>
+    <nav class="nav-actions">
+      <button class="btn" id="btnFoldSettings" type="button">收纳</button>
+      <button class="btn" id="btnTheme" type="button">护眼</button>
+      <button class="btn btn-primary btn-compact" id="btnAccount" type="button">登录</button>
+    </nav>
+  </div>
+</header>
+
+<main class="page-container" id="matRoot"></main>
+
+<!-- 原始资料核对弹窗 -->
+<div class="eh-modal-backdrop" id="rawModal" role="dialog" aria-modal="true" aria-label="原始资料">
+  <div class="eh-modal-card" style="max-width:640px">
+    <div class="eh-modal-head">
+      <h3>原始导入资料（完整保留）</h3>
+      <button class="btn btn-sm" id="closeRawModal" type="button">关闭</button>
+    </div>
+    <pre class="raw-pre" id="rawModalBody"></pre>
+  </div>
+</div>
+
+<div class="eh-toast" id="ehToast"></div>
+
+<script src="data/catalog.js"></script>
+<script src="data/llm-guide-data.js"></script>
+<script src="assets/account.js"></script>
+<script src="assets/study-core.js"></script>
+<script>
+/**
+ * 通用新资料阅读器：
+ * 所有通过导入流程新增的手册、考点清单、学习笔记统一由本页面渲染，
+ * 自动享有动态复习进度、多层级折叠、摘要编辑、原始资料核对、关联考点刷题及精准原位返回。
+ */
+const params = new URLSearchParams(location.search);
+const matId = params.get("id") || "";
+let mat = null;
+let toastTimer = null;
+
+function showToast(msg) {
+  const el = document.getElementById("ehToast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 1500);
+}
+
+function pageKey() {
+  return "material::" + matId;
+}
+
+function currentSourceUrl() {
+  return `material.html?id=${encodeURIComponent(matId)}`;
+}
+
+function saveLiveState(anchorId) {
+  if (!mat) return;
+  StudyCore.Nav.saveLiveReading(pageKey(), {
+    subjectId: mat.subjectId,
+    bookId: "book-mat-" + mat.id,
+    sourcePage: "material.html",
+    sessionTitle: mat.title,
+    sessionSubtitle: `${mat.unitCount || 0} 知识点`,
+    resumeUrl: currentSourceUrl(),
+    anchorId: anchorId || "",
+    scrollY: window.scrollY,
+  });
+}
+
+function openPracticeFromMat(url, title, anchorId) {
+  if (!mat) return;
+  StudyCore.Nav.openPractice(url, {
+    subjectId: mat.subjectId,
+    bookId: "book-mat-" + mat.id,
+    pageKey: pageKey(),
+    sourcePage: "material.html",
+    sourceTitle: `${mat.title} · ${title || "练习"}`,
+    sourceLabel: "返回原资料",
+    sourceUrl: currentSourceUrl(),
+    anchorId: anchorId || "",
+    scrollY: window.scrollY,
+  });
+}
+
+function render() {
+  mat = StudyCore.Library.getCustomMaterial(matId);
+  const root = document.getElementById("matRoot");
+  const esc = StudyCore.escHtml;
+
+  if (!mat) {
+    root.innerHTML = `<div style="text-align:center;padding:56px 16px;color:var(--text-3)">
+      <p>未找到该学习资料（若保存在云端账号中，请先登录同步）。</p>
+      <a class="btn btn-primary" href="index.html">返回书架</a>
+    </div>`;
+    return;
+  }
+
+  document.title = `${mat.title} · 个人学习图书馆`;
+  document.getElementById("topTitle").textContent = mat.title;
+  document.getElementById("btnBack").href = `course.html?subject=${encodeURIComponent(mat.subjectId)}`;
+
+  const prog = StudyCore.Progress.computeBook({ subjectId: mat.subjectId, bookKind: "custom-material", matId: mat.id });
+  const examId = mat.questionCount > 0 ? "mat_" + mat.id : "";
+
+  const practiceBtns = examId
+    ? `<a class="btn btn-primary btn-sm" data-practice-url="exam.html?id=${esc(examId)}&mode=drill" data-practice-title="${esc(mat.title)} 刷题" href="exam.html?id=${esc(examId)}&mode=drill">刷本书题库 (${mat.questionCount})</a>
+       <a class="btn btn-sm" data-practice-url="exam.html?id=${esc(examId)}&mode=study" data-practice-title="${esc(mat.title)} 背题" href="exam.html?id=${esc(examId)}&mode=study">背题</a>`
+    : "";
+
+  const modulesHtml = (mat.modules || []).map((mod) => {
+    const modKey = `mat::${mat.id}::mod::${mod.id}`;
+    const modCol = StudyCore.Collapse.isCollapsed(modKey, false);
+    const modCue = StudyCore.Collapse.renderCueHtml(modKey, mod.summary || mod.title, []);
+
+    const chHtml = (mod.chapters || []).map((ch) => {
+      const chKey = `mat::${mat.id}::ch::${ch.id}`;
+      const chCol = StudyCore.Collapse.isCollapsed(chKey, false);
+      const chCue = StudyCore.Collapse.renderCueHtml(chKey, ch.summary || ch.title, []);
+      const chUnitIds = (ch.points || []).map((pt) => `matunit:${mat.id}:${pt.id}`);
+      const doneInCh = chUnitIds.filter((u) => StudyCore.Study.isReviewed(u)).length;
+      const allChDone = chUnitIds.length > 0 && doneInCh === chUnitIds.length;
+
+      const ptsHtml = (ch.points || []).map((pt) => {
+        const ptKey = `mat::${mat.id}::pt::${pt.id}`;
+        const ptCol = StudyCore.Collapse.isCollapsed(ptKey, false);
+        const uid = `matunit:${mat.id}:${pt.id}`;
+        const rev = StudyCore.Study.isReviewed(uid);
+        const cue = StudyCore.Collapse.renderCueHtml(ptKey, pt.oneLiner || pt.title, pt.keywords || []);
+        const anchorId = `matpt:${pt.id}`;
+
+        const linkedHtml = (pt.linkedConcepts || []).map((c) => {
+          const url = `exam.html?id=${encodeURIComponent(mat.subjectId + "-all")}&mode=drill&concept=${encodeURIComponent(c)}`;
+          return `<a class="btn btn-accent btn-sm" data-practice-url="${esc(url)}" data-practice-title="${esc(c)}" data-anchor="${esc(anchorId)}" href="${esc(url)}">刷考点：${esc(c)} →</a>`;
+        }).join("");
+
+        return `<article class="pt-card eh-fold ${ptCol ? "is-collapsed" : ""} ${rev ? "is-reviewed" : ""}" data-fold-key="${esc(ptKey)}" data-anchor-id="${esc(anchorId)}">
+          <div class="eh-fold-head" data-toggle-fold="${esc(ptKey)}">
+            <div style="min-width:0;flex:1">
+              <h4 class="pt-title"><span class="eh-fold-chevron">▾</span> ${esc(pt.title)}</h4>
+              <div class="eh-fold-cue">${cue}</div>
+            </div>
+            <div class="eh-no-fold" style="display:flex;align-items:center;gap:4px;flex-shrink:0">
+              <button type="button" class="eh-edit-summary-btn" data-edit-summary="${esc(ptKey)}" data-edit-label="${esc(pt.title)}" data-default-sum="${esc(pt.oneLiner || "")}" data-default-kws="${esc((pt.keywords || []).join(","))}" title="编辑摘要">✎</button>
+              <button type="button" class="review-check-btn ${rev ? "done" : ""}" data-toggle-review="${esc(uid)}">${rev ? "✓ 已复习" : "待复习"}</button>
+            </div>
+          </div>
+          <div class="eh-fold-body"><div class="eh-fold-inner">
+            <div class="pt-content">${esc(pt.content || pt.oneLiner)}</div>
+            <div class="pt-foot">
+              <div style="display:flex;gap:5px;flex-wrap:wrap">${StudyCore.Collapse.getKeywords(ptKey, pt.keywords || []).map((k) => `<span class="eh-kw-chip">${esc(k)}</span>`).join("")}</div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap">${linkedHtml}</div>
+            </div>
+          </div></div>
+        </article>`;
+      }).join("");
+
+      return `<div class="ch-block eh-fold ${chCol ? "is-collapsed" : ""}" data-fold-key="${esc(chKey)}">
+        <div class="ch-head eh-fold-head" data-toggle-fold="${esc(chKey)}">
+          <div style="min-width:0;flex:1">
+            <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">
+              <span class="eh-fold-chevron">▾</span>
+              <h3 class="ch-title">${esc(ch.title)}</h3>
+              <span class="reader-meta">${doneInCh}/${chUnitIds.length} 已复习</span>
+            </div>
+            <div class="eh-fold-cue">${chCue}</div>
+          </div>
+          <div class="eh-no-fold" style="display:flex;gap:4px;flex-shrink:0">
+            <button type="button" class="eh-edit-summary-btn" data-edit-summary="${esc(chKey)}" data-edit-label="${esc(ch.title)}" data-default-sum="${esc(ch.summary || "")}" title="编辑章节摘要">✎</button>
+            <button type="button" class="review-check-btn ${allChDone ? "done" : ""}" data-batch-review="${esc(chUnitIds.join("||"))}" data-batch-val="${allChDone ? "0" : "1"}">${allChDone ? "✓ 本章已复习" : "标本章已复习"}</button>
+          </div>
+        </div>
+        <div class="eh-fold-body"><div class="eh-fold-inner"><div class="pt-list">${ptsHtml}</div></div></div>
+      </div>`;
+    }).join("");
+
+    return `<section class="mod-block eh-fold ${modCol ? "is-collapsed" : ""}" data-fold-key="${esc(modKey)}">
+      <div class="mod-head eh-fold-head" data-toggle-fold="${esc(modKey)}">
+        <div style="min-width:0;flex:1">
+          <h2 class="mod-title"><span class="eh-fold-chevron">▾</span> ${esc(mod.title)}</h2>
+          <div class="eh-fold-cue">${modCue}</div>
+        </div>
+        <div class="eh-no-fold">
+          <button type="button" class="eh-edit-summary-btn" data-edit-summary="${esc(modKey)}" data-edit-label="${esc(mod.title)}" data-default-sum="${esc(mod.summary || "")}" title="编辑模块摘要">✎</button>
+        </div>
+      </div>
+      <div class="eh-fold-body"><div class="eh-fold-inner">${chHtml}</div></div>
+    </section>`;
+  }).join("");
+
+  root.innerHTML = `
+    <section class="reader-head">
+      <div class="reader-head-row">
+        <div>
+          <h1>${esc(mat.title)}</h1>
+          <div class="reader-meta">${esc(mat.category || "学习资料")} · ${mat.unitCount || 0} 知识点${mat.questionCount ? " · " + mat.questionCount + " 练习题" : ""}</div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          ${practiceBtns}
+          <button type="button" class="btn btn-sm" id="btnViewRaw">核对原文</button>
+          <a class="btn btn-sm" href="import.html?edit=${encodeURIComponent(mat.id)}">编辑资料</a>
+        </div>
+      </div>
+      <div class="prog-row">
+        <span>本书进度</span>
+        <div class="prog-track"><div class="prog-fill" style="width:${prog.pct}%"></div></div>
+        <strong>${prog.done} / ${prog.total} (${prog.pct}%)</strong>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button type="button" class="btn btn-sm" id="btnFoldAll">全部收纳</button>
+        <button type="button" class="btn btn-sm" id="btnExpandAll">全部展开</button>
+      </div>
+    </section>
+    ${modulesHtml || `<p style="color:var(--text-3)">本资料主要为题库，可点击上方按钮开始刷题或核对原文。</p>`}
+  `;
+
+  saveLiveState();
+}
+
+function restoreState() {
+  const res = StudyCore.Nav.getRestoreState(pageKey());
+  if (!res || !res.ctx) return;
+  StudyCore.Nav.scrollToAnchorAndHighlight(res.ctx.anchorId, res.ctx.scrollY, res.ctx.anchorOffset, res.isExplicitReturn);
+  res.consume();
+}
+
+document.getElementById("btnFoldSettings").addEventListener("click", () => {
+  StudyCore.Collapse.openSettingsModal(() => render());
+});
+
+document.getElementById("matRoot").addEventListener("click", (e) => {
+  if (e.target.id === "btnViewRaw" && mat) {
+    document.getElementById("rawModalBody").textContent = mat.rawContent || "（无原文记录）";
+    document.getElementById("rawModal").classList.add("open");
+    return;
+  }
+  if (e.target.id === "btnFoldAll") {
+    const keys = [...document.querySelectorAll("#matRoot [data-fold-key]")].map((el) => el.dataset.foldKey);
+    StudyCore.Collapse.batchSet(keys, true);
+    render();
+    showToast("已全部收纳");
+    return;
+  }
+  if (e.target.id === "btnExpandAll") {
+    const keys = [...document.querySelectorAll("#matRoot [data-fold-key]")].map((el) => el.dataset.foldKey);
+    StudyCore.Collapse.batchSet(keys, false);
+    render();
+    showToast("已全部展开");
+    return;
+  }
+  const pLink = e.target.closest("[data-practice-url]");
+  if (pLink) {
+    e.preventDefault();
+    openPracticeFromMat(pLink.dataset.practiceUrl, pLink.dataset.practiceTitle, pLink.dataset.anchor || "");
+    return;
+  }
+  const editSum = e.target.closest("[data-edit-summary]");
+  if (editSum) {
+    e.stopPropagation();
+    const kws = (editSum.dataset.defaultKws || "").split(",").filter(Boolean);
+    StudyCore.Collapse.openSummaryEditorModal(editSum.dataset.editSummary, editSum.dataset.editLabel, editSum.dataset.defaultSum, kws, () => render());
+    return;
+  }
+  const revBtn = e.target.closest("[data-toggle-review]");
+  if (revBtn) {
+    e.stopPropagation();
+    StudyCore.Study.toggleReviewed(revBtn.dataset.toggleReview);
+    render();
+    return;
+  }
+  const batchBtn = e.target.closest("[data-batch-review]");
+  if (batchBtn) {
+    e.stopPropagation();
+    const ids = (batchBtn.dataset.batchReview || "").split("||").filter(Boolean);
+    StudyCore.Study.batchSetReviewed(ids, batchBtn.dataset.batchVal === "1");
+    render();
+    return;
+  }
+  const toggle = e.target.closest("[data-toggle-fold]");
+  if (toggle && !e.target.closest(".eh-no-fold, a, button, input, select, textarea")) {
+    const key = toggle.dataset.toggleFold;
+    const box = toggle.closest(".eh-fold");
+    const next = StudyCore.Collapse.toggle(key, box && box.classList.contains("is-collapsed"));
+    if (box) box.classList.toggle("is-collapsed", next);
+  }
+});
+
+document.getElementById("closeRawModal").addEventListener("click", () => document.getElementById("rawModal").classList.remove("open"));
+document.getElementById("rawModal").addEventListener("click", (e) => {
+  if (e.target.id === "rawModal") e.target.classList.remove("open");
+});
+
+let scrollTick = null;
+window.addEventListener("scroll", () => {
+  clearTimeout(scrollTick);
+  scrollTick = setTimeout(() => saveLiveState(), 260);
+}, { passive: true });
+
+window.addEventListener("pageshow", () => {
+  render();
+  restoreState();
+});
+
+const btnTheme = document.getElementById("btnTheme");
+ExamAccount.applyTheme(ExamAccount.getTheme(), btnTheme, false);
+btnTheme.addEventListener("click", () => ExamAccount.cycleTheme(btnTheme));
+
+const btnAccount = document.getElementById("btnAccount");
+btnAccount.addEventListener("click", () => ExamAccount.openAuthModal());
+ExamAccount.onChange(({ kind }) => {
+  ExamAccount.updateAccountButton(btnAccount);
+  if (kind === "data") render();
+});
+
+render();
+restoreState();
+ExamAccount.init();
+</script>
+</body>
+</html>

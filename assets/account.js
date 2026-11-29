@@ -13,10 +13,31 @@
  */
 (function () {
   const THEME_KEY = "exam_hub_theme_v1";
+  const FONT_KEY = "exam_hub_font_v1";
   const THEMES = ["light", "eyecare", "dark"];
   const THEME_LABELS = { light: "护眼", eyecare: "深色", dark: "浅色" };
   const NS_PREFIX = "eh_v2::";
+  const STATE_PREFIX = "_eh_";
+  const CORE_STATE_KEYS = ["_eh_library", "_eh_reading", "_eh_collapse", "_eh_study", "_eh_materials_idx"];
   const PROGRESS_FIELDS = ["answers", "flags", "mistakes", "mastered", "selfScores"];
+
+  function isStateKey(key) {
+    return typeof key === "string" && key.startsWith(STATE_PREFIX);
+  }
+
+  function listLocalKeysForNs(ns) {
+    const out = [];
+    const prefix = NS_PREFIX + (ns || getNamespace()) + "::";
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith(prefix)) {
+          out.push(k.slice(prefix.length));
+        }
+      }
+    } catch (e) {}
+    return out;
+  }
 
   const FILL_SYNONYMS = {
     kvcache: ["kv缓存", "键值缓存", "kv-cache"],
@@ -159,6 +180,130 @@
     return norm;
   }
 
+  /* Generic Synced State Blobs (_eh_library / _eh_reading / _eh_collapse / _eh_study / _eh_materials_idx / _eh_mat_*) */
+  function loadState(stateKey, fallback, ns) {
+    try {
+      const raw = localStorage.getItem(storageKeyFor(stateKey, ns));
+      if (!raw) return fallback !== undefined ? fallback : null;
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" ? parsed : (fallback !== undefined ? fallback : null);
+    } catch (e) {
+      return fallback !== undefined ? fallback : null;
+    }
+  }
+
+  function saveStateLocal(stateKey, data, ns) {
+    if (!data || typeof data !== "object") return data;
+    const copy = Object.assign({}, data);
+    if (!copy.updatedAt) copy.updatedAt = Date.now();
+    try {
+      localStorage.setItem(storageKeyFor(stateKey, ns), JSON.stringify(copy));
+    } catch (e) {}
+    return copy;
+  }
+
+  function saveState(stateKey, data, opts) {
+    const copy = Object.assign({}, data || {});
+    copy.updatedAt = Date.now();
+    saveStateLocal(stateKey, copy);
+
+    if (currentUser) {
+      syncStatus = "syncing";
+      emitChange("status");
+      clearTimeout(syncTimers[stateKey]);
+      const delay = (opts && typeof opts.delay === "number") ? opts.delay : 650;
+      syncTimers[stateKey] = setTimeout(() => {
+        pushProgressToCloud(stateKey, copy);
+      }, delay);
+    }
+    return copy;
+  }
+
+  function hasStateContent(obj) {
+    if (!obj || typeof obj !== "object") return false;
+    return Object.keys(obj).some((k) => k !== "updatedAt");
+  }
+
+  function mergeTsMap(aMap, bMap) {
+    const out = Object.assign({}, aMap || {});
+    for (const [k, v] of Object.entries(bMap || {})) {
+      const prev = out[k];
+      const prevTs = prev && typeof prev === "object" ? Number(prev.updatedAt || prev.ts || 0) : Number(prev || 0);
+      const nextTs = v && typeof v === "object" ? Number(v.updatedAt || v.ts || 0) : Number(v || 0);
+      if (prev === undefined || nextTs >= prevTs) {
+        out[k] = v;
+      }
+    }
+    return out;
+  }
+
+  function mergeStateBlob(stateKey, localObj, cloudObj) {
+    if (!hasStateContent(localObj)) return cloudObj;
+    if (!hasStateContent(cloudObj)) return localObj;
+    const aTs = Number(localObj.updatedAt) || 0;
+    const bTs = Number(cloudObj.updatedAt) || 0;
+    const primary = bTs >= aTs ? cloudObj : localObj;
+    const secondary = bTs >= aTs ? localObj : cloudObj;
+    const maxTs = Math.max(aTs, bTs, Date.now());
+
+    if (stateKey === "_eh_study") {
+      return {
+        reviewed: mergeTsMap(secondary.reviewed, primary.reviewed),
+        bookReviewed: mergeTsMap(secondary.bookReviewed, primary.bookReviewed),
+        updatedAt: maxTs,
+      };
+    }
+    if (stateKey === "_eh_collapse") {
+      return {
+        states: Object.assign({}, secondary.states || {}, primary.states || {}),
+        customSummaries: Object.assign({}, secondary.customSummaries || {}, primary.customSummaries || {}),
+        customKeywords: Object.assign({}, secondary.customKeywords || {}, primary.customKeywords || {}),
+        displayMode: primary.displayMode || secondary.displayMode || "summary",
+        animStyle: primary.animStyle || secondary.animStyle || "smooth",
+        animSpeed: primary.animSpeed || secondary.animSpeed || "normal",
+        updatedAt: maxTs,
+      };
+    }
+    if (stateKey === "_eh_reading") {
+      const pLast = primary.lastSession;
+      const sLast = secondary.lastSession;
+      const lastSession =
+        (pLast && Number(pLast.ts || 0)) >= (sLast && Number(sLast.ts || 0)) ? pLast : sLast;
+      return {
+        lastSession: lastSession || null,
+        subjectLast: mergeTsMap(secondary.subjectLast, primary.subjectLast),
+        pageStates: mergeTsMap(secondary.pageStates, primary.pageStates),
+        returnContexts: mergeTsMap(secondary.returnContexts, primary.returnContexts),
+        updatedAt: maxTs,
+      };
+    }
+    if (stateKey === "_eh_materials_idx") {
+      const map = {};
+      (secondary.items || []).forEach((it) => { if (it && it.id) map[it.id] = it; });
+      (primary.items || []).forEach((it) => {
+        if (!it || !it.id) return;
+        const prev = map[it.id];
+        if (!prev || Number(it.updatedAt || 0) >= Number(prev.updatedAt || 0)) map[it.id] = it;
+      });
+      return { items: Object.values(map), updatedAt: maxTs };
+    }
+    if (stateKey === "_eh_library") {
+      const customSubMap = {};
+      (secondary.customSubjects || []).forEach((s) => { if (s && s.id) customSubMap[s.id] = s; });
+      (primary.customSubjects || []).forEach((s) => { if (s && s.id) customSubMap[s.id] = s; });
+      return Object.assign({}, secondary, primary, {
+        subjectColors: Object.assign({}, secondary.subjectColors || {}, primary.subjectColors || {}),
+        bookColors: Object.assign({}, secondary.bookColors || {}, primary.bookColors || {}),
+        foldedSubjects: Object.assign({}, secondary.foldedSubjects || {}, primary.foldedSubjects || {}),
+        foldedBooks: Object.assign({}, secondary.foldedBooks || {}, primary.foldedBooks || {}),
+        customSubjects: Object.values(customSubMap),
+        prefs: Object.assign({}, secondary.prefs || {}, primary.prefs || {}),
+        updatedAt: maxTs,
+      });
+    }
+    return Object.assign({}, secondary, primary, { updatedAt: maxTs });
+  }
+
   async function pushProgressToCloud(examId, payload) {
     if (!currentUser) return;
     try {
@@ -209,14 +354,45 @@
       const examIds = (window.EXAM_CATALOG && window.EXAM_CATALOG.exams ? window.EXAM_CATALOG.exams : [])
         .filter((e) => e.kind !== "mix")
         .map((e) => e.id);
-      const allIds = [...new Set([...examIds, ...Object.keys(cloudMap)])];
+      const localUserKeys = listLocalKeysForNs();
+      const guestKeys = mergeGuest ? listLocalKeysForNs("guest") : [];
+      const allIds = [...new Set([...examIds, ...CORE_STATE_KEYS, ...localUserKeys, ...guestKeys, ...Object.keys(cloudMap)])];
       const toUpload = {};
 
-      for (const examId of allIds) {
-        const cloudEntry = cloudMap[examId];
-        let localUser = loadProgress(examId);
+      for (const keyId of allIds) {
+        const cloudEntry = cloudMap[keyId];
+        if (isStateKey(keyId)) {
+          let localState = loadState(keyId, null);
+          if (mergeGuest) {
+            const guestState = loadState(keyId, null, "guest");
+            if (hasStateContent(guestState)) {
+              localState = mergeStateBlob(keyId, guestState, localState);
+            }
+          }
+          if (cloudEntry && cloudEntry.payload && typeof cloudEntry.payload === "object") {
+            const cloudPayload = Object.assign({}, cloudEntry.payload);
+            cloudPayload.updatedAt = Math.max(Number(cloudPayload.updatedAt) || 0, Number(cloudEntry.updatedAt) || 0);
+            const localTs = Number(localState && localState.updatedAt) || 0;
+            if (mergeGuest || (hasStateContent(localState) && localTs > cloudPayload.updatedAt)) {
+              const merged = mergeStateBlob(keyId, localState, cloudPayload);
+              saveStateLocal(keyId, merged);
+              toUpload[keyId] = merged;
+            } else if (hasStateContent(localState) && localTs !== cloudPayload.updatedAt) {
+              const merged = mergeStateBlob(keyId, localState, cloudPayload);
+              saveStateLocal(keyId, merged);
+            } else {
+              saveStateLocal(keyId, cloudPayload);
+            }
+          } else if (hasStateContent(localState)) {
+            saveStateLocal(keyId, localState);
+            toUpload[keyId] = localState;
+          }
+          continue;
+        }
+
+        let localUser = loadProgress(keyId);
         if (mergeGuest) {
-          const guestData = loadProgress(examId, "guest");
+          const guestData = loadProgress(keyId, "guest");
           if (hasAnyProgress(guestData)) {
             localUser = mergeProgress(guestData, localUser);
           }
@@ -226,14 +402,25 @@
           cloudPayload.updatedAt = Math.max(cloudPayload.updatedAt, Number(cloudEntry.updatedAt) || 0);
           if (mergeGuest || localUser.updatedAt > cloudPayload.updatedAt) {
             const merged = mergeProgress(localUser, cloudPayload);
-            saveProgressLocal(examId, merged);
-            toUpload[examId] = merged;
+            saveProgressLocal(keyId, merged);
+            toUpload[keyId] = merged;
           } else {
-            saveProgressLocal(examId, cloudPayload);
+            saveProgressLocal(keyId, cloudPayload);
           }
         } else if (hasAnyProgress(localUser)) {
-          saveProgressLocal(examId, localUser);
-          toUpload[examId] = localUser;
+          saveProgressLocal(keyId, localUser);
+          toUpload[keyId] = localUser;
+        }
+      }
+
+      // Sync theme/font preferences restored from cloud _eh_library
+      const syncedLib = loadState("_eh_library", null);
+      if (syncedLib && syncedLib.prefs) {
+        if (syncedLib.prefs.theme && THEMES.includes(syncedLib.prefs.theme)) {
+          applyTheme(syncedLib.prefs.theme, document.getElementById("btnTheme"), false);
+        }
+        if (syncedLib.prefs.font) {
+          applyFont(syncedLib.prefs.font, false);
         }
       }
 
@@ -393,9 +580,34 @@
     const conceptToMod = {};
     let modules = [];
 
-    for (const srcId of sources) {
-      const srcMeta = catalogExams.find((e) => e.id === srcId);
-      const raw = window.EXAM_BANKS && window.EXAM_BANKS[srcId];
+    const customIdx = loadState("_eh_materials_idx", null);
+    const customBankMetas = [];
+    const effectiveSources = [...sources];
+    if (customIdx && Array.isArray(customIdx.items) && examMeta.subjectId) {
+      customIdx.items.forEach((m) => {
+        if (m && m.subjectId === examMeta.subjectId && m.examId && m.questionCount > 0) {
+          if (!effectiveSources.includes(m.examId)) {
+            effectiveSources.push(m.examId);
+            customBankMetas.push({
+              id: m.examId,
+              kind: m.materialType === "paper" ? "paper" : "bank",
+              subjectId: m.subjectId,
+              title: m.title,
+              shortLabel: m.title.slice(0, 6),
+              questionCount: m.questionCount,
+            });
+          }
+        }
+      });
+    }
+
+    for (const srcId of effectiveSources) {
+      const srcMeta = catalogExams.find((e) => e.id === srcId) || customBankMetas.find((e) => e.id === srcId);
+      let raw = window.EXAM_BANKS && window.EXAM_BANKS[srcId];
+      if (!raw && srcId.startsWith("mat_")) {
+        const matPayload = loadState("_eh_mat_" + srcId.slice(4), null);
+        if (matPayload && matPayload.bankData) raw = matPayload.bankData;
+      }
       const bank = normalizeBank(srcMeta, raw);
       if (!bank) continue;
       if (!modules.length && bank.modules && bank.modules.length) {
@@ -467,6 +679,7 @@
       id: examMeta.id,
       title: examMeta.title,
       kind: "mix",
+      sources: effectiveSources,
       totalScore: null,
       sections: [],
       modules,
@@ -609,7 +822,7 @@
     return s;
   }
 
-  /* Theme Helper */
+  /* Theme & Font Helper */
   function getTheme() {
     try {
       return localStorage.getItem(THEME_KEY) || "light";
@@ -618,18 +831,43 @@
     }
   }
 
-  function applyTheme(t, btnEl) {
+  function applyTheme(t, btnEl, persistSync) {
     document.documentElement.setAttribute("data-theme", t === "light" ? "" : t);
     if (btnEl) btnEl.textContent = THEME_LABELS[t] || "护眼";
     try {
       localStorage.setItem(THEME_KEY, t);
     } catch (e) {}
+    if (persistSync) {
+      const lib = loadState("_eh_library", {}) || {};
+      lib.prefs = Object.assign({}, lib.prefs || {}, { theme: t });
+      saveState("_eh_library", lib, { delay: 900 });
+    }
+  }
+
+  function getFont() {
+    try {
+      return localStorage.getItem(FONT_KEY) || "normal";
+    } catch (e) {
+      return "normal";
+    }
+  }
+
+  function applyFont(f, persistSync) {
+    document.documentElement.setAttribute("data-font", f === "large" ? "large" : "");
+    try {
+      localStorage.setItem(FONT_KEY, f === "large" ? "large" : "normal");
+    } catch (e) {}
+    if (persistSync) {
+      const lib = loadState("_eh_library", {}) || {};
+      lib.prefs = Object.assign({}, lib.prefs || {}, { font: f === "large" ? "large" : "normal" });
+      saveState("_eh_library", lib, { delay: 900 });
+    }
   }
 
   function cycleTheme(btnEl) {
     const cur = getTheme();
     const next = THEMES[(THEMES.indexOf(cur) + 1) % THEMES.length];
-    applyTheme(next, btnEl);
+    applyTheme(next, btnEl, true);
   }
 
   /* Reusable Auth Modal UI */
@@ -841,6 +1079,9 @@
     },
     loadProgress,
     saveProgress,
+    loadState,
+    saveState,
+    getNamespace,
     loadMixProgress,
     saveMixProgress,
     emptyProgress,
@@ -855,6 +1096,8 @@
     getTheme,
     applyTheme,
     cycleTheme,
+    getFont,
+    applyFont,
     openAuthModal,
     closeAuthModal,
     updateAccountButton,

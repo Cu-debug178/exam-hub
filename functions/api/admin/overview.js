@@ -8,7 +8,7 @@ export async function onRequestGet({ request, env }) {
   const countsRow = await env.DB.prepare(
     `SELECT
        (SELECT COUNT(*) FROM users) AS total_users,
-       (SELECT COUNT(*) FROM user_progress) AS total_progress_rows,
+       (SELECT COUNT(*) FROM user_progress WHERE exam_id NOT LIKE '_eh_%') AS total_progress_rows,
        (SELECT COUNT(*) FROM sessions WHERE expires_at > ?) AS active_sessions`
   )
     .bind(now)
@@ -16,7 +16,7 @@ export async function onRequestGet({ request, env }) {
 
   const usersRes = await env.DB.prepare(
     `SELECT u.id, u.username, u.display_name, u.role, u.created_at,
-            COUNT(p.exam_id) AS synced_exams,
+            COUNT(CASE WHEN p.exam_id NOT LIKE '_eh_%' THEN 1 END) AS synced_exams,
             MAX(p.updated_at) AS last_sync_at
      FROM users u
      LEFT JOIN user_progress p ON p.user_id = u.id

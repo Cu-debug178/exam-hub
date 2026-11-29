@@ -1,18 +1,22 @@
 /**
- * 科目与题库注册表。
- * 规则：权威模拟卷 llm-mock-01 必须始终排在首位；llm-all 为虚拟综合题库（kind: "mix"），
- * 运行时由 ExamAccount.buildMixBank 聚合同科目下的全部实体题库。
+ * 科目、题库与书架资料注册表。
+ * 规则：
+ * 1. 权威模拟卷 `llm-mock-01` 必须始终排在 `exams` 与对应科目书架的首位。
+ * 2. `llm-all` 为虚拟综合题库（kind: "mix"），运行时由 ExamAccount.buildMixBank 聚合同科目下的全部实体题库。
+ * 3. `books` 定义科目内置书架书目（权威模拟卷排首位），用户自定义导入的新资料与新科目由 StudyCore.Library 动态合并。
  */
 window.EXAM_CATALOG = {
-  siteTitle: "复习刷题中心",
-  siteSubtitle: "做题 · 背题 · 刷题 · 云端错题本",
+  siteTitle: "个人学习图书馆",
+  siteSubtitle: "书架 · 手册 · 刷题 · 云端记忆",
   subjects: [
     {
       id: "llm",
       name: "大模型技术与应用",
       shortName: "大模型",
       description: "涵盖 M1–M7 七大模块与 100 个核心考点。",
-      accent: "#b86a1b"
+      accent: "#b86a1b",
+      defaultColor: "ochre",
+      summary: "M1–M7 七大模块，覆盖 100 核心考点、模拟卷、721 分类题库与 109 简答题。"
     }
   ],
   exams: [
@@ -73,8 +77,124 @@ window.EXAM_CATALOG = {
       totalScore: null,
       defaultDrawCount: 20,
       url: "exam.html?id=llm-all",
-      tags: ["871 题跨库", "按考点联练"],
+      tags: ["830 去重题", "按考点联练"],
       updatedAt: "2026-11-28"
+    }
+  ],
+  books: [
+    {
+      id: "book-llm-mock-01",
+      subjectId: "llm",
+      title: "权威模拟卷",
+      category: "模拟试卷",
+      bookKind: "exam",
+      examId: "llm-mock-01",
+      featured: true,
+      badge: "首选",
+      color: "ochre",
+      url: "exam.html?id=llm-mock-01&mode=do",
+      summary: "41 题 / 100 分全真综合模拟卷，覆盖单选、多选、填空、判断、简答与论述。",
+      keywords: ["41 题", "100 分", "首选模拟"],
+      quickModes: [
+        { label: "做题", url: "exam.html?id=llm-mock-01&mode=do" },
+        { label: "背题", url: "exam.html?id=llm-mock-01&mode=study" },
+        { label: "刷题", url: "exam.html?id=llm-mock-01&mode=drill" }
+      ]
+    },
+    {
+      id: "book-llm-concepts",
+      subjectId: "llm",
+      title: "核心考点",
+      category: "知识手册",
+      bookKind: "concepts",
+      color: "sage",
+      url: "guide.html?book=concepts",
+      summary: "M1–M7 共 100 个核心考点，按模块与章节系统梳理定义、应用场景与直达练习。",
+      keywords: ["100 考点", "M1–M7", "章节收纳"]
+    },
+    {
+      id: "book-llm-721",
+      subjectId: "llm",
+      title: "全量分类题库",
+      category: "专项题库",
+      bookKind: "exam",
+      examId: "llm-721-bank",
+      color: "slate",
+      url: "exam.html?id=llm-721-bank&mode=drill",
+      summary: "721 道全题型分类题库（单选 257 / 多选 124 / 填空 112 / 判断 178 / 论述 50）。",
+      keywords: ["721 题", "全题型", "M1–M7"],
+      quickModes: [
+        { label: "刷题", url: "exam.html?id=llm-721-bank&mode=drill" },
+        { label: "做题", url: "exam.html?id=llm-721-bank&mode=do" },
+        { label: "背题", url: "exam.html?id=llm-721-bank&mode=study" }
+      ]
+    },
+    {
+      id: "book-llm-short-109",
+      subjectId: "llm",
+      title: "简答题复习手册",
+      category: "知识手册",
+      bookKind: "short-handbook",
+      examId: "llm-short-109",
+      color: "terracotta",
+      url: "short-handbook.html",
+      summary: "109 道简答题按模块、章节、考点与 7 大题型系统归类，含速记总结、关键词背诵与自测。",
+      keywords: ["109 简答", "7 大题型", "速记自测"],
+      quickModes: [
+        { label: "手册", url: "short-handbook.html" },
+        { label: "刷题", url: "exam.html?id=llm-short-109&mode=drill" },
+        { label: "背题", url: "exam.html?id=llm-short-109&mode=study" }
+      ]
+    },
+    {
+      id: "book-llm-guide-431",
+      subjectId: "llm",
+      title: "思维导图与考点手册",
+      category: "导图手册",
+      bookKind: "guide-431",
+      color: "teal",
+      url: "guide.html?book=431",
+      summary: "431 题双层矢量思维导图、100 核心考点与 50 道论述题采分要点完整梳理。",
+      keywords: ["矢量导图", "431 题", "50 论述"]
+    },
+    {
+      id: "book-llm-guide-290",
+      subjectId: "llm",
+      title: "填空判断手册",
+      category: "导图手册",
+      bookKind: "guide-290",
+      color: "olive",
+      url: "guide.html?book=290",
+      summary: "290 题填空与判断思维导图，集中呈现 112 填空速览与高频错判陷阱辨析。",
+      keywords: ["112 填空", "178 判断", "错判陷阱"]
+    },
+    {
+      id: "book-llm-mix",
+      subjectId: "llm",
+      title: "综合练习",
+      category: "专项题库",
+      bookKind: "mix",
+      examId: "llm-all",
+      color: "walnut",
+      url: "exam.html?id=llm-all&mode=drill",
+      summary: "跨模拟卷、721 题库与 109 简答题联合刷题，支持按模块与考点一键联练（去重计数）。",
+      keywords: ["跨库联练", "去重统计", "按考点刷"],
+      quickModes: [
+        { label: "刷题", url: "exam.html?id=llm-all&mode=drill" },
+        { label: "做题", url: "exam.html?id=llm-all&mode=do" },
+        { label: "背题", url: "exam.html?id=llm-all&mode=study" }
+      ]
+    },
+    {
+      id: "book-llm-mistakes",
+      subjectId: "llm",
+      title: "错题集与收藏标记",
+      category: "错题复盘",
+      bookKind: "mistakes",
+      color: "plum",
+      url: "mistakes.html?subject=llm",
+      summary: "集中管理本科目错题与重点收藏标记，支持错题专项重练与攻克追踪。",
+      keywords: ["错题攻克", "重点标记", "专项重练"]
     }
   ]
 };

@@ -3,208 +3,89 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>复习刷题中心 · Exam Hub</title>
+<title>个人学习图书馆 · Exam Hub</title>
 <link rel="stylesheet" href="assets/tokens.css" />
+<link rel="stylesheet" href="assets/library.css" />
 <style>
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  body {
-    margin: 0;
-    font-family: var(--font-ui);
-    background: var(--bg);
-    color: var(--text);
-    line-height: 1.65;
-    min-height: 100vh;
-    -webkit-font-smoothing: antialiased;
-  }
-
-  .topbar {
-    position: sticky;
-    top: 0;
-    z-index: 30;
-    background: var(--surface);
-    border-bottom: 1px solid var(--border);
-  }
-  .topbar-inner {
-    max-width: 880px;
-    margin: 0 auto;
-    min-height: 50px;
-    padding: 8px 18px;
+  /* 首页专属：简洁书架头部、分组收纳、归档抽屉与管理弹窗 */
+  .sync-bar {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-  }
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    text-decoration: none;
-    color: var(--text);
-    font-size: 15.5px;
-    font-weight: 800;
-  }
-  .nav-actions { display: flex; align-items: center; gap: 7px; }
-
-  .btn {
-    border: 1px solid var(--border);
-    background: var(--surface);
-    color: var(--text);
-    padding: 6px 12px;
-    border-radius: 8px;
-    font-size: 13px;
-    font-weight: 600;
-    cursor: pointer;
-    text-decoration: none;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 5px;
-    white-space: nowrap;
-  }
-  .btn:hover { background: var(--surface-2); border-color: var(--border-strong); }
-  .btn-primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
-  .btn-primary:hover { background: var(--primary-hover); }
-
-  .pill-badge {
-    background: var(--red-soft);
-    color: var(--red);
-    padding: 0 6px;
-    border-radius: 999px;
-    font-size: 11.5px;
-    font-weight: 700;
-  }
-
-  .container {
-    max-width: 880px;
-    margin: 0 auto;
-    padding: 28px 18px calc(64px + env(safe-area-inset-bottom));
-  }
-
-  /* 头部概览：无框排版 + 细线分割 */
-  .overview {
-    padding-bottom: 20px;
-    margin-bottom: 24px;
-    border-bottom: 1px solid var(--border);
-    display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: 16px;
     flex-wrap: wrap;
-  }
-  .overview h1 {
-    margin: 0 0 8px;
-    font-size: 24px;
-    font-weight: 800;
-    letter-spacing: -0.02em;
-  }
-  .stats-line {
-    display: flex;
-    align-items: center;
-    gap: 18px;
-    flex-wrap: wrap;
-    font-size: 13.5px;
-    color: var(--text-2);
-    font-variant-numeric: tabular-nums;
-  }
-  .stats-line strong { color: var(--text); font-size: 16px; margin-right: 3px; }
-  .stats-line strong.red { color: var(--red); }
-  .stats-line strong.amber { color: var(--accent); }
-
-  .sync-line {
-    display: flex;
-    align-items: center;
-    gap: 8px;
+    margin-bottom: 18px;
     font-size: 12.5px;
     color: var(--text-3);
   }
-  .sync-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--border-strong); display: inline-block; }
-  .sync-line.logged .sync-dot { background: var(--green); }
-  .sync-btn {
+  .sync-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .sync-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--border-strong);
+    display: inline-block;
+  }
+  .sync-status.logged .sync-dot {
+    background: var(--green);
+  }
+  .sync-inline-btn {
     border: none;
     background: transparent;
     color: var(--accent);
     padding: 0;
     font: inherit;
     font-weight: 700;
-    cursor: pointer;
   }
-  .sync-btn:hover { text-decoration: underline; }
+  .sync-inline-btn:hover { text-decoration: underline; }
 
-  /* 课程面板：单层框，内部以细线分行 */
-  .course-panel {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 22px 24px;
-    box-shadow: var(--shadow-sm);
-  }
-  .course-head {
-    display: flex;
-    align-items: baseline;
+  .manage-banner {
+    display: none;
+    align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 10px;
     flex-wrap: wrap;
-    padding-bottom: 14px;
-    border-bottom: 1px solid var(--border);
+    padding: 10px 14px;
+    margin-bottom: 18px;
+    background: var(--surface);
+    border: 1px solid var(--amber-border);
+    border-radius: var(--radius);
+    font-size: 13px;
   }
-  .course-title { margin: 0; font-size: 20px; font-weight: 800; }
-  .course-meta { font-size: 12.5px; color: var(--text-3); }
-
-  .entry-list {
+  .manage-banner.show { display: flex; }
+  .manage-banner-actions {
     display: flex;
-    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
   }
-  .entry-row {
+
+  .archive-section {
+    margin-top: 28px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+  }
+  .archive-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    padding: 13px 4px;
-    border-bottom: 1px solid var(--border);
-    text-decoration: none;
-    color: inherit;
-    transition: background 0.12s ease;
-  }
-  .entry-row:hover { background: var(--surface-2); }
-  .entry-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
-  .entry-rank {
-    font-size: 11.5px;
-    font-weight: 800;
-    padding: 2px 7px;
-    border-radius: 999px;
-    background: var(--accent-soft);
-    color: var(--accent);
-    flex-shrink: 0;
-  }
-  .entry-name { font-size: 15px; font-weight: 700; color: var(--text); }
-  .entry-row.featured .entry-name { font-weight: 800; }
-  .entry-right { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--text-3); flex-shrink: 0; }
-
-  .progress-wrap {
-    padding: 16px 0 18px;
-  }
-  .progress-head {
-    display: flex;
-    justify-content: space-between;
-    font-size: 12.5px;
-    color: var(--text-2);
-    margin-bottom: 7px;
-    font-variant-numeric: tabular-nums;
-  }
-  .progress-bar { height: 5px; background: var(--surface-2); border-radius: 999px; overflow: hidden; }
-  .progress-fill { height: 100%; background: var(--accent); border-radius: 999px; transition: width 0.25s ease; }
-
-  .enter-btn {
-    width: 100%;
-    min-height: 44px;
-    font-size: 14.5px;
+    gap: 10px;
+    cursor: pointer;
+    padding: 4px 0;
+    font-size: 13.5px;
     font-weight: 700;
+    color: var(--text-2);
   }
 
-  @media (max-width: 640px) {
-    .container { padding: 20px 14px 48px; }
-    .course-panel { padding: 18px 16px; }
-    .overview h1 { font-size: 21px; }
+  .empty-shelf {
+    padding: 40px 16px;
+    text-align: center;
+    color: var(--text-3);
+    font-size: 14px;
   }
 </style>
 </head>
@@ -212,137 +93,697 @@
 
 <header class="topbar">
   <div class="topbar-inner">
-    <a class="brand" href="index.html">复习刷题中心</a>
-    <nav class="nav-actions">
-      <a class="btn" href="mistakes.html">
-        错题集
-        <span class="pill-badge" id="navMistakeCount">0</span>
+    <div class="brand-group">
+      <a class="brand-title-link" href="index.html">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>个人学习图书馆</span>
       </a>
+    </div>
+    <nav class="nav-actions">
+      <a class="btn" href="import.html">导入资料</a>
+      <button class="btn" id="btnToggleManage" type="button">整理</button>
       <button class="btn" id="btnTheme" type="button">护眼</button>
-      <button class="btn btn-primary" id="btnAccount" type="button">登录</button>
+      <button class="btn btn-primary btn-compact" id="btnAccount" type="button">登录</button>
     </nav>
   </div>
 </header>
 
-<main class="container">
-  <section class="overview">
-    <div>
-      <h1>大模型技术与应用</h1>
-      <div class="stats-line">
-        <span>已做 <strong id="statDone">0</strong></span>
-        <span>错题 <strong class="red" id="statWrong">0</strong></span>
-        <span>标记 <strong class="amber" id="statFlag">0</strong></span>
-      </div>
-    </div>
-    <div class="sync-line" id="syncBar">
+<main class="page-container">
+  <div class="sync-bar">
+    <div class="sync-status" id="syncStatus">
       <span class="sync-dot"></span>
-      <span id="syncText">游客 · 仅本机</span>
-      <button class="sync-btn" id="btnStripAuth" type="button">登录</button>
+      <span id="syncText">游客 · 本机保存</span>
+      <button class="sync-inline-btn" id="btnStripAuth" type="button">登录同步</button>
+    </div>
+    <div class="shelf-tools">
+      <button class="btn btn-ghost btn-sm" id="btnCollapsePrefs" type="button">动效与收纳</button>
+      <button class="btn btn-ghost btn-sm" id="btnNewSubject" type="button">＋ 新建科目</button>
+    </div>
+  </div>
+
+  <!-- 继续上次复习快捷条（仅在存在学习记录时显示） -->
+  <div id="resumeWrap"></div>
+
+  <!-- 整理书架模式工具条 -->
+  <section class="manage-banner" id="manageBanner" aria-label="书架整理">
+    <strong>整理书架模式</strong>
+    <div class="manage-banner-actions">
+      <button class="btn btn-sm" id="btnNewFolder" type="button">＋ 新建分组</button>
+      <button class="btn btn-sm" id="btnExpandAllSubjects" type="button">全部展开</button>
+      <button class="btn btn-sm" id="btnFoldAllSubjects" type="button">全部收纳</button>
+      <button class="btn btn-primary btn-sm" id="btnDoneManage" type="button">完成整理</button>
     </div>
   </section>
 
-  <section class="course-panel">
-    <div class="course-head">
-      <h2 class="course-title">复习入口</h2>
-      <span class="course-meta">M1–M7 · 100 核心考点</span>
-    </div>
+  <!-- 书架主体 -->
+  <div id="shelfRoot"></div>
 
-    <div class="entry-list">
-      <a class="entry-row featured" href="exam.html?id=llm-mock-01&mode=do">
-        <div class="entry-left">
-          <span class="entry-rank">首选</span>
-          <span class="entry-name">权威模拟卷</span>
-        </div>
-        <div class="entry-right"><span>41 题 · 100 分</span><span>→</span></div>
-      </a>
-      <a class="entry-row" href="exam.html?id=llm-721-bank&mode=drill">
-        <div class="entry-left">
-          <span class="entry-name">全量分类题库</span>
-        </div>
-        <div class="entry-right"><span>721 题</span><span>→</span></div>
-      </a>
-      <a class="entry-row" href="exam.html?id=llm-short-109&mode=drill">
-        <div class="entry-left">
-          <span class="entry-name">简答题库</span>
-        </div>
-        <div class="entry-right"><span>109 题</span><span>→</span></div>
-      </a>
-      <a class="entry-row" href="exam.html?id=llm-all&mode=drill">
-        <div class="entry-left">
-          <span class="entry-name">综合练习</span>
-        </div>
-        <div class="entry-right"><span>871 题跨库</span><span>→</span></div>
-      </a>
-      <a class="entry-row" href="guide.html?book=431">
-        <div class="entry-left">
-          <span class="entry-name">导图与手册</span>
-        </div>
-        <div class="entry-right"><span>431 + 290</span><span>→</span></div>
-      </a>
-    </div>
-
-    <div class="progress-wrap">
-      <div class="progress-head">
-        <span>总进度</span>
-        <strong id="llmProgText">0 / 871 (0%)</strong>
-      </div>
-      <div class="progress-bar"><div class="progress-fill" id="llmProgBar" style="width:0%"></div></div>
-    </div>
-
-    <a class="btn btn-primary enter-btn" href="course.html?subject=llm">进入复习大厅 →</a>
-  </section>
+  <!-- 已归档科目区 -->
+  <section class="archive-section" id="archiveSection" style="display:none"></section>
 </main>
+
+<!-- 新建科目弹窗 -->
+<div class="eh-modal-backdrop" id="newSubjectModal" role="dialog" aria-modal="true" aria-label="新建科目">
+  <div class="eh-modal-card">
+    <div class="eh-modal-head">
+      <h3>新建科目书本</h3>
+      <button class="btn btn-sm" id="closeNewSubj" type="button">关闭</button>
+    </div>
+    <form id="newSubjectForm">
+      <div class="eh-modal-field">
+        <label for="inpSubjName">科目名称</label>
+        <input id="inpSubjName" class="eh-input" type="text" maxlength="32" required placeholder="例如：操作系统、机器学习" />
+      </div>
+      <div class="eh-modal-field">
+        <label for="inpSubjSummary">一句话简介（收纳时展示，可选）</label>
+        <input id="inpSubjSummary" class="eh-input" type="text" maxlength="80" placeholder="简明概括本科目核心范围" />
+      </div>
+      <div class="eh-modal-field">
+        <label>书本封面配色</label>
+        <div class="swatch-row" id="newSubjSwatches"></div>
+      </div>
+      <div class="eh-modal-foot">
+        <button class="btn" id="cancelNewSubj" type="button">取消</button>
+        <button class="btn btn-primary" type="submit">放入书架</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- 单本科目属性设置弹窗（颜色 / 分组 / 归档 / 收纳） -->
+<div class="eh-modal-backdrop" id="subjEditModal" role="dialog" aria-modal="true" aria-label="书本设置">
+  <div class="eh-modal-card">
+    <div class="eh-modal-head">
+      <h3 id="subjEditTitle">书本设置</h3>
+      <button class="btn btn-sm" id="closeSubjEdit" type="button">完成</button>
+    </div>
+    <div class="eh-modal-field">
+      <label>封面配色</label>
+      <div class="swatch-row" id="editSubjSwatches"></div>
+    </div>
+    <div class="eh-modal-field">
+      <label for="selSubjFolder">所属分组 / 文件夹</label>
+      <select id="selSubjFolder" class="eh-input"></select>
+    </div>
+    <div class="eh-modal-field">
+      <label>状态操作</label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn btn-sm" id="btnSubjFoldToggle" type="button">收纳此科目</button>
+        <button class="btn btn-sm" id="btnSubjSummaryEdit" type="button">编辑收纳摘要</button>
+        <button class="btn btn-sm" id="btnSubjArchiveToggle" type="button">归档此科目</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 新建/重命名分组弹窗 -->
+<div class="eh-modal-backdrop" id="folderModal" role="dialog" aria-modal="true" aria-label="分组管理">
+  <div class="eh-modal-card">
+    <div class="eh-modal-head">
+      <h3 id="folderModalTitle">新建分组文件夹</h3>
+      <button class="btn btn-sm" id="closeFolderModal" type="button">关闭</button>
+    </div>
+    <form id="folderForm">
+      <div class="eh-modal-field">
+        <label for="inpFolderName">分组名称</label>
+        <input id="inpFolderName" class="eh-input" type="text" maxlength="24" required placeholder="例如：本学期考试、专业核心" />
+      </div>
+      <div class="eh-modal-foot">
+        <button class="btn" id="cancelFolderModal" type="button">取消</button>
+        <button class="btn btn-primary" type="submit">保存</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="eh-toast" id="ehToast"></div>
 
 <script src="data/catalog.js"></script>
 <script src="data/llm-mock-01.js"></script>
 <script src="data/llm-721-bank.js"></script>
 <script src="data/llm-short-109.js"></script>
+<script src="data/llm-guide-data.js"></script>
 <script src="assets/account.js"></script>
+<script src="assets/study-core.js"></script>
 <script>
 /**
- * 平台首页：汇总全站实体题库（跳过 kind === "mix" 避免重复计数）的进度、错题与同步状态。
+ * 个人学习书架首页：
+ * - 极简呈现每个科目为一本独立实体书（封面仅显示科目名，书下显示真实去重进度条与百分比），
+ *   详细错题/掌握/题量统计全部收敛至对应科目内部页面（course.html）。
+ * - 支持整理模式下的自定义排序、封面配色、分组文件夹、单科收纳/展开、归档/恢复与新建科目，全部自动云同步。
  */
-function renderDashboard() {
+let manageMode = false;
+let editingSubjectId = null;
+let editingFolderId = null;
+let selectedNewColor = "sage";
+let toastTimer = null;
+
+function showToast(msg) {
+  const el = document.getElementById("ehToast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 1600);
+}
+
+function renderSwatches(containerId, activeColor, onPick) {
+  const wrap = document.getElementById(containerId);
+  wrap.innerHTML = StudyCore.BOOK_COLORS.map(
+    (c) => `<button type="button" class="swatch-dot ${c.id === activeColor ? "active" : ""}" data-swatch="${c.id}" title="${c.name}" style="background:${c.spine}"></button>`
+  ).join("");
+  wrap.onclick = (e) => {
+    const btn = e.target.closest("[data-swatch]");
+    if (!btn) return;
+    onPick(btn.dataset.swatch);
+  };
+}
+
+function renderSyncStatus() {
   const user = ExamAccount.getUser();
-  const bar = document.getElementById("syncBar");
+  const box = document.getElementById("syncStatus");
   const txt = document.getElementById("syncText");
   const btn = document.getElementById("btnStripAuth");
   if (user) {
-    bar.classList.add("logged");
-    txt.textContent = `已同步 · ${user.displayName}`;
+    box.classList.add("logged");
+    const st = ExamAccount.getSyncStatus();
+    txt.textContent = st === "syncing" ? `正在同步 · ${user.displayName}` : `云端已同步 · ${user.displayName}`;
     btn.textContent = "账户";
   } else {
-    bar.classList.remove("logged");
-    txt.textContent = "游客 · 仅本机";
-    btn.textContent = "登录";
+    box.classList.remove("logged");
+    txt.textContent = "游客 · 本机保存";
+    btn.textContent = "登录同步";
   }
-
-  let totalDone = 0, totalWrong = 0, totalFlag = 0, totalQuestions = 0;
-  EXAM_CATALOG.exams.forEach(exam => {
-    if (exam.kind === "mix") return;
-    const bank = ExamAccount.normalizeBank(exam, window.EXAM_BANKS && window.EXAM_BANKS[exam.id]);
-    if (!bank) return;
-    const p = ExamAccount.loadProgress(exam.id);
-    totalQuestions += bank.questions.length;
-    bank.questions.forEach(q => {
-      if (ExamAccount.isAnswered(p, q.id)) totalDone++;
-      if (p.mistakes[q.id]) totalWrong++;
-      if (p.flags[q.id]) totalFlag++;
-    });
-  });
-
-  document.getElementById("statDone").textContent = totalDone;
-  document.getElementById("statWrong").textContent = totalWrong;
-  document.getElementById("statFlag").textContent = totalFlag;
-  document.getElementById("navMistakeCount").textContent = totalWrong + totalFlag;
-
-  const pct = totalQuestions ? Math.round((totalDone / totalQuestions) * 100) : 0;
-  document.getElementById("llmProgText").textContent = `${totalDone} / ${totalQuestions} (${pct}%)`;
-  document.getElementById("llmProgBar").style.width = pct + "%";
 }
 
+function renderResumeStrip() {
+  const wrap = document.getElementById("resumeWrap");
+  const last = StudyCore.Nav.getLastSession();
+  if (!last || !last.url) {
+    wrap.innerHTML = "";
+    return;
+  }
+  const esc = StudyCore.escHtml;
+  wrap.innerHTML = `<a class="resume-strip" href="${esc(last.url)}">
+    <div class="resume-info">
+      <span class="resume-kicker">继续上次复习</span>
+      <span class="resume-title">${esc(last.title)}${last.subtitle ? " · " + esc(last.subtitle) : ""}</span>
+    </div>
+    <span class="resume-cta">恢复现场 →</span>
+  </a>`;
+}
+
+function renderSubjectBookCard(subj, idx, total) {
+  const esc = StudyCore.escHtml;
+  const prog = StudyCore.Progress.computeSubject(subj.id);
+  const colorCls = "book-c-" + (subj.color || "ochre");
+  const href = `course.html?subject=${encodeURIComponent(subj.id)}`;
+
+  const manageBar = manageMode
+    ? `<div class="book-manage-bar">
+        <div style="display:flex;gap:3px">
+          <button type="button" class="book-manage-btn" data-move-subj="${esc(subj.id)}" data-dir="-1" ${idx === 0 ? "disabled" : ""} title="前移">←</button>
+          <button type="button" class="book-manage-btn" data-move-subj="${esc(subj.id)}" data-dir="1" ${idx === total - 1 ? "disabled" : ""} title="后移">→</button>
+        </div>
+        <div style="display:flex;gap:3px">
+          <button type="button" class="book-manage-btn" data-fold-subj="${esc(subj.id)}">收纳</button>
+          <button type="button" class="book-manage-btn" data-edit-subj="${esc(subj.id)}">设置</button>
+        </div>
+      </div>`
+    : "";
+
+  return `<div class="book-slot ${colorCls}" data-subj-slot="${esc(subj.id)}" draggable="${manageMode ? "true" : "false"}">
+    <a class="book-cover" href="${href}" aria-label="进入 ${esc(subj.name)}">
+      <span class="book-cover-title">${esc(subj.name)}</span>
+    </a>
+    <div class="book-prog" title="学习进度 ${prog.doneUnits}/${prog.totalUnits}">
+      <div class="book-prog-track"><div class="book-prog-fill" style="width:${prog.pct}%"></div></div>
+      <span class="book-prog-pct">${prog.pct}%</span>
+    </div>
+    ${manageBar}
+  </div>`;
+}
+
+function renderFoldedSubjectStrip(subj) {
+  const esc = StudyCore.escHtml;
+  const prog = StudyCore.Progress.computeSubject(subj.id);
+  const colorCls = "book-c-" + (subj.color || "ochre");
+  const foldKey = `subject::${subj.id}`;
+  const cueHtml = StudyCore.Collapse.renderCueHtml(foldKey, subj.summary || subj.description || `${subj.name}学习资料`, [subj.shortName || subj.name]);
+
+  return `<div class="folded-book-strip ${colorCls}" data-unfold-subj="${esc(subj.id)}">
+    <div class="folded-strip-main">
+      <span class="folded-strip-title">${esc(subj.name)}</span>
+      <span class="folded-strip-summary">${cueHtml}</span>
+    </div>
+    <div class="folded-strip-right">
+      <span>${prog.pct}%</span>
+      <button type="button" class="btn btn-sm" data-open-subj="${esc(subj.id)}">进入</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-unfold-subj="${esc(subj.id)}">展开</button>
+    </div>
+  </div>`;
+}
+
+function renderShelfGroup(title, groupKey, subjects, folderObj) {
+  const esc = StudyCore.escHtml;
+  const expanded = subjects.filter((s) => !s.folded);
+  const folded = subjects.filter((s) => s.folded);
+  const isGroupCollapsed = StudyCore.Collapse.isCollapsed(groupKey, false);
+  const defaultSummary = `包含 ${subjects.length} 个科目：${subjects.map((s) => s.name).join("、")}`;
+  const cueHtml = StudyCore.Collapse.renderCueHtml(groupKey, defaultSummary, subjects.map((s) => s.shortName || s.name));
+
+  const folderControls = folderObj && manageMode
+    ? `<button type="button" class="book-manage-btn" data-rename-folder="${esc(folderObj.id)}">重命名</button>
+       <button type="button" class="book-manage-btn" data-del-folder="${esc(folderObj.id)}">删分组</button>`
+    : "";
+
+  const headerHtml = title
+    ? `<div class="shelf-group-head eh-fold-head" data-toggle-fold="${esc(groupKey)}">
+        <div style="min-width:0;flex:1">
+          <div style="display:flex;align-items:center;gap:7px">
+            <span class="eh-fold-chevron">▾</span>
+            <span class="shelf-group-title">${esc(title)}</span>
+            <span class="shelf-sub">${subjects.length}</span>
+          </div>
+          <div class="eh-fold-cue">${cueHtml}</div>
+        </div>
+        <div class="shelf-group-actions eh-no-fold">
+          <button type="button" class="eh-edit-summary-btn" data-edit-summary="${esc(groupKey)}" data-edit-label="${esc(title)}" data-default-sum="${esc(defaultSummary)}" title="编辑分组摘要">✎</button>
+          ${folderControls}
+        </div>
+      </div>`
+    : "";
+
+  const gridHtml = expanded.length
+    ? `<div class="bookshelf-grid">${expanded.map((s, i) => renderSubjectBookCard(s, i, expanded.length)).join("")}</div>`
+    : (!folded.length ? `<div class="empty-shelf">此分组暂无科目，可在“整理”模式中分配科目。</div>` : "");
+
+  const foldedHtml = folded.length
+    ? `<div class="folded-shelf-list">${folded.map(renderFoldedSubjectStrip).join("")}</div>`
+    : "";
+
+  return `<section class="shelf-group eh-fold ${isGroupCollapsed ? "is-collapsed" : ""}" data-fold-key="${esc(groupKey)}">
+    ${headerHtml}
+    <div class="eh-fold-body"><div class="eh-fold-inner">
+      ${gridHtml}
+      ${foldedHtml}
+    </div></div>
+  </section>`;
+}
+
+function renderShelf() {
+  renderSyncStatus();
+  renderResumeStrip();
+
+  const manageBtn = document.getElementById("btnToggleManage");
+  manageBtn.classList.toggle("btn-accent", manageMode);
+  manageBtn.textContent = manageMode ? "完成" : "整理";
+  document.getElementById("manageBanner").classList.toggle("show", manageMode);
+
+  const lib = StudyCore.Library.load();
+  const allSubjects = StudyCore.Library.getAllSubjects();
+  const activeSubjects = allSubjects.filter((s) => !s.archived);
+  const archivedSubjects = allSubjects.filter((s) => s.archived);
+
+  const folders = lib.folders || [];
+  const root = document.getElementById("shelfRoot");
+  let html = "";
+
+  if (!folders.length) {
+    html += renderShelfGroup("", "shelf::main", activeSubjects, null);
+  } else {
+    const folderIds = new Set(folders.map((f) => f.id));
+    const ungrouped = activeSubjects.filter((s) => !s.folderId || !folderIds.has(s.folderId));
+    if (ungrouped.length) {
+      html += renderShelfGroup("默认书架", "shelf::default", ungrouped, null);
+    }
+    folders.forEach((f) => {
+      const list = activeSubjects.filter((s) => s.folderId === f.id);
+      html += renderShelfGroup(f.name, "folder::" + f.id, list, f);
+    });
+  }
+
+  if (!activeSubjects.length) {
+    html = `<div class="empty-shelf">
+      <p>书架上还没有活跃科目</p>
+      <button type="button" class="btn btn-primary" id="btnEmptyCreateSubj">＋ 新建科目</button>
+    </div>`;
+  }
+  root.innerHTML = html;
+
+  // Archived subjects drawer
+  const archSec = document.getElementById("archiveSection");
+  if (archivedSubjects.length) {
+    archSec.style.display = "";
+    const archKey = "shelf::archived";
+    const archCollapsed = StudyCore.Collapse.isCollapsed(archKey, true);
+    archSec.innerHTML = `<div class="eh-fold ${archCollapsed ? "is-collapsed" : ""}" data-fold-key="${archKey}">
+      <div class="archive-head eh-fold-head" data-toggle-fold="${archKey}">
+        <span><span class="eh-fold-chevron">▾</span> 已归档科目（${archivedSubjects.length}）</span>
+        <span style="font-size:12px;color:var(--text-3)">点击展开或恢复</span>
+      </div>
+      <div class="eh-fold-body"><div class="eh-fold-inner">
+        <div class="folded-shelf-list">
+          ${archivedSubjects.map((s) => {
+            const p = StudyCore.Progress.computeSubject(s.id);
+            return `<div class="folded-book-strip book-c-${s.color || "ochre"}">
+              <div class="folded-strip-main">
+                <span class="folded-strip-title">${StudyCore.escHtml(s.name)}</span>
+                <span class="folded-strip-summary">已完成 ${p.pct}%</span>
+              </div>
+              <div class="folded-strip-right">
+                <a class="btn btn-sm" href="course.html?subject=${encodeURIComponent(s.id)}">查看</a>
+                <button type="button" class="btn btn-accent btn-sm" data-restore-subj="${StudyCore.escHtml(s.id)}">恢复</button>
+              </div>
+            </div>`;
+          }).join("")}
+        </div>
+      </div></div>
+    </div>`;
+  } else {
+    archSec.style.display = "none";
+    archSec.innerHTML = "";
+  }
+}
+
+function moveSubjectOrder(subjId, dir) {
+  const lib = StudyCore.Library.load();
+  const order = StudyCore.Library.getAllSubjects().map((s) => s.id);
+  const idx = order.indexOf(subjId);
+  const nextIdx = idx + dir;
+  if (idx < 0 || nextIdx < 0 || nextIdx >= order.length) return;
+  [order[idx], order[nextIdx]] = [order[nextIdx], order[idx]];
+  lib.subjectOrder = order;
+  StudyCore.Library.save(lib);
+  renderShelf();
+}
+
+function openSubjectEditModal(subjId) {
+  const subj = StudyCore.Library.getSubjectById(subjId);
+  if (!subj) return;
+  editingSubjectId = subj.id;
+  document.getElementById("subjEditTitle").textContent = subj.name;
+
+  renderSwatches("editSubjSwatches", subj.color, (colorId) => {
+    const lib = StudyCore.Library.load();
+    lib.subjectColors[subj.id] = colorId;
+    StudyCore.Library.save(lib);
+    openSubjectEditModal(subj.id);
+    renderShelf();
+  });
+
+  const lib = StudyCore.Library.load();
+  const sel = document.getElementById("selSubjFolder");
+  sel.innerHTML = `<option value="">默认书架（未分组）</option>` +
+    (lib.folders || []).map((f) => `<option value="${StudyCore.escHtml(f.id)}">${StudyCore.escHtml(f.name)}</option>`).join("");
+  sel.value = subj.folderId || "";
+
+  document.getElementById("btnSubjFoldToggle").textContent = subj.folded ? "展开此科目" : "收纳此科目";
+  document.getElementById("btnSubjArchiveToggle").textContent = subj.archived ? "恢复至书架" : "归档此科目";
+  document.getElementById("subjEditModal").classList.add("open");
+}
+
+/* ==================== Event Bindings ==================== */
+document.getElementById("btnToggleManage").addEventListener("click", () => {
+  manageMode = !manageMode;
+  renderShelf();
+});
+document.getElementById("btnDoneManage").addEventListener("click", () => {
+  manageMode = false;
+  renderShelf();
+});
+
+document.getElementById("btnCollapsePrefs").addEventListener("click", () => {
+  StudyCore.Collapse.openSettingsModal(() => renderShelf());
+});
+
+document.getElementById("btnExpandAllSubjects").addEventListener("click", () => {
+  const lib = StudyCore.Library.load();
+  lib.foldedSubjects = {};
+  StudyCore.Library.save(lib);
+  const folderKeys = (lib.folders || []).map((f) => "folder::" + f.id).concat(["shelf::default"]);
+  StudyCore.Collapse.batchSet(folderKeys, false);
+  renderShelf();
+  showToast("已全部展开");
+});
+
+document.getElementById("btnFoldAllSubjects").addEventListener("click", () => {
+  const lib = StudyCore.Library.load();
+  StudyCore.Library.getAllSubjects().forEach((s) => {
+    if (!s.archived) lib.foldedSubjects[s.id] = true;
+  });
+  StudyCore.Library.save(lib);
+  renderShelf();
+  showToast("已全部收纳");
+});
+
+// Shelf delegation
+document.getElementById("shelfRoot").addEventListener("click", (e) => {
+  if (e.target.id === "btnEmptyCreateSubj") {
+    document.getElementById("btnNewSubject").click();
+    return;
+  }
+  const editSum = e.target.closest("[data-edit-summary]");
+  if (editSum) {
+    e.stopPropagation();
+    StudyCore.Collapse.openSummaryEditorModal(
+      editSum.dataset.editSummary,
+      editSum.dataset.editLabel,
+      editSum.dataset.defaultSum,
+      [],
+      () => renderShelf()
+    );
+    return;
+  }
+  const moveBtn = e.target.closest("[data-move-subj]");
+  if (moveBtn) {
+    moveSubjectOrder(moveBtn.dataset.moveSubj, Number(moveBtn.dataset.dir));
+    return;
+  }
+  const foldBtn = e.target.closest("[data-fold-subj]");
+  if (foldBtn) {
+    const lib = StudyCore.Library.load();
+    lib.foldedSubjects[foldBtn.dataset.foldSubj] = true;
+    StudyCore.Library.save(lib);
+    renderShelf();
+    return;
+  }
+  const openSubj = e.target.closest("[data-open-subj]");
+  if (openSubj) {
+    e.stopPropagation();
+    location.href = `course.html?subject=${encodeURIComponent(openSubj.dataset.openSubj)}`;
+    return;
+  }
+  const unfoldBtn = e.target.closest("[data-unfold-subj]");
+  if (unfoldBtn) {
+    const lib = StudyCore.Library.load();
+    delete lib.foldedSubjects[unfoldBtn.dataset.unfoldSubj];
+    StudyCore.Library.save(lib);
+    renderShelf();
+    return;
+  }
+  const editBtn = e.target.closest("[data-edit-subj]");
+  if (editBtn) {
+    openSubjectEditModal(editBtn.dataset.editSubj);
+    return;
+  }
+  const renFolder = e.target.closest("[data-rename-folder]");
+  if (renFolder) {
+    e.stopPropagation();
+    const lib = StudyCore.Library.load();
+    const f = (lib.folders || []).find((x) => x.id === renFolder.dataset.renameFolder);
+    if (!f) return;
+    editingFolderId = f.id;
+    document.getElementById("folderModalTitle").textContent = "重命名分组";
+    document.getElementById("inpFolderName").value = f.name;
+    document.getElementById("folderModal").classList.add("open");
+    document.getElementById("inpFolderName").focus();
+    return;
+  }
+  const delFolder = e.target.closest("[data-del-folder]");
+  if (delFolder) {
+    e.stopPropagation();
+    const lib = StudyCore.Library.load();
+    const fid = delFolder.dataset.delFolder;
+    lib.folders = (lib.folders || []).filter((x) => x.id !== fid);
+    Object.keys(lib.subjectFolders || {}).forEach((sid) => {
+      if (lib.subjectFolders[sid] === fid) delete lib.subjectFolders[sid];
+    });
+    StudyCore.Library.save(lib);
+    renderShelf();
+    showToast("已删除分组（科目保留在默认书架）");
+    return;
+  }
+  const foldToggle = e.target.closest("[data-toggle-fold]");
+  if (foldToggle && !e.target.closest(".eh-no-fold, a, button, input, select, textarea")) {
+    const key = foldToggle.dataset.toggleFold;
+    const next = StudyCore.Collapse.toggle(key, false);
+    const box = foldToggle.closest(".eh-fold");
+    if (box) box.classList.toggle("is-collapsed", next);
+  }
+});
+
+// Drag & drop reordering in manage mode (desktop convenience)
+let dragSubjId = null;
+document.getElementById("shelfRoot").addEventListener("dragstart", (e) => {
+  if (!manageMode) return;
+  const slot = e.target.closest("[data-subj-slot]");
+  if (!slot) return;
+  dragSubjId = slot.dataset.subjSlot;
+});
+document.getElementById("shelfRoot").addEventListener("dragover", (e) => {
+  if (manageMode && dragSubjId) e.preventDefault();
+});
+document.getElementById("shelfRoot").addEventListener("drop", (e) => {
+  if (!manageMode || !dragSubjId) return;
+  const slot = e.target.closest("[data-subj-slot]");
+  if (!slot || slot.dataset.subjSlot === dragSubjId) return;
+  e.preventDefault();
+  const lib = StudyCore.Library.load();
+  const order = StudyCore.Library.getAllSubjects().map((s) => s.id);
+  const from = order.indexOf(dragSubjId);
+  const to = order.indexOf(slot.dataset.subjSlot);
+  if (from >= 0 && to >= 0) {
+    order.splice(from, 1);
+    order.splice(to, 0, dragSubjId);
+    lib.subjectOrder = order;
+    StudyCore.Library.save(lib);
+    renderShelf();
+  }
+  dragSubjId = null;
+});
+
+// Archive section delegation
+document.getElementById("archiveSection").addEventListener("click", (e) => {
+  const restoreBtn = e.target.closest("[data-restore-subj]");
+  if (restoreBtn) {
+    const sid = restoreBtn.dataset.restoreSubj;
+    const lib = StudyCore.Library.load();
+    lib.archivedSubjects = (lib.archivedSubjects || []).filter((id) => id !== sid);
+    StudyCore.Library.save(lib);
+    renderShelf();
+    showToast("已恢复到书架");
+    return;
+  }
+  const toggle = e.target.closest("[data-toggle-fold]");
+  if (toggle) {
+    const next = StudyCore.Collapse.toggle(toggle.dataset.toggleFold, true);
+    const box = toggle.closest(".eh-fold");
+    if (box) box.classList.toggle("is-collapsed", next);
+  }
+});
+
+// Subject edit modal actions
+document.getElementById("closeSubjEdit").addEventListener("click", () => {
+  document.getElementById("subjEditModal").classList.remove("open");
+});
+document.getElementById("subjEditModal").addEventListener("click", (e) => {
+  if (e.target.id === "subjEditModal") e.target.classList.remove("open");
+});
+document.getElementById("selSubjFolder").addEventListener("change", (e) => {
+  if (!editingSubjectId) return;
+  const lib = StudyCore.Library.load();
+  if (e.target.value) lib.subjectFolders[editingSubjectId] = e.target.value;
+  else delete lib.subjectFolders[editingSubjectId];
+  StudyCore.Library.save(lib);
+  renderShelf();
+});
+document.getElementById("btnSubjFoldToggle").addEventListener("click", () => {
+  if (!editingSubjectId) return;
+  const lib = StudyCore.Library.load();
+  if (lib.foldedSubjects[editingSubjectId]) delete lib.foldedSubjects[editingSubjectId];
+  else lib.foldedSubjects[editingSubjectId] = true;
+  StudyCore.Library.save(lib);
+  document.getElementById("subjEditModal").classList.remove("open");
+  renderShelf();
+});
+document.getElementById("btnSubjSummaryEdit").addEventListener("click", () => {
+  const subj = StudyCore.Library.getSubjectById(editingSubjectId);
+  if (!subj) return;
+  document.getElementById("subjEditModal").classList.remove("open");
+  StudyCore.Collapse.openSummaryEditorModal(
+    `subject::${subj.id}`,
+    subj.name,
+    subj.summary || subj.description || "",
+    [subj.shortName || subj.name],
+    () => renderShelf()
+  );
+});
+document.getElementById("btnSubjArchiveToggle").addEventListener("click", () => {
+  if (!editingSubjectId) return;
+  const lib = StudyCore.Library.load();
+  const list = new Set(lib.archivedSubjects || []);
+  if (list.has(editingSubjectId)) list.delete(editingSubjectId);
+  else list.add(editingSubjectId);
+  lib.archivedSubjects = [...list];
+  StudyCore.Library.save(lib);
+  document.getElementById("subjEditModal").classList.remove("open");
+  renderShelf();
+  showToast(list.has(editingSubjectId) ? "已归档科目" : "已恢复科目");
+});
+
+// New subject modal
+document.getElementById("btnNewSubject").addEventListener("click", () => {
+  selectedNewColor = StudyCore.BOOK_COLORS[(StudyCore.Library.getAllSubjects().length) % StudyCore.BOOK_COLORS.length].id;
+  document.getElementById("inpSubjName").value = "";
+  document.getElementById("inpSubjSummary").value = "";
+  const pickNewColor = (c) => {
+    selectedNewColor = c;
+    renderSwatches("newSubjSwatches", selectedNewColor, pickNewColor);
+  };
+  renderSwatches("newSubjSwatches", selectedNewColor, pickNewColor);
+  document.getElementById("newSubjectModal").classList.add("open");
+  document.getElementById("inpSubjName").focus();
+});
+document.getElementById("closeNewSubj").addEventListener("click", () => document.getElementById("newSubjectModal").classList.remove("open"));
+document.getElementById("cancelNewSubj").addEventListener("click", () => document.getElementById("newSubjectModal").classList.remove("open"));
+document.getElementById("newSubjectModal").addEventListener("click", (e) => {
+  if (e.target.id === "newSubjectModal") e.target.classList.remove("open");
+});
+document.getElementById("newSubjectForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const name = document.getElementById("inpSubjName").value.trim();
+  const summary = document.getElementById("inpSubjSummary").value.trim();
+  if (!name) return;
+  StudyCore.Library.createSubject({ name, summary, color: selectedNewColor });
+  document.getElementById("newSubjectModal").classList.remove("open");
+  renderShelf();
+  showToast(`已添加《${name}》`);
+});
+
+// Folder modal
+document.getElementById("btnNewFolder").addEventListener("click", () => {
+  editingFolderId = null;
+  document.getElementById("folderModalTitle").textContent = "新建分组文件夹";
+  document.getElementById("inpFolderName").value = "";
+  document.getElementById("folderModal").classList.add("open");
+  document.getElementById("inpFolderName").focus();
+});
+document.getElementById("closeFolderModal").addEventListener("click", () => document.getElementById("folderModal").classList.remove("open"));
+document.getElementById("cancelFolderModal").addEventListener("click", () => document.getElementById("folderModal").classList.remove("open"));
+document.getElementById("folderModal").addEventListener("click", (e) => {
+  if (e.target.id === "folderModal") e.target.classList.remove("open");
+});
+document.getElementById("folderForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const name = document.getElementById("inpFolderName").value.trim();
+  if (!name) return;
+  const lib = StudyCore.Library.load();
+  if (editingFolderId) {
+    const f = (lib.folders || []).find((x) => x.id === editingFolderId);
+    if (f) f.name = name;
+  } else {
+    lib.folders = lib.folders || [];
+    lib.folders.push({ id: "fld_" + Date.now().toString(36), name });
+  }
+  StudyCore.Library.save(lib);
+  document.getElementById("folderModal").classList.remove("open");
+  renderShelf();
+  showToast(editingFolderId ? "已重命名分组" : "已新建分组");
+});
+
+// Theme & Account
 const btnTheme = document.getElementById("btnTheme");
-ExamAccount.applyTheme(ExamAccount.getTheme(), btnTheme);
+ExamAccount.applyTheme(ExamAccount.getTheme(), btnTheme, false);
 btnTheme.addEventListener("click", () => ExamAccount.cycleTheme(btnTheme));
 
 const btnAccount = document.getElementById("btnAccount");
@@ -351,10 +792,10 @@ document.getElementById("btnStripAuth").addEventListener("click", () => ExamAcco
 
 ExamAccount.onChange(() => {
   ExamAccount.updateAccountButton(btnAccount);
-  renderDashboard();
+  renderShelf();
 });
 
-renderDashboard();
+renderShelf();
 ExamAccount.init();
 </script>
 </body>
