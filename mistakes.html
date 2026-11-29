@@ -349,8 +349,9 @@ function render() {
   wrap.innerHTML = list.map(({ exam, q, isWrong, isFlagged, userAns }) => {
     const cls = isWrong ? "is-wrong" : "is-flag";
     const isTF = q.qt === "true_false";
-    const ansLetters = isTF ? [] : q.ans.toUpperCase().replace(/[^A-Z]/g, "").split("");
+    const ansLetters = isTF ? [] : String(q.ans || "").toUpperCase().replace(/[^A-Z]/g, "").split("");
     const refJudge = isTF ? ExamAccount.normJudge(q.ans) : "";
+    const opts = q.opts || [];
 
     const cardKey = `mistake::card::${exam.id}::${q.id}`;
     const ansKey = `mistake::ans::${exam.id}::${q.id}`;
@@ -362,8 +363,8 @@ function render() {
       : (q.ans || "").split("\n")[0].slice(0, 60);
     const cueHtml = StudyCore.Collapse.renderCueHtml(cardKey, defaultSum, q.concepts || [q.tl]);
 
-    const optsHtml = q.opts.length
-      ? `<div class="opt-list">${q.opts.map((o) => {
+    const optsHtml = opts.length
+      ? `<div class="opt-list">${opts.map((o) => {
           const isCorr = isTF ? ExamAccount.normJudge(o.t) === refJudge : ansLetters.includes(o.k);
           return `<div class="opt ${!ansCol && isCorr ? "correct" : ""}"><strong>${o.k}.</strong> ${esc(o.t)}</div>`;
         }).join("")}</div>`

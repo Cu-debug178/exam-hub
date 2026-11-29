@@ -496,46 +496,94 @@
     emitChange("data");
   }
 
+  /**
+   * 试卷若没带 sections（自定义导入常把 sections 存成 []），按题号连续性补题型分段。
+   * 答题卡与试卷标题都依赖这段元数据；只在「同一题型且题号连续」时合并，避免交错题目被并成一段。
+   */
+  function inferSections(questions) {
+    const cn = ["一", "二", "三", "四", "五", "六", "七", "八", "九", "十"];
+    const sections = [];
+    (questions || []).forEach((q) => {
+      const type = q.tl || "其他";
+      const num = Number(q.num);
+      const score = Number(q.score) || 0;
+      const last = sections[sections.length - 1];
+      if (last && last.type === type && Number.isFinite(num) && num === last.range[1] + 1) {
+        last.range[1] = num;
+        last.totalScore = Math.round((last.totalScore + score) * 10) / 10;
+        return;
+      }
+      const i = sections.length;
+      const n = Number.isFinite(num) ? num : i + 1;
+      sections.push({
+        id: "sec" + (i + 1),
+        title: (cn[i] || String(i + 1)) + "、" + type,
+        type,
+        range: [n, n],
+        totalScore: score,
+      });
+    });
+    return sections;
+  }
+
+  function normalizePaperAnswer(q, qt) {
+    const raw = q.answer;
+    if (qt === "true_false") {
+      const token = Array.isArray(raw) ? raw[0] : raw;
+      const s = String(token == null ? "" : token).trim();
+      // 「不正确」必须先于「正确」判断，否则会被当成对。
+      if (/^(错|错误|不正确|不对|否|false|f|b)$/i.test(s)) return "错";
+      if (s === "A" || /^(对|正确|是|true|t)$/i.test(s)) return "对";
+      if (s === "B") return "错";
+      return s;
+    }
+    if (Array.isArray(raw)) {
+      if (qt === "single_choice" || qt === "multiple_choice") return raw.map((x) => String(x)).join("");
+      return String(raw[0] == null ? "" : raw[0]);
+    }
+    return String(raw == null ? "" : raw);
+  }
+
+  function paperQuestionType(typeLabel) {
+    const raw = String(typeLabel || "");
+    if (/多选|多项选择/.test(raw)) return "multiple_choice";
+    if (/单选|单项选择/.test(raw)) return "single_choice";
+    if (/填空/.test(raw)) return "fill_blank";
+    if (/判断|是非/.test(raw)) return "true_false";
+    if (/简答|论述|问答/.test(raw)) return "essay";
+    return "essay";
+  }
+
   /* Normalized Question Bank Adapter */
   function normalizeBank(examMeta, rawBank) {
     if (!examMeta || examMeta.kind === "mix" || !rawBank) return null;
     if (examMeta.kind === "paper") {
-      const typeMap = {
-        "单选题": "single_choice",
-        "多选题": "multiple_choice",
-        "填空题": "fill_blank",
-        "判断题": "true_false",
-        "简答题": "essay",
-        "论述题": "essay",
-      };
       const questions = (rawBank.questions || []).map((q) => {
-        const qt = typeMap[q.type] || "essay";
-        const ans = Array.isArray(q.answer)
-          ? (qt === "true_false" ? (q.answer[0] === "A" ? "对" : "错") : q.answer.join(""))
-          : String(q.answer || "");
+        const qt = paperQuestionType(q.type);
         return {
           id: String(q.num),
           num: q.num,
           ref: "第 " + q.num + " 题",
           qt,
-          tl: q.type,
+          tl: q.type || "其他",
           score: Number(q.score) || 0,
           group: "",
           concepts: [],
           stem: q.stem,
           opts: (q.options || []).map((o) => ({ k: o.label, t: o.text })),
-          ans,
+          ans: normalizePaperAnswer(q, qt),
           accept: q.accept || null,
           exp: q.explanation || "",
           points: q.points || [],
         };
       });
+      const givenSections = Array.isArray(rawBank.sections) ? rawBank.sections : [];
       return {
         id: examMeta.id,
         title: examMeta.title,
         kind: "paper",
         totalScore: examMeta.totalScore || 100,
-        sections: rawBank.sections || [],
+        sections: givenSections.length ? givenSections : inferSections(questions),
         modules: [],
         questions,
       };
@@ -804,9 +852,13 @@
   }
 
   function formatRefAnswer(q) {
-    if (q.qt === "true_false") return q.ans === "对" ? "A. 对" : "B. 错";
-    if (q.qt === "multiple_choice") return q.ans.split("").join("、");
-    return q.ans;
+    if (!q) return "";
+    if (q.qt === "true_false") return normJudge(q.ans) === "对" ? "A. 对" : "B. 错";
+    if (q.qt === "multiple_choice") {
+      const letters = [...new Set(String(q.ans || "").toUpperCase().replace(/[^A-Z]/g, "").split(""))].filter(Boolean).sort();
+      return letters.join("、");
+    }
+    return q.ans == null ? "" : String(q.ans);
   }
 
   function formatUserAnswer(q, ans) {

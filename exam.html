@@ -412,9 +412,20 @@
     padding: 15px;
     box-shadow: var(--shadow-sm);
     max-height: calc(100% - 32px);
-    overflow-y: auto;
-    overscroll-behavior: contain;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
   }
+  #sheetBody {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    padding-right: 10px;
+    scrollbar-gutter: stable;
+  }
+  .sheet-head, .progress-bar, .sheet-legend { flex-shrink: 0; }
   .sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
   .sheet-title { font-size: 14px; font-weight: 800; margin: 0; }
   .sheet-progress-text { font-size: 12.5px; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; }
@@ -428,20 +439,55 @@
   .dot-ok { background: var(--green); }
   .dot-err { background: var(--red); }
   .dot-flag { background: var(--accent); border-radius: 50%; }
-  .sheet-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 12px; }
+  .sheet-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 8px; }
+  .sheet-group { margin-bottom: 6px; }
+  .sheet-group-head {
+    width: 100%;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 0 0 6px;
+    padding: 7px 0 4px;
+    border: none;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    text-align: left;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+  }
+  .sheet-group-title { font-size: 12.5px; font-weight: 800; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sheet-group-meta { flex-shrink: 0; font-size: 11px; font-weight: 700; color: var(--text-3); font-variant-numeric: tabular-nums; }
+  .legend-item[hidden] { display: none !important; }
+  .sheet-empty { margin: 8px 0 12px; font-size: 12.5px; color: var(--text-3); }
   .sheet-num {
     position: relative; height: 32px; border-radius: 7px; border: 1px solid var(--border);
     background: var(--surface-2); color: var(--text-2); font-size: 12px; font-weight: 700;
     display: grid; place-items: center; font-variant-numeric: tabular-nums;
   }
+  .sheet-num:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .sheet-num.done { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
   .sheet-num.ok { background: var(--green); border-color: var(--green); color: #fff; }
   .sheet-num.err { background: var(--red); border-color: var(--red); color: #fff; }
+  .sheet-num.empty { background: transparent; border-style: dashed; color: var(--text-3); }
   .sheet-num.flagged::after {
     content: ""; position: absolute; top: -3px; right: -3px; width: 7px; height: 7px;
     border-radius: 50%; background: var(--accent); border: 2px solid var(--surface);
   }
-  .sheet-footer { padding-top: 10px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; }
+  .sheet-footer { padding-top: 10px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; flex-shrink: 0; }
+  .dot-empty { background: transparent; border: 1px dashed var(--border-strong); }
+  .rich-code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.92em;
+    background: var(--surface-2);
+    border-radius: 4px;
+    padding: 0 4px;
+  }
+  pre.rich-code { display: block; margin: 8px 0; padding: 8px 10px; overflow-x: auto; white-space: pre-wrap; }
+  .rich-math { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .q-missing, .stem-missing { color: var(--text-3); font-weight: 500; }
 
   /* ==================== 刷题视图（QuizDesk 单题聚焦） ==================== */
   .drill-layout {
@@ -499,9 +545,10 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+    flex-wrap: wrap;
   }
   .drill-bottombar .btn { min-height: 40px; padding: 0 12px; border-radius: 9px; font-size: 13px; }
-  .drill-group { display: flex; align-items: center; gap: 6px; }
+  .drill-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .kbd-dot {
     border: none;
     background: transparent;
@@ -605,18 +652,25 @@
     .brand-left { flex: 0 0 auto; }
     .list-layout { grid-template-columns: 1fr; padding: 0 14px; }
     .sidebar {
-      position: fixed; top: auto; left: 0; right: 0; bottom: 0; margin: 0; max-height: 75vh;
+      position: fixed; top: auto; left: 0; right: 0; bottom: 0; margin: 0; max-height: 78vh;
       border-radius: 16px 16px 0 0; z-index: 55; transform: translateY(105%); transition: transform 0.2s ease;
+      padding-bottom: calc(14px + env(safe-area-inset-bottom));
     }
     .sidebar.mobile-open { transform: translateY(0); }
+    .sheet-grid { grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); }
+    .sheet-num { height: 40px; font-size: 13px; }
     .list-layout:not(.hidden) ~ .mobile-fab { display: inline-flex; }
-    .topbar-inner { padding: 6px 10px; gap: 6px; }
+    .topbar-inner { padding: 6px 10px; gap: 6px; flex-wrap: wrap; }
+    .brand-left { order: 1; }
+    .mode-switch { order: 2; margin-left: auto; }
+    .top-actions { order: 3; flex: 1 1 100%; justify-content: flex-end; }
     .btn { padding: 5px 9px; font-size: 12.5px; }
     .mode-btn { padding: 4px 9px; font-size: 12.5px; }
     .report-grid { grid-template-columns: repeat(2, 1fr); }
     .drill-stage { padding: 18px 14px 24px; }
     .drill-bottombar .btn { padding: 0 10px; font-size: 12.5px; }
     .kbd-dot { display: none; }
+    .search-input { flex: 1 1 140px; width: auto; min-width: 0; }
   }
 
   @media (max-width: 520px) {
@@ -700,6 +754,7 @@
       <span class="legend-item"><i class="dot dot-done"></i>已做</span>
       <span class="legend-item"><i class="dot dot-ok"></i>答对</span>
       <span class="legend-item"><i class="dot dot-err"></i>答错</span>
+      <span class="legend-item" id="legendEmpty" hidden><i class="dot dot-empty"></i>未答</span>
       <span class="legend-item"><i class="dot dot-flag"></i>标记</span>
     </div>
     <div id="sheetBody"></div>
@@ -974,6 +1029,174 @@ function escapeHtml(str) {
   return String(str || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
+function formatRich(str) {
+  const esc = escapeHtml(str);
+  if (!esc) return "";
+  return esc
+    .replace(/```([\s\S]*?)```/g, (_, code) => `<pre class="rich-code">${code}</pre>`)
+    .replace(/`([^`\n]+)`/g, (_, code) => `<code class="rich-code">${code}</code>`)
+    .replace(/\$\$([\s\S]+?)\$\$/g, (_, tex) => `<span class="rich-math">${tex}</span>`)
+    .replace(/(^|[^\\])\$([^$\n]+?)\$/g, (_, pre, tex) => `${pre}<span class="rich-math">${tex}</span>`);
+}
+
+function formatScore(n) {
+  const x = Number(n) || 0;
+  if (Math.abs(x - Math.round(x)) < 1e-6) return String(Math.round(x));
+  return String(Math.round(x * 10) / 10);
+}
+
+function selfGradeSteps(score) {
+  const s = Number(score) || 0;
+  if (s <= 0) return [];
+  if (s === 5) return [0, 2, 3, 4, 5];
+  if (s === 10) return [0, 4, 6, 8, 10];
+  const raw = [0, 0.4, 0.6, 0.8, 1].map((p) => {
+    const v = s * p;
+    return s >= 10 ? Math.round(v) : Math.round(v * 2) / 2;
+  });
+  const uniq = [];
+  raw.forEach((v) => {
+    const clamped = Math.max(0, Math.min(s, v));
+    if (!uniq.includes(clamped)) uniq.push(clamped);
+  });
+  if (uniq[uniq.length - 1] !== s) uniq.push(s);
+  return uniq;
+}
+
+/**
+ * 题型身份。卷面标题、答题卡和筛选必须用同一把钥匙：
+ * 「单选 / 单项选择题」要并到一组，论述不能被简答吞掉。
+ */
+function typeInfo(q) {
+  const raw = String((q && q.tl) || "").replace(/\s+/g, "");
+  const rules = [
+    [/论述/, "long", "论述题"],
+    [/简答/, "short", "简答题"],
+    [/问答/, "qa", "问答题"],
+    [/多选|多项选择/, "multi", "多选题"],
+    [/单选|单项选择/, "single", "单选题"],
+    [/填空/, "fill", "填空题"],
+    [/判断|是非/, "judge", "判断题"],
+  ];
+  for (const [re, key, label] of rules) {
+    if (raw && re.test(raw)) return { key, label };
+  }
+  if (raw) return { key: "raw:" + raw, label: raw };
+  const qtMap = {
+    single_choice: ["single", "单选题"],
+    multiple_choice: ["multi", "多选题"],
+    fill_blank: ["fill", "填空题"],
+    true_false: ["judge", "判断题"],
+    essay: ["short", "简答题"],
+  };
+  const mapped = qtMap[q && q.qt];
+  if (mapped) return { key: mapped[0], label: mapped[1] };
+  return { key: "other", label: "其他" };
+}
+
+function sectionFor(q) {
+  const sections = BANK && BANK.sections;
+  if (!q || !sections || !sections.length) return null;
+  const n = Number(q.num);
+  if (!Number.isFinite(n)) return null;
+  for (const sec of sections) {
+    if (!sec || !Array.isArray(sec.range)) continue;
+    const a = Number(sec.range[0]);
+    const b = Number(sec.range[1]);
+    if (Number.isFinite(a) && Number.isFinite(b) && n >= a && n <= b) return sec;
+  }
+  return null;
+}
+
+function sheetLabel(q, idx) {
+  if (BANK && BANK.kind === "paper") {
+    const n = Number(q && q.num);
+    if (Number.isFinite(n)) return String(n);
+  }
+  return String(idx + 1);
+}
+
+function choiceOpts(q) {
+  const opts = Array.isArray(q && q.opts) ? q.opts : [];
+  if (q && q.qt === "true_false" && opts.length < 2) return [{ k: "A", t: "对" }, { k: "B", t: "错" }];
+  return opts;
+}
+
+function stemHtml(q) {
+  const rich = formatRich(q && q.stem);
+  return rich || `<span class="stem-missing">（题干缺失）</span>`;
+}
+
+function refAnswerHtml(q) {
+  if (!q) return "（无参考答案）";
+  if (ExamAccount.isObjective(q)) {
+    const ref = ExamAccount.formatRefAnswer(q);
+    return escapeHtml(ref || "（无参考答案）");
+  }
+  return formatRich(q.ans) || "（无参考答案）";
+}
+
+function isMarkedWrong(q) {
+  if (progress.mistakes[q.id]) return true;
+  if (!progress.graded || !ExamAccount.isObjective(q)) return false;
+  if (!ExamAccount.isAnswered(progress, q.id)) return false;
+  return ExamAccount.checkAnswer(q, progress.answers[q.id]) === false;
+}
+
+function sheetClass(q) {
+  let cls = "sheet-num";
+  if (progress.graded && ExamAccount.isObjective(q)) {
+    if (!ExamAccount.isAnswered(progress, q.id)) cls += " empty";
+    else cls += ExamAccount.checkAnswer(q, progress.answers[q.id]) ? " ok" : " err";
+  } else if (ExamAccount.isAnswered(progress, q.id)) {
+    cls += " done";
+  }
+  if (progress.flags[q.id]) cls += " flagged";
+  return cls;
+}
+
+function sheetStateLabel(q) {
+  let state = "未做";
+  if (progress.graded && ExamAccount.isObjective(q)) {
+    if (!ExamAccount.isAnswered(progress, q.id)) state = "未答";
+    else state = ExamAccount.checkAnswer(q, progress.answers[q.id]) ? "答对" : "答错";
+  } else if (ExamAccount.isAnswered(progress, q.id)) {
+    state = "已做";
+  }
+  if (progress.flags[q.id]) state += "，已标记";
+  return state;
+}
+
+function syncGradedMistake(q) {
+  if (!progress.graded || !q || !ExamAccount.isObjective(q)) return;
+  if (!ExamAccount.isAnswered(progress, q.id)) return;
+  if (ExamAccount.checkAnswer(q, progress.answers[q.id])) delete progress.mistakes[q.id];
+  else {
+    progress.mistakes[q.id] = true;
+    delete progress.mastered[q.id];
+  }
+}
+
+function syncUrl() {
+  const q = new URLSearchParams();
+  q.set("id", BANK.id);
+  q.set("mode", mode);
+  if (prefs.module !== "all") q.set("module", prefs.module);
+  if (prefs.type !== "all") q.set("type", prefs.type);
+  if (prefs.concept) q.set("concept", prefs.concept);
+  if (prefs.keyword.trim()) q.set("keyword", prefs.keyword.trim());
+  if (prefs.onlyMistakes) q.set("onlyMistakes", "1");
+  if (prefs.random) q.set("random", "1");
+  const defaultCount = examMeta.defaultDrawCount || (BANK.kind === "paper" ? 999 : 20);
+  if (prefs.count !== defaultCount) q.set("count", prefs.count >= 999 ? "all" : String(prefs.count));
+  if (mode === "drill" && drill.idx > 0) q.set("idx", String(drill.idx));
+  const qid = params.get("qid") || params.get("q");
+  if (qid) q.set(params.get("qid") ? "qid" : "q", qid);
+  if (params.get("ret")) q.set("ret", params.get("ret"));
+  const search = "?" + q.toString();
+  if (search !== location.search) history.replaceState(history.state, "", location.pathname + search);
+}
+
 function shuffle(arr) {
   const out = [...arr];
   for (let i = out.length - 1; i > 0; i--) {
@@ -1004,7 +1227,7 @@ function getFilteredBase(typeOverride, bankOverride, customPrefs) {
     if (p.concept && !(q.concepts || []).includes(p.concept)) return false;
     if (p.onlyMistakes && !prog.mistakes[q.id]) return false;
     if (kw) {
-      const hay = (q.stem + " " + q.opts.map(o => o.t).join(" ") + " " + (q.concepts || []).join(" ") + " " + q.ref + " " + q.ans).toLowerCase();
+      const hay = (q.stem + " " + (q.opts || []).map(o => o.t).join(" ") + " " + (q.concepts || []).join(" ") + " " + q.ref + " " + q.ans).toLowerCase();
       if (!hay.includes(kw)) return false;
     }
     return true;
@@ -1013,20 +1236,24 @@ function getFilteredBase(typeOverride, bankOverride, customPrefs) {
 
 function rebuildQueue(customIds) {
   clearTimeout(autoNextTimer);
-  // 题库/混合模式重新抽题时清除旧判分状态，防止新题直接泄密答案
-  if (BANK.kind !== "paper" && progress.graded) {
-    progress.graded = false;
-    persist();
-  }
+  let next;
   if (Array.isArray(customIds)) {
     const map = new Map(BANK.questions.map(q => [q.id, q]));
-    activeQueue = customIds.map(id => map.get(String(id))).filter(Boolean);
+    next = customIds.map(id => map.get(String(id))).filter(Boolean);
   } else {
     let list = getFilteredBase();
     if (prefs.random) list = shuffle(list);
     if (prefs.count < 999) list = list.slice(0, prefs.count);
-    activeQueue = list;
+    next = list;
   }
+  // 只在题目集合真正变化时清掉题库判分。首次进入要保留上次交卷结果，换一组才避免新题直接露答案。
+  const prevSig = activeQueue.map(q => q.id).join("\n");
+  const nextSig = next.map(q => q.id).join("\n");
+  if (BANK.kind !== "paper" && progress.graded && activeQueue.length && prevSig !== nextSig) {
+    progress.graded = false;
+    persist();
+  }
+  activeQueue = next;
   drill.idx = 0;
   drill.startedAt = Date.now();
   drill.correct = 0;
@@ -1047,6 +1274,7 @@ function resetDrillQuestion() {
 function renderListTypeChips() {
   const wrap = document.getElementById("listTypeChips");
   const types = getAllTypesInBank(BANK);
+  // 模拟卷靠题型分段标题导航，工具条不再重复铺一层题型芯片。
   if (BANK.kind === "paper" || types.length <= 1) {
     wrap.classList.add("hidden");
     wrap.innerHTML = "";
@@ -1070,7 +1298,11 @@ function renderActiveScopeBar() {
   }
   if (prefs.concept) parts.push(`考点：${prefs.concept}`);
   if (prefs.keyword.trim()) parts.push(`关键词：${prefs.keyword.trim()}`);
+  if (prefs.type !== "all") parts.push(prefs.type);
   if (prefs.onlyMistakes) parts.push("仅错题");
+  const defaultCount = examMeta.defaultDrawCount || (BANK.kind === "paper" ? 999 : 20);
+  if (prefs.random) parts.push(activeQueue.length ? `随机 ${activeQueue.length} 题` : "随机顺序");
+  else if (prefs.count !== defaultCount && prefs.count < 999 && BANK && activeQueue.length && activeQueue.length < BANK.questions.length) parts.push(`前 ${activeQueue.length} 题`);
   if (!parts.length) {
     bar.classList.remove("show");
     return;
@@ -1102,15 +1334,12 @@ function renderConceptLinks(q) {
 function matchesListFilter(q) {
   if (listSearch.trim()) {
     const kw = listSearch.trim().toLowerCase();
-    const hay = (q.stem + " " + q.opts.map(o => o.t).join(" ") + " " + (q.concepts || []).join(" ") + " " + q.exp).toLowerCase();
+    const hay = (q.stem + " " + (q.opts || []).map(o => o.t).join(" ") + " " + (q.concepts || []).join(" ") + " " + (q.exp || "")).toLowerCase();
     if (!hay.includes(kw)) return false;
   }
   if (listFilter === "todo") return !ExamAccount.isAnswered(progress, q.id);
   if (listFilter === "flagged") return !!progress.flags[q.id];
-  if (listFilter === "wrong") {
-    if (progress.mistakes[q.id]) return true;
-    return progress.graded && ExamAccount.isObjective(q) && ExamAccount.checkAnswer(q, progress.answers[q.id]) === false;
-  }
+  if (listFilter === "wrong") return isMarkedWrong(q);
   return true;
 }
 
@@ -1119,9 +1348,11 @@ function renderListCard(q, displayIdx) {
   const flagged = !!progress.flags[q.id];
   const inMistakes = !!progress.mistakes[q.id];
   const showAns = (isStudy && !studyHidden[q.id]) || progress.graded || !!peeks[q.id];
-  const objRes = (progress.graded && ExamAccount.isObjective(q)) ? ExamAccount.checkAnswer(q, progress.answers[q.id]) : null;
+  const answered = ExamAccount.isAnswered(progress, q.id);
+  const objRes = (progress.graded && ExamAccount.isObjective(q) && answered) ? ExamAccount.checkAnswer(q, progress.answers[q.id]) : null;
   const isMulti = q.qt === "multiple_choice";
   const isTF = q.qt === "true_false";
+  const opts = choiceOpts(q);
 
   let badge = "";
   if (objRes === true) badge = `<span class="q-status-badge ok">正确${q.score ? ` +${q.score}` : ""}</span>`;
@@ -1131,11 +1362,13 @@ function renderListCard(q, displayIdx) {
   if (q.qt === "single_choice" || isMulti || isTF) {
     const rawAns = progress.answers[q.id];
     const selected = Array.isArray(rawAns) ? rawAns : (rawAns ? [String(rawAns)] : []);
-    const ansLetters = isTF ? [] : q.ans.toUpperCase().replace(/[^A-Z]/g, "").split("");
+    const ansLetters = isTF ? [] : String(q.ans || "").toUpperCase().replace(/[^A-Z]/g, "").split("");
     const refJudge = isTF ? ExamAccount.normJudge(q.ans) : "";
 
-    body = `<div class="opt-list ${isMulti ? "is-multi" : ""} ${isTF ? "tf-grid" : ""}">` +
-      q.opts.map(opt => {
+    body = !opts.length
+      ? `<p class="q-missing">本题缺少选项</p>`
+      : `<div class="opt-list ${isMulti ? "is-multi" : ""} ${isTF ? "tf-grid" : ""}">` +
+      opts.map(opt => {
         const isSel = isTF
           ? selected.some(s => ExamAccount.normJudge(s) === ExamAccount.normJudge(opt.t))
           : selected.includes(opt.k);
@@ -1154,12 +1387,12 @@ function renderListCard(q, displayIdx) {
         }
         return `<div class="${cls}" data-lq="${escapeHtml(q.id)}" data-lopt="${opt.k}" role="button" tabindex="0">
           <span class="opt-key">${opt.k}</span>
-          <span class="opt-text">${escapeHtml(opt.t)}</span>
+          <span class="opt-text">${formatRich(opt.t)}</span>
         </div>`;
       }).join("") + `</div>`;
   } else if (q.qt === "fill_blank") {
     const val = typeof progress.answers[q.id] === "string" ? progress.answers[q.id] : "";
-    const cls = "blank-input" + (progress.graded ? (objRes ? " is-correct" : " is-wrong") : "");
+    const cls = "blank-input" + (objRes === true ? " is-correct" : (objRes === false ? " is-wrong" : ""));
     body = `<input class="${cls}" type="text" data-lblank="${escapeHtml(q.id)}" value="${escapeHtml(val)}" placeholder="输入答案" />`;
   } else {
     const val = typeof progress.answers[q.id] === "string" ? progress.answers[q.id] : "";
@@ -1168,17 +1401,17 @@ function renderListCard(q, displayIdx) {
 
   const ansCls = objRes === false ? "wrong" : (objRes === true ? "" : "neutral");
   let ansHtml = `<div class="ans-box ${showAns ? "show" : ""} ${ansCls}">
-    <div class="ans-title">参考答案：${ExamAccount.isObjective(q) ? escapeHtml(ExamAccount.formatRefAnswer(q)) : "要点"}</div>
-    <div class="ans-body">${escapeHtml(ExamAccount.isObjective(q) ? (q.exp || q.ans) : q.ans)}</div>`;
+    <div class="ans-title">参考答案：${ExamAccount.isObjective(q) ? refAnswerHtml(q) : "要点"}</div>
+    <div class="ans-body">${ExamAccount.isObjective(q) ? formatRich(q.exp || q.ans) : formatRich(q.ans)}</div>`;
   if (!ExamAccount.isObjective(q) && q.exp) {
-    ansHtml += `<div class="ans-exp">${escapeHtml(q.exp)}</div>`;
+    ansHtml += `<div class="ans-exp">${formatRich(q.exp)}</div>`;
   }
   if (q.points && q.points.length) {
-    ansHtml += `<div class="ans-points"><ul>${q.points.map(p => `<li>${escapeHtml(p)}</li>`).join("")}</ul></div>`;
+    ansHtml += `<div class="ans-points"><ul>${q.points.map(p => `<li>${formatRich(p)}</li>`).join("")}</ul></div>`;
   }
   if (!ExamAccount.isObjective(q) && q.score > 0) {
     const curSelf = progress.selfScores[q.id];
-    const steps = q.score === 5 ? [0, 2, 3, 4, 5] : [0, 4, 6, 8, 10];
+    const steps = selfGradeSteps(q.score);
     ansHtml += `<div class="self-grade"><span>自评</span>${steps.map(s => `<button type="button" class="self-grade-btn ${curSelf === s ? "active" : ""}" data-self-q="${escapeHtml(q.id)}" data-self-val="${s}">${s}分</button>`).join("")}</div>`;
   }
   ansHtml += `</div>`;
@@ -1200,103 +1433,278 @@ function renderListCard(q, displayIdx) {
         <button class="text-btn ${flagged ? "flagged" : ""}" data-flag="${escapeHtml(q.id)}" type="button">${flagged ? "已标记" : "标记"}</button>
       </div>
     </div>
-    <p class="q-stem">${escapeHtml(q.stem)}</p>
+    <p class="q-stem">${stemHtml(q)}</p>
     ${body}
     ${ansHtml}
   </article>`;
 }
 
+function groupMeta(items, section) {
+  const score = items.reduce((sum, it) => sum + (Number(it.q.score) || 0), 0);
+  const scoreText = score ? ` · ${formatScore(score)} 分` : "";
+  if (section) {
+    const full = Number(section.range[1]) - Number(section.range[0]) + 1;
+    const inQueue = activeQueue.filter(q => {
+      const s = sectionFor(q);
+      return s && s.id === section.id;
+    }).length;
+    if (items.length === full && inQueue === full) {
+      return `${full} 题${section.totalScore ? ` · ${formatScore(section.totalScore)} 分` : scoreText}`;
+    }
+  }
+  return `${items.length} 题${scoreText}`;
+}
+
+function contiguousTypeGroups(items) {
+  if (!items.length) return [];
+  const groups = [];
+  items.forEach((it) => {
+    const info = typeInfo(it.q);
+    const last = groups[groups.length - 1];
+    if (last && last.key === info.key) last.items.push(it);
+    else groups.push({ key: info.key, title: info.label, meta: "", items: [it], section: null });
+  });
+  const bankTypeCount = new Set((BANK.questions || []).map(q => typeInfo(q).key)).size;
+  if (groups.length === 1 && bankTypeCount <= 1) {
+    return [{ title: "", meta: "", items, key: groups[0].key }];
+  }
+  groups.forEach((g) => { g.meta = groupMeta(g.items, null); });
+  return groups;
+}
+
+/**
+ * 试卷正文按阅读顺序分组。随机顺序保持打乱结果，不插题型标题。
+ * 有 sections 时按题号归段，落在所有分段之外的题仍按题型接在后面，避免整组标题消失或题目被丢掉。
+ */
+function buildListGroups(qs) {
+  const visible = [];
+  qs.forEach((q, idx) => { if (matchesListFilter(q)) visible.push({ q, idx }); });
+  if (!visible.length || prefs.random) return [{ title: "", meta: "", items: visible }];
+
+  const hasSections = BANK.kind === "paper" && Array.isArray(BANK.sections) && BANK.sections.length && visible.some(it => sectionFor(it.q));
+  if (!hasSections) return contiguousTypeGroups(visible);
+
+  const groups = [];
+  const used = new Set();
+  BANK.sections.forEach((sec) => {
+    const items = visible.filter((it) => {
+      const s = sectionFor(it.q);
+      return s && s.id === sec.id;
+    });
+    items.sort((a, b) => (Number(a.q.num) - Number(b.q.num)) || (a.idx - b.idx));
+    items.forEach((it) => used.add(it.q.id));
+    if (!items.length) return;
+    groups.push({ key: typeInfo(items[0].q).key, title: sec.title || typeInfo(items[0].q).label, meta: groupMeta(items, sec), items, section: sec });
+  });
+  const rest = visible.filter((it) => !used.has(it.q.id));
+  return groups.concat(contiguousTypeGroups(rest));
+}
+
+/**
+ * 答题卡始终按题型归并，不随筛选、搜索、错题或随机顺序退回成一整片。
+ * 非随机时沿题目出现顺序建组，这样模拟卷和 721 题库的题型顺序与正文一致；随机时再按固定题型序排列。
+ */
+function buildSheetGroups(qs) {
+  const buckets = [];
+  const index = new Map();
+  qs.forEach((q, idx) => {
+    const info = typeInfo(q);
+    let bucket = index.get(info.key);
+    if (!bucket) {
+      bucket = { key: info.key, label: info.label, title: info.label, items: [] };
+      index.set(info.key, bucket);
+      buckets.push(bucket);
+    }
+    bucket.items.push({ q, idx });
+  });
+  buckets.forEach((bucket) => {
+    const secs = [];
+    bucket.items.forEach((it) => {
+      const sec = sectionFor(it.q);
+      if (sec && !secs.includes(sec)) secs.push(sec);
+    });
+    if (secs.length === 1) bucket.title = secs[0].title || bucket.label;
+    if (BANK.kind === "paper") {
+      bucket.items.sort((a, b) => (Number(a.q.num) - Number(b.q.num)) || (a.idx - b.idx));
+    }
+  });
+  if (prefs.random) {
+    const rank = { single: 0, multi: 1, fill: 2, judge: 3, short: 4, qa: 5, long: 6 };
+    buckets.sort((a, b) => (rank[a.key] ?? 50) - (rank[b.key] ?? 50));
+  }
+  return buckets;
+}
+
+function shouldShowSheetHeads(groups) {
+  if (!groups.length) return false;
+  if (groups.length > 1) return true;
+  const bankTypeCount = new Set((BANK.questions || []).map(q => typeInfo(q).key)).size;
+  return bankTypeCount > 1;
+}
+
+function renderSheet() {
+  const host = document.getElementById("sheetBody");
+  const qs = activeQueue;
+  if (!qs.length) {
+    host.innerHTML = `<p class="sheet-empty">暂无题目</p>`;
+    return;
+  }
+  const groups = buildSheetGroups(qs);
+  const showHeads = shouldShowSheetHeads(groups);
+  host.innerHTML = groups.map((g) => {
+    const done = g.items.filter((it) => ExamAccount.isAnswered(progress, it.q.id)).length;
+    const head = showHeads ? `<button class="sheet-group-head" type="button" data-group-jump="${escapeHtml(g.items[0].q.id)}" data-sheet-group="${escapeHtml(g.title)}">
+        <span class="sheet-group-title">${escapeHtml(g.title)}</span>
+        <span class="sheet-group-meta">${done}/${g.items.length}</span>
+      </button>` : "";
+    const grid = `<div class="sheet-grid">${g.items.map((it) => {
+      const label = sheetLabel(it.q, it.idx);
+      const state = sheetStateLabel(it.q);
+      const name = `${g.label}第${label}题，${state}`;
+      return `<button class="${sheetClass(it.q)}" data-jump="${escapeHtml(it.q.id)}" type="button" aria-label="${escapeHtml(name)}" title="${escapeHtml(name)}">${escapeHtml(label)}</button>`;
+    }).join("")}</div>`;
+    return `<div class="sheet-group" data-sheet-group="${escapeHtml(g.title)}">${head}${grid}</div>`;
+  }).join("");
+}
+
+function collectQueueStats(qs) {
+  const stats = {
+    answered: 0, flags: 0, wrong: 0, unansweredObj: 0,
+    rightObj: 0, totalObj: 0, objScore: 0, objMax: 0, subjScore: 0, subjMax: 0,
+  };
+  qs.forEach((q) => {
+    const answered = ExamAccount.isAnswered(progress, q.id);
+    if (answered) stats.answered++;
+    if (progress.flags[q.id]) stats.flags++;
+    if (isMarkedWrong(q)) stats.wrong++;
+    if (ExamAccount.isObjective(q)) {
+      stats.totalObj++;
+      stats.objMax += Number(q.score) || 0;
+      if (progress.graded && !answered) stats.unansweredObj++;
+      if (progress.graded && answered && ExamAccount.checkAnswer(q, progress.answers[q.id])) {
+        stats.rightObj++;
+        stats.objScore += Number(q.score) || 0;
+      }
+    } else {
+      stats.subjMax += Number(q.score) || 0;
+      if (typeof progress.selfScores[q.id] === "number") stats.subjScore += progress.selfScores[q.id];
+    }
+  });
+  return stats;
+}
+
+function updateProgressChrome() {
+  const qs = activeQueue;
+  const stats = collectQueueStats(qs);
+  document.getElementById("cntAll").textContent = qs.length;
+  document.getElementById("cntTodo").textContent = qs.length - stats.answered;
+  document.getElementById("cntFlag").textContent = stats.flags;
+  document.getElementById("cntWrong").textContent = stats.wrong;
+  document.getElementById("progressText").textContent = `${stats.answered} / ${qs.length}`;
+  document.getElementById("fabCount").textContent = `${stats.answered}/${qs.length}`;
+  document.getElementById("progressFill").style.width = qs.length ? Math.round((stats.answered / qs.length) * 100) + "%" : "0%";
+  document.querySelectorAll("#listFilterPills .chip-btn").forEach(b => {
+    b.classList.toggle("active", b.dataset.filter === listFilter);
+  });
+  const legendEmpty = document.getElementById("legendEmpty");
+  if (legendEmpty) legendEmpty.hidden = !(progress.graded && stats.totalObj > 0);
+
+  const banner = document.getElementById("resultBanner");
+  if (progress.graded && mode === "do") {
+    banner.classList.add("show");
+    if (BANK.totalScore || stats.objMax || stats.subjMax) {
+      const boxes = [];
+      if (stats.objMax || stats.totalObj) {
+        boxes.push(`<div class="score-box"><span class="score-label">客观题</span><span class="score-value">${formatScore(stats.objScore)} <small>/ ${formatScore(stats.objMax)}</small></span></div>`);
+      }
+      if (stats.subjMax) {
+        boxes.push(`<div class="score-box"><span class="score-label">主观题自评</span><span class="score-value">${formatScore(stats.subjScore)} <small>/ ${formatScore(stats.subjMax)}</small></span></div>`);
+      }
+      const sessionMax = stats.objMax + stats.subjMax;
+      boxes.push(`<div class="score-box"><span class="score-label">总分</span><span class="score-value" style="color:var(--accent)">${formatScore(stats.objScore + stats.subjScore)} <small>/ ${formatScore(sessionMax || BANK.totalScore || 0)}</small></span></div>`);
+      document.getElementById("scoreGroup").innerHTML = boxes.join("");
+    } else {
+      const acc = stats.totalObj > 0 ? Math.round((stats.rightObj / stats.totalObj) * 100) : 100;
+      document.getElementById("scoreGroup").innerHTML = `
+        <div class="score-box"><span class="score-label">客观正确率</span><span class="score-value">${acc}%</span></div>
+        <div class="score-box"><span class="score-label">答对</span><span class="score-value">${stats.rightObj} <small>/ ${stats.totalObj}</small></span></div>
+      `;
+    }
+    document.getElementById("statLine").innerHTML = `
+      <span class="stat-ok">客观答对 ${stats.rightObj}/${stats.totalObj}</span>
+      <span class="stat-err">错题 ${stats.wrong}</span>
+      <span>未答 ${stats.unansweredObj}</span>
+      <span>标记 ${stats.flags}</span>
+    `;
+  } else {
+    banner.classList.remove("show");
+  }
+  return stats;
+}
+
+function patchSheetButton(q) {
+  const btn = document.querySelector(`#sheetBody button.sheet-num[data-jump="${CSS.escape(q.id)}"]`);
+  if (!btn) return;
+  btn.className = sheetClass(q);
+  const state = `${typeInfo(q).label}第${btn.textContent}题，${sheetStateLabel(q)}`;
+  btn.setAttribute("aria-label", state);
+  btn.title = state;
+  const group = btn.closest(".sheet-group");
+  const meta = group && group.querySelector(".sheet-group-meta");
+  if (!meta) return;
+  const buttons = group.querySelectorAll(".sheet-num");
+  let done = 0;
+  buttons.forEach((b) => {
+    if (b.classList.contains("done") || b.classList.contains("ok") || b.classList.contains("err")) done++;
+  });
+  meta.textContent = `${done}/${buttons.length}`;
+}
+
+function patchCardBadge(q) {
+  const art = document.getElementById("q-" + q.id);
+  if (!art || !progress.graded || !ExamAccount.isObjective(q)) return;
+  const answered = ExamAccount.isAnswered(progress, q.id);
+  const ok = answered && ExamAccount.checkAnswer(q, progress.answers[q.id]) === true;
+  let badge = art.querySelector(".q-status-badge");
+  if (!answered) {
+    if (badge) badge.remove();
+  } else {
+    if (!badge) {
+      badge = document.createElement("span");
+      const meta = art.querySelector(".q-meta");
+      if (meta) meta.appendChild(badge);
+    }
+    badge.className = "q-status-badge " + (ok ? "ok" : "err");
+    badge.textContent = ok ? `正确${q.score ? ` +${q.score}` : ""}` : "错误";
+  }
+  const input = art.querySelector("[data-lblank]");
+  if (input) {
+    input.classList.toggle("is-correct", ok);
+    input.classList.toggle("is-wrong", answered && !ok);
+  }
+}
+
 function renderListView() {
   const qs = activeQueue;
   const container = document.getElementById("paperContainer");
+  const groups = buildListGroups(qs);
   let html = "";
   let visibleCount = 0;
-
-  if (BANK.kind === "paper" && BANK.sections.length && prefs.type === "all" && !prefs.random && prefs.module === "all" && !prefs.concept && !prefs.keyword.trim() && !prefs.onlyMistakes) {
-    BANK.sections.forEach(sec => {
-      const secQs = qs.filter(q => q.num >= sec.range[0] && q.num <= sec.range[1] && matchesListFilter(q));
-      if (!secQs.length) return;
-      visibleCount += secQs.length;
-      html += `<div class="section-header"><h2 class="section-title">${escapeHtml(sec.title)}</h2><span class="section-meta">${sec.range[1] - sec.range[0] + 1} 题 · ${sec.totalScore} 分</span></div>`;
-      secQs.forEach(q => { html += renderListCard(q, q.num); });
-    });
-  } else {
-    qs.forEach((q, idx) => {
-      if (!matchesListFilter(q)) return;
-      visibleCount++;
-      html += renderListCard(q, idx + 1);
-    });
-  }
+  groups.forEach((g) => {
+    if (!g.items.length) return;
+    visibleCount += g.items.length;
+    if (g.title) {
+      html += `<div class="section-header"><h2 class="section-title">${escapeHtml(g.title)}</h2><span class="section-meta">${escapeHtml(g.meta || "")}</span></div>`;
+    }
+    g.items.forEach((it) => { html += renderListCard(it.q, sheetLabel(it.q, it.idx)); });
+  });
 
   if (visibleCount === 0) {
     html = `<div class="empty-state"><p>没有符合条件的题目</p><button class="btn" id="btnListResetFilter" type="button">重置筛选</button></div>`;
   }
   container.innerHTML = html;
-
-  let answeredCount = 0, flagCount = 0, wrongCount = 0, rightObj = 0, totalObj = 0, objScore = 0, subjScore = 0;
-  qs.forEach(q => {
-    if (ExamAccount.isAnswered(progress, q.id)) answeredCount++;
-    if (progress.flags[q.id]) flagCount++;
-    const isWrong = progress.mistakes[q.id] || (progress.graded && ExamAccount.isObjective(q) && ExamAccount.checkAnswer(q, progress.answers[q.id]) === false);
-    if (isWrong) wrongCount++;
-    if (ExamAccount.isObjective(q)) {
-      totalObj++;
-      if (progress.graded && ExamAccount.checkAnswer(q, progress.answers[q.id])) {
-        rightObj++;
-        objScore += q.score;
-      }
-    } else if (typeof progress.selfScores[q.id] === "number") {
-      subjScore += progress.selfScores[q.id];
-    }
-  });
-
-  document.getElementById("cntAll").textContent = qs.length;
-  document.getElementById("cntTodo").textContent = qs.length - answeredCount;
-  document.getElementById("cntFlag").textContent = flagCount;
-  document.getElementById("cntWrong").textContent = wrongCount;
-  document.getElementById("progressText").textContent = `${answeredCount} / ${qs.length}`;
-  document.getElementById("fabCount").textContent = `${answeredCount}/${qs.length}`;
-  document.getElementById("progressFill").style.width = qs.length ? Math.round((answeredCount / qs.length) * 100) + "%" : "0%";
-
-  document.querySelectorAll("#listFilterPills .chip-btn").forEach(b => {
-    b.classList.toggle("active", b.dataset.filter === listFilter);
-  });
-
-  const banner = document.getElementById("resultBanner");
-  if (progress.graded && mode === "do") {
-    banner.classList.add("show");
-    if (BANK.totalScore) {
-      document.getElementById("scoreGroup").innerHTML = `
-        <div class="score-box"><span class="score-label">客观题</span><span class="score-value">${objScore} <small>/ 50</small></span></div>
-        <div class="score-box"><span class="score-label">主观题自评</span><span class="score-value">${subjScore} <small>/ 50</small></span></div>
-        <div class="score-box"><span class="score-label">总分</span><span class="score-value" style="color:var(--accent)">${objScore + subjScore} <small>/ ${BANK.totalScore}</small></span></div>
-      `;
-    } else {
-      const acc = totalObj > 0 ? Math.round((rightObj / totalObj) * 100) : 100;
-      document.getElementById("scoreGroup").innerHTML = `
-        <div class="score-box"><span class="score-label">客观正确率</span><span class="score-value">${acc}%</span></div>
-        <div class="score-box"><span class="score-label">答对</span><span class="score-value">${rightObj} <small>/ ${totalObj}</small></span></div>
-      `;
-    }
-    document.getElementById("statLine").innerHTML = `
-      <span class="stat-ok">客观答对 ${rightObj}/${totalObj}</span>
-      <span class="stat-err">错题 ${wrongCount}</span>
-      <span>标记 ${flagCount}</span>
-    `;
-  } else {
-    banner.classList.remove("show");
-  }
-
-  document.getElementById("sheetBody").innerHTML = `<div class="sheet-grid">${qs.map((q, idx) => {
-    let cls = "sheet-num";
-    if (progress.graded && ExamAccount.isObjective(q)) {
-      cls += ExamAccount.checkAnswer(q, progress.answers[q.id]) ? " ok" : " err";
-    } else if (ExamAccount.isAnswered(progress, q.id)) {
-      cls += " done";
-    }
-    if (progress.flags[q.id]) cls += " flagged";
-    return `<button class="${cls}" data-jump="${escapeHtml(q.id)}" type="button">${idx + 1}</button>`;
-  }).join("")}</div>`;
+  updateProgressChrome();
+  renderSheet();
 }
 
 /* ==================== DRILL VIEW ==================== */
@@ -1506,12 +1914,15 @@ function renderDrillView() {
   const isMastered = !!progress.mastered[q.id];
 
   let bodyHtml = "";
+  const opts = choiceOpts(q);
   if (q.qt === "single_choice" || isMulti || isTF) {
-    const ansLetters = isTF ? [] : q.ans.toUpperCase().replace(/[^A-Z]/g, "").split("");
+    const ansLetters = isTF ? [] : String(q.ans || "").toUpperCase().replace(/[^A-Z]/g, "").split("");
     const refJudge = isTF ? ExamAccount.normJudge(q.ans) : "";
 
-    bodyHtml = `<div class="opt-list ${isMulti ? "is-multi" : ""} ${isTF ? "tf-grid" : ""}">` +
-      q.opts.map(opt => {
+    bodyHtml = !opts.length
+      ? `<p class="q-missing">本题缺少选项</p>`
+      : `<div class="opt-list ${isMulti ? "is-multi" : ""} ${isTF ? "tf-grid" : ""}">` +
+      opts.map(opt => {
         const isSel = drill.selected.includes(opt.k);
         const isCorr = isTF ? ExamAccount.normJudge(opt.t) === refJudge : ansLetters.includes(opt.k);
         let cls = "opt-item";
@@ -1527,7 +1938,7 @@ function renderDrillView() {
         }
         return `<button class="${cls}" data-dopt="${opt.k}" type="button" ${drill.revealed ? "disabled" : ""}>
           <span class="opt-key">${opt.k}</span>
-          <span class="opt-text">${escapeHtml(opt.t)}</span>
+          <span class="opt-text">${formatRich(opt.t)}</span>
         </button>`;
       }).join("") + `</div>`;
 
@@ -1558,9 +1969,9 @@ function renderDrillView() {
 
     ansHtml = `<section class="ans-box show ${cls}">
       <div class="ans-title">${title}</div>
-      <div class="ans-body"><strong>${escapeHtml(ExamAccount.isObjective(q) ? ExamAccount.formatRefAnswer(q) : q.ans)}</strong></div>
-      ${q.exp ? `<div class="ans-exp">${escapeHtml(q.exp)}</div>` : ""}
-      ${q.points && q.points.length ? `<div class="ans-points"><ul>${q.points.map(p => `<li>${escapeHtml(p)}</li>`).join("")}</ul></div>` : ""}
+      <div class="ans-body"><strong>${ExamAccount.isObjective(q) ? refAnswerHtml(q) : formatRich(q.ans)}</strong></div>
+      ${q.exp ? `<div class="ans-exp">${formatRich(q.exp)}</div>` : ""}
+      ${q.points && q.points.length ? `<div class="ans-points"><ul>${q.points.map(p => `<li>${formatRich(p)}</li>`).join("")}</ul></div>` : ""}
       ${showManual ? `<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
         <button class="btn" id="btnDrillOverrideRight" type="button">答对 / 掌握 (C)</button>
         <button class="btn" id="btnDrillOverrideWrong" type="button">记错题 (X)</button>
@@ -1578,7 +1989,7 @@ function renderDrillView() {
       </div>
       <span class="drill-count">${drill.idx + 1} / ${activeQueue.length}</span>
     </div>
-    <p class="drill-stem">${escapeHtml(q.stem)}</p>
+    <p class="drill-stem">${stemHtml(q)}</p>
     ${bodyHtml}
     ${ansHtml}
   `;
@@ -1601,6 +2012,7 @@ function renderDrillView() {
     const inp = document.getElementById("drillTextInput");
     if (inp && document.activeElement !== inp) inp.focus({ preventScroll: true });
   }
+  syncUrl();
 }
 
 function renderAll() {
@@ -1608,6 +2020,7 @@ function renderAll() {
   if (mode === "drill") renderDrillView();
   else renderListView();
   saveExamLiveState();
+  syncUrl();
 }
 
 function rerenderPreservingFocus() {
@@ -1640,6 +2053,7 @@ function resetAllFilters() {
   prefs.concept = "";
   prefs.keyword = "";
   prefs.onlyMistakes = false;
+  prefs.random = false;
   listFilter = "all";
   listSearch = "";
   const searchInp = document.getElementById("listSearchInput");
@@ -1838,6 +2252,7 @@ document.getElementById("paperContainer").addEventListener("click", (e) => {
     } else {
       progress.answers[qid] = [key];
     }
+    syncGradedMistake(q);
     persist();
     renderListView();
     return;
@@ -1886,20 +2301,24 @@ document.getElementById("paperContainer").addEventListener("click", (e) => {
 });
 
 document.getElementById("paperContainer").addEventListener("input", (e) => {
-  if (e.target.matches("[data-lblank]")) {
-    progress.answers[e.target.dataset.lblank] = e.target.value;
-    persist();
-  } else if (e.target.matches("[data-lessay]")) {
-    progress.answers[e.target.dataset.lessay] = e.target.value;
-    persist();
-  }
+  const el = e.target;
+  if (!el.matches("[data-lblank], [data-lessay]")) return;
+  const qid = el.dataset.lblank || el.dataset.lessay;
+  const q = BANK.questions.find(x => x.id === qid);
+  if (!q) return;
+  progress.answers[qid] = el.value;
+  syncGradedMistake(q);
+  persist();
+  updateProgressChrome();
+  patchSheetButton(q);
+  patchCardBadge(q);
 });
 
 document.getElementById("sheetBody").addEventListener("click", (e) => {
-  const b = e.target.closest("[data-jump]");
+  const b = e.target.closest("[data-jump], [data-group-jump]");
   if (!b) return;
   closeMobileDrawer();
-  const qid = b.dataset.jump;
+  const qid = b.dataset.jump || b.dataset.groupJump;
   if (!document.getElementById("q-" + qid)) {
     listFilter = "all";
     listSearch = "";
@@ -2058,7 +2477,7 @@ window.addEventListener("keydown", (e) => {
   const k = e.key.toUpperCase();
 
   if (!drill.revealed && q.opts && q.opts.length) {
-    const numMap = { "1": "A", "2": "B", "3": "C", "4": "D" };
+    const numMap = { "1": "A", "2": "B", "3": "C", "4": "D", "5": "E", "6": "F" };
     const mapped = numMap[k] || k;
     if (q.opts.some(o => o.k === mapped)) {
       e.preventDefault();

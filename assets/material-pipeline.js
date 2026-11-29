@@ -368,6 +368,41 @@
     return questions.filter(Boolean);
   }
 
+  function judgePolarity(ansStr) {
+    const s = String(ansStr || "").trim();
+    if (/^(错|错误|不正确|不对|否|false|f|b)$/i.test(s)) return "错";
+    if (/^(对|正确|是|true|t|a)$/i.test(s)) return "对";
+    if (/(不正确|不对|错误)/.test(s)) return "错";
+    if (/(正确|对)/.test(s) && !/错/.test(s)) return "对";
+    return "";
+  }
+
+  function inferPaperSections(list) {
+    const cn = ["一", "二", "三", "四", "五", "六", "七", "八", "九", "十"];
+    const sections = [];
+    (list || []).forEach((q) => {
+      const type = q.type || "其他";
+      const num = Number(q.num);
+      const score = Number(q.score) || 0;
+      const last = sections[sections.length - 1];
+      if (last && last.type === type && Number.isFinite(num) && num === last.range[1] + 1) {
+        last.range[1] = num;
+        last.totalScore = Math.round((last.totalScore + score) * 10) / 10;
+        return;
+      }
+      const i = sections.length;
+      const n = Number.isFinite(num) ? num : i + 1;
+      sections.push({
+        id: "sec" + (i + 1),
+        title: (cn[i] || String(i + 1)) + "、" + type,
+        type,
+        range: [n, n],
+        totalScore: score,
+      });
+    });
+    return sections;
+  }
+
   function normalizeImportedQuestion(raw, num, subjectId) {
     if (!raw || !raw.stem) return null;
     const opts = Array.isArray(raw.opts)
@@ -380,17 +415,19 @@
     let qt = raw.qt || "";
     let tl = rawTl;
 
+    const looksTFOpts = opts.length >= 2 && opts.every((o) => /^(对|错|正确|错误|是|否|true|false|t|f)$/i.test(String(o.t || "").trim()));
+    const ansIsJudge = /^(对|错|正确|错误|不正确|不对|是|否|true|false|t|f|a|b)$/i.test(ansStr);
     if (!qt) {
       if (/单选/.test(rawTl)) qt = "single_choice";
       else if (/多选/.test(rawTl)) qt = "multiple_choice";
       else if (/判断/.test(rawTl)) qt = "true_false";
       else if (/填空/.test(rawTl)) qt = "fill_blank";
       else if (/简答|论述/.test(rawTl)) qt = "essay";
+      // 对/错选项或判断式答案要先于「有选项就是选择题」，否则「答案：不正确」会被收成单选。
+      else if (looksTFOpts || (ansIsJudge && opts.length < 2 && !/^[A-F]$/i.test(ansStr))) qt = "true_false";
       else if (opts.length >= 2) {
         const cleanLetters = ansStr.toUpperCase().replace(/[^A-F]/g, "");
         qt = cleanLetters.length > 1 ? "multiple_choice" : "single_choice";
-      } else if (/^(对|错|正确|错误|true|false|t|f)$/i.test(ansStr)) {
-        qt = "true_false";
       } else if (/_{2,}|（\s*）|\(\s*\)/.test(raw.stem) && ansStr.length <= 28) {
         qt = "fill_blank";
       } else {
@@ -400,7 +437,12 @@
 
     const finalOpts = qt === "true_false" && !opts.length ? [{ k: "A", t: "对" }, { k: "B", t: "错" }] : opts;
     if (!tl) {
-      tl = qt === "single_choice" ? "单选题" : qt === "multiple_choice" ? "多选题" : qt === "true_false" ? "判断题" : qt === "fill_blank" ? "填空题" : "简答题";
+      tl = qt === "single_choice" ? "单选题"
+        : qt === "multiple_choice" ? "多选题"
+        : qt === "true_false" ? "判断题"
+        : qt === "fill_blank" ? "填空题"
+        : /论述/.test(rawTl) ? "论述题"
+        : "简答题";
     }
     const concepts = Array.isArray(raw.cs || raw.concepts) && (raw.cs || raw.concepts).length
       ? (raw.cs || raw.concepts)
@@ -416,7 +458,7 @@
       cs: concepts,
       stem: String(raw.stem).trim(),
       opts: finalOpts,
-      ans: qt === "true_false" ? (/对|正确|true|t/i.test(ansStr) ? "对" : "错") : ansStr,
+      ans: qt === "true_false" ? (judgePolarity(ansStr) || ansStr) : ansStr,
       exp: String(raw.exp || raw.explanation || "").trim(),
       pts: Array.isArray(raw.pts || raw.points) ? (raw.pts || raw.points) : [],
     };
@@ -602,18 +644,19 @@
     let bankData = null;
     if (questions.length > 0) {
       if (draft.materialType === "paper") {
+        const paperQuestions = questions.map((q, idx) => ({
+          num: idx + 1,
+          type: q.tl || "单选题",
+          score: q.score || 2,
+          stem: q.stem,
+          options: (q.opts || []).map((o) => ({ label: o.k, text: o.t })),
+          answer: q.qt === "multiple_choice" ? String(q.ans || "").split("") : (q.qt === "single_choice" ? [q.ans] : q.ans),
+          explanation: q.exp || "",
+          points: q.pts || [],
+        }));
         bankData = {
-          sections: [],
-          questions: questions.map((q, idx) => ({
-            num: idx + 1,
-            type: q.tl || "单选题",
-            score: q.score || 2,
-            stem: q.stem,
-            options: (q.opts || []).map((o) => ({ label: o.k, text: o.t })),
-            answer: q.qt === "multiple_choice" ? q.ans.split("") : (q.qt === "single_choice" ? [q.ans] : q.ans),
-            explanation: q.exp || "",
-            points: q.pts || [],
-          })),
+          sections: inferPaperSections(paperQuestions),
+          questions: paperQuestions,
         };
       } else {
         const modList = modules.length
