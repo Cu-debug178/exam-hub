@@ -922,6 +922,30 @@
     applyTheme(next, btnEl, true);
   }
 
+  /* 墨水屏开关插在主题按钮旁边。识别与首屏属性由 head 里的 eink.js 完成。 */
+  function mountEinkControl() {
+    if (!window.ExamEink || document.getElementById("btnEink")) return;
+    const themeBtn = document.getElementById("btnTheme");
+    if (!themeBtn) return;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.id = "btnEink";
+    btn.className = "btn";
+    themeBtn.insertAdjacentElement("afterend", btn);
+    const refresh = () => {
+      const info = window.ExamEink.describe();
+      btn.textContent = info.text;
+      btn.title = info.title;
+      btn.setAttribute("aria-pressed", info.on ? "true" : "false");
+    };
+    btn.addEventListener("click", () => {
+      window.ExamEink.toggle();
+      refresh();
+    });
+    window.ExamEink.onChange(refresh);
+    refresh();
+  }
+
   /* Reusable Auth Modal UI */
   let modalMounted = false;
   let modalTab = "login";
@@ -1148,10 +1172,17 @@
     getTheme,
     applyTheme,
     cycleTheme,
+    mountEinkControl,
     getFont,
     applyFont,
     openAuthModal,
     closeAuthModal,
     updateAccountButton,
   };
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", mountEinkControl);
+  } else {
+    mountEinkControl();
+  }
 })();

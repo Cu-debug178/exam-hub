@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>在线刷题 · 复习刷题中心</title>
 <link rel="stylesheet" href="assets/tokens.css" />
+<script src="assets/eink.js"></script>
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { height: 100%; margin: 0; overflow: hidden; }
@@ -20,6 +21,11 @@
     font-size: var(--font-size-base);
     line-height: 1.65;
     -webkit-font-smoothing: antialiased;
+  }
+  /* Via 的 100vh 含浏览器顶栏，墨水屏上会把底栏和答题卡顶出可视区 */
+  html[data-eink="on"] body {
+    height: 100svh;
+    max-height: 100svh;
   }
   button, input, select, textarea { font: inherit; }
   button { cursor: pointer; }

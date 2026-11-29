@@ -124,3 +124,263 @@
 [data-collapse-speed="normal"] { --fold-dur: 250ms; }
 [data-collapse-speed="slow"] { --fold-dur: 400ms; }
 [data-collapse-anim="none"] { --fold-dur: 0ms; }
+
+/*
+ * 墨水屏（html[data-eink="on"]，由 assets/eink.js 设置）。
+ * 只改这一支，浅色/护眼/深色在普通屏上保持原样。
+ * Carta 只有约 16 级灰：浅灰字、浅色底、红绿都会糊在一起，所以状态改用黑白填色和线型区分。
+ */
+html[data-eink="on"] {
+  --bg: #fff;
+  --surface: #fff;
+  --surface-2: #fff;
+  --shelf-wood: #fff;
+  --shelf-shadow: transparent;
+  --border: #000;
+  --border-strong: #000;
+  --text: #000;
+  --text-2: #000;
+  --text-3: #111;
+  --primary: #000;
+  --primary-hover: #000;
+  --primary-soft: #fff;
+  --primary-border: #000;
+  --on-primary: #fff;
+  --accent: #000;
+  --accent-soft: #fff;
+  --green: #000;
+  --green-soft: #fff;
+  --green-border: #000;
+  --red: #000;
+  --red-soft: #fff;
+  --red-border: #000;
+  --amber: #000;
+  --amber-soft: #fff;
+  --amber-border: #000;
+  --shadow-sm: 0 0 0 transparent;
+  --shadow-book: 0 0 0 transparent;
+  --shadow-book-hover: 0 0 0 transparent;
+  --shadow-md: 0 0 0 transparent;
+  --page-edge: #fff;
+  --page-edge-line: #000;
+  --font-size-base: 18px;
+  --fold-dur: 0ms;
+  --radius: 4px;
+  color-scheme: light;
+
+  --book-ochre-cover: #fff;      --book-ochre-spine: #000;      --book-ochre-ink: #000;
+  --book-sage-cover: #fff;       --book-sage-spine: #000;       --book-sage-ink: #000;
+  --book-slate-cover: #fff;      --book-slate-spine: #000;      --book-slate-ink: #000;
+  --book-terracotta-cover: #fff; --book-terracotta-spine: #000; --book-terracotta-ink: #000;
+  --book-teal-cover: #fff;       --book-teal-spine: #000;       --book-teal-ink: #000;
+  --book-olive-cover: #fff;      --book-olive-spine: #000;      --book-olive-ink: #000;
+  --book-walnut-cover: #fff;     --book-walnut-spine: #000;     --book-walnut-ink: #000;
+  --book-plum-cover: #fff;       --book-plum-spine: #000;       --book-plum-ink: #000;
+}
+
+html[data-eink="on"] body {
+  font-weight: 500;
+  -webkit-font-smoothing: auto;
+  text-rendering: optimizeSpeed;
+}
+
+html[data-eink="on"] *,
+html[data-eink="on"] *::before,
+html[data-eink="on"] *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+  text-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html[data-eink="on"] .btn,
+html[data-eink="on"] .mode-btn,
+html[data-eink="on"] .chip-btn,
+html[data-eink="on"] .choice-pill,
+html[data-eink="on"] .text-btn,
+html[data-eink="on"] .sync-inline-btn,
+html[data-eink="on"] #btnEink {
+  min-height: 44px;
+  font-weight: 700;
+}
+
+html[data-eink="on"] #btnEink[aria-pressed="true"] {
+  background: #000;
+  color: #fff;
+  border-color: #000;
+}
+
+html[data-eink="on"] button:disabled {
+  opacity: 1;
+  color: #000;
+  background: #fff;
+  border-style: dashed;
+}
+
+html[data-eink="on"] input,
+html[data-eink="on"] textarea,
+html[data-eink="on"] select {
+  font-size: 18px;
+  color: #000;
+  background: #fff;
+  border-color: #000;
+}
+
+html[data-eink="on"] .chip-btn.active,
+html[data-eink="on"] .choice-pill.active,
+html[data-eink="on"] .mode-btn.active,
+html[data-eink="on"] .btn-primary {
+  background: #000;
+  color: #fff;
+  border-color: #000;
+}
+
+html[data-eink="on"] .book-cover {
+  background: #fff;
+  color: #000;
+  border: 2px solid #000;
+}
+html[data-eink="on"] .book-cover:hover,
+html[data-eink="on"] .book-cover:active {
+  transform: none;
+}
+
+/* 遮罩用实色白，不用半透明灰，否则刷新后会留一层脏灰 */
+html[data-eink="on"] .sheet-backdrop,
+html[data-eink="on"] .drawer-backdrop,
+html[data-eink="on"] .modal-backdrop,
+html[data-eink="on"] .eh-auth-backdrop {
+  background: #fff;
+}
+html[data-eink="on"] .sidebar,
+html[data-eink="on"] .filter-sheet,
+html[data-eink="on"] .modal-card,
+html[data-eink="on"] .eh-auth-card,
+html[data-eink="on"] .mobile-fab,
+html[data-eink="on"] .toast {
+  box-shadow: none;
+  border-color: #000;
+}
+html[data-eink="on"] .mobile-fab {
+  background: #000;
+  color: #fff;
+  min-height: 48px;
+  font-size: 16px;
+}
+
+/* 答题卡：未做白底黑框，已做反白，答对加粗下沿，答错反白加删除线，未答虚线 */
+html[data-eink="on"] .sheet-num {
+  height: 44px;
+  background: #fff;
+  color: #000;
+  border: 2px solid #000;
+  font-weight: 800;
+}
+html[data-eink="on"] .sheet-num.done {
+  background: #000;
+  color: #fff;
+  border-color: #000;
+}
+html[data-eink="on"] .sheet-num.ok {
+  background: #fff;
+  color: #000;
+  border: 3px solid #000;
+  box-shadow: inset 0 -5px 0 #000;
+}
+html[data-eink="on"] .sheet-num.err {
+  background: #000;
+  color: #fff;
+  border-color: #000;
+  text-decoration: line-through;
+  text-decoration-thickness: 2px;
+}
+html[data-eink="on"] .sheet-num.empty {
+  background: #fff;
+  color: #000;
+  border: 2px dashed #000;
+  text-decoration: none;
+}
+html[data-eink="on"] .dot-todo { background: #fff; border: 2px solid #000; }
+html[data-eink="on"] .dot-done,
+html[data-eink="on"] .dot-flag { background: #000; border-color: #000; }
+html[data-eink="on"] .dot-ok { background: #fff; border: 3px solid #000; box-sizing: border-box; }
+html[data-eink="on"] .dot-err { background: #000; border-color: #000; }
+html[data-eink="on"] .dot-empty { background: #fff; border: 2px dashed #000; }
+
+html[data-eink="on"] .opt-item {
+  background: #fff;
+  color: #000;
+  border: 2px solid #000;
+  min-height: 48px;
+}
+html[data-eink="on"] .opt-item.opt-dim { opacity: 1; }
+html[data-eink="on"] .opt-item.selected,
+html[data-eink="on"] .opt-item.opt-wrong {
+  background: #000;
+  color: #fff;
+  border-color: #000;
+}
+html[data-eink="on"] .opt-item.opt-correct,
+html[data-eink="on"] .opt-item.opt-missed {
+  background: #fff;
+  color: #000;
+  border: 3px solid #000;
+}
+html[data-eink="on"] .opt-item.selected .opt-key,
+html[data-eink="on"] .opt-item.opt-wrong .opt-key {
+  background: #fff;
+  color: #000;
+  border-color: #000;
+}
+html[data-eink="on"] .opt-item.opt-correct .opt-key,
+html[data-eink="on"] .opt-item.opt-missed .opt-key {
+  background: #000;
+  color: #fff;
+  border-color: #000;
+}
+
+html[data-eink="on"] .q-status-badge.ok::before { content: "✓ "; }
+html[data-eink="on"] .q-status-badge.err { text-decoration: line-through; text-decoration-thickness: 2px; }
+html[data-eink="on"] .ans-box { border-left-width: 6px; border-left-color: #000; }
+html[data-eink="on"] .ans-box.wrong { border-left-style: dashed; }
+html[data-eink="on"] .rich-code,
+html[data-eink="on"] .rich-math,
+html[data-eink="on"] pre.rich-code {
+  background: #fff;
+  color: #000;
+  border: 1px solid #000;
+}
+html[data-eink="on"] .progress-fill,
+html[data-eink="on"] .prog-fill,
+html[data-eink="on"] .drill-progress span {
+  background: #000;
+}
+html[data-eink="on"] .m-card.is-wrong { border-left: 6px solid #000; }
+html[data-eink="on"] .tag-err { color: #000; text-decoration: underline; text-underline-offset: 2px; }
+html[data-eink="on"] .opt.correct { color: #000; font-weight: 800; text-decoration: underline; text-underline-offset: 3px; }
+
+html[data-eink="on"] .paper-col { padding-bottom: 108px; }
+
+/* 10 寸竖屏大约 900px 宽，仍放得下答题卡。避免底栏浮钮盖住题干。更窄的屏继续用底部答题卡。 */
+@media (min-width: 840px) {
+  html[data-eink="on"] .list-layout {
+    grid-template-columns: minmax(0, 1fr) 280px;
+  }
+  html[data-eink="on"] .brand-title { display: inline; }
+  html[data-eink="on"] .sidebar {
+    position: static;
+    top: auto;
+    left: auto;
+    right: auto;
+    bottom: auto;
+    margin: 16px 0;
+    max-height: calc(100% - 32px);
+    transform: none;
+    z-index: auto;
+    border-radius: 4px;
+  }
+  html[data-eink="on"] .mobile-fab { display: none !important; }
+  html[data-eink="on"] .paper-col { padding-bottom: 28px; }
+}
