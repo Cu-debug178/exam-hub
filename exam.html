@@ -4,8 +4,8 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>在线刷题 · 复习刷题中心</title>
-<link rel="stylesheet" href="assets/tokens.css" />
-<script src="assets/eink.js"></script>
+<link rel="stylesheet" href="assets/tokens.css?v=20261130" />
+<script src="assets/eink.js?v=20261130"></script>
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { height: 100%; margin: 0; overflow: hidden; }
@@ -906,12 +906,12 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="data/catalog.js"></script>
-<script src="data/llm-mock-01.js"></script>
-<script src="data/llm-721-bank.js"></script>
-<script src="data/llm-short-109.js"></script>
-<script src="assets/account.js"></script>
-<script src="assets/study-core.js"></script>
+<script src="data/catalog.js?v=20261130"></script>
+<script src="data/llm-mock-01.js?v=20261130"></script>
+<script src="data/llm-721-bank.js?v=20261130"></script>
+<script src="data/llm-short-109.js?v=20261130"></script>
+<script src="assets/account.js?v=20261130"></script>
+<script src="assets/study-core.js?v=20261130"></script>
 <script>
 /**
  * 通用三模式刷题页（做题 / 背题 / 刷题）。
@@ -1011,7 +1011,7 @@ function persist() {
   }
 }
 
-try { ExamAccount.reconcileCanonProgress(); } catch (err) { console.error(err); }
+try { if (ExamAccount.reconcileCanonProgress) ExamAccount.reconcileCanonProgress(); } catch (err) { console.error(err); }
 let progress = ExamAccount.emptyProgress();
 try { progress = loadAllProgress() || progress; } catch (err) { console.error(err); }
 let mode = "do"; // do | study | drill
@@ -1216,7 +1216,7 @@ function sheetClass(q) {
   } else if (ExamAccount.isAnswered(progress, q.id)) {
     cls += " done";
   }
-  if (progress.flags[q.id]) cls += " flagged";
+  if (progress.flags && progress.flags[q.id]) cls += " flagged";
   return cls;
 }
 
@@ -1228,7 +1228,7 @@ function sheetStateLabel(q) {
   } else if (ExamAccount.isAnswered(progress, q.id)) {
     state = "已做";
   }
-  if (progress.flags[q.id]) state += "，已标记";
+  if (progress.flags && progress.flags[q.id]) state += "，已标记";
   return state;
 }
 
@@ -1399,7 +1399,26 @@ function renderConceptLinks(q) {
 }
 
 const BASIC_TYPES = ["单选题", "多选题", "填空题", "判断题", "简答题", "论述题"];
-let showTopicTags = ExamAccount.getShowTopicTags();
+const TOPIC_TAGS_STORAGE_KEY = "exam_hub_show_topic_tags_v1";
+
+// 兜底读取：即使旧缓存里的 account.js 尚未刷新，也不让做题页在事件绑定前抛错。
+function readTopicTagsPref() {
+  if (window.ExamAccount && typeof ExamAccount.getShowTopicTags === "function") {
+    return ExamAccount.getShowTopicTags();
+  }
+  try { return localStorage.getItem(TOPIC_TAGS_STORAGE_KEY) === "1"; } catch (e) { return false; }
+}
+
+function writeTopicTagsPref(on) {
+  const val = !!on;
+  if (window.ExamAccount && typeof ExamAccount.setShowTopicTags === "function") {
+    ExamAccount.setShowTopicTags(val);
+    return;
+  }
+  try { localStorage.setItem(TOPIC_TAGS_STORAGE_KEY, val ? "1" : "0"); } catch (e) {}
+}
+
+let showTopicTags = readTopicTagsPref();
 
 function basicTypeLabel(q) {
   if (BASIC_TYPES.includes(q.tl)) return q.tl;
@@ -1635,7 +1654,12 @@ function buildSheetGroups(qs) {
     }
   });
   if (prefs.random) {
-    const rank = { single: 0, multi: 1, fill: 2, judge: 3, short: 4, qa: 5, long: 6 };
+    const rank = {
+      single: 0, multi: 1, fill: 2, judge: 3,
+      "raw:概念定义类": 4, "raw:原理机制类": 5, "raw:区别与对比类": 6,
+      "raw:优缺点分析类": 7, "raw:流程步骤类": 8, "raw:应用场景类": 9, "raw:综合分析类": 10,
+      short: 11, qa: 12, long: 13
+    };
     buckets.sort((a, b) => (rank[a.key] ?? 50) - (rank[b.key] ?? 50));
   }
   return buckets;
@@ -2266,6 +2290,7 @@ function populateFilterControlsForBank(previewBank) {
 }
 
 const COUNT_PRESETS = [10, 20, 50];
+let customCountOpen = false;
 
 function previewFilteredTotal() {
   return getFilteredBase(undefined, getPreviewBank()).length;
@@ -2279,8 +2304,8 @@ function clampDrawCount(raw, total) {
 }
 
 function countChoice() {
-  const total = previewFilteredTotal();
-  if (prefs.count >= 999 || (total > 0 && prefs.count >= total && !COUNT_PRESETS.includes(Number(prefs.count)))) return "999";
+  if (customCountOpen) return "custom";
+  if (prefs.count >= 999) return "999";
   if (COUNT_PRESETS.includes(Number(prefs.count))) return String(prefs.count);
   return "custom";
 }
@@ -2293,9 +2318,13 @@ function syncCountPills() {
   const field = document.getElementById("customCountField");
   const inp = document.getElementById("inpCustomCount");
   if (field) field.hidden = choice !== "custom";
-  if (inp && choice === "custom" && document.activeElement !== inp) {
-    inp.value = String(prefs.count);
-    inp.max = String(Math.max(1, previewFilteredTotal()));
+  if (inp) {
+    const max = Math.max(1, previewFilteredTotal());
+    inp.max = String(max);
+    if (choice === "custom" && document.activeElement !== inp) {
+      const cur = prefs.count >= 999 ? Math.min(15, max) : Math.min(max, Math.max(1, Number(prefs.count) || 1));
+      inp.value = String(cur);
+    }
   }
 }
 
@@ -2318,6 +2347,7 @@ function openFilterSheet() {
 
   populateFilterControlsForBank(BANK);
 
+  customCountOpen = prefs.count < 999 && !COUNT_PRESETS.includes(Number(prefs.count));
   syncCountPills();
   document.getElementById("inpKeyword").value = prefs.keyword;
   document.getElementById("chkRandom").checked = prefs.random;
@@ -2367,8 +2397,8 @@ document.getElementById("btnClearScope").addEventListener("click", resetAllFilte
 document.getElementById("paperContainer").addEventListener("click", (e) => {
   const eye = e.target.closest("[data-toggle-tags]");
   if (eye) {
-    ExamAccount.setShowTopicTags(!showTopicTags);
-    showTopicTags = ExamAccount.getShowTopicTags();
+    showTopicTags = !showTopicTags;
+    writeTopicTagsPref(showTopicTags);
     renderListView();
     return;
   }
@@ -2542,8 +2572,8 @@ document.getElementById("btnFilterWrongBanner").addEventListener("click", () => 
 document.getElementById("drillInner").addEventListener("click", (e) => {
   const eye = e.target.closest("[data-toggle-tags]");
   if (eye) {
-    ExamAccount.setShowTopicTags(!showTopicTags);
-    showTopicTags = ExamAccount.getShowTopicTags();
+    showTopicTags = !showTopicTags;
+    writeTopicTagsPref(showTopicTags);
     renderDrillView();
     return;
   }
@@ -2686,32 +2716,45 @@ document.getElementById("sheetBackdrop").addEventListener("click", closeFilterSh
 document.getElementById("selExam").addEventListener("change", (e) => {
   pendingExamId = e.target.value;
   populateFilterControlsForBank(getPreviewBank());
+  syncCountPills();
   updateApplyBtn();
 });
-document.getElementById("selModule").addEventListener("change", (e) => { prefs.module = e.target.value; updateApplyBtn(); });
-document.getElementById("selConcept").addEventListener("change", (e) => { prefs.concept = e.target.value; updateApplyBtn(); });
+document.getElementById("selModule").addEventListener("change", (e) => { prefs.module = e.target.value; syncCountPills(); updateApplyBtn(); });
+document.getElementById("selConcept").addEventListener("change", (e) => { prefs.concept = e.target.value; syncCountPills(); updateApplyBtn(); });
 document.getElementById("sheetTypePills").addEventListener("click", (e) => {
   const b = e.target.closest("[data-stype]");
   if (!b) return;
   prefs.type = b.dataset.stype;
   document.querySelectorAll("#sheetTypePills .choice-pill").forEach(x => x.classList.toggle("active", x === b));
+  syncCountPills();
   updateApplyBtn();
 });
 document.getElementById("sheetCountPills").addEventListener("click", (e) => {
   const b = e.target.closest("[data-count]");
   if (!b) return;
   if (b.dataset.count === "custom") {
+    customCountOpen = true;
     const inp = document.getElementById("inpCustomCount");
-    if (inp && !inp.value) inp.value = String(Math.min(10, Math.max(1, previewFilteredTotal())));
-    applyCustomCountFromInput();
+    const max = Math.max(1, previewFilteredTotal());
+    if (inp) {
+      if (!String(inp.value).trim()) {
+        inp.value = String(prefs.count < 999 ? Math.min(max, Math.max(1, Number(prefs.count) || 1)) : Math.min(15, max));
+      }
+      applyCustomCountFromInput();
+    }
   } else {
+    customCountOpen = false;
     prefs.count = Number(b.dataset.count);
   }
   syncCountPills();
   updateApplyBtn();
-  if (b.dataset.count === "custom") document.getElementById("inpCustomCount").focus();
+  if (b.dataset.count === "custom") {
+    const inp = document.getElementById("inpCustomCount");
+    if (inp) { inp.focus(); inp.select(); }
+  }
 });
 document.getElementById("inpCustomCount").addEventListener("input", () => {
+  customCountOpen = true;
   const inp = document.getElementById("inpCustomCount");
   document.querySelectorAll("#sheetCountPills .choice-pill").forEach((b) => {
     b.classList.toggle("active", b.dataset.count === "custom");
@@ -2868,7 +2911,7 @@ if (targetQid && mode !== "drill") {
 }
 
 window.addEventListener("eh-tags-pref", () => {
-  const next = ExamAccount.getShowTopicTags();
+  const next = readTopicTagsPref();
   if (next === showTopicTags) return;
   showTopicTags = next;
   renderAll();

@@ -514,9 +514,16 @@ button {
   -webkit-touch-callout: none;
 }
 
+/* 仅排序模式关闭封面触摸滚动，避免触屏拖拽书本时被系统滚动打断，普通浏览保持正常滚动。 */
+.is-sort-mode .book-cover {
+  touch-action: none;
+  cursor: grab;
+}
+
 .book-slot.is-sort-dragging .book-cover {
   outline: 3px solid var(--text);
   outline-offset: 2px;
+  cursor: grabbing;
 }
 .book-slot.is-sort-target .book-cover {
   outline: 3px dashed var(--text);

@@ -85,10 +85,15 @@
     let start = null;
     let dragging = null;
     let suppressClick = false;
+    let suppressResetTimer = null;
 
     function clearTimer() {
       clearTimeout(timer);
       timer = null;
+    }
+    function armSuppressReset() {
+      clearTimeout(suppressResetTimer);
+      suppressResetTimer = setTimeout(() => { suppressClick = false; }, 120);
     }
     function clearMarks() {
       rootEl.querySelectorAll(".is-sort-dragging, .is-sort-target").forEach((el) => {
@@ -97,6 +102,7 @@
     }
     function beginDrag(id) {
       dragging = { id: id };
+      clearMarks();
       const slot = rootEl.querySelector("[" + opts.idAttr + '="' + CSS.escape(id) + '"]');
       if (slot) slot.classList.add("is-sort-dragging");
     }
@@ -117,9 +123,11 @@
         timer = null;
         suppressClick = true;
         opts.onActivate();
+        // 激活排序后直接进入拖拽态，长按不松手即可拖向目标书位。
+        if (start && start.id === id) beginDrag(id);
       }, LONG_MS);
     });
-    rootEl.addEventListener("pointermove", (e) => {
+    window.addEventListener("pointermove", (e) => {
       if (!start || e.pointerId !== start.pointerId) return;
       const dx = e.clientX - start.x;
       const dy = e.clientY - start.y;
@@ -128,25 +136,38 @@
       const el = document.elementFromPoint(e.clientX, e.clientY);
       rootEl.querySelectorAll(".is-sort-target").forEach((n) => n.classList.remove("is-sort-target"));
       const slot = el && el.closest(opts.itemSelector);
-      if (slot && slot.getAttribute(opts.idAttr) !== dragging.id) slot.classList.add("is-sort-target");
+      if (slot && rootEl.contains(slot) && slot.getAttribute(opts.idAttr) !== dragging.id) {
+        slot.classList.add("is-sort-target");
+      }
     });
-    function finishPointer(e) {
+    function finishPointer(e, cancelled) {
+      if (!start && !dragging) return;
+      if (start && e && e.pointerId != null && e.pointerId !== start.pointerId) return;
       clearTimer();
-      if (dragging && e) {
+      if (dragging && !cancelled && e) {
         const el = document.elementFromPoint(e.clientX, e.clientY);
         const slot = el && el.closest(opts.itemSelector);
-        const toId = slot && slot.getAttribute(opts.idAttr);
+        const toId = slot && rootEl.contains(slot) ? slot.getAttribute(opts.idAttr) : null;
         const fromId = dragging.id;
         dragging = null;
         clearMarks();
-        if (toId && toId !== fromId) opts.onReorder(fromId, toId);
+        if (toId && toId !== fromId) {
+          suppressClick = true;
+          opts.onReorder(fromId, toId);
+        }
       } else {
         dragging = null;
+        clearMarks();
       }
+      if (suppressClick) armSuppressReset();
       start = null;
     }
-    rootEl.addEventListener("pointerup", finishPointer);
-    rootEl.addEventListener("pointercancel", finishPointer);
+    window.addEventListener("pointerup", (e) => finishPointer(e, false));
+    window.addEventListener("pointercancel", (e) => finishPointer(e, true));
+    // 阻止桌面浏览器对 <a class="book-cover"> 启动原生链接拖拽而中断 pointermove/pointerup。
+    rootEl.addEventListener("dragstart", (e) => {
+      if (e.target.closest(opts.itemSelector)) e.preventDefault();
+    });
     rootEl.addEventListener("contextmenu", (e) => {
       if (e.target.closest(opts.itemSelector)) e.preventDefault();
     });

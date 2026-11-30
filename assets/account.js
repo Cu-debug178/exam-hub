@@ -200,6 +200,7 @@
   const CANON_SYNC_FIELDS = ["answers", "flags", "mistakes", "mastered", "selfScores"];
   let canonLock = false;
   let canonIndexCache = null;
+  let canonIndexSig = "";
 
   function cloneValue(v) {
     if (v == null || typeof v !== "object") return v;
@@ -241,8 +242,18 @@
     return out;
   }
 
+  function computeCanonSig() {
+    const idx = loadState("_eh_materials_idx", null);
+    const matSig = idx && Array.isArray(idx.items)
+      ? idx.items.map((m) => (m && m.id ? m.id + ":" + (m.updatedAt || 0) : "")).join(",")
+      : "";
+    const bankKeys = window.EXAM_BANKS ? Object.keys(window.EXAM_BANKS).sort().join(",") : "";
+    return getNamespace() + "|" + bankKeys + "|" + matSig;
+  }
+
   function getCanonIndex() {
-    if (canonIndexCache) return canonIndexCache;
+    const sig = computeCanonSig();
+    if (canonIndexCache && canonIndexSig === sig) return canonIndexCache;
     const byCanon = {};
     const byExamQid = {};
     listEntityExamMetas().forEach((meta) => {
@@ -263,6 +274,7 @@
       });
     });
     canonIndexCache = { byCanon, byExamQid };
+    canonIndexSig = sig;
     return canonIndexCache;
   }
 
@@ -270,8 +282,8 @@
     const index = getCanonIndex();
     const editsByExam = {};
     CANON_SYNC_FIELDS.forEach((field) => {
-      const before = (prev && prev[field]) || {};
-      const after = (next && next[field]) || {};
+      const before = asMap(prev && prev[field]);
+      const after = asMap(next && next[field]);
       const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
       keys.forEach((qid) => {
         if (sameValue(before[qid], after[qid])) return;
@@ -294,7 +306,7 @@
         const p = loadProgress(sibExam);
         let dirty = false;
         editsByExam[sibExam].forEach((ed) => {
-          if (!p[ed.field] || typeof p[ed.field] !== "object") p[ed.field] = {};
+          p[ed.field] = asMap(p[ed.field]);
           if (ed.deleted) {
             if (p[ed.field][ed.qid] !== undefined) {
               delete p[ed.field][ed.qid];
@@ -642,6 +654,8 @@
           body: JSON.stringify({ batch: toUpload }),
         });
       }
+      // 云端拉取完成后为当前账号补齐同题副本进度，避免已登录用户在首次打开前仅对齐了 guest。
+      reconcileCanonProgress();
       syncStatus = "synced";
     } catch (e) {
       syncStatus = "error";
@@ -1013,8 +1027,11 @@
   function saveMixProgress(sources, merged) {
     const srcList = sources || [];
     const buckets = {};
+    const snapshots = {};
     srcList.forEach((src) => {
       buckets[src] = { answers: {}, flags: {}, mistakes: {}, mastered: {}, selfScores: {} };
+      // 必须在任何写入和 fanOutCanon 之前拍快照，避免前一个来源题库同步到后一个来源后被旧内存反向抹掉。
+      snapshots[src] = loadProgress(src);
     });
 
     const m = normalizeProgress(merged);
@@ -1030,21 +1047,42 @@
       }
     });
 
+    // 仅收集每个来源相对写入前快照的真实字段变更，再叠加到最新本地进度并触发跨库同题同步。
+    const changes = [];
     srcList.forEach((src) => {
-      const cur = loadProgress(src);
-      const next = {
-        answers: buckets[src].answers,
-        flags: buckets[src].flags,
-        mistakes: buckets[src].mistakes,
-        mastered: buckets[src].mastered,
-        selfScores: buckets[src].selfScores,
-        graded: cur.graded,
-        updatedAt: cur.updatedAt,
-      };
-      if (!fieldsEqual(cur, next)) {
-        saveProgress(src, next);
-      }
+      const snap = snapshots[src];
+      const nextBucket = buckets[src];
+      const edits = [];
+      PROGRESS_FIELDS.forEach((field) => {
+        const before = asMap(snap[field]);
+        const after = asMap(nextBucket[field]);
+        const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+        keys.forEach((k) => {
+          if (sameValue(before[k], after[k])) return;
+          edits.push({ field, k, value: after[k], deleted: after[k] === undefined });
+        });
+      });
+      if (edits.length) changes.push({ src, edits });
     });
+
+    changes.forEach(({ src, edits }) => {
+      const latest = loadProgress(src);
+      edits.forEach(({ field, k, value, deleted }) => {
+        latest[field] = asMap(latest[field]);
+        if (deleted) delete latest[field][k];
+        else latest[field][k] = cloneValue(value);
+      });
+      saveProgress(src, latest);
+    });
+
+    // 回写合并视图到调用方内存对象（保留 graded），确保同一会话内后续保存不会再与同题副本冲突。
+    if (merged && typeof merged === "object" && changes.length) {
+      const refreshed = loadMixProgress(srcList);
+      PROGRESS_FIELDS.forEach((field) => {
+        merged[field] = refreshed[field];
+      });
+      merged.updatedAt = refreshed.updatedAt;
+    }
   }
 
   function isObjective(q) {
@@ -1265,7 +1303,7 @@
       lib.prefs = Object.assign({}, lib.prefs || {}, { showTopicTags: value });
       saveState("_eh_library", lib, { delay: 900 });
     }
-    document.dispatchEvent(new CustomEvent("eh-tags-pref", { detail: { show: value } }));
+    window.dispatchEvent(new CustomEvent("eh-tags-pref", { detail: { show: value } }));
   }
 
   function studySettingsHtml() {

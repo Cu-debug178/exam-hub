@@ -4,9 +4,9 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>科目复习空间 · 个人学习图书馆</title>
-<link rel="stylesheet" href="assets/tokens.css" />
-<script src="assets/eink.js"></script>
-<link rel="stylesheet" href="assets/library.css" />
+<link rel="stylesheet" href="assets/tokens.css?v=20261130" />
+<script src="assets/eink.js?v=20261130"></script>
+<link rel="stylesheet" href="assets/library.css?v=20261130" />
 <style>
   /* 科目内部独立复习空间：详细统计（进度/正确率/掌握度三项独立） + 实体书架 + 模块速达 */
   .subject-hero {
@@ -233,14 +233,14 @@
 
 <div class="eh-toast" id="ehToast"></div>
 
-<script src="data/catalog.js"></script>
-<script src="data/llm-mock-01.js"></script>
-<script src="data/llm-721-bank.js"></script>
-<script src="data/llm-short-109.js"></script>
-<script src="data/llm-guide-data.js"></script>
-<script src="data/llm-short-handbook.js"></script>
-<script src="assets/account.js"></script>
-<script src="assets/study-core.js"></script>
+<script src="data/catalog.js?v=20261130"></script>
+<script src="data/llm-mock-01.js?v=20261130"></script>
+<script src="data/llm-721-bank.js?v=20261130"></script>
+<script src="data/llm-short-109.js?v=20261130"></script>
+<script src="data/llm-guide-data.js?v=20261130"></script>
+<script src="data/llm-short-handbook.js?v=20261130"></script>
+<script src="assets/account.js?v=20261130"></script>
+<script src="assets/study-core.js?v=20261130"></script>
 <script>
 /**
  * 科目独立复习空间（书架式布局）：
@@ -450,6 +450,7 @@ function renderPage() {
   const folded = books.filter((b) => b.folded);
 
   const wrap = document.getElementById("bookshelfWrap");
+  wrap.classList.toggle("is-sort-mode", manageMode);
   if (!books.length) {
     wrap.innerHTML = `<div style="text-align:center;padding:42px 16px;color:var(--text-3)">
       <p style="margin:0 0 14px">该科目书架尚未放入学习资料</p>
@@ -680,18 +681,20 @@ function reorderBooks(fromId, toId) {
   showToast("顺序已保存");
 }
 
-StudyCore.installShelfSort(document.getElementById("bookshelfWrap"), {
-  itemSelector: "[data-book-slot]",
-  idAttr: "data-book-slot",
-  isActive: () => manageMode,
-  onActivate: () => {
-    if (manageMode) return;
-    manageMode = true;
-    renderPage();
-    showToast("长按进入排序，可拖到另一本或点箭头");
-  },
-  onReorder: reorderBooks,
-});
+if (window.StudyCore && typeof StudyCore.installShelfSort === "function") {
+  StudyCore.installShelfSort(document.getElementById("bookshelfWrap"), {
+    itemSelector: "[data-book-slot]",
+    idAttr: "data-book-slot",
+    isActive: () => manageMode,
+    onActivate: () => {
+      if (manageMode) return;
+      manageMode = true;
+      renderPage();
+      showToast("长按进入排序，可拖到另一本或点箭头");
+    },
+    onReorder: reorderBooks,
+  });
+}
 
 renderPage();
 restoreIfNeeded();

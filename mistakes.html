@@ -4,9 +4,9 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>错题集与收藏标记 · 个人学习图书馆</title>
-<link rel="stylesheet" href="assets/tokens.css" />
-<script src="assets/eink.js"></script>
-<link rel="stylesheet" href="assets/library.css" />
+<link rel="stylesheet" href="assets/tokens.css?v=20261130" />
+<script src="assets/eink.js?v=20261130"></script>
+<link rel="stylesheet" href="assets/library.css?v=20261130" />
 <style>
   .toolbar {
     padding-bottom: 14px;
@@ -177,13 +177,13 @@
 
 <div class="eh-toast" id="ehToast"></div>
 
-<script src="data/catalog.js"></script>
-<script src="data/llm-mock-01.js"></script>
-<script src="data/llm-721-bank.js"></script>
-<script src="data/llm-short-109.js"></script>
-<script src="data/llm-guide-data.js"></script>
-<script src="assets/account.js"></script>
-<script src="assets/study-core.js"></script>
+<script src="data/catalog.js?v=20261130"></script>
+<script src="data/llm-mock-01.js?v=20261130"></script>
+<script src="data/llm-721-bank.js?v=20261130"></script>
+<script src="data/llm-short-109.js?v=20261130"></script>
+<script src="data/llm-guide-data.js?v=20261130"></script>
+<script src="assets/account.js?v=20261130"></script>
+<script src="assets/study-core.js?v=20261130"></script>
 <script>
 /**
  * 错题集与收藏标记本：
@@ -255,13 +255,15 @@ function collectItems() {
     if (!bank) return;
     const p = ExamAccount.loadProgress(exam.id);
     bank.questions.forEach((q) => {
-      const isWrong = !!p.mistakes[q.id];
-      const isFlagged = !!p.flags[q.id];
+      const isWrong = !!(p.mistakes && p.mistakes[q.id]);
+      const isFlagged = !!(p.flags && p.flags[q.id]);
       if (!isWrong && !isFlagged) return;
-      const canon = q.canonId || ExamAccount.canonicalQuestionId(q.stem, q.id);
+      const canon = q.canonId
+        || (ExamAccount.canonicalQuestionId ? ExamAccount.canonicalQuestionId(q.stem, q.id)
+        : (StudyCore.canonicalQuestionId ? StudyCore.canonicalQuestionId(q.stem, q.id) : String(q.id)));
       if (seen.has(canon)) return;
       seen.add(canon);
-      items.push({ exam, q, isWrong, isFlagged, userAns: p.answers[q.id] });
+      items.push({ exam, q, isWrong, isFlagged, userAns: p.answers && p.answers[q.id] });
     });
   });
   return items;
