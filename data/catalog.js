@@ -71,13 +71,13 @@ window.EXAM_CATALOG = {
       subjectId: "llm",
       title: "综合练习 · 全部题库",
       shortLabel: "综合",
-      subtitle: "跨模拟卷、721 题库与 109 简答题按模块/考点联合练习",
+      subtitle: "830 道去重题：模拟卷、721 分类库与 109 简答合并，重复题只保留一份",
       sources: ["llm-mock-01", "llm-721-bank", "llm-short-109"],
-      questionCount: 871,
+      questionCount: 830,
       totalScore: null,
       defaultDrawCount: 20,
       url: "exam.html?id=llm-all",
-      tags: ["830 去重题", "按考点联练"],
+      tags: ["830 题", "按题型"],
       updatedAt: "2026-11-28"
     }
   ],
@@ -177,8 +177,8 @@ window.EXAM_CATALOG = {
       examId: "llm-all",
       color: "walnut",
       url: "exam.html?id=llm-all&mode=drill",
-      summary: "跨模拟卷、721 题库与 109 简答题联合刷题，支持按模块与考点一键联练（去重计数）。",
-      keywords: ["跨库联练", "去重统计", "按考点刷"],
+      summary: "830 道去重题。模拟卷里与分类库重复的题只计一次，简答按 7 类题型分组。",
+      keywords: ["830 题", "去重", "简答分类"],
       quickModes: [
         { label: "刷题", url: "exam.html?id=llm-all&mode=drill" },
         { label: "做题", url: "exam.html?id=llm-all&mode=do" },

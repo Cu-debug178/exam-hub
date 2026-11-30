@@ -64,9 +64,107 @@
   }
 
   function canonicalQuestionId(stem, fallbackId) {
+    if (window.ExamAccount && ExamAccount.canonicalQuestionId) {
+      return ExamAccount.canonicalQuestionId(stem, fallbackId);
+    }
     const n = normStem(stem);
     if (!n) return "q_" + String(fallbackId || "");
     return "qc_" + simpleHash(n) + "_" + n.length;
+  }
+
+  /**
+   * 长按进入排序：短按仍打开。排序中可拖到另一本上松开，也可用箭头微调。
+   * 墨水屏拖拽不跟手时，箭头和「完成」仍然可用。
+   */
+  function installShelfSort(rootEl, opts) {
+    if (!rootEl || rootEl.dataset.shelfSortBound) return;
+    rootEl.dataset.shelfSortBound = "1";
+    const LONG_MS = 520;
+    const SLOP = 12;
+    let timer = null;
+    let start = null;
+    let dragging = null;
+    let suppressClick = false;
+
+    function clearTimer() {
+      clearTimeout(timer);
+      timer = null;
+    }
+    function clearMarks() {
+      rootEl.querySelectorAll(".is-sort-dragging, .is-sort-target").forEach((el) => {
+        el.classList.remove("is-sort-dragging", "is-sort-target");
+      });
+    }
+    function beginDrag(id) {
+      dragging = { id: id };
+      const slot = rootEl.querySelector("[" + opts.idAttr + '="' + CSS.escape(id) + '"]');
+      if (slot) slot.classList.add("is-sort-dragging");
+    }
+    rootEl.addEventListener("pointerdown", (e) => {
+      if (e.button != null && e.button !== 0) return;
+      const slot = e.target.closest(opts.itemSelector);
+      if (!slot) return;
+      if (e.target.closest("button, input, textarea, select, .book-manage-bar, .book-mode-link, .book-quick-modes")) return;
+      const id = slot.getAttribute(opts.idAttr);
+      if (!id) return;
+      start = { x: e.clientX, y: e.clientY, id: id, pointerId: e.pointerId };
+      clearTimer();
+      if (opts.isActive()) {
+        beginDrag(id);
+        return;
+      }
+      timer = setTimeout(() => {
+        timer = null;
+        suppressClick = true;
+        opts.onActivate();
+      }, LONG_MS);
+    });
+    rootEl.addEventListener("pointermove", (e) => {
+      if (!start || e.pointerId !== start.pointerId) return;
+      const dx = e.clientX - start.x;
+      const dy = e.clientY - start.y;
+      if (!dragging && dx * dx + dy * dy > SLOP * SLOP) clearTimer();
+      if (!dragging) return;
+      const el = document.elementFromPoint(e.clientX, e.clientY);
+      rootEl.querySelectorAll(".is-sort-target").forEach((n) => n.classList.remove("is-sort-target"));
+      const slot = el && el.closest(opts.itemSelector);
+      if (slot && slot.getAttribute(opts.idAttr) !== dragging.id) slot.classList.add("is-sort-target");
+    });
+    function finishPointer(e) {
+      clearTimer();
+      if (dragging && e) {
+        const el = document.elementFromPoint(e.clientX, e.clientY);
+        const slot = el && el.closest(opts.itemSelector);
+        const toId = slot && slot.getAttribute(opts.idAttr);
+        const fromId = dragging.id;
+        dragging = null;
+        clearMarks();
+        if (toId && toId !== fromId) opts.onReorder(fromId, toId);
+      } else {
+        dragging = null;
+      }
+      start = null;
+    }
+    rootEl.addEventListener("pointerup", finishPointer);
+    rootEl.addEventListener("pointercancel", finishPointer);
+    rootEl.addEventListener("contextmenu", (e) => {
+      if (e.target.closest(opts.itemSelector)) e.preventDefault();
+    });
+    rootEl.addEventListener("selectstart", (e) => {
+      if (e.target.closest(opts.itemSelector)) e.preventDefault();
+    });
+    rootEl.addEventListener("click", (e) => {
+      const inItem = e.target.closest(opts.itemSelector);
+      if (!inItem) return;
+      if (suppressClick || opts.isActive()) {
+        const link = e.target.closest("a");
+        if (link) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }
+      suppressClick = false;
+    }, true);
   }
 
   /* ==================== 1. LIBRARY & BOOKSHELF STORE ==================== */
@@ -1232,6 +1330,7 @@
     escHtml,
     normStem,
     canonicalQuestionId,
+    installShelfSort,
     Library: {
       load: loadLibrary,
       save: saveLibrary,

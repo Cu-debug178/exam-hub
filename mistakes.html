@@ -247,7 +247,9 @@ function getRealExams() {
 }
 
 function collectItems() {
+  if (window.ExamAccount && ExamAccount.reconcileCanonProgress) ExamAccount.reconcileCanonProgress();
   const items = [];
+  const seen = new Set();
   getRealExams().forEach((exam) => {
     const bank = ExamAccount.normalizeBank(exam, StudyCore.Library.resolveRawBank(exam.id));
     if (!bank) return;
@@ -256,6 +258,9 @@ function collectItems() {
       const isWrong = !!p.mistakes[q.id];
       const isFlagged = !!p.flags[q.id];
       if (!isWrong && !isFlagged) return;
+      const canon = q.canonId || ExamAccount.canonicalQuestionId(q.stem, q.id);
+      if (seen.has(canon)) return;
+      seen.add(canon);
       items.push({ exam, q, isWrong, isFlagged, userAns: p.answers[q.id] });
     });
   });

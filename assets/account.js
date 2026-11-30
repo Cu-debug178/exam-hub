@@ -163,10 +163,203 @@
     return norm;
   }
 
+  /**
+   * 题目唯一编号：只由题干规范化结果决定，不随题库顺序或抽题顺序变化。
+   * 同一道题出现在模拟卷、分类题库、简答库时共享这个编号。
+   */
+  function normStem(s) {
+    return String(s || "")
+      .replace(/[\s\(\)（）？?。，,、；;：:“”""《》【】\[\]\u00a0]/g, "")
+      .toLowerCase();
+  }
+
+  function canonicalQuestionId(stem, fallbackId) {
+    const n = normStem(stem);
+    if (!n) return "q_" + String(fallbackId || "");
+    let h = 2166136261;
+    for (let i = 0; i < n.length; i++) {
+      h ^= n.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return "qc_" + (h >>> 0).toString(36) + "_" + n.length;
+  }
+
+  function stampCanon(questions) {
+    (questions || []).forEach((q) => {
+      q.canonId = canonicalQuestionId(q.stem, q.id);
+    });
+  }
+
+  const CANON_SYNC_FIELDS = ["answers", "flags", "mistakes", "mastered", "selfScores"];
+  let canonLock = false;
+  let canonIndexCache = null;
+
+  function cloneValue(v) {
+    if (v == null || typeof v !== "object") return v;
+    return JSON.parse(JSON.stringify(v));
+  }
+
+  function sameValue(a, b) {
+    return JSON.stringify(a) === JSON.stringify(b);
+  }
+
+  function fieldEmpty(field, value) {
+    if (value == null) return true;
+    if (field === "answers") {
+      if (Array.isArray(value)) return value.length === 0;
+      if (typeof value === "string") return value.trim().length === 0;
+      return false;
+    }
+    if (field === "selfScores") return typeof value !== "number";
+    return !value;
+  }
+
+  function listEntityExamMetas() {
+    const catalogExams = ((window.EXAM_CATALOG && window.EXAM_CATALOG.exams) || []).filter((e) => e && e.kind !== "mix");
+    const out = catalogExams.slice();
+    const idx = loadState("_eh_materials_idx", null);
+    if (idx && Array.isArray(idx.items)) {
+      idx.items.forEach((m) => {
+        if (!m || !m.examId || !(m.questionCount > 0)) return;
+        if (out.some((e) => e.id === m.examId)) return;
+        out.push({
+          id: m.examId,
+          kind: m.materialType === "paper" ? "paper" : "bank",
+          subjectId: m.subjectId,
+          title: m.title,
+          questionCount: m.questionCount,
+        });
+      });
+    }
+    return out;
+  }
+
+  function getCanonIndex() {
+    if (canonIndexCache) return canonIndexCache;
+    const byCanon = {};
+    const byExamQid = {};
+    listEntityExamMetas().forEach((meta) => {
+      let raw = window.EXAM_BANKS && window.EXAM_BANKS[meta.id];
+      if (!raw && String(meta.id).startsWith("mat_")) {
+        const payload = loadState("_eh_mat_" + meta.id.slice(4), null);
+        if (payload && payload.bankData) raw = payload.bankData;
+      }
+      let bank = null;
+      try { bank = normalizeBank(meta, raw); } catch (e) { return; }
+      if (!bank) return;
+      bank.questions.forEach((q) => {
+        const canon = q.canonId || canonicalQuestionId(q.stem, q.id);
+        if (!byCanon[canon]) byCanon[canon] = [];
+        byCanon[canon].push({ examId: meta.id, qid: q.id });
+        byExamQid[meta.id + "\0" + q.id] = canon;
+      });
+    });
+    canonIndexCache = { byCanon, byExamQid };
+    return canonIndexCache;
+  }
+
+  function fanOutCanon(examId, prev, next) {
+    const index = getCanonIndex();
+    const editsByExam = {};
+    CANON_SYNC_FIELDS.forEach((field) => {
+      const before = (prev && prev[field]) || {};
+      const after = (next && next[field]) || {};
+      const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+      keys.forEach((qid) => {
+        if (sameValue(before[qid], after[qid])) return;
+        const canon = index.byExamQid[examId + "\0" + qid];
+        const members = canon && index.byCanon[canon];
+        if (!members || members.length < 2) return;
+        const deleted = after[qid] === undefined;
+        members.forEach((sib) => {
+          if (sib.examId === examId && sib.qid === qid) return;
+          if (!editsByExam[sib.examId]) editsByExam[sib.examId] = [];
+          editsByExam[sib.examId].push({ qid: sib.qid, field, value: after[qid], deleted });
+        });
+      });
+    });
+    const examIds = Object.keys(editsByExam);
+    if (!examIds.length) return;
+    canonLock = true;
+    try {
+      examIds.forEach((sibExam) => {
+        const p = loadProgress(sibExam);
+        let dirty = false;
+        editsByExam[sibExam].forEach((ed) => {
+          if (!p[ed.field] || typeof p[ed.field] !== "object") p[ed.field] = {};
+          if (ed.deleted) {
+            if (p[ed.field][ed.qid] !== undefined) {
+              delete p[ed.field][ed.qid];
+              dirty = true;
+            }
+          } else if (!sameValue(p[ed.field][ed.qid], ed.value)) {
+            p[ed.field][ed.qid] = cloneValue(ed.value);
+            dirty = true;
+          }
+        });
+        // 不复制 graded：未交卷的模拟卷不能因为题库里做过同一题就揭晓对错。
+        if (dirty) saveProgress(sibExam, p);
+      });
+    } finally {
+      canonLock = false;
+    }
+  }
+
+  /**
+   * 把旧作答回填到同一题的其他副本上，只补空白，不覆盖已有答案，也不动交卷标记。
+   */
+  function reconcileCanonProgress() {
+    const index = getCanonIndex();
+    const loaded = {};
+    const dirty = {};
+    function prog(examId) {
+      if (!loaded[examId]) loaded[examId] = loadProgress(examId);
+      return loaded[examId];
+    }
+    Object.keys(index.byCanon).forEach((canon) => {
+      const members = index.byCanon[canon];
+      if (!members || members.length < 2) return;
+      CANON_SYNC_FIELDS.forEach((field) => {
+        let donor = null;
+        let donorTs = -1;
+        members.forEach((m) => {
+          const p = prog(m.examId);
+          const value = p[field] && p[field][m.qid];
+          if (fieldEmpty(field, value)) return;
+          const ts = p.updatedAt || 0;
+          if (ts >= donorTs) {
+            donor = value;
+            donorTs = ts;
+          }
+        });
+        if (fieldEmpty(field, donor)) return;
+        members.forEach((m) => {
+          const p = prog(m.examId);
+          if (!p[field] || typeof p[field] !== "object") p[field] = {};
+          if (!fieldEmpty(field, p[field][m.qid])) return;
+          p[field][m.qid] = cloneValue(donor);
+          dirty[m.examId] = p;
+        });
+      });
+    });
+    const ids = Object.keys(dirty);
+    if (!ids.length) return false;
+    canonLock = true;
+    try {
+      ids.forEach((examId) => saveProgress(examId, dirty[examId]));
+    } finally {
+      canonLock = false;
+    }
+    return true;
+  }
+
   function saveProgress(examId, data) {
+    const prev = canonLock ? null : loadProgress(examId);
     const norm = normalizeProgress(data);
     norm.updatedAt = Date.now();
     saveProgressLocal(examId, norm);
+
+    if (!canonLock && prev) fanOutCanon(examId, prev, norm);
 
     if (currentUser) {
       syncStatus = "syncing";
@@ -422,6 +615,9 @@
         if (syncedLib.prefs.font) {
           applyFont(syncedLib.prefs.font, false);
         }
+        if (typeof syncedLib.prefs.showTopicTags === "boolean") {
+          setShowTopicTags(syncedLib.prefs.showTopicTags, false);
+        }
       }
 
       if (Object.keys(toUpload).length > 0) {
@@ -578,6 +774,7 @@
         };
       });
       const givenSections = Array.isArray(rawBank.sections) ? rawBank.sections : [];
+      stampCanon(questions);
       return {
         id: examMeta.id,
         title: examMeta.title,
@@ -607,6 +804,7 @@
       exp: q.exp || "",
       points: q.pts || [],
     }));
+    stampCanon(questions);
     return {
       id: examMeta.id,
       title: examMeta.title,
@@ -718,10 +916,33 @@
             group,
             groupLabel,
             concepts,
+            canonId: q.canonId || canonicalQuestionId(q.stem, q.id),
           })
         );
       });
     });
+
+    // 综合题库只保留一道：同一题干在模拟卷和分类库里各有一份时，留下信息更全的那份。
+    const TYPE_RANK = ["单选题", "多选题", "填空题", "判断题", "概念定义类", "原理机制类", "区别与对比类", "优缺点分析类", "流程步骤类", "应用场景类", "综合分析类", "简答题", "论述题"];
+    const bestByStem = new Map();
+    questions.forEach((q) => {
+      const key = normStem(q.stem);
+      const rich = (q.concepts && q.concepts.length ? 4 : 0) + (q.group ? 2 : 0) + (q.tl && q.tl !== "简答题" ? 1 : 0);
+      const prev = bestByStem.get(key);
+      if (!prev || rich > prev.rich) bestByStem.set(key, { q, rich });
+    });
+    const deduped = [...bestByStem.values()].map((x) => x.q);
+    deduped.sort((a, b) => {
+      const ra = TYPE_RANK.indexOf(a.tl);
+      const rb = TYPE_RANK.indexOf(b.tl);
+      const da = ra < 0 ? 80 : ra;
+      const db = rb < 0 ? 80 : rb;
+      if (da !== db) return da - db;
+      return String(a.srcId).localeCompare(String(b.srcId)) || (Number(a.num) || 0) - (Number(b.num) || 0);
+    });
+    questions.length = 0;
+    deduped.forEach((q) => questions.push(q));
+    examMeta.questionCount = questions.length;
 
     return {
       id: examMeta.id,
@@ -1001,6 +1222,47 @@
     });
   }
 
+  const TAG_PREF_KEY = "exam_hub_show_topic_tags_v1";
+
+  function getShowTopicTags() {
+    try {
+      return localStorage.getItem(TAG_PREF_KEY) === "1";
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function setShowTopicTags(on, persistLib) {
+    const value = !!on;
+    try {
+      localStorage.setItem(TAG_PREF_KEY, value ? "1" : "0");
+    } catch (e) {}
+    if (persistLib !== false) {
+      const lib = loadState("_eh_library", {}) || {};
+      lib.prefs = Object.assign({}, lib.prefs || {}, { showTopicTags: value });
+      saveState("_eh_library", lib, { delay: 900 });
+    }
+    document.dispatchEvent(new CustomEvent("eh-tags-pref", { detail: { show: value } }));
+  }
+
+  function studySettingsHtml() {
+    const on = getShowTopicTags();
+    return `<div class="eh-profile-box" style="margin-top:4px">
+      <div style="font-weight:800;margin-bottom:8px">学习设置</div>
+      <label class="eh-auth-check" style="margin:0">
+        <input id="ehShowTopicTags" type="checkbox" ${on ? "checked" : ""} />
+        <span>刷题时默认显示考点分类</span>
+      </label>
+      <div style="font-size:12.5px;color:var(--text-3);margin-top:6px">默认隐藏，避免考点名称提示答案。题号和题型始终显示。</div>
+    </div>`;
+  }
+
+  function bindStudySettings() {
+    const box = document.getElementById("ehShowTopicTags");
+    if (!box) return;
+    box.addEventListener("change", () => setShowTopicTags(box.checked));
+  }
+
   function escHtml(s) {
     return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
@@ -1026,8 +1288,10 @@
           <div style="color:var(--green);font-size:12.5px;margin-top:6px;font-weight:600">● ${statusText}</div>
         </div>
         ${admin ? `<div class="eh-admin-box" id="ehAdminBox"><div class="eh-admin-title"><span>站点统计</span><span style="font-size:11px;color:var(--text-3)">/api/admin/overview</span></div><div id="ehAdminContent" style="color:var(--text-3)">加载中...</div></div>` : ""}
+        ${studySettingsHtml()}
         <button class="eh-auth-logout" id="ehBtnLogout" type="button">退出登录</button>
       `;
+      bindStudySettings();
       if (admin) {
         fetch("/api/admin/overview", { credentials: "same-origin" })
           .then((r) => (r.ok ? r.json() : null))
@@ -1079,7 +1343,9 @@
         </label>
         <button class="eh-auth-submit" id="ehSubmitBtn" type="submit">${modalTab === "register" ? "注册" : "登录"}</button>
       </form>
+      ${studySettingsHtml()}
     `;
+    bindStudySettings();
 
     body.querySelectorAll("[data-atab]").forEach((b) => {
       b.addEventListener("click", () => {
@@ -1163,6 +1429,11 @@
     emptyProgress,
     normalizeBank,
     buildMixBank,
+    normStem,
+    canonicalQuestionId,
+    reconcileCanonProgress,
+    getShowTopicTags,
+    setShowTopicTags,
     isObjective,
     checkAnswer,
     isAnswered,

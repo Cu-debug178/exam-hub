@@ -193,7 +193,7 @@
 
   <!-- 整理书架条 -->
   <section class="manage-banner" id="manageBanner">
-    <strong>整理科目书架</strong>
+    <strong>长按书本排序，箭头可微调</strong>
     <div style="display:flex;gap:6px;flex-wrap:wrap">
       <button class="btn btn-sm" id="btnResetBookOrder" type="button">恢复默认排序</button>
       <button class="btn btn-sm" id="btnExpandAllBooks" type="button">全部展开</button>
@@ -336,7 +336,7 @@ function renderBookCard(book, idx, total) {
       </div>`
     : "";
 
-  return `<div class="book-slot ${colorCls}" data-anchor-id="book-${esc(book.id)}">
+  return `<div class="book-slot ${colorCls}" data-book-slot="${esc(book.id)}" data-anchor-id="book-${esc(book.id)}">
     <a class="book-cover" ${isPracticeUrl ? `data-open-book-url="${esc(book.url)}" data-book-title="${esc(book.title)}"` : ""} href="${esc(book.url)}">
       ${book.badge ? `<span class="book-ribbon">${esc(book.badge)}</span>` : ""}
       <span class="book-cover-title">${esc(book.title)}</span>
@@ -413,6 +413,7 @@ function renderModuleQuickSection() {
 }
 
 function renderPage() {
+  if (window.ExamAccount && ExamAccount.reconcileCanonProgress) ExamAccount.reconcileCanonProgress();
   const subj = StudyCore.Library.getSubjectById(subjectId);
   if (!subj) {
     location.href = "index.html";
@@ -663,6 +664,33 @@ btnAccount.addEventListener("click", () => ExamAccount.openAuthModal());
 ExamAccount.onChange(() => {
   ExamAccount.updateAccountButton(btnAccount);
   renderPage();
+});
+
+function reorderBooks(fromId, toId) {
+  const lib = StudyCore.Library.load();
+  const order = StudyCore.Library.getBooksForSubject(subjectId).map((b) => b.id);
+  const from = order.indexOf(fromId);
+  const to = order.indexOf(toId);
+  if (from < 0 || to < 0 || from === to) return;
+  order.splice(from, 1);
+  order.splice(to, 0, fromId);
+  lib.bookOrders[subjectId] = order;
+  StudyCore.Library.save(lib);
+  renderPage();
+  showToast("顺序已保存");
+}
+
+StudyCore.installShelfSort(document.getElementById("bookshelfWrap"), {
+  itemSelector: "[data-book-slot]",
+  idAttr: "data-book-slot",
+  isActive: () => manageMode,
+  onActivate: () => {
+    if (manageMode) return;
+    manageMode = true;
+    renderPage();
+    showToast("长按进入排序，可拖到另一本或点箭头");
+  },
+  onReorder: reorderBooks,
 });
 
 renderPage();

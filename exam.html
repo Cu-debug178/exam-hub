@@ -248,6 +248,17 @@
     outline: none;
   }
   .search-input:focus { border-color: var(--primary); }
+  #inpCustomCount {
+    width: 100%;
+    min-height: 42px;
+    margin-top: 8px;
+    padding: 7px 11px;
+    border: 1.5px solid var(--border);
+    border-radius: 9px;
+    background: var(--surface);
+    color: var(--text);
+  }
+  #customCountField[hidden] { display: none !important; }
 
   .active-scope-bar {
     display: none;
@@ -306,6 +317,22 @@
     font-weight: 600;
   }
   .q-tag-concept:hover { text-decoration: underline; }
+  .topic-tags { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .tag-eye {
+    width: 32px;
+    height: 28px;
+    padding: 0;
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .tag-eye svg { display: block; }
+  .tag-eye[aria-pressed="true"] { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
   .q-status-badge { font-size: 12px; font-weight: 700; }
   .q-status-badge.ok { color: var(--green); }
   .q-status-badge.err { color: var(--red); }
@@ -827,6 +854,10 @@
       <button class="choice-pill" data-count="20" type="button">20 题</button>
       <button class="choice-pill" data-count="50" type="button">50 题</button>
       <button class="choice-pill" data-count="999" type="button">全部</button>
+      <button class="choice-pill" data-count="custom" type="button">自定义</button>
+    </div>
+    <div id="customCountField" hidden style="margin-top:8px">
+      <input id="inpCustomCount" type="number" inputmode="numeric" min="1" step="1" placeholder="输入题数" />
     </div>
   </div>
   <label class="switch-row">
@@ -954,6 +985,7 @@ function persist() {
   }
 }
 
+ExamAccount.reconcileCanonProgress();
 let progress = loadAllProgress();
 let mode = "do"; // do | study | drill
 let listFilter = "all"; // all | todo | flagged | wrong
@@ -1336,6 +1368,43 @@ function renderConceptLinks(q) {
   ).join("");
 }
 
+const BASIC_TYPES = ["单选题", "多选题", "填空题", "判断题", "简答题", "论述题"];
+let showTopicTags = ExamAccount.getShowTopicTags();
+
+function basicTypeLabel(q) {
+  if (BASIC_TYPES.includes(q.tl)) return q.tl;
+  if (q.qt === "single_choice") return "单选题";
+  if (q.qt === "multiple_choice") return "多选题";
+  if (q.qt === "fill_blank") return "填空题";
+  if (q.qt === "true_false") return "判断题";
+  if (q.qt === "essay") return /论述/.test(q.tl || "") ? "论述题" : "简答题";
+  return q.tl || "题目";
+}
+
+function eyeSvg(open) {
+  const slash = open ? "" : `<path d="M4 20L20 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`;
+  return `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="2.6" fill="none" stroke="currentColor" stroke-width="2"/>${slash}</svg>`;
+}
+
+function hasSpoilerTags(q) {
+  const basic = basicTypeLabel(q);
+  return !!(q.groupLabel || (q.concepts && q.concepts.length) || (q.tl && q.tl !== basic));
+}
+
+function renderSpoilerTags(q) {
+  if (!hasSpoilerTags(q)) return "";
+  const basic = basicTypeLabel(q);
+  const open = showTopicTags;
+  const eye = `<button class="tag-eye" type="button" data-toggle-tags aria-pressed="${open ? "true" : "false"}" title="${open ? "隐藏考点分类" : "显示考点分类"}" aria-label="${open ? "隐藏考点分类" : "显示考点分类"}">${eyeSvg(open)}</button>`;
+  if (!open) return eye;
+  const bits = [];
+  if (q.groupLabel) bits.push(`<span class="q-tag">${escapeHtml(q.groupLabel)}</span>`);
+  if (q.tl && q.tl !== basic) bits.push(`<span class="q-tag">${escapeHtml(q.tl)}</span>`);
+  const concepts = renderConceptLinks(q);
+  if (concepts) bits.push(concepts);
+  return `${eye}<span class="topic-tags">${bits.join("")}</span>`;
+}
+
 /* ==================== LIST VIEW ==================== */
 function matchesListFilter(q) {
   if (listSearch.trim()) {
@@ -1426,11 +1495,10 @@ function renderListCard(q, displayIdx) {
     <div class="q-head">
       <div class="q-meta">
         <span class="q-num">${displayIdx}.</span>
-        <span class="q-tag">${escapeHtml(q.tl)}</span>
+        <span class="q-tag">${escapeHtml(basicTypeLabel(q))}</span>
         ${IS_MIX && q.srcLabel ? `<span class="q-tag q-tag-src">${escapeHtml(q.srcLabel)}</span>` : ""}
-        ${q.groupLabel ? `<span class="q-tag">${escapeHtml(q.groupLabel)}</span>` : ""}
-        ${renderConceptLinks(q)}
         ${q.score ? `<span class="q-tag">${q.score}分</span>` : ""}
+        ${renderSpoilerTags(q)}
         ${badge}
       </div>
       <div class="q-actions">
@@ -1988,10 +2056,9 @@ function renderDrillView() {
   inner.innerHTML = `
     <div class="drill-subbar">
       <div class="drill-meta-left">
+        <span class="q-tag">${escapeHtml(basicTypeLabel(q))}</span>
         ${IS_MIX && q.srcLabel ? `<span class="q-tag q-tag-src">${escapeHtml(q.srcLabel)}</span>` : ""}
-        ${q.groupLabel ? `<span class="q-tag">${escapeHtml(q.groupLabel)}</span>` : ""}
-        <span class="q-tag">${escapeHtml(q.tl)}</span>
-        ${renderConceptLinks(q)}
+        ${renderSpoilerTags(q)}
       </div>
       <span class="drill-count">${drill.idx + 1} / ${activeQueue.length}</span>
     </div>
@@ -2152,6 +2219,49 @@ function populateFilterControlsForBank(previewBank) {
   ).join("");
 }
 
+const COUNT_PRESETS = [10, 20, 50];
+
+function previewFilteredTotal() {
+  return getFilteredBase(undefined, getPreviewBank()).length;
+}
+
+function clampDrawCount(raw, total) {
+  const max = Math.max(1, Number(total) || 1);
+  const n = Math.floor(Number(raw));
+  if (!Number.isFinite(n)) return 1;
+  return Math.min(max, Math.max(1, n));
+}
+
+function countChoice() {
+  const total = previewFilteredTotal();
+  if (prefs.count >= 999 || (total > 0 && prefs.count >= total && !COUNT_PRESETS.includes(Number(prefs.count)))) return "999";
+  if (COUNT_PRESETS.includes(Number(prefs.count))) return String(prefs.count);
+  return "custom";
+}
+
+function syncCountPills() {
+  const choice = countChoice();
+  document.querySelectorAll("#sheetCountPills .choice-pill").forEach((b) => {
+    b.classList.toggle("active", b.dataset.count === choice);
+  });
+  const field = document.getElementById("customCountField");
+  const inp = document.getElementById("inpCustomCount");
+  if (field) field.hidden = choice !== "custom";
+  if (inp && choice === "custom" && document.activeElement !== inp) {
+    inp.value = String(prefs.count);
+    inp.max = String(Math.max(1, previewFilteredTotal()));
+  }
+}
+
+function applyCustomCountFromInput() {
+  const inp = document.getElementById("inpCustomCount");
+  const total = previewFilteredTotal();
+  const n = clampDrawCount(inp && inp.value, total);
+  prefs.count = n;
+  if (inp) inp.value = String(n);
+  return n;
+}
+
 function openFilterSheet() {
   pendingExamId = BANK.id;
   const selExam = document.getElementById("selExam");
@@ -2162,9 +2272,7 @@ function openFilterSheet() {
 
   populateFilterControlsForBank(BANK);
 
-  document.querySelectorAll("#sheetCountPills .choice-pill").forEach(b => {
-    b.classList.toggle("active", Number(b.dataset.count) === Number(prefs.count));
-  });
+  syncCountPills();
   document.getElementById("inpKeyword").value = prefs.keyword;
   document.getElementById("chkRandom").checked = prefs.random;
   document.getElementById("chkAutoNext").checked = prefs.autoNext;
@@ -2211,6 +2319,13 @@ document.getElementById("btnClearScope").addEventListener("click", resetAllFilte
 
 /* 列表作答与操作 */
 document.getElementById("paperContainer").addEventListener("click", (e) => {
+  const eye = e.target.closest("[data-toggle-tags]");
+  if (eye) {
+    ExamAccount.setShowTopicTags(!showTopicTags);
+    showTopicTags = ExamAccount.getShowTopicTags();
+    renderListView();
+    return;
+  }
   const conceptLink = e.target.closest("[data-concept-link]");
   if (conceptLink) {
     e.preventDefault();
@@ -2379,6 +2494,13 @@ document.getElementById("btnFilterWrongBanner").addEventListener("click", () => 
 
 /* 刷题模式交互 */
 document.getElementById("drillInner").addEventListener("click", (e) => {
+  const eye = e.target.closest("[data-toggle-tags]");
+  if (eye) {
+    ExamAccount.setShowTopicTags(!showTopicTags);
+    showTopicTags = ExamAccount.getShowTopicTags();
+    renderDrillView();
+    return;
+  }
   const conceptLink = e.target.closest("[data-concept-link]");
   if (conceptLink) {
     e.preventDefault();
@@ -2532,8 +2654,31 @@ document.getElementById("sheetTypePills").addEventListener("click", (e) => {
 document.getElementById("sheetCountPills").addEventListener("click", (e) => {
   const b = e.target.closest("[data-count]");
   if (!b) return;
-  prefs.count = Number(b.dataset.count);
-  document.querySelectorAll("#sheetCountPills .choice-pill").forEach(x => x.classList.toggle("active", x === b));
+  if (b.dataset.count === "custom") {
+    const inp = document.getElementById("inpCustomCount");
+    if (inp && !inp.value) inp.value = String(Math.min(10, Math.max(1, previewFilteredTotal())));
+    applyCustomCountFromInput();
+  } else {
+    prefs.count = Number(b.dataset.count);
+  }
+  syncCountPills();
+  updateApplyBtn();
+  if (b.dataset.count === "custom") document.getElementById("inpCustomCount").focus();
+});
+document.getElementById("inpCustomCount").addEventListener("input", () => {
+  const inp = document.getElementById("inpCustomCount");
+  document.querySelectorAll("#sheetCountPills .choice-pill").forEach((b) => {
+    b.classList.toggle("active", b.dataset.count === "custom");
+  });
+  document.getElementById("customCountField").hidden = false;
+  if (!String(inp.value).trim()) return;
+  prefs.count = clampDrawCount(inp.value, previewFilteredTotal());
+  updateApplyBtn();
+});
+document.getElementById("inpCustomCount").addEventListener("blur", () => {
+  if (!String(document.getElementById("inpCustomCount").value).trim()) return;
+  applyCustomCountFromInput();
+  syncCountPills();
   updateApplyBtn();
 });
 document.getElementById("inpKeyword").addEventListener("input", (e) => { prefs.keyword = e.target.value; updateApplyBtn(); });
@@ -2541,6 +2686,9 @@ document.getElementById("chkRandom").addEventListener("change", (e) => { prefs.r
 document.getElementById("chkAutoNext").addEventListener("change", (e) => { prefs.autoNext = e.target.checked; });
 document.getElementById("chkOnlyMistakes").addEventListener("change", (e) => { prefs.onlyMistakes = e.target.checked; updateApplyBtn(); });
 document.getElementById("btnApplyFilter").addEventListener("click", () => {
+  if (countChoice() === "custom" || document.getElementById("inpCustomCount") === document.activeElement) {
+    if (String(document.getElementById("inpCustomCount").value).trim()) applyCustomCountFromInput();
+  }
   if (pendingExamId && pendingExamId !== BANK.id) {
     const q = new URLSearchParams();
     q.set("id", pendingExamId);
@@ -2667,6 +2815,13 @@ renderAll();
 if (targetQid && mode !== "drill") {
   requestAnimationFrame(() => scrollToListQuestion(String(targetQid)));
 }
+
+window.addEventListener("eh-tags-pref", () => {
+  const next = ExamAccount.getShowTopicTags();
+  if (next === showTopicTags) return;
+  showTopicTags = next;
+  renderAll();
+});
 
 ExamAccount.init();
 </script>

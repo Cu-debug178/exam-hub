@@ -127,7 +127,7 @@
 
   <!-- 整理书架模式工具条 -->
   <section class="manage-banner" id="manageBanner" aria-label="书架整理">
-    <strong>整理书架模式</strong>
+    <strong>长按书本排序，箭头可微调</strong>
     <div class="manage-banner-actions">
       <button class="btn btn-sm" id="btnNewFolder" type="button">＋ 新建分组</button>
       <button class="btn btn-sm" id="btnExpandAllSubjects" type="button">全部展开</button>
@@ -312,7 +312,7 @@ function renderSubjectBookCard(subj, idx, total) {
       </div>`
     : "";
 
-  return `<div class="book-slot ${colorCls}" data-subj-slot="${esc(subj.id)}" draggable="${manageMode ? "true" : "false"}">
+  return `<div class="book-slot ${colorCls}" data-subj-slot="${esc(subj.id)}">
     <a class="book-cover" href="${href}" aria-label="进入 ${esc(subj.name)}">
       <span class="book-cover-title">${esc(subj.name)}</span>
     </a>
@@ -392,6 +392,7 @@ function renderShelfGroup(title, groupKey, subjects, folderObj) {
 }
 
 function renderShelf() {
+  if (window.ExamAccount && ExamAccount.reconcileCanonProgress) ExamAccount.reconcileCanonProgress();
   renderSyncStatus();
   renderResumeStrip();
 
@@ -794,6 +795,33 @@ document.getElementById("btnStripAuth").addEventListener("click", () => ExamAcco
 ExamAccount.onChange(() => {
   ExamAccount.updateAccountButton(btnAccount);
   renderShelf();
+});
+
+function reorderSubjects(fromId, toId) {
+  const lib = StudyCore.Library.load();
+  const order = StudyCore.Library.getAllSubjects().map((s) => s.id);
+  const from = order.indexOf(fromId);
+  const to = order.indexOf(toId);
+  if (from < 0 || to < 0 || from === to) return;
+  order.splice(from, 1);
+  order.splice(to, 0, fromId);
+  lib.subjectOrder = order;
+  StudyCore.Library.save(lib);
+  renderShelf();
+  showToast("顺序已保存");
+}
+
+StudyCore.installShelfSort(document.getElementById("shelfRoot"), {
+  itemSelector: "[data-subj-slot]",
+  idAttr: "data-subj-slot",
+  isActive: () => manageMode,
+  onActivate: () => {
+    if (manageMode) return;
+    manageMode = true;
+    renderShelf();
+    showToast("长按进入排序，可拖到另一本或点箭头");
+  },
+  onReorder: reorderSubjects,
 });
 
 renderShelf();

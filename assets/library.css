@@ -508,15 +508,32 @@ button {
   flex-wrap: wrap;
 }
 
+.book-cover, .book-slot {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.book-slot.is-sort-dragging .book-cover {
+  outline: 3px solid var(--text);
+  outline-offset: 2px;
+}
+.book-slot.is-sort-target .book-cover {
+  outline: 3px dashed var(--text);
+  outline-offset: 2px;
+}
+
 .book-manage-btn {
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text-2);
-  padding: 2px 6px;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 4px 8px;
   border-radius: 6px;
-  font-size: 11.5px;
-  font-weight: 600;
-  line-height: 1.4;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
 }
 
 .book-manage-btn:hover {

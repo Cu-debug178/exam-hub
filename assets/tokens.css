@@ -362,6 +362,29 @@ html[data-eink="on"] .tag-err { color: #000; text-decoration: underline; text-un
 html[data-eink="on"] .opt.correct { color: #000; font-weight: 800; text-decoration: underline; text-underline-offset: 3px; }
 
 html[data-eink="on"] .paper-col { padding-bottom: 108px; }
+html[data-eink="on"] .book-manage-btn {
+  min-width: 44px;
+  min-height: 44px;
+  color: #000;
+  background: #fff;
+  border: 2px solid #000;
+  font-weight: 800;
+}
+html[data-eink="on"] .book-slot.is-sort-dragging .book-cover,
+html[data-eink="on"] .book-slot.is-sort-target .book-cover {
+  outline-color: #000;
+}
+html[data-eink="on"] .tag-eye {
+  width: 44px;
+  height: 44px;
+  border: 2px solid #000;
+  background: #fff;
+  color: #000;
+}
+html[data-eink="on"] .tag-eye[aria-pressed="true"] {
+  background: #000;
+  color: #fff;
+}
 
 /* 10 寸竖屏大约 900px 宽，仍放得下答题卡。避免底栏浮钮盖住题干。更窄的屏继续用底部答题卡。 */
 @media (min-width: 840px) {
