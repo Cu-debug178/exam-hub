@@ -4,9 +4,9 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>错题集与收藏标记 · 个人学习图书馆</title>
-<link rel="stylesheet" href="assets/tokens.css?v=20261130" />
-<script src="assets/eink.js?v=20261130"></script>
-<link rel="stylesheet" href="assets/library.css?v=20261130" />
+<link rel="stylesheet" href="assets/tokens.css?v=20261130b" />
+<script src="assets/eink.js?v=20261130b"></script>
+<link rel="stylesheet" href="assets/library.css?v=20261130b" />
 <style>
   .toolbar {
     padding-bottom: 14px;
@@ -177,13 +177,13 @@
 
 <div class="eh-toast" id="ehToast"></div>
 
-<script src="data/catalog.js?v=20261130"></script>
-<script src="data/llm-mock-01.js?v=20261130"></script>
-<script src="data/llm-721-bank.js?v=20261130"></script>
-<script src="data/llm-short-109.js?v=20261130"></script>
-<script src="data/llm-guide-data.js?v=20261130"></script>
-<script src="assets/account.js?v=20261130"></script>
-<script src="assets/study-core.js?v=20261130"></script>
+<script src="data/catalog.js?v=20261130b"></script>
+<script src="data/llm-mock-01.js?v=20261130b"></script>
+<script src="data/llm-721-bank.js?v=20261130b"></script>
+<script src="data/llm-short-109.js?v=20261130b"></script>
+<script src="data/llm-guide-data.js?v=20261130b"></script>
+<script src="assets/account.js?v=20261130b"></script>
+<script src="assets/study-core.js?v=20261130b"></script>
 <script>
 /**
  * 错题集与收藏标记本：
@@ -544,9 +544,9 @@ btnTheme.addEventListener("click", () => ExamAccount.cycleTheme(btnTheme));
 
 const btnAccount = document.getElementById("btnAccount");
 btnAccount.addEventListener("click", () => ExamAccount.openAuthModal());
-ExamAccount.onChange(() => {
+ExamAccount.onChange(({ kind }) => {
   ExamAccount.updateAccountButton(btnAccount);
-  render();
+  if (kind !== "status") render();
 });
 
 render();

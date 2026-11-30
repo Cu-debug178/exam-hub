@@ -4,9 +4,9 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>个人学习图书馆 · Exam Hub</title>
-<link rel="stylesheet" href="assets/tokens.css?v=20261130" />
-<script src="assets/eink.js?v=20261130"></script>
-<link rel="stylesheet" href="assets/library.css?v=20261130" />
+<link rel="stylesheet" href="assets/tokens.css?v=20261130b" />
+<script src="assets/eink.js?v=20261130b"></script>
+<link rel="stylesheet" href="assets/library.css?v=20261130b" />
 <style>
   /* 首页专属：简洁书架头部、分组收纳、归档抽屉与管理弹窗 */
   .sync-bar {
@@ -136,6 +136,8 @@
     </div>
   </section>
 
+  <p class="sort-hint" id="sortHint" hidden>长按书本进入排序</p>
+
   <!-- 书架主体 -->
   <div id="shelfRoot"></div>
 
@@ -219,13 +221,13 @@
 
 <div class="eh-toast" id="ehToast"></div>
 
-<script src="data/catalog.js?v=20261130"></script>
-<script src="data/llm-mock-01.js?v=20261130"></script>
-<script src="data/llm-721-bank.js?v=20261130"></script>
-<script src="data/llm-short-109.js?v=20261130"></script>
-<script src="data/llm-guide-data.js?v=20261130"></script>
-<script src="assets/account.js?v=20261130"></script>
-<script src="assets/study-core.js?v=20261130"></script>
+<script src="data/catalog.js?v=20261130b"></script>
+<script src="data/llm-mock-01.js?v=20261130b"></script>
+<script src="data/llm-721-bank.js?v=20261130b"></script>
+<script src="data/llm-short-109.js?v=20261130b"></script>
+<script src="data/llm-guide-data.js?v=20261130b"></script>
+<script src="assets/account.js?v=20261130b"></script>
+<script src="assets/study-core.js?v=20261130b"></script>
 <script>
 /**
  * 个人学习书架首页：
@@ -267,7 +269,11 @@ function renderSyncStatus() {
   if (user) {
     box.classList.add("logged");
     const st = ExamAccount.getSyncStatus();
-    txt.textContent = st === "syncing" ? `正在同步 · ${user.displayName}` : `云端已同步 · ${user.displayName}`;
+    txt.textContent = st === "syncing"
+      ? `正在同步 · ${user.displayName}`
+      : st === "error"
+        ? `同步未完成 · ${user.displayName}`
+        : `云端已同步 · ${user.displayName}`;
     btn.textContent = "账户";
   } else {
     box.classList.remove("logged");
@@ -348,7 +354,7 @@ function renderShelfGroup(title, groupKey, subjects, folderObj) {
   const esc = StudyCore.escHtml;
   const expanded = subjects.filter((s) => !s.folded);
   const folded = subjects.filter((s) => s.folded);
-  const isGroupCollapsed = StudyCore.Collapse.isCollapsed(groupKey, false);
+  const isGroupCollapsed = title ? StudyCore.Collapse.isCollapsed(groupKey, shelfGroupsClosed()) : false;
   const defaultSummary = `包含 ${subjects.length} 个科目：${subjects.map((s) => s.name).join("、")}`;
   const cueHtml = StudyCore.Collapse.renderCueHtml(groupKey, defaultSummary, subjects.map((s) => s.shortName || s.name));
 
@@ -400,6 +406,8 @@ function renderShelf() {
   manageBtn.classList.toggle("btn-accent", manageMode);
   manageBtn.textContent = manageMode ? "完成" : "整理";
   document.getElementById("manageBanner").classList.toggle("show", manageMode);
+  const sortHint = document.getElementById("sortHint");
+  if (sortHint) sortHint.hidden = manageMode || !sortHintEnabled();
 
   const lib = StudyCore.Library.load();
   const allSubjects = StudyCore.Library.getAllSubjects();
@@ -516,7 +524,8 @@ document.getElementById("btnDoneManage").addEventListener("click", () => {
 });
 
 document.getElementById("btnCollapsePrefs").addEventListener("click", () => {
-  StudyCore.Collapse.openSettingsModal(() => renderShelf());
+  if (window.ExamAccount && typeof ExamAccount.openSettings === "function") ExamAccount.openSettings("shelf");
+  else StudyCore.Collapse.openSettingsModal(() => renderShelf());
 });
 
 document.getElementById("btnExpandAllSubjects").addEventListener("click", () => {
@@ -793,9 +802,26 @@ const btnAccount = document.getElementById("btnAccount");
 btnAccount.addEventListener("click", () => ExamAccount.openAuthModal());
 document.getElementById("btnStripAuth").addEventListener("click", () => ExamAccount.openAuthModal());
 
-ExamAccount.onChange(() => {
+function shelfGroupsClosed() {
+  try {
+    return window.ExamAccount && typeof ExamAccount.getPrefs === "function" && ExamAccount.getPrefs().shelfGroups === "closed";
+  } catch (e) { return false; }
+}
+function sortHintEnabled() {
+  try {
+    if (window.ExamAccount && typeof ExamAccount.getPrefs === "function") return ExamAccount.getPrefs().sortHint !== false;
+  } catch (e) {}
+  return true;
+}
+ExamAccount.onChange(({ kind }) => {
   ExamAccount.updateAccountButton(btnAccount);
-  renderShelf();
+  if (kind !== "status") renderShelf();
+});
+window.addEventListener("eh-prefs", (ev) => {
+  const key = ev.detail && ev.detail.key;
+  if (!key || key === "shelfGroups" || key === "sortHint" || key === "reset" || key === "shelf-order" || key === "displayMode" || key === "animStyle" || key === "animSpeed") {
+    renderShelf();
+  }
 });
 
 function reorderSubjects(fromId, toId) {
@@ -816,6 +842,7 @@ if (window.StudyCore && typeof StudyCore.installShelfSort === "function") {
   StudyCore.installShelfSort(document.getElementById("shelfRoot"), {
     itemSelector: "[data-subj-slot]",
     idAttr: "data-subj-slot",
+    longPressMs: () => (window.ExamAccount && ExamAccount.getDevicePrefs ? ExamAccount.getDevicePrefs().longPressMs : 520),
     isActive: () => manageMode,
     onActivate: () => {
       if (manageMode) return;

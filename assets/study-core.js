@@ -79,8 +79,6 @@
   function installShelfSort(rootEl, opts) {
     if (!rootEl || rootEl.dataset.shelfSortBound) return;
     rootEl.dataset.shelfSortBound = "1";
-    const LONG_MS = 520;
-    const SLOP = 12;
     let timer = null;
     let start = null;
     let dragging = null;
@@ -100,6 +98,16 @@
         el.classList.remove("is-sort-dragging", "is-sort-target");
       });
     }
+    function gesture() {
+      let longMs = 520;
+      try {
+        const raw = typeof opts.longPressMs === "function" ? opts.longPressMs() : opts.longPressMs;
+        const n = Number(raw);
+        if (n === 380 || n === 520 || n === 760) longMs = n;
+      } catch (e) {}
+      const slop = longMs <= 400 ? 8 : longMs >= 700 ? 18 : 12;
+      return { longMs, slop };
+    }
     function beginDrag(id) {
       dragging = { id: id };
       clearMarks();
@@ -113,7 +121,8 @@
       if (e.target.closest("button, input, textarea, select, .book-manage-bar, .book-mode-link, .book-quick-modes")) return;
       const id = slot.getAttribute(opts.idAttr);
       if (!id) return;
-      start = { x: e.clientX, y: e.clientY, id: id, pointerId: e.pointerId };
+      const g = gesture();
+      start = { x: e.clientX, y: e.clientY, id: id, pointerId: e.pointerId, slop: g.slop };
       clearTimer();
       if (opts.isActive()) {
         beginDrag(id);
@@ -125,13 +134,14 @@
         opts.onActivate();
         // 激活排序后直接进入拖拽态，长按不松手即可拖向目标书位。
         if (start && start.id === id) beginDrag(id);
-      }, LONG_MS);
+      }, g.longMs);
     });
     window.addEventListener("pointermove", (e) => {
       if (!start || e.pointerId !== start.pointerId) return;
       const dx = e.clientX - start.x;
       const dy = e.clientY - start.y;
-      if (!dragging && dx * dx + dy * dy > SLOP * SLOP) clearTimer();
+      const slop = start.slop || 12;
+      if (!dragging && dx * dx + dy * dy > slop * slop) clearTimer();
       if (!dragging) return;
       const el = document.elementFromPoint(e.clientX, e.clientY);
       rootEl.querySelectorAll(".is-sort-target").forEach((n) => n.classList.remove("is-sort-target"));
