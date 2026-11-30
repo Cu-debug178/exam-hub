@@ -925,8 +925,16 @@
  */
 const params = new URLSearchParams(location.search);
 const examId = params.get("id") || "llm-mock-01";
-const ALL_SUBJECTS = StudyCore.Library.getAllSubjects();
-const SUBJECT_EXAMS = ALL_SUBJECTS.flatMap(s => StudyCore.Library.getAllExamsForSubject(s.id));
+// 书架或自定义资料索引损坏时，仍要用目录把页面建起来，否则后面的按钮都绑不上。
+let ALL_SUBJECTS = [];
+let SUBJECT_EXAMS = [];
+try {
+  ALL_SUBJECTS = StudyCore.Library.getAllSubjects();
+  SUBJECT_EXAMS = ALL_SUBJECTS.flatMap(s => StudyCore.Library.getAllExamsForSubject(s.id));
+} catch (err) {
+  console.error(err);
+  SUBJECT_EXAMS = ((window.EXAM_CATALOG && EXAM_CATALOG.exams) || []).slice();
+}
 const examMeta = SUBJECT_EXAMS.find(e => e.id === examId) || (EXAM_CATALOG.exams || [])[0];
 const SAME_SUBJECT_EXAMS = SUBJECT_EXAMS.filter(e => e.subjectId === examMeta.subjectId);
 const MIX_EXAM = SAME_SUBJECT_EXAMS.find(e => e.kind === "mix") || null;
@@ -941,7 +949,24 @@ function buildBankForMeta(meta) {
   return ExamAccount.normalizeBank(meta, StudyCore.Library.resolveRawBank(meta.id));
 }
 
-const BANK = buildBankForMeta(examMeta);
+let BANK = null;
+try {
+  BANK = buildBankForMeta(examMeta);
+} catch (err) {
+  console.error(err);
+}
+if (!BANK) {
+  BANK = {
+    id: (examMeta && examMeta.id) || examId,
+    title: (examMeta && examMeta.title) || "题库",
+    kind: (examMeta && examMeta.kind) || "bank",
+    sources: (examMeta && examMeta.sources) || [],
+    totalScore: null,
+    sections: [],
+    modules: [],
+    questions: [],
+  };
+}
 document.title = `${BANK.title} · 个人学习图书馆`;
 document.getElementById("brandTitle").textContent = BANK.title;
 
@@ -949,7 +974,8 @@ const fallbackCourseUrl = `course.html?subject=${encodeURIComponent(examMeta.sub
 const backLinkEl = document.querySelector(".back-link");
 if (returnCtx) {
   backLinkEl.classList.add("has-origin");
-  const shortLbl = (returnCtx.sourceLabel || "返回原位").replace(/^返回/, "") || "原位";
+  const rawLabel = typeof returnCtx.sourceLabel === "string" && returnCtx.sourceLabel ? returnCtx.sourceLabel : "返回原位";
+  const shortLbl = rawLabel.replace(/^返回/, "") || "原位";
   backLinkEl.innerHTML = `← <span class="back-label-text">${StudyCore.escHtml(shortLbl)}</span>`;
   backLinkEl.title = `返回：${returnCtx.sourceTitle || returnCtx.sourceUrl}`;
   backLinkEl.href = StudyCore.Nav.buildUrlWithParams(returnCtx.sourceUrl, { restore: returnCtx.token });
@@ -960,7 +986,7 @@ if (returnCtx) {
   const bannerBack = document.getElementById("btnReturnOriginBanner");
   if (bannerBack) {
     bannerBack.style.display = "";
-    bannerBack.textContent = `← ${returnCtx.sourceLabel || "返回原位置"}`;
+    bannerBack.textContent = `← ${rawLabel === "返回原位" ? "返回原位置" : rawLabel}`;
     bannerBack.addEventListener("click", () => StudyCore.Nav.returnToOrigin(returnCtx, fallbackCourseUrl));
   }
 } else {
@@ -985,8 +1011,9 @@ function persist() {
   }
 }
 
-ExamAccount.reconcileCanonProgress();
-let progress = loadAllProgress();
+try { ExamAccount.reconcileCanonProgress(); } catch (err) { console.error(err); }
+let progress = ExamAccount.emptyProgress();
+try { progress = loadAllProgress() || progress; } catch (err) { console.error(err); }
 let mode = "do"; // do | study | drill
 let listFilter = "all"; // all | todo | flagged | wrong
 let listSearch = "";
@@ -1175,7 +1202,7 @@ function refAnswerHtml(q) {
 }
 
 function isMarkedWrong(q) {
-  if (progress.mistakes[q.id]) return true;
+  if (progress.mistakes && progress.mistakes[q.id]) return true;
   if (!progress.graded || !ExamAccount.isObjective(q)) return false;
   if (!ExamAccount.isAnswered(progress, q.id)) return false;
   return ExamAccount.checkAnswer(q, progress.answers[q.id]) === false;
@@ -1245,7 +1272,7 @@ function shuffle(arr) {
 }
 
 function getAllTypesInBank(bank) {
-  return [...new Set((bank || BANK).questions.map(q => q.tl))];
+  return [...new Set(((bank || BANK).questions || []).filter(q => q && q.tl).map(q => q.tl))];
 }
 
 function getFilteredBase(typeOverride, bankOverride, customPrefs) {
@@ -1259,13 +1286,16 @@ function getFilteredBase(typeOverride, bankOverride, customPrefs) {
         ? ExamAccount.loadMixProgress((SAME_SUBJECT_EXAMS.find(e => e.id === b.id) || {}).sources || [])
         : ExamAccount.loadProgress(b.id));
 
-  return b.questions.filter(q => {
+  return (b.questions || []).filter(q => {
+    if (!q || typeof q !== "object") return false;
     if (p.module !== "all" && q.group !== p.module) return false;
     if (tVal !== "all" && q.tl !== tVal) return false;
-    if (p.concept && !(q.concepts || []).includes(p.concept)) return false;
-    if (p.onlyMistakes && !prog.mistakes[q.id]) return false;
+    const concepts = Array.isArray(q.concepts) ? q.concepts : [];
+    if (p.concept && !concepts.includes(p.concept)) return false;
+    if (p.onlyMistakes && !(prog.mistakes && prog.mistakes[q.id])) return false;
     if (kw) {
-      const hay = (q.stem + " " + (q.opts || []).map(o => o.t).join(" ") + " " + (q.concepts || []).join(" ") + " " + q.ref + " " + q.ans).toLowerCase();
+      const optText = (Array.isArray(q.opts) ? q.opts : []).map(o => (o && o.t) || "").join(" ");
+      const hay = (q.stem + " " + optText + " " + concepts.join(" ") + " " + q.ref + " " + q.ans).toLowerCase();
       if (!hay.includes(kw)) return false;
     }
     return true;
@@ -1322,7 +1352,7 @@ function renderListTypeChips() {
   const all = ["all", ...types];
   wrap.innerHTML = all.map(tp => {
     const cnt = getFilteredBase(tp).length;
-    const label = tp === "all" ? "全题型" : tp.replace("题", "");
+    const label = tp === "all" ? "全题型" : String(tp || "其他").replace("题", "");
     return `<button class="chip-btn ${prefs.type === tp ? "active" : ""}" data-qtype="${escapeHtml(tp)}" type="button">${escapeHtml(label)} ${cnt}</button>`;
   }).join("");
 }
@@ -1361,7 +1391,7 @@ function syncHeaderControls() {
 }
 
 function renderConceptLinks(q) {
-  if (!q.concepts || !q.concepts.length) return "";
+  if (!q || !Array.isArray(q.concepts) || !q.concepts.length) return "";
   const targetId = MIX_EXAM ? MIX_EXAM.id : BANK.id;
   return q.concepts.map(c =>
     `<a class="q-tag-concept" data-concept-link="${escapeHtml(c)}" href="exam.html?id=${encodeURIComponent(targetId)}&mode=drill&concept=${encodeURIComponent(c)}">${escapeHtml(c)}</a>`
@@ -1409,7 +1439,9 @@ function renderSpoilerTags(q) {
 function matchesListFilter(q) {
   if (listSearch.trim()) {
     const kw = listSearch.trim().toLowerCase();
-    const hay = (q.stem + " " + (q.opts || []).map(o => o.t).join(" ") + " " + (q.concepts || []).join(" ") + " " + (q.exp || "")).toLowerCase();
+    const optText = (Array.isArray(q.opts) ? q.opts : []).map(o => (o && o.t) || "").join(" ");
+    const conceptText = (Array.isArray(q.concepts) ? q.concepts : []).join(" ");
+    const hay = (q.stem + " " + optText + " " + conceptText + " " + (q.exp || "")).toLowerCase();
     if (!hay.includes(kw)) return false;
   }
   if (listFilter === "todo") return !ExamAccount.isAnswered(progress, q.id);
@@ -1481,7 +1513,7 @@ function renderListCard(q, displayIdx) {
   if (!ExamAccount.isObjective(q) && q.exp) {
     ansHtml += `<div class="ans-exp">${formatRich(q.exp)}</div>`;
   }
-  if (q.points && q.points.length) {
+  if (Array.isArray(q.points) && q.points.length) {
     ansHtml += `<div class="ans-points"><ul>${q.points.map(p => `<li>${formatRich(p)}</li>`).join("")}</ul></div>`;
   }
   if (!ExamAccount.isObjective(q) && q.score > 0) {
@@ -1649,7 +1681,7 @@ function collectQueueStats(qs) {
   qs.forEach((q) => {
     const answered = ExamAccount.isAnswered(progress, q.id);
     if (answered) stats.answered++;
-    if (progress.flags[q.id]) stats.flags++;
+    if (progress.flags && progress.flags[q.id]) stats.flags++;
     if (isMarkedWrong(q)) stats.wrong++;
     if (ExamAccount.isObjective(q)) {
       stats.totalObj++;
@@ -1661,7 +1693,7 @@ function collectQueueStats(qs) {
       }
     } else {
       stats.subjMax += Number(q.score) || 0;
-      if (typeof progress.selfScores[q.id] === "number") stats.subjScore += progress.selfScores[q.id];
+      if (progress.selfScores && typeof progress.selfScores[q.id] === "number") stats.subjScore += progress.selfScores[q.id];
     }
   });
   return stats;
@@ -1799,7 +1831,7 @@ function drillSelectOption(key) {
   drill.selected = [key];
   let val = [key];
   if (q.qt === "true_false") {
-    const opt = q.opts.find(o => o.k === key);
+    const opt = choiceOpts(q).find(o => o.k === key);
     val = [opt ? opt.t : key];
   }
   const ok = ExamAccount.checkAnswer(q, val);
@@ -2045,7 +2077,7 @@ function renderDrillView() {
       <div class="ans-title">${title}</div>
       <div class="ans-body"><strong>${ExamAccount.isObjective(q) ? refAnswerHtml(q) : formatRich(q.ans)}</strong></div>
       ${q.exp ? `<div class="ans-exp">${formatRich(q.exp)}</div>` : ""}
-      ${q.points && q.points.length ? `<div class="ans-points"><ul>${q.points.map(p => `<li>${formatRich(p)}</li>`).join("")}</ul></div>` : ""}
+      ${Array.isArray(q.points) && q.points.length ? `<div class="ans-points"><ul>${q.points.map(p => `<li>${formatRich(p)}</li>`).join("")}</ul></div>` : ""}
       ${showManual ? `<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
         <button class="btn" id="btnDrillOverrideRight" type="button">答对 / 掌握 (C)</button>
         <button class="btn" id="btnDrillOverrideWrong" type="button">记错题 (X)</button>
@@ -2089,11 +2121,25 @@ function renderDrillView() {
 }
 
 function renderAll() {
-  syncHeaderControls();
-  if (mode === "drill") renderDrillView();
-  else renderListView();
-  saveExamLiveState();
-  syncUrl();
+  try {
+    syncHeaderControls();
+    if (mode === "drill") {
+      renderDrillView();
+      // 刷题时列表被藏起，答题卡和筛选计数仍要跟着当前队列走，不能停在 HTML 默认的 0。
+      updateProgressChrome();
+      renderSheet();
+    } else {
+      renderListView();
+    }
+  } catch (err) {
+    console.error(err);
+  }
+  try {
+    saveExamLiveState();
+    syncUrl();
+  } catch (err) {
+    console.error(err);
+  }
 }
 
 function rerenderPreservingFocus() {
@@ -2368,7 +2414,7 @@ document.getElementById("paperContainer").addEventListener("click", (e) => {
       else cur.push(key);
       progress.answers[qid] = cur;
     } else if (q.qt === "true_false") {
-      const opt = q.opts.find(o => o.k === key);
+      const opt = choiceOpts(q).find(o => o.k === key);
       progress.answers[qid] = [opt ? opt.t : key];
     } else {
       progress.answers[qid] = [key];
@@ -2773,7 +2819,8 @@ ExamAccount.onChange(({ kind }) => {
   }
 });
 
-/* 初始路由解析 */
+/* 初始路由解析。前面的进度整理失败也不能跳过这里，否则模式和题目都停在 HTML 默认值。 */
+try {
 const urlMode = params.get("mode");
 if (urlMode === "study" || urlMode === "drill" || urlMode === "do") mode = urlMode;
 if (params.get("module")) prefs.module = params.get("module");
@@ -2814,6 +2861,10 @@ renderAll();
 
 if (targetQid && mode !== "drill") {
   requestAnimationFrame(() => scrollToListQuestion(String(targetQid)));
+}
+} catch (err) {
+  console.error(err);
+  try { renderAll(); } catch (err2) { console.error(err2); }
 }
 
 window.addEventListener("eh-tags-pref", () => {

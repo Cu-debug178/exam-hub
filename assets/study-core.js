@@ -217,7 +217,7 @@
 
   function getCustomMaterials(subjectId) {
     const idx = loadMaterialsIndex();
-    const list = idx.items || [];
+    const list = (idx.items || []).filter((m) => m && typeof m === "object");
     return subjectId ? list.filter((m) => m.subjectId === subjectId) : list;
   }
 
@@ -325,7 +325,7 @@
       kind: m.materialType === "paper" ? "paper" : "bank",
       subjectId: m.subjectId,
       title: m.title,
-      shortLabel: m.title.slice(0, 6),
+      shortLabel: String(m.title || "").slice(0, 6),
       subtitle: m.summary || `${m.questionCount} 题`,
       questionCount: m.questionCount,
       totalScore: m.materialType === "paper" ? 100 : null,

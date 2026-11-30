@@ -85,15 +85,21 @@
     };
   }
 
+  // 数组也是 object。旧缓存里若把作答表存成数组，按对象去下标会在初始化时抛错。
+  function asMap(v) {
+    if (!v || typeof v !== "object" || Array.isArray(v)) return {};
+    return v;
+  }
+
   function normalizeProgress(raw) {
     const base = emptyProgress();
-    if (!raw || typeof raw !== "object") return base;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return base;
     return {
-      answers: raw.answers && typeof raw.answers === "object" ? raw.answers : {},
-      flags: raw.flags && typeof raw.flags === "object" ? raw.flags : {},
-      mistakes: raw.mistakes && typeof raw.mistakes === "object" ? raw.mistakes : {},
-      mastered: raw.mastered && typeof raw.mastered === "object" ? raw.mastered : {},
-      selfScores: raw.selfScores && typeof raw.selfScores === "object" ? raw.selfScores : {},
+      answers: asMap(raw.answers),
+      flags: asMap(raw.flags),
+      mistakes: asMap(raw.mistakes),
+      mastered: asMap(raw.mastered),
+      selfScores: asMap(raw.selfScores),
       graded: !!raw.graded,
       updatedAt: Number(raw.updatedAt) || 0,
     };
@@ -186,6 +192,7 @@
 
   function stampCanon(questions) {
     (questions || []).forEach((q) => {
+      if (!q || typeof q !== "object") return;
       q.canonId = canonicalQuestionId(q.stem, q.id);
     });
   }
@@ -246,8 +253,9 @@
       }
       let bank = null;
       try { bank = normalizeBank(meta, raw); } catch (e) { return; }
-      if (!bank) return;
+      if (!bank || !Array.isArray(bank.questions)) return;
       bank.questions.forEach((q) => {
+        if (!q || typeof q !== "object") return;
         const canon = q.canonId || canonicalQuestionId(q.stem, q.id);
         if (!byCanon[canon]) byCanon[canon] = [];
         byCanon[canon].push({ examId: meta.id, qid: q.id });
@@ -309,6 +317,8 @@
    * 把旧作答回填到同一题的其他副本上，只补空白，不覆盖已有答案，也不动交卷标记。
    */
   function reconcileCanonProgress() {
+    // 对照旧进度时任何一条损坏记录都不能把做题页的事件绑定掐掉。
+    try {
     const index = getCanonIndex();
     const loaded = {};
     const dirty = {};
@@ -335,7 +345,7 @@
         if (fieldEmpty(field, donor)) return;
         members.forEach((m) => {
           const p = prog(m.examId);
-          if (!p[field] || typeof p[field] !== "object") p[field] = {};
+          if (!p[field] || typeof p[field] !== "object" || Array.isArray(p[field])) p[field] = {};
           if (!fieldEmpty(field, p[field][m.qid])) return;
           p[field][m.qid] = cloneValue(donor);
           dirty[m.examId] = p;
@@ -351,6 +361,10 @@
       canonLock = false;
     }
     return true;
+    } catch (e) {
+      canonLock = false;
+      return false;
+    }
   }
 
   function saveProgress(examId, data) {
@@ -754,7 +768,7 @@
   function normalizeBank(examMeta, rawBank) {
     if (!examMeta || examMeta.kind === "mix" || !rawBank) return null;
     if (examMeta.kind === "paper") {
-      const questions = (rawBank.questions || []).map((q) => {
+      const questions = (Array.isArray(rawBank.questions) ? rawBank.questions : []).filter((q) => q && typeof q === "object").map((q) => {
         const qt = paperQuestionType(q.type);
         return {
           id: String(q.num),
@@ -766,11 +780,11 @@
           group: "",
           concepts: [],
           stem: q.stem,
-          opts: (q.options || []).map((o) => ({ k: o.label, t: o.text })),
+          opts: (Array.isArray(q.options) ? q.options : []).filter((o) => o && typeof o === "object").map((o) => ({ k: o.label, t: o.text })),
           ans: normalizePaperAnswer(q, qt),
           accept: q.accept || null,
           exp: q.explanation || "",
-          points: q.points || [],
+          points: Array.isArray(q.points) ? q.points : [],
         };
       });
       const givenSections = Array.isArray(rawBank.sections) ? rawBank.sections : [];
@@ -786,23 +800,24 @@
       };
     }
 
-    const modMap = Object.fromEntries((rawBank.modules || []).map((m) => [m.id, m.short]));
-    const questions = (rawBank.questions || []).map((q) => ({
+    const moduleList = (Array.isArray(rawBank.modules) ? rawBank.modules : []).filter((m) => m && typeof m === "object" && m.id);
+    const modMap = Object.fromEntries(moduleList.map((m) => [m.id, m.short]));
+    const questions = (Array.isArray(rawBank.questions) ? rawBank.questions : []).filter((q) => q && typeof q === "object").map((q) => ({
       id: String(q.id),
       num: q.n,
       ref: q.ref || "#" + q.n,
       qt: q.qt,
-      tl: q.tl,
+      tl: q.tl || "其他",
       score: 0,
       group: q.m || "",
       groupLabel: modMap[q.m] || q.m || "",
-      concepts: q.cs || [],
+      concepts: Array.isArray(q.cs) ? q.cs : [],
       stem: q.stem,
-      opts: q.opts || [],
-      ans: String(q.ans || ""),
+      opts: (Array.isArray(q.opts) ? q.opts : []).filter((o) => o && typeof o === "object"),
+      ans: String(q.ans == null ? "" : q.ans),
       accept: null,
       exp: q.exp || "",
-      points: q.pts || [],
+      points: Array.isArray(q.pts) ? q.pts : [],
     }));
     stampCanon(questions);
     return {
@@ -839,7 +854,7 @@
               kind: m.materialType === "paper" ? "paper" : "bank",
               subjectId: m.subjectId,
               title: m.title,
-              shortLabel: m.title.slice(0, 6),
+              shortLabel: String(m.title || "").slice(0, 6),
               questionCount: m.questionCount,
             });
           }
@@ -848,10 +863,12 @@
     }
 
     for (const srcId of effectiveSources) {
+      // 一份损坏的自定义题库不能让综合练习整卷建不起来。
+      try {
       const srcMeta = catalogExams.find((e) => e.id === srcId) || customBankMetas.find((e) => e.id === srcId);
       let raw = window.EXAM_BANKS && window.EXAM_BANKS[srcId];
-      if (!raw && srcId.startsWith("mat_")) {
-        const matPayload = loadState("_eh_mat_" + srcId.slice(4), null);
+      if (!raw && String(srcId).startsWith("mat_")) {
+        const matPayload = loadState("_eh_mat_" + String(srcId).slice(4), null);
         if (matPayload && matPayload.bankData) raw = matPayload.bankData;
       }
       const bank = normalizeBank(srcMeta, raw);
@@ -862,14 +879,18 @@
       (bank.modules || []).forEach((m) => {
         if (m && m.id && !modMap[m.id]) modMap[m.id] = m.short || m.name || m.id;
       });
-      bank.questions.forEach((q) => {
-        if (q.group && q.concepts && q.concepts.length) {
+      (bank.questions || []).forEach((q) => {
+        if (!q || typeof q !== "object") return;
+        if (q.group && Array.isArray(q.concepts) && q.concepts.length) {
           q.concepts.forEach((c) => {
             if (c && !conceptToMod[c]) conceptToMod[c] = q.group;
           });
         }
       });
       loaded.push({ srcId, srcMeta, bank });
+      } catch (e) {
+        continue;
+      }
     }
 
     const normKey = (s) => String(s || "").toLowerCase().replace(/\s+/g, "");
@@ -882,7 +903,8 @@
     const questions = [];
     loaded.forEach(({ srcId, srcMeta, bank }) => {
       const srcLabel = (srcMeta && srcMeta.shortLabel) || srcId;
-      bank.questions.forEach((q) => {
+      (bank.questions || []).forEach((q) => {
+        if (!q || typeof q !== "object") return;
         let concepts = Array.isArray(q.concepts) ? [...q.concepts] : [];
         let group = q.group || "";
         let groupLabel = q.groupLabel || "";
@@ -962,7 +984,7 @@
       const p = loadProgress(src);
       const prefix = src + "::";
       PROGRESS_FIELDS.forEach((field) => {
-        const srcMap = p[field] || {};
+        const srcMap = asMap(p[field]);
         for (const [k, v] of Object.entries(srcMap)) {
           out[field][prefix + k] = v;
         }
@@ -1050,19 +1072,20 @@
     if (q.qt === "true_false") {
       return normJudge(rawStr) === normJudge(q.ans);
     }
+    const ansText = String(q.ans == null ? "" : q.ans);
     if (q.qt === "single_choice" || q.qt === "multiple_choice") {
-      const exp = [...new Set(q.ans.toUpperCase().replace(/[^A-Z]/g, "").split(""))].sort().join("");
+      const exp = [...new Set(ansText.toUpperCase().replace(/[^A-Z]/g, "").split(""))].sort().join("");
       const act = [...new Set(rawStr.toUpperCase().replace(/[^A-Z]/g, "").split(""))].sort().join("");
       return exp.length > 0 && exp === act;
     }
     const actual = normText(rawStr);
     if (!actual) return false;
-    const expected = normText(q.ans);
+    const expected = normText(ansText);
     if (actual === expected) return true;
     if (Array.isArray(q.accept) && q.accept.map(normText).includes(actual)) return true;
     const syns = FILL_SYNONYMS[expected] || [];
     if (syns.map(normText).includes(actual)) return true;
-    return q.ans.split(/[\/／、；;]/).map(normText).filter(Boolean).includes(actual);
+    return ansText.split(/[\/／、；;]/).map(normText).filter(Boolean).includes(actual);
   }
 
   function isAnswered(progress, qid) {
