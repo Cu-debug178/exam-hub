@@ -921,6 +921,17 @@ button {
 }
 
 /* Toast 提示 */
+.sort-hint {
+  margin: 0 0 14px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-3);
+}
+
+.sort-hint[hidden] {
+  display: none !important;
+}
+
 .eh-toast {
   position: fixed;
   left: 50%;

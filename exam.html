@@ -4,8 +4,8 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>在线刷题 · 复习刷题中心</title>
-<link rel="stylesheet" href="assets/tokens.css?v=20261130" />
-<script src="assets/eink.js?v=20261130"></script>
+<link rel="stylesheet" href="assets/tokens.css?v=20261130b" />
+<script src="assets/eink.js?v=20261130b"></script>
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { height: 100%; margin: 0; overflow: hidden; }
@@ -164,6 +164,21 @@
     overflow: hidden;
   }
   .list-layout.hidden { display: none; }
+  .sheet-head-actions { display: flex; align-items: center; gap: 8px; }
+  #btnReopenSheet[hidden], #btnCollapseSheet[hidden] { display: none !important; }
+  @media (min-width: 961px) {
+    .list-layout.sheet-collapsed { grid-template-columns: minmax(0, 1fr); }
+    .list-layout.sheet-collapsed .sidebar { display: none; }
+  }
+  @media (max-width: 960px) {
+    #btnCollapseSheet, #btnReopenSheet { display: none !important; }
+  }
+  @media (min-width: 840px) {
+    html[data-eink="on"] .list-layout.sheet-collapsed { grid-template-columns: minmax(0, 1fr); }
+    html[data-eink="on"] .list-layout.sheet-collapsed .sidebar { display: none; }
+    html[data-eink="on"] #btnCollapseSheet { display: inline-flex !important; }
+    html[data-eink="on"] #btnReopenSheet:not([hidden]) { display: inline-flex !important; }
+  }
 
   .paper-col {
     height: 100%;
@@ -757,6 +772,7 @@
 
     <div class="paper-toolbar">
       <div class="toolbar-left">
+        <button class="btn" id="btnReopenSheet" type="button" hidden>答题卡</button>
         <div class="type-chips hidden" id="listTypeChips"></div>
         <div class="filter-pills" id="listFilterPills">
           <button class="chip-btn active" data-filter="all" type="button">全部 <span id="cntAll">0</span></button>
@@ -779,7 +795,10 @@
   <aside class="sidebar" id="sidebar" aria-label="答题卡">
     <div class="sheet-head">
       <h2 class="sheet-title">答题卡</h2>
-      <span class="sheet-progress-text" id="progressText">0 / 0</span>
+      <div class="sheet-head-actions">
+        <span class="sheet-progress-text" id="progressText">0 / 0</span>
+        <button class="text-btn" id="btnCollapseSheet" type="button">收起</button>
+      </div>
     </div>
     <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
     <div class="sheet-legend">
@@ -906,12 +925,12 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="data/catalog.js?v=20261130"></script>
-<script src="data/llm-mock-01.js?v=20261130"></script>
-<script src="data/llm-721-bank.js?v=20261130"></script>
-<script src="data/llm-short-109.js?v=20261130"></script>
-<script src="assets/account.js?v=20261130"></script>
-<script src="assets/study-core.js?v=20261130"></script>
+<script src="data/catalog.js?v=20261130b"></script>
+<script src="data/llm-mock-01.js?v=20261130b"></script>
+<script src="data/llm-721-bank.js?v=20261130b"></script>
+<script src="data/llm-short-109.js?v=20261130b"></script>
+<script src="assets/account.js?v=20261130b"></script>
+<script src="assets/study-core.js?v=20261130b"></script>
 <script>
 /**
  * 通用三模式刷题页（做题 / 背题 / 刷题）。
@@ -1052,16 +1071,72 @@ function saveExamLiveState() {
   });
 }
 
+function hubPrefs() {
+  try {
+    if (window.ExamAccount && typeof ExamAccount.getPrefs === "function") return ExamAccount.getPrefs() || {};
+  } catch (e) {}
+  return {};
+}
+function catalogDrawCount() {
+  return examMeta.defaultDrawCount || (BANK.kind === "paper" ? 999 : 20);
+}
+function prefDrawCount(p) {
+  const catalog = catalogDrawCount();
+  const c = p && p.defaultCount;
+  if (c == null || c === "catalog" || c === "") return catalog;
+  const n = Math.floor(Number(c));
+  if (!Number.isFinite(n) || n < 1) return catalog;
+  return n >= 999 ? 999 : n;
+}
+const bootPrefs = hubPrefs();
 let prefs = {
   module: "all",
   type: "all",
   concept: "",
   keyword: "",
-  count: examMeta.defaultDrawCount || (BANK.kind === "paper" ? 999 : 20),
-  random: false,
-  autoNext: true,
-  onlyMistakes: false
+  count: prefDrawCount(bootPrefs),
+  random: !!bootPrefs.defaultRandom,
+  autoNext: bootPrefs.defaultAutoNext !== false,
+  onlyMistakes: !!bootPrefs.defaultOnlyMistakes
 };
+let sheetCollapsed = bootPrefs.desktopSheet === "closed";
+let autoNextTouched = false;
+let modeTouched = false;
+let drawTouched = false;
+let entryDefaultsApplied = false;
+const urlPinnedMode = params.get("mode") === "study" || params.get("mode") === "drill" || params.get("mode") === "do";
+const urlPinnedDraw = !!(params.get("count") || params.get("concept") || params.get("keyword") || params.get("onlyMistakes") || params.get("qid") || params.get("q") || params.get("mode") === "study");
+
+function sheetIsDocked() {
+  const eink = document.documentElement.getAttribute("data-eink") === "on";
+  try {
+    if (eink && window.matchMedia("(min-width: 840px)").matches) return true;
+    return window.matchMedia("(min-width: 961px)").matches;
+  } catch (e) {
+    return window.innerWidth >= 961;
+  }
+}
+function applySheetLayout() {
+  const docked = sheetIsDocked();
+  const closed = docked && sheetCollapsed;
+  const layout = document.getElementById("listLayout");
+  if (layout) layout.classList.toggle("sheet-collapsed", closed);
+  const reopen = document.getElementById("btnReopenSheet");
+  if (reopen) reopen.hidden = !closed;
+  const collapseBtn = document.getElementById("btnCollapseSheet");
+  if (collapseBtn) collapseBtn.hidden = !docked;
+}
+function setSheetCollapsed(next, persist) {
+  sheetCollapsed = !!next;
+  applySheetLayout();
+  if (persist && window.ExamAccount && typeof ExamAccount.setPref === "function") {
+    ExamAccount.setPref("desktopSheet", sheetCollapsed ? "closed" : "open");
+  }
+}
+function studyShowsAnswer(qid) {
+  if (Object.prototype.hasOwnProperty.call(studyHidden, qid)) return !studyHidden[qid];
+  return hubPrefs().studyAnswers !== "hide";
+}
 
 let activeQueue = [];
 let pendingExamId = BANK.id;
@@ -1252,7 +1327,7 @@ function syncUrl() {
   if (prefs.keyword.trim()) q.set("keyword", prefs.keyword.trim());
   if (prefs.onlyMistakes) q.set("onlyMistakes", "1");
   if (prefs.random) q.set("random", "1");
-  const defaultCount = examMeta.defaultDrawCount || (BANK.kind === "paper" ? 999 : 20);
+  const defaultCount = catalogDrawCount();
   if (prefs.count !== defaultCount) q.set("count", prefs.count >= 999 ? "all" : String(prefs.count));
   if (mode === "drill" && drill.idx > 0) q.set("idx", String(drill.idx));
   const qid = params.get("qid") || params.get("q");
@@ -1368,7 +1443,7 @@ function renderActiveScopeBar() {
   if (prefs.keyword.trim()) parts.push(`关键词：${prefs.keyword.trim()}`);
   if (prefs.type !== "all") parts.push(prefs.type);
   if (prefs.onlyMistakes) parts.push("仅错题");
-  const defaultCount = examMeta.defaultDrawCount || (BANK.kind === "paper" ? 999 : 20);
+  const defaultCount = catalogDrawCount();
   if (prefs.random) parts.push(activeQueue.length ? `随机 ${activeQueue.length} 题` : "随机顺序");
   else if (prefs.count !== defaultCount && prefs.count < 999 && BANK && activeQueue.length && activeQueue.length < BANK.questions.length) parts.push(`前 ${activeQueue.length} 题`);
   if (!parts.length) {
@@ -1473,7 +1548,7 @@ function renderListCard(q, displayIdx) {
   const isStudy = mode === "study";
   const flagged = !!progress.flags[q.id];
   const inMistakes = !!progress.mistakes[q.id];
-  const showAns = (isStudy && !studyHidden[q.id]) || progress.graded || !!peeks[q.id];
+  const showAns = (isStudy && studyShowsAnswer(q.id)) || progress.graded || !!peeks[q.id];
   const answered = ExamAccount.isAnswered(progress, q.id);
   const objRes = (progress.graded && ExamAccount.isObjective(q) && answered) ? ExamAccount.checkAnswer(q, progress.answers[q.id]) : null;
   const isMulti = q.qt === "multiple_choice";
@@ -2146,6 +2221,7 @@ function renderDrillView() {
 
 function renderAll() {
   try {
+    applySheetLayout();
     syncHeaderControls();
     if (mode === "drill") {
       renderDrillView();
@@ -2374,6 +2450,7 @@ function updateApplyBtn() {
 /* ==================== EVENT LISTENERS ==================== */
 document.querySelectorAll(".mode-btn").forEach(btn => {
   btn.addEventListener("click", () => {
+    modeTouched = true;
     mode = btn.dataset.mode;
     if (mode === "drill") {
       drill.finished = false;
@@ -2481,7 +2558,7 @@ document.getElementById("paperContainer").addEventListener("click", (e) => {
   if (peekBtn) {
     const qid = peekBtn.dataset.peek;
     if (mode === "study") {
-      studyHidden[qid] = !studyHidden[qid];
+      studyHidden[qid] = studyShowsAnswer(qid);
     } else {
       peeks[qid] = !peeks[qid];
     }
@@ -2553,6 +2630,14 @@ document.getElementById("btnSubmitPaper").addEventListener("click", () => {
   });
   persist();
   renderListView();
+  if (hubPrefs().sheetAfterSubmit !== false) {
+    sheetCollapsed = false;
+    applySheetLayout();
+    if (!sheetIsDocked()) {
+      document.getElementById("sidebar").classList.add("mobile-open");
+      document.getElementById("drawerBackdrop").classList.add("open");
+    }
+  }
   document.getElementById("paperCol").scrollTo({ top: 0, behavior: "smooth" });
   showToast("已交卷");
 });
@@ -2732,6 +2817,7 @@ document.getElementById("sheetTypePills").addEventListener("click", (e) => {
 document.getElementById("sheetCountPills").addEventListener("click", (e) => {
   const b = e.target.closest("[data-count]");
   if (!b) return;
+  drawTouched = true;
   if (b.dataset.count === "custom") {
     customCountOpen = true;
     const inp = document.getElementById("inpCustomCount");
@@ -2771,9 +2857,12 @@ document.getElementById("inpCustomCount").addEventListener("blur", () => {
   updateApplyBtn();
 });
 document.getElementById("inpKeyword").addEventListener("input", (e) => { prefs.keyword = e.target.value; updateApplyBtn(); });
-document.getElementById("chkRandom").addEventListener("change", (e) => { prefs.random = e.target.checked; });
-document.getElementById("chkAutoNext").addEventListener("change", (e) => { prefs.autoNext = e.target.checked; });
-document.getElementById("chkOnlyMistakes").addEventListener("change", (e) => { prefs.onlyMistakes = e.target.checked; updateApplyBtn(); });
+document.getElementById("chkRandom").addEventListener("change", (e) => { drawTouched = true; prefs.random = e.target.checked; });
+document.getElementById("chkAutoNext").addEventListener("change", (e) => {
+  autoNextTouched = true;
+  prefs.autoNext = e.target.checked;
+});
+document.getElementById("chkOnlyMistakes").addEventListener("change", (e) => { drawTouched = true; prefs.onlyMistakes = e.target.checked; updateApplyBtn(); });
 document.getElementById("btnApplyFilter").addEventListener("click", () => {
   if (countChoice() === "custom" || document.getElementById("inpCustomCount") === document.activeElement) {
     if (String(document.getElementById("inpCustomCount").value).trim()) applyCustomCountFromInput();
@@ -2843,6 +2932,9 @@ document.getElementById("mobileFab").addEventListener("click", () => {
   document.getElementById("drawerBackdrop").classList.add("open");
 });
 document.getElementById("drawerBackdrop").addEventListener("click", closeMobileDrawer);
+document.getElementById("btnCollapseSheet").addEventListener("click", () => setSheetCollapsed(true, true));
+document.getElementById("btnReopenSheet").addEventListener("click", () => setSheetCollapsed(false, true));
+window.addEventListener("resize", applySheetLayout);
 
 const btnTheme = document.getElementById("btnTheme");
 ExamAccount.applyTheme(ExamAccount.getTheme(), btnTheme);
@@ -2855,9 +2947,26 @@ ExamAccount.onChange(({ kind }) => {
   // 仅当数据真正变化（登录/拉取/退出）时才重绘，status 事件不重绘以保住输入框焦点
   if (kind === "data") {
     progress = loadAllProgress();
-    if (prefs.onlyMistakes && activeQueue.length === 0) {
-      rebuildQueue();
+    let resort = false;
+    if (!entryDefaultsApplied) {
+      entryDefaultsApplied = true;
+      const p = hubPrefs();
+      const nextMode = (!urlPinnedMode && !modeTouched && (p.defaultMode === "do" || p.defaultMode === "study" || p.defaultMode === "drill"))
+        ? p.defaultMode : mode;
+      const nextCount = (!urlPinnedDraw && !drawTouched) ? prefDrawCount(p) : prefs.count;
+      const nextOnly = (!urlPinnedDraw && !drawTouched) ? !!p.defaultOnlyMistakes : prefs.onlyMistakes;
+      const nextRandom = (params.get("random") !== "1" && !drawTouched) ? !!p.defaultRandom : prefs.random;
+      if (nextMode !== mode || nextCount !== prefs.count || nextOnly !== prefs.onlyMistakes || nextRandom !== prefs.random) {
+        mode = nextMode;
+        prefs.count = nextCount;
+        prefs.onlyMistakes = nextOnly;
+        prefs.random = nextRandom;
+        resort = true;
+      }
+      if (!autoNextTouched) prefs.autoNext = p.defaultAutoNext !== false;
+      sheetCollapsed = p.desktopSheet === "closed";
     }
+    if (resort || (prefs.onlyMistakes && activeQueue.length === 0)) rebuildQueue();
     rerenderPreservingFocus();
   }
 });
@@ -2866,6 +2975,7 @@ ExamAccount.onChange(({ kind }) => {
 try {
 const urlMode = params.get("mode");
 if (urlMode === "study" || urlMode === "drill" || urlMode === "do") mode = urlMode;
+else if (bootPrefs.defaultMode === "study" || bootPrefs.defaultMode === "drill" || bootPrefs.defaultMode === "do") mode = bootPrefs.defaultMode;
 if (params.get("module")) prefs.module = params.get("module");
 if (params.get("type")) prefs.type = params.get("type");
 if (params.get("random") === "1") prefs.random = true;
@@ -2915,6 +3025,23 @@ window.addEventListener("eh-tags-pref", () => {
   if (next === showTopicTags) return;
   showTopicTags = next;
   renderAll();
+});
+window.addEventListener("eh-prefs", (ev) => {
+  const key = ev.detail && ev.detail.key;
+  if (!key || key === "boot") return;
+  const p = hubPrefs();
+  if (key === "desktopSheet" || key === "reset" || key === "sync" || key === "logout" || key === "session") {
+    sheetCollapsed = p.desktopSheet === "closed";
+    applySheetLayout();
+  }
+  if ((key === "defaultAutoNext" || key === "reset" || key === "sync" || key === "logout") && !autoNextTouched) {
+    prefs.autoNext = p.defaultAutoNext !== false;
+    const chk = document.getElementById("chkAutoNext");
+    if (chk) chk.checked = prefs.autoNext;
+  }
+  if (key === "studyAnswers") {
+    try { renderAll(); } catch (e) {}
+  }
 });
 
 ExamAccount.init();

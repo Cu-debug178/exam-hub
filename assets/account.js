@@ -10,12 +10,43 @@
  * 3. 虚拟混合题库（kind === "mix"，如 `llm-all`）：
  *    - `buildMixBank` 将同科目多个实体题库聚合并为无考点标注的题（如模拟卷）按题干自动归类考点与模块。
  *    - `loadMixProgress` / `saveMixProgress` 通过 `<srcId>::<qid>` 前缀把作答与错题路由回各自来源题库，混合模式本身的 `graded` 仅存内存不落盘。
+ * 4. 账户设置：学习/刷题/书架偏好写入当前命名空间的 `_eh_library.prefs` 并随账号同步；
+ *    墨水屏、减少动效、长按灵敏度只留在本机，切换账号时不会互相覆盖。
  */
 (function () {
   const THEME_KEY = "exam_hub_theme_v1";
   const FONT_KEY = "exam_hub_font_v1";
   const THEMES = ["light", "eyecare", "dark"];
   const THEME_LABELS = { light: "护眼", eyecare: "深色", dark: "浅色" };
+  const DEVICE_KEY = "exam_hub_device_v1";
+  const SYNC_AT_KEY = "exam_hub_sync_at_v1";
+  const PREF_DEFAULTS = {
+    theme: "light",
+    font: "normal",
+    showTopicTags: false,
+    defaultMode: "do",
+    defaultCount: "catalog",
+    defaultRandom: false,
+    defaultAutoNext: true,
+    defaultOnlyMistakes: false,
+    desktopSheet: "open",
+    sheetAfterSubmit: true,
+    studyAnswers: "show",
+    shelfGroups: "open",
+    sortHint: true,
+  };
+  // 页面脚本一运行就拍下来。后面的游客首屏会改写这些全局键，不能让它把旧值冲掉后再迁移。
+  const LEGACY_SNAPSHOT = (() => {
+    try {
+      return {
+        theme: localStorage.getItem(THEME_KEY),
+        font: localStorage.getItem(FONT_KEY),
+        tags: localStorage.getItem(TAG_PREF_KEY),
+      };
+    } catch (e) {
+      return {};
+    }
+  })();
   const NS_PREFIX = "eh_v2::";
   const STATE_PREFIX = "_eh_";
   const CORE_STATE_KEYS = ["_eh_library", "_eh_reading", "_eh_collapse", "_eh_study", "_eh_materials_idx"];
@@ -54,6 +85,7 @@
   let syncTimers = {};
   let listeners = [];
   let syncStatus = "local"; // local | syncing | synced | error
+  let lastSyncAt = 0;
 
   // kind: "status" (save/push status change only) | "data" (auth/cloud pull changed underlying progress)
   function emitChange(kind) {
@@ -63,6 +95,25 @@
         fn({ user: currentUser, syncStatus, kind: eventKind });
       } catch (e) {}
     });
+    refreshOpenSettings(eventKind);
+  }
+
+  function clearSyncTimers() {
+    Object.keys(syncTimers).forEach((k) => clearTimeout(syncTimers[k]));
+    syncTimers = {};
+  }
+
+  // 推送闭包记下当时的用户。退出或切换账号后，旧定时器不能把上一账号的数据写到新会话，也不能把游客标成同步失败。
+  function scheduleCloudPush(key, payload, delay) {
+    if (!currentUser) return;
+    const userId = currentUser.id;
+    syncStatus = "syncing";
+    emitChange("status");
+    clearTimeout(syncTimers[key]);
+    syncTimers[key] = setTimeout(() => {
+      if (!currentUser || currentUser.id !== userId) return;
+      pushProgressToCloud(key, payload);
+    }, delay);
   }
 
   function getNamespace() {
@@ -387,15 +438,7 @@
 
     if (!canonLock && prev) fanOutCanon(examId, prev, norm);
 
-    if (currentUser) {
-      syncStatus = "syncing";
-      // status 事件不会触发做题页整页重绘，避免打断填空/简答输入焦点
-      emitChange("status");
-      clearTimeout(syncTimers[examId]);
-      syncTimers[examId] = setTimeout(() => {
-        pushProgressToCloud(examId, norm);
-      }, 550);
-    }
+    if (currentUser) scheduleCloudPush(examId, norm, 550);
     return norm;
   }
 
@@ -427,13 +470,8 @@
     saveStateLocal(stateKey, copy);
 
     if (currentUser) {
-      syncStatus = "syncing";
-      emitChange("status");
-      clearTimeout(syncTimers[stateKey]);
       const delay = (opts && typeof opts.delay === "number") ? opts.delay : 650;
-      syncTimers[stateKey] = setTimeout(() => {
-        pushProgressToCloud(stateKey, copy);
-      }, delay);
+      scheduleCloudPush(stateKey, copy, delay);
     }
     return copy;
   }
@@ -523,6 +561,33 @@
     return Object.assign({}, secondary, primary, { updatedAt: maxTs });
   }
 
+  function rememberSync(ts) {
+    lastSyncAt = Number(ts) || Date.now();
+    try {
+      if (!currentUser) return;
+      const map = JSON.parse(localStorage.getItem(SYNC_AT_KEY) || "{}") || {};
+      map[currentUser.username] = lastSyncAt;
+      localStorage.setItem(SYNC_AT_KEY, JSON.stringify(map));
+    } catch (e) {}
+  }
+
+  function loadRememberedSync() {
+    lastSyncAt = 0;
+    try {
+      if (!currentUser) return;
+      const map = JSON.parse(localStorage.getItem(SYNC_AT_KEY) || "{}") || {};
+      lastSyncAt = Number(map[currentUser.username]) || 0;
+    } catch (e) {}
+  }
+
+  function dropSessionAfterAuthFailure() {
+    clearSyncTimers();
+    currentUser = null;
+    syncStatus = "local";
+    lastSyncAt = 0;
+    applyNamespacePrefs("session");
+  }
+
   async function pushProgressToCloud(examId, payload) {
     if (!currentUser) return;
     try {
@@ -532,7 +597,18 @@
         credentials: "same-origin",
         body: JSON.stringify({ examId, payload }),
       });
-      syncStatus = res.ok ? "synced" : "error";
+      if (res.status === 401) {
+        dropSessionAfterAuthFailure();
+        emitChange("data");
+        return;
+      }
+      if (res.ok) {
+        syncStatus = "synced";
+        const data = await res.json().catch(() => ({}));
+        rememberSync(data.updatedAt);
+      } else {
+        syncStatus = "error";
+      }
     } catch (e) {
       syncStatus = "error";
     }
@@ -563,6 +639,11 @@
     emitChange("status");
     try {
       const res = await fetch("/api/sync", { credentials: "same-origin" });
+      if (res.status === 401) {
+        dropSessionAfterAuthFailure();
+        emitChange("data");
+        return;
+      }
       if (!res.ok) {
         syncStatus = "error";
         emitChange("data");
@@ -632,19 +713,7 @@
         }
       }
 
-      // Sync theme/font preferences restored from cloud _eh_library
-      const syncedLib = loadState("_eh_library", null);
-      if (syncedLib && syncedLib.prefs) {
-        if (syncedLib.prefs.theme && THEMES.includes(syncedLib.prefs.theme)) {
-          applyTheme(syncedLib.prefs.theme, document.getElementById("btnTheme"), false);
-        }
-        if (syncedLib.prefs.font) {
-          applyFont(syncedLib.prefs.font, false);
-        }
-        if (typeof syncedLib.prefs.showTopicTags === "boolean") {
-          setShowTopicTags(syncedLib.prefs.showTopicTags, false);
-        }
-      }
+      applyNamespacePrefs("sync");
 
       if (Object.keys(toUpload).length > 0) {
         await fetch("/api/sync", {
@@ -657,6 +726,7 @@
       // 云端拉取完成后为当前账号补齐同题副本进度，避免已登录用户在首次打开前仅对齐了 guest。
       reconcileCanonProgress();
       syncStatus = "synced";
+      rememberSync(Date.now());
     } catch (e) {
       syncStatus = "error";
     }
@@ -665,12 +735,15 @@
 
   async function init() {
     migrateLegacyGuestOnce();
+    // 先按当前命名空间画一次。此时还不知道会话，不能把全局主题键写进游客库，否则会把上一账号的镜像收进游客。
+    bootAppearance();
     try {
       const res = await fetch("/api/auth/me", { credentials: "same-origin" });
       if (res.ok) {
         const data = await res.json();
         currentUser = data.user || null;
         if (currentUser) {
+          loadRememberedSync();
           await syncFromCloud(false);
           return currentUser;
         }
@@ -679,6 +752,8 @@
       // Offline or static preview without functions
     }
     syncStatus = "local";
+    seedLegacyPrefsOnce();
+    bootAppearance();
     emitChange("data");
     return null;
   }
@@ -712,11 +787,14 @@
   }
 
   async function logout() {
+    clearSyncTimers();
     try {
       await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
     } catch (e) {}
     currentUser = null;
     syncStatus = "local";
+    lastSyncAt = 0;
+    applyNamespacePrefs("logout");
     emitChange("data");
   }
 
@@ -1156,52 +1234,219 @@
     return s;
   }
 
-  /* Theme & Font Helper */
-  function getTheme() {
-    try {
-      return localStorage.getItem(THEME_KEY) || "light";
-    } catch (e) {
-      return "light";
+  /* 学习偏好在当前账号的 _eh_library.prefs；本机偏好不进云端。 */
+  const TAG_PREF_KEY = "exam_hub_show_topic_tags_v1";
+  let settingsTab = "account";
+  let confirmKind = "";
+  let countCustomOpen = false;
+  let panelNote = "";
+  let panelNoteTimer = null;
+
+  function sanitizePrefs(stored) {
+    const s = stored || {};
+    const theme = THEMES.includes(s.theme) ? s.theme : PREF_DEFAULTS.theme;
+    const font = s.font === "large" || s.font === "xlarge" ? s.font : "normal";
+    const mode = s.defaultMode === "study" || s.defaultMode === "drill" ? s.defaultMode : "do";
+    let count = "catalog";
+    if (s.defaultCount !== "catalog" && s.defaultCount != null && s.defaultCount !== "") {
+      const n = Math.floor(Number(s.defaultCount));
+      if (Number.isFinite(n) && n >= 1) count = n >= 999 ? 999 : Math.min(500, n);
     }
+    return {
+      theme,
+      font,
+      showTopicTags: !!s.showTopicTags,
+      defaultMode: mode,
+      defaultCount: count,
+      defaultRandom: !!s.defaultRandom,
+      defaultAutoNext: s.defaultAutoNext === false ? false : true,
+      defaultOnlyMistakes: !!s.defaultOnlyMistakes,
+      desktopSheet: s.desktopSheet === "closed" ? "closed" : "open",
+      sheetAfterSubmit: s.sheetAfterSubmit === false ? false : true,
+      studyAnswers: s.studyAnswers === "hide" ? "hide" : "show",
+      shelfGroups: s.shelfGroups === "closed" ? "closed" : "open",
+      sortHint: s.sortHint === false ? false : true,
+    };
+  }
+
+  function getPrefs() {
+    const lib = loadState("_eh_library", null);
+    const stored = lib && lib.prefs && typeof lib.prefs === "object" ? lib.prefs : {};
+    return sanitizePrefs(Object.assign({}, PREF_DEFAULTS, stored));
+  }
+
+  function writePref(key, value) {
+    const lib = loadState("_eh_library", null) || {};
+    const next = Object.assign({}, lib);
+    next.prefs = Object.assign({}, next.prefs || {});
+    next.prefs[key] = value;
+    saveState("_eh_library", next, { delay: 650 });
+    return getPrefs();
+  }
+
+  function setPref(key, value) {
+    writePref(key, value);
+    applyNamespacePrefs(key);
+    return getPrefs();
+  }
+
+  function getDevicePrefs() {
+    let raw = {};
+    try {
+      raw = JSON.parse(localStorage.getItem(DEVICE_KEY) || "{}") || {};
+    } catch (e) {}
+    const ms = Number(raw.longPressMs);
+    return {
+      reduceMotion: !!raw.reduceMotion,
+      longPressMs: ms === 380 || ms === 760 ? ms : 520,
+    };
+  }
+
+  function setDevicePref(key, value) {
+    const cur = getDevicePrefs();
+    if (key === "reduceMotion") cur.reduceMotion = !!value;
+    if (key === "longPressMs") {
+      const ms = Number(value);
+      cur.longPressMs = ms === 380 || ms === 760 ? ms : 520;
+    }
+    try {
+      localStorage.setItem(DEVICE_KEY, JSON.stringify(cur));
+    } catch (e) {}
+    applyDeviceAttrs();
+    dispatchPrefs(key);
+    return cur;
+  }
+
+  function applyDeviceAttrs() {
+    const d = getDevicePrefs();
+    if (d.reduceMotion) document.documentElement.setAttribute("data-motion", "reduce");
+    else document.documentElement.removeAttribute("data-motion");
+  }
+
+  function dispatchPrefs(key) {
+    if (!key || key === "boot") return;
+    try {
+      window.dispatchEvent(new CustomEvent("eh-prefs", {
+        detail: Object.assign({ key: key }, getPrefs(), getDevicePrefs()),
+      }));
+    } catch (e) {}
+  }
+
+  function applyNamespacePrefs(key) {
+    const p = getPrefs();
+    applyTheme(p.theme, document.getElementById("btnTheme"), false);
+    applyFont(p.font, false);
+    setShowTopicTags(!!p.showTopicTags, false);
+    applyDeviceAttrs();
+    dispatchPrefs(key);
+    return p;
+  }
+
+  function bootAppearance() {
+    applyNamespacePrefs("boot");
+  }
+
+  function seedLegacyPrefsOnce() {
+    const lib = loadState("_eh_library", null);
+    const prefs = Object.assign({}, (lib && lib.prefs) || {});
+    let changed = false;
+    const t = LEGACY_SNAPSHOT.theme;
+    if (prefs.theme == null && THEMES.includes(t) && t !== "light") {
+      prefs.theme = t;
+      changed = true;
+    }
+    const f = LEGACY_SNAPSHOT.font;
+    if (prefs.font == null && (f === "large" || f === "xlarge")) {
+      prefs.font = f;
+      changed = true;
+    }
+    if (prefs.showTopicTags == null && LEGACY_SNAPSHOT.tags === "1") {
+      prefs.showTopicTags = true;
+      changed = true;
+    }
+    if (!changed) return;
+    const next = Object.assign({}, lib || {});
+    next.prefs = prefs;
+    if (!next.updatedAt) next.updatedAt = 1;
+    saveStateLocal("_eh_library", next);
+  }
+
+  function resetAllSettings() {
+    const lib = loadState("_eh_library", null) || {};
+    const next = Object.assign({}, lib);
+    next.prefs = Object.assign({}, PREF_DEFAULTS);
+    saveState("_eh_library", next, { delay: 300 });
+    try {
+      localStorage.setItem(DEVICE_KEY, JSON.stringify({ reduceMotion: false, longPressMs: 520 }));
+    } catch (e) {}
+    if (window.ExamEink && typeof ExamEink.setMode === "function") ExamEink.setMode("auto");
+    if (window.StudyCore && StudyCore.Collapse && typeof StudyCore.Collapse.setPrefs === "function") {
+      StudyCore.Collapse.setPrefs({ displayMode: "summary", animStyle: "smooth", animSpeed: "normal" });
+    }
+    applyDeviceAttrs();
+    applyNamespacePrefs("reset");
+  }
+
+  function resetShelfOrder() {
+    const lib = loadState("_eh_library", null) || {};
+    const next = Object.assign({}, lib);
+    next.subjectOrder = [];
+    next.bookOrders = {};
+    saveState("_eh_library", next, { delay: 300 });
+    dispatchPrefs("shelf-order");
+  }
+
+  /* Theme & Font. 主题按钮文案是「下一次切换」，设置面板里则直接标出当前值。 */
+  function getTheme() {
+    return getPrefs().theme;
   }
 
   function applyTheme(t, btnEl, persistSync) {
-    document.documentElement.setAttribute("data-theme", t === "light" ? "" : t);
-    if (btnEl) btnEl.textContent = THEME_LABELS[t] || "护眼";
-    try {
-      localStorage.setItem(THEME_KEY, t);
-    } catch (e) {}
-    if (persistSync) {
-      const lib = loadState("_eh_library", {}) || {};
-      lib.prefs = Object.assign({}, lib.prefs || {}, { theme: t });
-      saveState("_eh_library", lib, { delay: 900 });
-    }
+    const theme = THEMES.includes(t) ? t : "light";
+    if (theme === "light") document.documentElement.removeAttribute("data-theme");
+    else document.documentElement.setAttribute("data-theme", theme);
+    const btn = btnEl || document.getElementById("btnTheme");
+    if (btn) btn.textContent = THEME_LABELS[theme] || "护眼";
+    try { localStorage.setItem(THEME_KEY, theme); } catch (e) {}
+    if (persistSync) writePref("theme", theme);
   }
 
   function getFont() {
-    try {
-      return localStorage.getItem(FONT_KEY) || "normal";
-    } catch (e) {
-      return "normal";
-    }
+    return getPrefs().font;
   }
 
   function applyFont(f, persistSync) {
-    document.documentElement.setAttribute("data-font", f === "large" ? "large" : "");
-    try {
-      localStorage.setItem(FONT_KEY, f === "large" ? "large" : "normal");
-    } catch (e) {}
-    if (persistSync) {
-      const lib = loadState("_eh_library", {}) || {};
-      lib.prefs = Object.assign({}, lib.prefs || {}, { font: f === "large" ? "large" : "normal" });
-      saveState("_eh_library", lib, { delay: 900 });
-    }
+    const font = f === "large" || f === "xlarge" ? f : "normal";
+    if (font === "normal") document.documentElement.removeAttribute("data-font");
+    else document.documentElement.setAttribute("data-font", font);
+    try { localStorage.setItem(FONT_KEY, font); } catch (e) {}
+    if (persistSync) writePref("font", font);
   }
 
   function cycleTheme(btnEl) {
     const cur = getTheme();
     const next = THEMES[(THEMES.indexOf(cur) + 1) % THEMES.length];
     applyTheme(next, btnEl, true);
+    dispatchPrefs("theme");
+  }
+
+  function getShowTopicTags() {
+    return !!getPrefs().showTopicTags;
+  }
+
+  function setShowTopicTags(on, persistLib) {
+    const value = !!on;
+    let prev = false;
+    try { prev = localStorage.getItem(TAG_PREF_KEY) === "1"; } catch (e) {}
+    try { localStorage.setItem(TAG_PREF_KEY, value ? "1" : "0"); } catch (e) {}
+    if (persistLib !== false) writePref("showTopicTags", value);
+    if (prev !== value) {
+      window.dispatchEvent(new CustomEvent("eh-tags-pref", { detail: { show: value } }));
+    }
+    if (persistLib !== false) {
+      const bd = document.getElementById("ehAuthBackdrop");
+      if (bd && bd.classList.contains("open")) renderAuthModalBody();
+    }
   }
 
   /* 墨水屏开关插在主题按钮旁边。识别与首屏属性由 head 里的 eink.js 完成。 */
@@ -1228,7 +1473,7 @@
     refresh();
   }
 
-  /* Reusable Auth Modal UI */
+  /* 账户与设置面板。样式随脚本注入，这样没引 library.css 的做题页也能用。 */
   let modalMounted = false;
   let modalTab = "login";
 
@@ -1237,232 +1482,654 @@
     modalMounted = true;
     const style = document.createElement("style");
     style.textContent = `
-      .eh-auth-backdrop{display:none;position:fixed;inset:0;background:rgba(15,23,42,.52);z-index:90;place-items:center;padding:18px}
-      .eh-auth-backdrop.open{display:grid}
-      .eh-auth-card{width:100%;max-width:390px;background:var(--surface,#fff);color:var(--text,#1e2320);border:1px solid var(--border,#e3ddd0);border-radius:14px;padding:22px;box-shadow:0 16px 40px rgba(0,0,0,.22);font-family:inherit}
-      .eh-auth-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
-      .eh-auth-head h3{margin:0;font-size:17px;font-weight:800}
-      .eh-auth-close{border:1px solid var(--border,#e3ddd0);background:var(--surface-2,#f0ece3);color:var(--text-2,#4b514c);border-radius:8px;padding:4px 10px;font-size:13px;font-weight:600;cursor:pointer}
-      .eh-auth-tabs{display:grid;grid-template-columns:1fr 1fr;background:var(--surface-2,#f0ece3);border:1px solid var(--border,#e3ddd0);border-radius:10px;padding:3px;gap:3px;margin-bottom:16px}
-      .eh-auth-tab{border:none;background:transparent;color:var(--text-2,#4b514c);padding:7px;border-radius:7px;font-size:13.5px;font-weight:700;cursor:pointer}
-      .eh-auth-tab.active{background:var(--primary,#2b2f36);color:var(--on-primary,#fff)}
+      html.eh-no-scroll, html.eh-no-scroll body { overflow: hidden; }
+      .eh-auth-backdrop{display:none;position:fixed;inset:0;z-index:120;background:rgba(28,26,22,.46);padding:18px}
+      .eh-auth-backdrop.open{display:grid;place-items:center}
+      .eh-auth-card{width:min(680px,100%);max-height:min(860px,calc(100vh - 36px));display:flex;flex-direction:column;background:var(--surface,#fffdf8);color:var(--text,#1e2320);border:1px solid var(--border,#e1d9c9);border-radius:16px;box-shadow:var(--shadow-md,0 10px 28px rgba(30,35,32,.13));font-family:inherit}
+      .eh-auth-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:18px 22px 0}
+      .eh-auth-head h3{margin:0;font-size:18px;font-weight:800;letter-spacing:.01em}
+      .eh-save-note{margin:4px 0 0;font-size:12.5px;line-height:1.4;color:var(--text-3,#787c74);min-height:1.4em}
+      .eh-save-note[data-state="syncing"]{color:var(--accent,#b86a1b)}
+      .eh-save-note[data-state="error"]{color:var(--red,#b23a2e)}
+      .eh-save-note[data-state="ok"]{color:var(--green,#2f7a49)}
+      .eh-auth-close{min-height:40px;padding:0 14px;border:1px solid var(--border,#e1d9c9);background:var(--surface,#fffdf8);color:var(--text,#1e2320);border-radius:10px;font-size:14px;font-weight:700;cursor:pointer}
+      .eh-tabs{display:flex;gap:6px;flex-wrap:wrap;padding:12px 22px 0}
+      .eh-tab{flex:1 1 72px;min-height:40px;border:1px solid transparent;background:transparent;color:var(--text-2,#4b514c);border-radius:999px;font-size:13.5px;font-weight:750;cursor:pointer}
+      .eh-tab[aria-selected="true"]{background:var(--primary,#2d3230);color:var(--on-primary,#fffdf8);border-color:var(--primary,#2d3230)}
+      .eh-auth-scroll{flex:1 1 auto;min-height:0;overflow:auto;padding:8px 22px 22px;-webkit-overflow-scrolling:touch}
+      .eh-auth-foot{flex:0 0 auto;padding:10px 22px 14px;border-top:1px solid var(--border,#e1d9c9);font-size:12.5px;line-height:1.45;color:var(--text-3,#787c74)}
+      .eh-set-kicker{margin:16px 0 0;padding-top:4px;font-size:12px;font-weight:800;letter-spacing:.08em;color:var(--text-3,#787c74)}
+      .eh-set-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:13px 0;border-top:1px solid var(--border,#e1d9c9)}
+      .eh-set-row.stack{flex-direction:column;align-items:stretch}
+      .eh-set-copy{min-width:0;flex:1}
+      .eh-set-label{font-size:14.5px;font-weight:750;line-height:1.35}
+      .eh-set-hint{margin-top:3px;font-size:12.5px;line-height:1.45;color:var(--text-3,#787c74)}
+      .eh-badge{display:inline-block;margin-left:6px;padding:0 6px;border:1px solid var(--border-strong,#cabfa9);border-radius:999px;font-size:11px;font-weight:750;vertical-align:1px;color:var(--text-2,#4b514c)}
+      .eh-badge.cloud{background:var(--accent-soft,#f6ead9);border-color:var(--amber-border,#e4c69e);color:var(--accent,#b86a1b)}
+      .eh-badge.local{background:var(--surface-2,#ede8dc)}
+      .eh-seg{display:flex;flex-wrap:wrap;gap:6px}
+      .eh-seg button{flex:1 1 72px;min-height:40px;padding:6px 8px;border:1.5px solid var(--border,#e1d9c9);background:var(--surface,#fffdf8);color:var(--text-2,#4b514c);border-radius:9px;font-size:13.5px;font-weight:750;cursor:pointer}
+      .eh-seg button[aria-pressed="true"]{background:var(--primary,#2d3230);border-color:var(--primary,#2d3230);color:var(--on-primary,#fffdf8)}
+      .eh-switch{position:relative;flex:0 0 auto;width:48px;height:28px;padding:0;border:1.5px solid var(--border-strong,#cabfa9);border-radius:999px;background:var(--surface-2,#ede8dc);cursor:pointer}
+      .eh-switch-knob{position:absolute;top:2px;left:2px;width:21px;height:21px;border-radius:50%;background:#fffdf8;box-shadow:0 1px 2px rgba(38,31,22,.18)}
+      .eh-switch[aria-checked="true"]{background:var(--primary,#2d3230);border-color:var(--primary,#2d3230)}
+      .eh-switch[aria-checked="true"] .eh-switch-knob{transform:translateX(20px)}
+      html[data-motion="reduce"] .eh-switch-knob{transition:none}
+      .eh-auth-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:3px;margin:12px 0;background:var(--surface-2,#ede8dc);border-radius:11px}
+      .eh-auth-tab{min-height:38px;border:none;background:transparent;color:var(--text-2,#4b514c);border-radius:8px;font-size:14px;font-weight:750;cursor:pointer}
+      .eh-auth-tab.active{background:var(--surface,#fffdf8);color:var(--text,#1e2320)}
       .eh-auth-field{margin-bottom:12px}
-      .eh-auth-field label{display:block;font-size:12.5px;font-weight:700;color:var(--text-2,#4b514c);margin-bottom:5px}
-      .eh-auth-field input{width:100%;min-height:42px;padding:8px 12px;border:1.5px solid var(--border,#e3ddd0);border-radius:10px;background:var(--surface-2,#f0ece3);color:var(--text,#1e2320);font-size:15px;outline:none;box-sizing:border-box}
-      .eh-auth-field input:focus{border-color:var(--primary,#2b2f36);background:var(--surface,#fff)}
-      .eh-auth-check{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text-2,#4b514c);margin:10px 0 14px;cursor:pointer}
-      .eh-auth-err{display:none;margin-bottom:12px;padding:9px 12px;border-radius:9px;background:var(--red-soft,#f8e9e6);border:1px solid var(--red-border,#e6bcb5);color:var(--red,#b4382c);font-size:13px;font-weight:600}
+      .eh-auth-field label{display:block;margin-bottom:5px;font-size:12.5px;font-weight:750;color:var(--text-2,#4b514c)}
+      .eh-auth-field input{width:100%;min-height:44px;padding:8px 12px;box-sizing:border-box;border:1.5px solid var(--border,#e1d9c9);border-radius:10px;background:var(--surface-2,#ede8dc);color:var(--text,#1e2320);font-size:16px;outline:none}
+      .eh-auth-field input:focus{border-color:var(--primary,#2d3230);background:var(--surface,#fffdf8)}
+      .eh-auth-check{display:flex;align-items:center;gap:8px;margin:4px 0 14px;font-size:13.5px;color:var(--text-2,#4b514c);cursor:pointer}
+      .eh-auth-err{display:none;margin-bottom:12px;padding:9px 12px;border-radius:9px;background:var(--red-soft,#f8e8e5);border:1px solid var(--red-border,#e5bbb4);color:var(--red,#b23a2e);font-size:13px;font-weight:700}
       .eh-auth-err.show{display:block}
-      .eh-auth-submit{width:100%;min-height:44px;border:none;border-radius:10px;background:var(--primary,#2b2f36);color:var(--on-primary,#fff);font-size:15px;font-weight:700;cursor:pointer}
-      .eh-auth-submit:disabled{opacity:.5;cursor:not-allowed}
-      .eh-profile-box{padding:4px 0 14px;margin-bottom:14px;border-bottom:1px solid var(--border,#e3ddd0);font-size:14px}
-      .eh-profile-box strong{display:inline-flex;align-items:center;gap:6px;font-size:16px;margin-bottom:4px}
-      .eh-role-badge{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:700;background:var(--amber-soft,#f6ead9);color:var(--amber,#b86a1b)}
-      .eh-admin-box{padding:0 0 14px;margin-bottom:14px;border-bottom:1px solid var(--border,#e3ddd0);font-size:12.5px}
-      .eh-admin-title{font-weight:800;color:var(--accent,#b86a1b);margin-bottom:6px;display:flex;justify-content:space-between;align-items:center}
-      .eh-admin-users{max-height:132px;overflow-y:auto;margin-top:8px;padding-top:6px;display:grid;gap:4px}
+      .eh-auth-submit,.eh-auth-logout,.eh-text-btn{min-height:44px;border-radius:10px;font-size:14.5px;font-weight:750;cursor:pointer}
+      .eh-auth-submit{width:100%;border:none;background:var(--primary,#2d3230);color:var(--on-primary,#fffdf8)}
+      .eh-auth-submit:disabled{opacity:.55;cursor:not-allowed}
+      .eh-auth-logout{width:100%;border:1px solid var(--red-border,#e5bbb4);background:var(--red-soft,#f8e8e5);color:var(--red,#b23a2e)}
+      .eh-btn-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+      .eh-text-btn{padding:0 14px;border:1px solid var(--border,#e1d9c9);background:var(--surface,#fffdf8);color:var(--text,#1e2320)}
+      .eh-text-btn.primary{background:var(--primary,#2d3230);border-color:var(--primary,#2d3230);color:var(--on-primary,#fffdf8)}
+      .eh-text-btn.warn{border-color:var(--amber-border,#e4c69e);background:var(--accent-soft,#f6ead9);color:var(--accent,#b86a1b)}
+      .eh-profile-name{margin:0;font-size:18px;font-weight:800}
+      .eh-profile-meta{margin:4px 0 0;font-size:13px;color:var(--text-3,#787c74)}
+      .eh-sync-line{margin:8px 0 0;font-size:13px;font-weight:700;color:var(--green,#2f7a49)}
+      .eh-sync-line[data-state="error"]{color:var(--red,#b23a2e)}
+      .eh-sync-line[data-state="syncing"]{color:var(--accent,#b86a1b)}
+      .eh-role-badge{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:800;background:var(--accent-soft,#f6ead9);color:var(--accent,#b86a1b)}
+      .eh-admin-box{margin-top:8px;padding-top:10px;border-top:1px solid var(--border,#e1d9c9);font-size:12.5px}
+      .eh-admin-users{max-height:140px;overflow:auto;display:grid;gap:4px;margin-top:6px}
       .eh-admin-row{display:flex;justify-content:space-between;gap:8px;color:var(--text-2,#4b514c)}
-      .eh-auth-logout{width:100%;min-height:42px;border:1px solid var(--red-border,#e6bcb5);border-radius:10px;background:var(--red-soft,#f8e9e6);color:var(--red,#b4382c);font-size:14px;font-weight:700;cursor:pointer}
+      .eh-panel-note{margin:8px 0 0;font-size:13px;font-weight:700;color:var(--accent,#b86a1b)}
+      .eh-panel-note:empty{display:none}
+      @media (max-width:560px){
+        .eh-auth-backdrop{padding:0}
+        .eh-auth-backdrop.open{display:block}
+        .eh-auth-card{width:100%;height:100%;max-height:none;border:none;border-radius:0;box-shadow:none}
+        .eh-auth-head,.eh-tabs{padding-left:16px;padding-right:16px}
+        .eh-auth-scroll,.eh-auth-foot{padding-left:16px;padding-right:16px}
+      }
+      html[data-eink="on"] .eh-auth-backdrop{background:#fff}
+      html[data-eink="on"] .eh-auth-card{box-shadow:none;border:2px solid #000;border-radius:4px}
+      html[data-eink="on"] .eh-auth-close,
+      html[data-eink="on"] .eh-tab,
+      html[data-eink="on"] .eh-seg button,
+      html[data-eink="on"] .eh-auth-submit,
+      html[data-eink="on"] .eh-auth-logout,
+      html[data-eink="on"] .eh-text-btn,
+      html[data-eink="on"] .eh-auth-tab{min-height:44px;border-radius:4px}
+      html[data-eink="on"] .eh-switch{width:52px;height:32px;border-radius:4px;border:2px solid #000;background:#fff}
+      html[data-eink="on"] .eh-switch-knob{width:22px;height:22px;border-radius:2px;background:#000;box-shadow:none}
+      html[data-eink="on"] .eh-switch[aria-checked="true"]{background:#000}
+      html[data-eink="on"] .eh-switch[aria-checked="true"] .eh-switch-knob{background:#fff;transform:translateX(22px)}
+      html[data-eink="on"] .eh-badge{border-color:#000;background:#fff;color:#000;border-radius:2px}
     `;
     document.head.appendChild(style);
 
     const wrap = document.createElement("div");
     wrap.className = "eh-auth-backdrop";
     wrap.id = "ehAuthBackdrop";
-    wrap.innerHTML = `<div class="eh-auth-card" role="dialog" aria-modal="true" aria-label="账户与云同步">
+    wrap.innerHTML = `<div class="eh-auth-card" role="dialog" aria-modal="true" aria-labelledby="ehAuthHeading">
       <div class="eh-auth-head">
-        <h3 id="ehAuthHeading">账户登录</h3>
+        <div>
+          <h3 id="ehAuthHeading">账户与设置</h3>
+          <p class="eh-save-note" id="ehSaveNote">改动会立即保存</p>
+        </div>
         <button class="eh-auth-close" id="ehAuthClose" type="button">关闭</button>
       </div>
-      <div id="ehAuthBody"></div>
+      <div class="eh-tabs" role="tablist" aria-label="设置分区">
+        <button class="eh-tab" type="button" data-stab="account" role="tab">账户</button>
+        <button class="eh-tab" type="button" data-stab="appearance" role="tab">外观</button>
+        <button class="eh-tab" type="button" data-stab="drill" role="tab">刷题</button>
+        <button class="eh-tab" type="button" data-stab="shelf" role="tab">书架</button>
+      </div>
+      <div class="eh-auth-scroll" id="ehAuthBody"></div>
+      <div class="eh-auth-foot" id="ehAuthFoot"></div>
     </div>`;
     document.body.appendChild(wrap);
-
     wrap.addEventListener("click", (e) => {
       if (e.target === wrap || e.target.id === "ehAuthClose") closeAuthModal();
     });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && wrap.classList.contains("open")) closeAuthModal();
+    });
   }
 
-  const TAG_PREF_KEY = "exam_hub_show_topic_tags_v1";
+  function formatSyncTime(ts) {
+    const d = new Date(Number(ts) || 0);
+    if (!ts || Number.isNaN(d.getTime())) return "";
+    const p = (n) => String(n).padStart(2, "0");
+    return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  }
 
-  function getShowTopicTags() {
-    try {
-      return localStorage.getItem(TAG_PREF_KEY) === "1";
-    } catch (e) {
-      return false;
+  function syncPhrase() {
+    if (!currentUser) return "游客 · 本机保存";
+    if (syncStatus === "syncing") return "正在同步…";
+    if (syncStatus === "error") return "本机已保存，同步待重试";
+    if (lastSyncAt) return "已同步 · " + formatSyncTime(lastSyncAt);
+    return "已登录";
+  }
+
+  function saveNoteState() {
+    if (!currentUser) return "local";
+    if (syncStatus === "syncing") return "syncing";
+    if (syncStatus === "error") return "error";
+    if (syncStatus === "synced") return "ok";
+    return "local";
+  }
+
+  function paintSyncChrome() {
+    const note = document.getElementById("ehSaveNote");
+    if (note) {
+      note.dataset.state = saveNoteState();
+      note.textContent = panelNote || (currentUser
+        ? (syncStatus === "syncing" ? "正在同步到云端…" : syncStatus === "error" ? "已保存在本机，云端待重试" : "已保存")
+        : "已写在这台设备");
+    }
+    const line = document.getElementById("ehSyncLine");
+    if (line) {
+      line.dataset.state = syncStatus === "error" ? "error" : syncStatus === "syncing" ? "syncing" : "ok";
+      line.textContent = syncPhrase();
+    }
+    const foot = document.getElementById("ehAuthFoot");
+    if (foot) {
+      if (settingsTab === "appearance") foot.textContent = "主题和字号随账号同步。减少动效和墨水屏只留在这台设备。";
+      else if (settingsTab === "drill") foot.textContent = "未在链接里指定时，用这些默认值打开题目。做题进度不会被这里清掉。";
+      else if (settingsTab === "shelf") foot.textContent = "分组、排序提示和收纳显示随账号同步。长按灵敏度只留在这台设备。";
+      else foot.textContent = currentUser
+        ? "做题记录、错题和标了「云同步」的偏好会跟着这个账号。"
+        : "未登录时偏好记在本机游客名下。登录时勾选合并，才会带到账号里。";
     }
   }
 
-  function setShowTopicTags(on, persistLib) {
-    const value = !!on;
-    try {
-      localStorage.setItem(TAG_PREF_KEY, value ? "1" : "0");
-    } catch (e) {}
-    if (persistLib !== false) {
-      const lib = loadState("_eh_library", {}) || {};
-      lib.prefs = Object.assign({}, lib.prefs || {}, { showTopicTags: value });
-      saveState("_eh_library", lib, { delay: 900 });
-    }
-    window.dispatchEvent(new CustomEvent("eh-tags-pref", { detail: { show: value } }));
-  }
-
-  function studySettingsHtml() {
-    const on = getShowTopicTags();
-    return `<div class="eh-profile-box" style="margin-top:4px">
-      <div style="font-weight:800;margin-bottom:8px">学习设置</div>
-      <label class="eh-auth-check" style="margin:0">
-        <input id="ehShowTopicTags" type="checkbox" ${on ? "checked" : ""} />
-        <span>刷题时默认显示考点分类</span>
-      </label>
-      <div style="font-size:12.5px;color:var(--text-3);margin-top:6px">默认隐藏，避免考点名称提示答案。题号和题型始终显示。</div>
-    </div>`;
-  }
-
-  function bindStudySettings() {
-    const box = document.getElementById("ehShowTopicTags");
-    if (!box) return;
-    box.addEventListener("change", () => setShowTopicTags(box.checked));
+  function flashPanel(msg) {
+    panelNote = msg;
+    paintSyncChrome();
+    clearTimeout(panelNoteTimer);
+    panelNoteTimer = setTimeout(() => {
+      panelNote = "";
+      paintSyncChrome();
+    }, 2600);
   }
 
   function escHtml(s) {
     return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
 
-  function renderAuthModalBody() {
-    const body = document.getElementById("ehAuthBody");
-    const heading = document.getElementById("ehAuthHeading");
-    if (!body) return;
+  function badge(kind) {
+    return kind === "local"
+      ? `<span class="eh-badge local">本机</span>`
+      : `<span class="eh-badge cloud">云同步</span>`;
+  }
 
-    if (currentUser) {
-      const admin = currentUser.role === "admin";
-      heading.textContent = admin ? "管理员账户" : "账户";
-      const statusText =
-        syncStatus === "syncing"
-          ? "正在同步..."
-          : syncStatus === "error"
-          ? "同步待重试（已保存本机）"
-          : "云同步已开启";
-      body.innerHTML = `
-        <div class="eh-profile-box">
-          <strong>${escHtml(currentUser.displayName)}${admin ? `<span class="eh-role-badge">管理员</span>` : ""}</strong>
-          <div style="color:var(--text-3);font-size:13px">@${escHtml(currentUser.username)}</div>
-          <div style="color:var(--green);font-size:12.5px;margin-top:6px;font-weight:600">● ${statusText}</div>
-        </div>
-        ${admin ? `<div class="eh-admin-box" id="ehAdminBox"><div class="eh-admin-title"><span>站点统计</span><span style="font-size:11px;color:var(--text-3)">/api/admin/overview</span></div><div id="ehAdminContent" style="color:var(--text-3)">加载中...</div></div>` : ""}
-        ${studySettingsHtml()}
-        <button class="eh-auth-logout" id="ehBtnLogout" type="button">退出登录</button>
-      `;
-      bindStudySettings();
-      if (admin) {
-        fetch("/api/admin/overview", { credentials: "same-origin" })
-          .then((r) => (r.ok ? r.json() : null))
-          .then((data) => {
-            const box = document.getElementById("ehAdminContent");
-            if (!box || !data || !data.stats) return;
-            const rows = (data.users || [])
-              .map(
-                (u) =>
-                  `<div class="eh-admin-row"><span>${escHtml(u.username)}${u.role === "admin" ? " [管理]" : ""}</span><span>${u.syncedExams} 套</span></div>`
-              )
-              .join("");
-            box.innerHTML = `
-              <div>用户 <b>${data.stats.totalUsers}</b> · 会话 <b>${data.stats.activeSessions}</b> · 记录 <b>${data.stats.totalProgressRows}</b></div>
-              <div class="eh-admin-users">${rows || "<div>暂无用户</div>"}</div>
-            `;
-          })
-          .catch(() => {
-            const box = document.getElementById("ehAdminContent");
-            if (box) box.textContent = "统计暂不可用";
-          });
-      }
-      document.getElementById("ehBtnLogout").addEventListener("click", async () => {
-        await logout();
-        closeAuthModal();
-      });
-      return;
-    }
+  function segButtons(name, value, options) {
+    return `<div class="eh-seg" role="group">${options.map((o) =>
+      `<button type="button" data-set="${name}" data-val="${escHtml(o.value)}" aria-pressed="${String(value) === String(o.value) ? "true" : "false"}">${escHtml(o.label)}</button>`
+    ).join("")}</div>`;
+  }
 
-    heading.textContent = modalTab === "register" ? "注册" : "登录";
-    body.innerHTML = `
-      <div class="eh-auth-tabs">
-        <button class="eh-auth-tab ${modalTab === "login" ? "active" : ""}" data-atab="login" type="button">登录</button>
-        <button class="eh-auth-tab ${modalTab === "register" ? "active" : ""}" data-atab="register" type="button">注册</button>
+  function toggleRow(name, on, label, hint, kind) {
+    return `<div class="eh-set-row">
+      <div class="eh-set-copy">
+        <div class="eh-set-label">${escHtml(label)}${badge(kind)}</div>
+        ${hint ? `<div class="eh-set-hint">${escHtml(hint)}</div>` : ""}
       </div>
-      <div class="eh-auth-err" id="ehAuthErr"></div>
-      <form id="ehAuthForm">
-        <div class="eh-auth-field">
-          <label for="ehUsername">用户名</label>
-          <input id="ehUsername" type="text" autocomplete="username" required />
-        </div>
-        <div class="eh-auth-field">
-          <label for="ehPassword">密码</label>
-          <input id="ehPassword" type="password" autocomplete="${modalTab === "register" ? "new-password" : "current-password"}" required />
-        </div>
-        <label class="eh-auth-check">
-          <input id="ehMergeGuest" type="checkbox" ${modalTab === "register" ? "checked" : ""} />
-          <span>合并本机游客进度</span>
-        </label>
-        <button class="eh-auth-submit" id="ehSubmitBtn" type="submit">${modalTab === "register" ? "注册" : "登录"}</button>
-      </form>
-      ${studySettingsHtml()}
-    `;
-    bindStudySettings();
+      <button type="button" class="eh-switch" role="switch" data-toggle="${name}" aria-checked="${on ? "true" : "false"}" aria-label="${escHtml(label)}"><span class="eh-switch-knob"></span></button>
+    </div>`;
+  }
 
-    body.querySelectorAll("[data-atab]").forEach((b) => {
-      b.addEventListener("click", () => {
-        modalTab = b.dataset.atab;
-        renderAuthModalBody();
-      });
-    });
+  function segRow(label, hint, kind, name, value, options) {
+    return `<div class="eh-set-row stack">
+      <div class="eh-set-copy">
+        <div class="eh-set-label">${escHtml(label)}${badge(kind)}</div>
+        ${hint ? `<div class="eh-set-hint">${escHtml(hint)}</div>` : ""}
+      </div>
+      ${segButtons(name, value, options)}
+    </div>`;
+  }
 
-    document.getElementById("ehAuthForm").addEventListener("submit", async (e) => {
+  function renderAccountTab() {
+    if (!currentUser) {
+      return `
+        <p class="eh-set-hint" style="margin-top:12px">登录后，做题记录和标了云同步的偏好会在设备之间合并。墨水屏仍只属于这台设备。</p>
+        <div class="eh-auth-tabs">
+          <button class="eh-auth-tab ${modalTab === "login" ? "active" : ""}" data-atab="login" type="button">登录</button>
+          <button class="eh-auth-tab ${modalTab === "register" ? "active" : ""}" data-atab="register" type="button">注册</button>
+        </div>
+        <div class="eh-auth-err" id="ehAuthErr"></div>
+        <form id="ehAuthForm">
+          <div class="eh-auth-field">
+            <label for="ehUsername">用户名</label>
+            <input id="ehUsername" type="text" autocomplete="username" maxlength="24" required />
+          </div>
+          ${modalTab === "register" ? `<div class="eh-auth-field"><label for="ehDisplay">显示名（可选）</label><input id="ehDisplay" type="text" maxlength="24" autocomplete="nickname" /></div>` : ""}
+          <div class="eh-auth-field">
+            <label for="ehPassword">密码</label>
+            <input id="ehPassword" type="password" autocomplete="${modalTab === "register" ? "new-password" : "current-password"}" required />
+          </div>
+          <label class="eh-auth-check">
+            <input id="ehMergeGuest" type="checkbox" ${modalTab === "register" ? "checked" : ""} />
+            <span>合并本机游客的做题进度和设置</span>
+          </label>
+          <button class="eh-auth-submit" id="ehSubmitBtn" type="submit">${modalTab === "register" ? "注册并登录" : "登录"}</button>
+        </form>`;
+    }
+    const admin = currentUser.role === "admin";
+    return `
+      <div class="eh-set-row" style="border-top:none">
+        <div class="eh-set-copy">
+          <p class="eh-profile-name">${escHtml(currentUser.displayName)}${admin ? `<span class="eh-role-badge">管理员</span>` : ""}</p>
+          <p class="eh-profile-meta">@${escHtml(currentUser.username)} · 已登录</p>
+          <p class="eh-sync-line" id="ehSyncLine">${escHtml(syncPhrase())}</p>
+        </div>
+      </div>
+      <div class="eh-btn-row">
+        <button class="eh-text-btn primary" type="button" data-act="sync-now">立即同步</button>
+        <button class="eh-text-btn" type="button" data-act="switch-account">切换账号</button>
+      </div>
+      ${admin ? `<div class="eh-admin-box" id="ehAdminBox"><div class="eh-set-label">站点概览</div><div id="ehAdminContent" style="color:var(--text-3);margin-top:6px">加载中…</div></div>` : ""}
+      <div class="eh-set-row stack">
+        <div class="eh-set-copy">
+          <div class="eh-set-label">同步范围</div>
+          <div class="eh-set-hint">云同步：做题、错题、标记、主题、字号、刷题默认、书架分组和收纳显示。本机：墨水屏、减少动效、长按灵敏度。</div>
+        </div>
+        <button class="eh-auth-logout" id="ehBtnLogout" type="button">退出登录</button>
+      </div>`;
+  }
+
+  function renderAppearanceTab() {
+    const p = getPrefs();
+    const dev = getDevicePrefs();
+    const einkMode = window.ExamEink && ExamEink.getMode ? ExamEink.getMode() : "auto";
+    let einkHint = "自动按设备判断。强制开或关不会同步到别的电脑。";
+    if (window.ExamEink && ExamEink.describe) {
+      const info = ExamEink.describe();
+      const detected = ExamEink.detect && ExamEink.detect();
+      einkHint = (detected ? "这台设备会被识别为墨水屏或大屏阅读器。" : "这台设备目前不会自动打开墨水屏。") + (info.on ? " 当前已启用。" : " 当前未启用。");
+    }
+    return `
+      <h4 class="eh-set-kicker">随账号同步</h4>
+      ${segRow("主题", "纸色是日常阅读，护眼偏绿，深色用于晚上。", "cloud", "theme", p.theme, [
+        { value: "light", label: "纸色" },
+        { value: "eyecare", label: "护眼" },
+        { value: "dark", label: "深色" },
+      ])}
+      ${segRow("正文字号", "标准、偏大、更大。题干和书架一起缩放。", "cloud", "font", p.font, [
+        { value: "normal", label: "标准" },
+        { value: "large", label: "偏大" },
+        { value: "xlarge", label: "更大" },
+      ])}
+      <h4 class="eh-set-kicker">只留在这台设备</h4>
+      ${toggleRow("device.reduceMotion", dev.reduceMotion, "减少动效", "关掉折叠、切页和按钮动画，老设备与墨水屏更稳。", "local")}
+      ${segRow("墨水屏", einkHint, "local", "eink", einkMode, [
+        { value: "auto", label: "自动" },
+        { value: "on", label: "开启" },
+        { value: "off", label: "关闭" },
+      ])}`;
+  }
+
+  function renderDrillTab() {
+    const p = getPrefs();
+    const countChoice = countCustomOpen ? "custom" : (p.defaultCount === "catalog" ? "catalog" : (p.defaultCount === 10 || p.defaultCount === 20 || p.defaultCount === 50 || p.defaultCount === 999 ? String(p.defaultCount) : "custom"));
+    const customValue = p.defaultCount === "catalog" || p.defaultCount === 999 ? "" : String(p.defaultCount);
+    return `
+      <h4 class="eh-set-kicker">随账号同步</h4>
+      ${toggleRow("showTopicTags", p.showTopicTags, "显示考点分类", "题目前的眼睛按钮会跟着变。默认隐藏，避免考点名称提示答案。", "cloud")}
+      ${segRow("默认进入模式", "只在打开题目时链接没有指定 mode 才使用。", "cloud", "defaultMode", p.defaultMode, [
+        { value: "do", label: "做题" },
+        { value: "study", label: "背题" },
+        { value: "drill", label: "刷题" },
+      ])}
+      ${segRow("默认抽题数量", "按题库：模拟卷整卷，分类题库 20 题。链接里写了题量时以链接为准。", "cloud", "defaultCount", countChoice, [
+        { value: "catalog", label: "按题库" },
+        { value: "10", label: "10" },
+        { value: "20", label: "20" },
+        { value: "50", label: "50" },
+        { value: "999", label: "全部" },
+        { value: "custom", label: "自定义" },
+      ])}
+      ${countChoice === "custom" ? `<div class="eh-auth-field"><label for="ehCustomCount">自定义题数（1–500）</label><input id="ehCustomCount" type="number" inputmode="numeric" min="1" max="500" step="1" value="${escHtml(customValue)}" /></div>` : ""}
+      ${toggleRow("defaultRandom", p.defaultRandom, "随机顺序", "下次抽题默认打乱。当前这组题不会中途重排。", "cloud")}
+      ${toggleRow("defaultAutoNext", p.defaultAutoNext, "答对自动下一题", "刷题时答对后自动前进。筛选里仍可临时关掉。", "cloud")}
+      ${toggleRow("defaultOnlyMistakes", p.defaultOnlyMistakes, "只练错题", "下次进入时只抽已收录的错题。", "cloud")}
+      ${segRow("背题解析", "背题模式进来时，答案默认展开或先收起。", "cloud", "studyAnswers", p.studyAnswers, [
+        { value: "show", label: "直接展开" },
+        { value: "hide", label: "先收起" },
+      ])}
+      ${segRow("桌面答题卡", "电脑和墨水屏宽屏上，做题/背题时答题卡默认展开或收起。手机仍用底部按钮。", "cloud", "desktopSheet", p.desktopSheet, [
+        { value: "open", label: "展开" },
+        { value: "closed", label: "收起" },
+      ])}
+      ${toggleRow("sheetAfterSubmit", p.sheetAfterSubmit, "交卷后展开答题卡", "做题模式交卷后把答题卡打开，方便对题号。", "cloud")}`;
+  }
+
+  function renderShelfTab() {
+    const p = getPrefs();
+    const dev = getDevicePrefs();
+    const collapse = (window.StudyCore && StudyCore.Collapse && StudyCore.Collapse.getPrefs)
+      ? StudyCore.Collapse.getPrefs()
+      : { displayMode: "summary", animStyle: "smooth", animSpeed: "normal" };
+    const confirm = confirmKind === "settings"
+      ? `<div class="eh-set-row stack"><div class="eh-set-hint">恢复默认设置？主题、刷题默认和本机显示都会回到初始值。做题进度、错题、标记和书架顺序都会保留。</div><div class="eh-btn-row"><button class="eh-text-btn" type="button" data-act="cancel-confirm">取消</button><button class="eh-text-btn warn" type="button" data-act="confirm-reset-settings">确认恢复设置</button></div></div>`
+      : confirmKind === "order"
+        ? `<div class="eh-set-row stack"><div class="eh-set-hint">恢复默认排序？科目和书目回到目录顺序，权威模拟卷仍排在第一位。不会删除做题进度。</div><div class="eh-btn-row"><button class="eh-text-btn" type="button" data-act="cancel-confirm">取消</button><button class="eh-text-btn warn" type="button" data-act="confirm-reset-order">确认恢复排序</button></div></div>`
+        : "";
+    return `
+      <h4 class="eh-set-kicker">随账号同步</h4>
+      ${segRow("书架分组", "文件夹和「按模块快速刷题」这类有标题的分组，没单独点过时用这个默认。", "cloud", "shelfGroups", p.shelfGroups, [
+        { value: "open", label: "默认展开" },
+        { value: "closed", label: "默认收纳" },
+      ])}
+      ${toggleRow("sortHint", p.sortHint, "长按排序提示", "在书架上显示「长按书本进入排序」。", "cloud")}
+      ${segRow("收纳后显示", "折叠条上保留摘要、只留标题，或改成关键词。", "cloud", "collapse.displayMode", collapse.displayMode, [
+        { value: "summary", label: "一句话" },
+        { value: "title", label: "仅标题" },
+        { value: "keywords", label: "关键词" },
+      ])}
+      ${segRow("折叠动画", "减少动效打开时，动画会被压掉，这里的选择仍保留。", "cloud", "collapse.animStyle", collapse.animStyle, [
+        { value: "smooth", label: "平滑" },
+        { value: "book", label: "合拢" },
+        { value: "folder", label: "收纳" },
+        { value: "fade", label: "淡出" },
+        { value: "none", label: "无" },
+      ])}
+      ${segRow("动画速度", "", "cloud", "collapse.animSpeed", collapse.animSpeed, [
+        { value: "fast", label: "快" },
+        { value: "normal", label: "适中" },
+        { value: "slow", label: "舒缓" },
+      ])}
+      <h4 class="eh-set-kicker">只留在这台设备</h4>
+      ${segRow("长按灵敏度", "按住书本多久进入排序。灵敏适合手指，稳妥适合墨水屏防误触。", "local", "device.longPressMs", String(dev.longPressMs), [
+        { value: "380", label: "灵敏" },
+        { value: "520", label: "标准" },
+        { value: "760", label: "稳妥" },
+      ])}
+      <div class="eh-set-row stack">
+        <div class="eh-set-copy">
+          <div class="eh-set-label">恢复</div>
+          <div class="eh-set-hint">两条都不会删除做题、错题或标记。</div>
+        </div>
+        <div class="eh-btn-row">
+          <button class="eh-text-btn" type="button" data-act="ask-reset-order">恢复默认排序</button>
+          <button class="eh-text-btn" type="button" data-act="ask-reset-settings">恢复默认设置</button>
+        </div>
+      </div>
+      ${confirm}`;
+  }
+
+  function bindAccountForm() {
+    const form = document.getElementById("ehAuthForm");
+    if (!form) return;
+    form.addEventListener("submit", async (e) => {
       e.preventDefault();
       const errEl = document.getElementById("ehAuthErr");
       const btn = document.getElementById("ehSubmitBtn");
-      errEl.classList.remove("show");
+      if (errEl) errEl.classList.remove("show");
       const username = document.getElementById("ehUsername").value.trim();
       const password = document.getElementById("ehPassword").value;
+      const display = document.getElementById("ehDisplay");
       const mergeGuest = document.getElementById("ehMergeGuest").checked;
-
+      if (!/^[\w\u4e00-\u9fa5-]{2,24}$/.test(username)) {
+        if (errEl) {
+          errEl.textContent = "用户名需为 2–24 位中文、字母、数字、下划线或短横线";
+          errEl.classList.add("show");
+        }
+        return;
+      }
+      if (password.length < 4 || password.length > 64) {
+        if (errEl) {
+          errEl.textContent = "密码长度需在 4–64 位之间";
+          errEl.classList.add("show");
+        }
+        return;
+      }
       btn.disabled = true;
-      btn.textContent = modalTab === "register" ? "注册中..." : "登录中...";
+      btn.textContent = modalTab === "register" ? "注册中…" : "登录中…";
       try {
         if (modalTab === "register") {
-          await register(username, password, username, mergeGuest);
+          const name = display && display.value.trim() ? display.value.trim() : username;
+          await register(username, password, name, mergeGuest);
         } else {
           await login(username, password, mergeGuest);
         }
-        closeAuthModal();
+        settingsTab = "account";
+        flashPanel(modalTab === "register" ? "注册成功，已登录" : "已登录");
+        renderAuthModalBody();
       } catch (err) {
-        errEl.textContent = err.message || "操作失败";
-        errEl.classList.add("show");
-        btn.disabled = false;
-        btn.textContent = modalTab === "register" ? "注册" : "登录";
+        const box = document.getElementById("ehAuthErr");
+        const again = document.getElementById("ehSubmitBtn");
+        if (box) {
+          box.textContent = err.message || "操作失败";
+          box.classList.add("show");
+        }
+        if (again) {
+          again.disabled = false;
+          again.textContent = modalTab === "register" ? "注册并登录" : "登录";
+        }
       }
     });
   }
 
+  function bindAdminBox() {
+    if (!currentUser || currentUser.role !== "admin") return;
+    fetch("/api/admin/overview", { credentials: "same-origin" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        const box = document.getElementById("ehAdminContent");
+        if (!box || !data || !data.stats) {
+          if (box && !data) box.textContent = "统计暂不可用";
+          return;
+        }
+        const rows = (data.users || []).map((u) =>
+          `<div class="eh-admin-row"><span>${escHtml(u.username)}${u.role === "admin" ? " · 管理" : ""}</span><span>${u.syncedExams} 套</span></div>`
+        ).join("");
+        box.innerHTML = `<div>用户 ${data.stats.totalUsers} · 会话 ${data.stats.activeSessions} · 记录 ${data.stats.totalProgressRows}</div><div class="eh-admin-users">${rows || "<div>暂无用户</div>"}</div>`;
+      })
+      .catch(() => {
+        const box = document.getElementById("ehAdminContent");
+        if (box) box.textContent = "统计暂不可用";
+      });
+  }
+
+  function renderAuthModalBody() {
+    const body = document.getElementById("ehAuthBody");
+    if (!body) return;
+    const top = body.scrollTop;
+    document.querySelectorAll("#ehAuthBackdrop [data-stab]").forEach((tab) => {
+      const on = tab.dataset.stab === settingsTab;
+      tab.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    const html = settingsTab === "appearance"
+      ? renderAppearanceTab()
+      : settingsTab === "drill"
+        ? renderDrillTab()
+        : settingsTab === "shelf"
+          ? renderShelfTab()
+          : renderAccountTab();
+    body.innerHTML = `<p class="eh-panel-note" id="ehPanelNote">${escHtml(panelNote)}</p>` + html;
+    body.scrollTop = top;
+    paintSyncChrome();
+    if (settingsTab === "account") {
+      bindAccountForm();
+      bindAdminBox();
+      const logoutBtn = document.getElementById("ehBtnLogout");
+      if (logoutBtn) {
+        logoutBtn.addEventListener("click", async () => {
+          await logout();
+          closeAuthModal();
+        });
+      }
+    }
+  }
+
+  async function handleSettingsClick(e) {
+    const atab = e.target.closest("[data-atab]");
+    if (atab) {
+      modalTab = atab.dataset.atab === "register" ? "register" : "login";
+      renderAuthModalBody();
+      return;
+    }
+    const stab = e.target.closest("[data-stab]");
+    if (stab) {
+      settingsTab = stab.dataset.stab;
+      confirmKind = "";
+      renderAuthModalBody();
+      return;
+    }
+    const act = e.target.closest("[data-act]");
+    if (act) {
+      const name = act.dataset.act;
+      if (name === "sync-now") {
+        if (!currentUser) return;
+        act.disabled = true;
+        act.textContent = "同步中…";
+        await syncFromCloud(false);
+        flashPanel(syncStatus === "synced" ? "同步完成" : "同步未完成，本机记录仍在");
+        renderAuthModalBody();
+        return;
+      }
+      if (name === "switch-account") {
+        await logout();
+        settingsTab = "account";
+        modalTab = "login";
+        flashPanel("已退出，可以登录另一个账号");
+        renderAuthModalBody();
+        return;
+      }
+      if (name === "ask-reset-settings") { confirmKind = "settings"; renderAuthModalBody(); return; }
+      if (name === "ask-reset-order") { confirmKind = "order"; renderAuthModalBody(); return; }
+      if (name === "cancel-confirm") { confirmKind = ""; renderAuthModalBody(); return; }
+      if (name === "confirm-reset-settings") {
+        confirmKind = "";
+        resetAllSettings();
+        flashPanel("已恢复默认设置，做题进度还在");
+        renderAuthModalBody();
+        return;
+      }
+      if (name === "confirm-reset-order") {
+        confirmKind = "";
+        resetShelfOrder();
+        flashPanel("已恢复默认排序，做题进度还在");
+        renderAuthModalBody();
+        return;
+      }
+    }
+    const toggled = e.target.closest("[data-toggle]");
+    if (toggled) {
+      const name = toggled.dataset.toggle;
+      const next = toggled.getAttribute("aria-checked") !== "true";
+      if (name === "device.reduceMotion") setDevicePref("reduceMotion", next);
+      else if (name === "showTopicTags") {
+        setShowTopicTags(next, true);
+        dispatchPrefs("showTopicTags");
+      } else setPref(name, next);
+      renderAuthModalBody();
+      return;
+    }
+    const setBtn = e.target.closest("[data-set]");
+    if (!setBtn) return;
+    const name = setBtn.dataset.set;
+    const val = setBtn.dataset.val;
+    if (name === "theme") {
+      applyTheme(val, document.getElementById("btnTheme"), true);
+      dispatchPrefs("theme");
+    } else if (name === "font") {
+      applyFont(val, true);
+      dispatchPrefs("font");
+    } else if (name === "eink") {
+      if (window.ExamEink && ExamEink.setMode) ExamEink.setMode(val);
+    } else if (name === "device.longPressMs") {
+      setDevicePref("longPressMs", Number(val));
+    } else if (name.indexOf("collapse.") === 0) {
+      const field = name.slice("collapse.".length);
+      if (window.StudyCore && StudyCore.Collapse && StudyCore.Collapse.setPrefs) {
+        const patch = {};
+        patch[field] = val;
+        StudyCore.Collapse.setPrefs(patch);
+      }
+      dispatchPrefs(field);
+    } else if (name === "defaultCount") {
+      if (val === "custom") {
+        countCustomOpen = true;
+      } else {
+        countCustomOpen = false;
+        setPref("defaultCount", val === "catalog" ? "catalog" : Number(val));
+      }
+    } else {
+      setPref(name, val);
+    }
+    renderAuthModalBody();
+    if (name === "defaultCount" && val === "custom") {
+      const input = document.getElementById("ehCustomCount");
+      if (input) input.focus();
+    }
+  }
+
+  function refreshOpenSettings(kind) {
+    try {
+      const bd = document.getElementById("ehAuthBackdrop");
+      if (!bd || !bd.classList.contains("open")) return;
+      if (kind === "data") renderAuthModalBody();
+      else paintSyncChrome();
+    } catch (e) {}
+  }
+
   function openAuthModal(defaultTab) {
     ensureAuthModal();
-    if (defaultTab) modalTab = defaultTab;
+    if (defaultTab === "register" || defaultTab === "login") {
+      modalTab = defaultTab;
+      settingsTab = "account";
+    } else if (defaultTab === "appearance" || defaultTab === "drill" || defaultTab === "shelf" || defaultTab === "account") {
+      settingsTab = defaultTab;
+    }
+    const card = document.getElementById("ehAuthBackdrop");
+    if (!card.dataset.bound) {
+      card.dataset.bound = "1";
+      card.addEventListener("click", handleSettingsClick);
+      card.addEventListener("change", (e) => {
+        if (e.target && e.target.id === "ehCustomCount") {
+          const n = Math.floor(Number(e.target.value));
+          if (!Number.isFinite(n)) return;
+          countCustomOpen = true;
+          setPref("defaultCount", Math.min(500, Math.max(1, n)));
+          flashPanel("已保存自定义题数");
+          renderAuthModalBody();
+        }
+      });
+    }
     renderAuthModalBody();
-    document.getElementById("ehAuthBackdrop").classList.add("open");
+    card.classList.add("open");
+    document.documentElement.classList.add("eh-no-scroll");
+  }
+
+  function openSettings(section) {
+    openAuthModal(section || "appearance");
   }
 
   function closeAuthModal() {
     const el = document.getElementById("ehAuthBackdrop");
     if (el) el.classList.remove("open");
+    document.documentElement.classList.remove("eh-no-scroll");
+    confirmKind = "";
+  }
+
+  async function syncNow() {
+    if (!currentUser) return { ok: false, status: "local" };
+    await syncFromCloud(false);
+    return { ok: syncStatus === "synced", status: syncStatus, at: lastSyncAt };
   }
 
   function updateAccountButton(btnEl) {
     if (!btnEl) return;
     if (currentUser) {
-      const dot = syncStatus === "syncing" ? "↻" : (currentUser.role === "admin" ? "★" : "●");
+      const dot = syncStatus === "syncing" ? "↻" : syncStatus === "error" ? "!" : (currentUser.role === "admin" ? "★" : "●");
       btnEl.textContent = `${dot} ${currentUser.displayName}`;
-      btnEl.title = currentUser.role === "admin" ? "管理员账户" : "云同步已开启";
+      btnEl.title = syncStatus === "error" ? "已登录，同步待重试" : "账户、同步与设置";
     } else {
-      btnEl.textContent = "登录";
-      btnEl.title = "登录账号以开启云端同步";
+      btnEl.textContent = "账户";
+      btnEl.title = "登录、云同步与设置";
     }
   }
 
@@ -1471,9 +2138,11 @@
     register,
     login,
     logout,
+    syncNow,
     getUser: () => currentUser,
     isAdmin: () => !!(currentUser && currentUser.role === "admin"),
     getSyncStatus: () => syncStatus,
+    getLastSyncAt: () => lastSyncAt,
     onChange: (fn) => {
       listeners.push(fn);
       return () => {
@@ -1495,6 +2164,12 @@
     reconcileCanonProgress,
     getShowTopicTags,
     setShowTopicTags,
+    getPrefs,
+    setPref,
+    getDevicePrefs,
+    setDevicePref,
+    resetAllSettings,
+    resetShelfOrder,
     isObjective,
     checkAnswer,
     isAnswered,
@@ -1508,9 +2183,12 @@
     getFont,
     applyFont,
     openAuthModal,
+    openSettings,
     closeAuthModal,
     updateAccountButton,
   };
+
+  bootAppearance();
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", mountEinkControl);

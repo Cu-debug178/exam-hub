@@ -65,18 +65,17 @@
   }
 
   function toggle() {
-    setMode(isOn() ? "off" : "on");
+    var mode = getMode();
+    setMode(mode === "auto" ? "on" : mode === "on" ? "off" : "auto");
   }
 
   function describe() {
     var mode = getMode();
     var on = isOn(mode);
     var text = on ? "墨水开" : (mode === "off" ? "墨水关" : "墨水");
-    var title;
-    if (mode === "auto" && on) title = "墨水屏显示已按设备自动打开。点按可在这台设备上关闭。";
-    else if (mode === "auto") title = "墨水屏显示：自动（当前未启用）。点按可强制打开。";
-    else if (mode === "on") title = "墨水屏显示已手动打开。点按关闭。";
-    else title = "墨水屏显示已手动关闭。点按打开。";
+    var next = mode === "auto" ? "强制打开" : mode === "on" ? "强制关闭" : "恢复自动";
+    var title = "墨水屏：" + (mode === "auto" ? "自动" : mode === "on" ? "强制开" : "强制关")
+      + (on ? "，当前已启用。" : "，当前未启用。") + "点按" + next + "。只影响这台设备。";
     return { mode: mode, on: on, text: text, title: title };
   }
 

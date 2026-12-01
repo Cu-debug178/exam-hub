@@ -120,6 +120,28 @@
   --font-size-base: 17px;
 }
 
+[data-font="xlarge"] {
+  --font-size-base: 19.5px;
+}
+
+html[data-eink="on"][data-font="large"] {
+  --font-size-base: 20px;
+}
+
+html[data-eink="on"][data-font="xlarge"] {
+  --font-size-base: 22px;
+}
+
+/* 减少动效：老设备和墨水屏。偏好只写在本机，不进账号同步。 */
+html[data-motion="reduce"] *,
+html[data-motion="reduce"] *::before,
+html[data-motion="reduce"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
 [data-collapse-speed="fast"] { --fold-dur: 140ms; }
 [data-collapse-speed="normal"] { --fold-dur: 250ms; }
 [data-collapse-speed="slow"] { --fold-dur: 400ms; }
