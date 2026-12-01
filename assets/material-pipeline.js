@@ -201,16 +201,22 @@
     return clean.slice(0, 68) + (clean.length > 68 ? "…" : "");
   }
 
+  function getGuideConcepts(subjectId) {
+    const g = (window.EXAM_GUIDES && window.EXAM_GUIDES[subjectId]) || (subjectId === "llm" ? window.LLM_GUIDE : null);
+    return (g && Array.isArray(g.concepts)) ? g.concepts : [];
+  }
+
   function extractKeywordsFromText(title, content, subjectId) {
     const kws = new Set();
     const cleanTitle = String(title || "").replace(/^\d+[\.、\s]+/, "").trim();
     if (cleanTitle && cleanTitle.length <= 16) kws.add(cleanTitle);
 
     const hay = `${title} ${content}`;
-    // Match known concepts for LLM subject
-    if (subjectId === "llm" && window.LLM_GUIDE && Array.isArray(window.LLM_GUIDE.concepts)) {
+    // Match known concepts for subject
+    const guideConcepts = getGuideConcepts(subjectId);
+    if (guideConcepts.length) {
       const hayL = hay.toLowerCase();
-      window.LLM_GUIDE.concepts.forEach((c) => {
+      guideConcepts.forEach((c) => {
         if (hayL.includes(c.name.toLowerCase()) && kws.size < 6) {
           kws.add(c.name);
         }
@@ -235,10 +241,11 @@
   }
 
   function findLinkedConcepts(text, subjectId) {
-    if (subjectId !== "llm" || !window.LLM_GUIDE || !Array.isArray(window.LLM_GUIDE.concepts)) return [];
+    const guideConcepts = getGuideConcepts(subjectId);
+    if (!guideConcepts.length) return [];
     const hay = String(text || "").toLowerCase();
     const hits = [];
-    const sorted = window.LLM_GUIDE.concepts.toSorted((a, b) => b.name.length - a.name.length);
+    const sorted = guideConcepts.toSorted((a, b) => b.name.length - a.name.length);
     for (const c of sorted) {
       if (c.name.length >= 2 && hay.includes(c.name.toLowerCase())) {
         hits.push(c.name);

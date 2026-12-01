@@ -210,6 +210,23 @@
     line-height: 1.6;
     overflow-wrap: anywhere;
   }
+  .rich-code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.88em;
+    background: var(--surface-2);
+    border-radius: 5px;
+    padding: 0 4px;
+    font-weight: 400;
+  }
+  pre.rich-code {
+    display: block;
+    margin: 8px 0 4px;
+    padding: 9px 11px;
+    overflow-x: auto;
+    white-space: pre;
+    line-height: 1.55;
+    border: 1px solid var(--border);
+  }
 
   .short-body {
     padding-top: 11px;
@@ -357,7 +374,7 @@
 <header class="topbar">
   <div class="topbar-inner">
     <div class="brand-group">
-      <a class="btn" href="course.html?subject=llm">← 课程</a>
+      <a class="btn" id="btnBackCourse" href="course.html?subject=llm">← 课程</a>
       <div class="mode-switch" role="tablist" aria-label="复习模式">
         <button class="mode-btn active" data-hbmode="read" type="button" role="tab" aria-selected="true" tabindex="0">精读</button>
         <button class="mode-btn" data-hbmode="keywords" type="button" role="tab" aria-selected="false" tabindex="-1">关键词背</button>
@@ -376,8 +393,8 @@
   <section class="hb-hero">
     <div class="hb-hero-top">
       <div>
-        <h1>简答题专题复习手册</h1>
-        <div class="hb-meta" id="hbSummaryMeta">109 道简答题 · M1–M7 · 7 大题型</div>
+        <h1 id="hbHeading">简答题专题复习手册</h1>
+        <div class="hb-meta" id="hbSummaryMeta">加载中...</div>
       </div>
       <div class="filter-right">
         <button type="button" class="btn btn-sm" id="btnFoldAllItems">全部收纳</button>
@@ -387,8 +404,8 @@
     </div>
     <div class="prog-row">
       <span>复习进度</span>
-      <progress class="eh-progress hb-prog" id="hbProgFill" max="109" value="0" aria-label="简答题复习进度"></progress>
-      <strong id="hbProgText">0 / 109 (0%)</strong>
+      <progress class="eh-progress hb-prog" id="hbProgFill" max="100" value="0" aria-label="简答题复习进度"></progress>
+      <strong id="hbProgText">0 / 0 (0%)</strong>
     </div>
   </section>
 
@@ -406,7 +423,8 @@
         <button type="button" class="btn btn-sm" data-sfilter="todo">待复习</button>
         <button type="button" class="btn btn-sm" data-sfilter="done">已复习</button>
         <button type="button" class="btn btn-sm" data-sfilter="wrong">错题</button>
-        <button type="button" class="btn btn-sm" data-sfilter="mock">模拟卷原题</button>
+        <button type="button" class="btn btn-sm" data-sfilter="mock" id="btnFilterMock">模拟卷原题</button>
+        <button type="button" class="btn btn-sm" data-sfilter="code" id="btnFilterCode" hidden>代码缺陷题</button>
       </div>
     </div>
   </search>
@@ -424,30 +442,47 @@
   <div class="eh-toast" id="ehToast" popover="manual"></div>
 </div>
 
-<script src="data/catalog.js?v=20261201d"></script>
-<script src="data/llm-guide-data.js?v=20261201d"></script>
-<script src="data/llm-short-109.js?v=20261201d"></script>
-<script src="data/llm-721-bank.js?v=20261201d"></script>
-<script src="data/llm-mock-01.js?v=20261201d"></script>
-<script src="data/llm-short-handbook.js?v=20261201d"></script>
-<script src="assets/account.js?v=20261201d"></script>
-<script src="assets/study-core.js?v=20261201d"></script>
+<script src="data/catalog.js?v=20261201e"></script>
+<script src="data/llm-guide-data.js?v=20261201e"></script>
+<script src="data/llm-short-109.js?v=20261201e"></script>
+<script src="data/llm-721-bank.js?v=20261201e"></script>
+<script src="data/llm-mock-01.js?v=20261201e"></script>
+<script src="data/llm-short-handbook.js?v=20261201e"></script>
+<script src="data/sqt-401-bank.js?v=20261201e"></script>
+<script src="data/sqt-guide-data.js?v=20261201e"></script>
+<script src="data/sqt-short-handbook.js?v=20261201e"></script>
+<script src="assets/account.js?v=20261201e"></script>
+<script src="assets/study-core.js?v=20261201e"></script>
 <script>
 /**
- * 《简答题专题复习手册》（109 题系统归类版）：
- * - 按所属模块（M1–M7）、章节、核心考点（支持多考点关联且总题数严格保持 109 不重复统计）与 7 大简答题类型多维组织。
- * - 支持精读 / 关键词背诵 / 自测三种模式，自测结果实时同步至 llm-short-109 进度与错题本。
+ * 通用多科目《简答题专题复习手册》：
+ * - 按所属模块、章节、核心考点与题型多维组织，支持大模型 (109 题) 与软件质量测试 (92 题，含 26 道代码缺陷实战)；
+ * - 支持精读 / 关键词背诵 / 自测三种模式，自测结果实时同步至对应题库进度与错题本；
  * - 支持模块 → 章节 → 单题 → 答案与解析四级独立折叠，以及全部专项练习入口的精准原位返回。
  */
-const HB = window.LLM_SHORT_HANDBOOK;
-const GUIDE = window.LLM_GUIDE;
 const params = new URLSearchParams(location.search);
+const subjectId = params.get("subject") || "llm";
+const IS_LLM = subjectId === "llm";
+const HB = StudyCore.Library.getShortHandbookForSubject(subjectId) || window.LLM_SHORT_HANDBOOK;
+const GUIDE = StudyCore.Library.getGuideForSubject(subjectId) || window.LLM_GUIDE;
+const BANK_ID = (HB && HB.bankId) || (IS_LLM ? "llm-short-109" : "sqt-401-bank");
+const MIX_OR_BANK_ID = IS_LLM ? "llm-all" : BANK_ID;
+const BOOK_ID = IS_LLM ? "book-llm-short-109" : ("book-" + subjectId + "-short");
+const HB_TITLE = (HB && HB.title) || "简答题专题复习手册";
+const HAS_MOCK = (HB.items || []).some((it) => it.inMock);
+const HAS_CODE = (HB.items || []).some((it) => it.hasCode);
+
+document.getElementById("btnBackCourse").href = `course.html?subject=${encodeURIComponent(subjectId)}`;
+document.getElementById("hbHeading").textContent = HB_TITLE;
+document.title = `${HB_TITLE} · 个人学习图书馆`;
+document.getElementById("btnFilterMock").hidden = !HAS_MOCK;
+document.getElementById("btnFilterCode").hidden = !HAS_CODE;
 
 let hbMode = ["read", "keywords", "test"].includes(params.get("mode")) ? params.get("mode") : "read";
 let activeMod = params.get("module") || "all";
 let activeType = params.get("qtype") || "all";
 let activeConcept = params.get("concept") || "";
-let statusFilter = "all"; // all | todo | done | wrong | mock
+let statusFilter = "all"; // all | todo | done | wrong | mock | code
 let searchKw = "";
 let answersCollapsedGlobal = false;
 let revealedTestIds = {};
@@ -456,12 +491,21 @@ function showToast(msg) {
   if (window.ExamUI) ExamUI.showToast(msg);
 }
 
+function formatRich(str) {
+  const esc = StudyCore.escHtml(str);
+  if (!esc) return "";
+  return esc
+    .replace(/```([\s\S]*?)```/g, (_, code) => `<pre class="rich-code">${code.replace(/^\n|\n$/g, "")}</pre>`)
+    .replace(/`([^`\n]+)`/g, (_, code) => `<code class="rich-code">${code}</code>`);
+}
+
 function pageKey() {
-  return "short-handbook::llm";
+  return "short-handbook::" + subjectId;
 }
 
 function currentSourceUrl() {
   const u = new URL("short-handbook.html", location.href);
+  if (!IS_LLM) u.searchParams.set("subject", subjectId);
   if (hbMode !== "read") u.searchParams.set("mode", hbMode);
   if (activeMod !== "all") u.searchParams.set("module", activeMod);
   if (activeType !== "all") u.searchParams.set("qtype", activeType);
@@ -475,11 +519,11 @@ function saveLiveState(anchorId) {
   if (activeType !== "all") subParts.push(activeType);
   if (activeConcept) subParts.push(activeConcept);
   StudyCore.Nav.saveLiveReading(pageKey(), {
-    subjectId: "llm",
-    bookId: "book-llm-short-109",
+    subjectId,
+    bookId: BOOK_ID,
     sourcePage: "short-handbook.html",
-    sessionTitle: "简答题专题复习手册",
-    sessionSubtitle: subParts.join(" · ") || (hbMode === "test" ? "自测模式" : hbMode === "keywords" ? "关键词背诵" : "全部 109 题"),
+    sessionTitle: HB_TITLE,
+    sessionSubtitle: subParts.join(" · ") || (hbMode === "test" ? "自测模式" : hbMode === "keywords" ? "关键词背诵" : `全部 ${HB.totalCount} 题`),
     resumeUrl: currentSourceUrl(),
     moduleId: activeMod,
     anchorId: anchorId || "",
@@ -489,13 +533,13 @@ function saveLiveState(anchorId) {
 }
 
 function openLinkedPractice(url, opts) {
-  const prog = StudyCore.Progress.computeBook({ subjectId: "llm", bookKind: "short-handbook" });
+  const prog = StudyCore.Progress.computeBook({ subjectId, bookKind: "short-handbook", examId: BANK_ID });
   StudyCore.Nav.openPractice(url, {
-    subjectId: "llm",
-    bookId: "book-llm-short-109",
+    subjectId,
+    bookId: BOOK_ID,
     pageKey: pageKey(),
     sourcePage: "short-handbook.html",
-    sourceTitle: `简答题手册 · ${opts.title || "复习"}`,
+    sourceTitle: `${HB_TITLE} · ${opts.title || "复习"}`,
     sourceLabel: opts.label || "返回简答题手册",
     sourceUrl: currentSourceUrl(),
     moduleId: activeMod,
@@ -508,7 +552,7 @@ function openLinkedPractice(url, opts) {
 }
 
 function getShortExamProgress() {
-  return ExamAccount.loadProgress("llm-short-109");
+  return ExamAccount.loadProgress(BANK_ID);
 }
 
 function isItemDone(item, p) {
@@ -527,6 +571,7 @@ function getFilteredItems() {
     if (statusFilter === "todo" && done) return false;
     if (statusFilter === "wrong" && !p.mistakes[it.id]) return false;
     if (statusFilter === "mock" && !it.inMock) return false;
+    if (statusFilter === "code" && !it.hasCode) return false;
     if (kw) {
       const hay = `${it.ref} ${it.stem} ${it.oneLiner} ${(it.keywords || []).join(" ")} ${(it.concepts || []).join(" ")} ${it.fullAnswer} ${it.chapter}`.toLowerCase();
       if (!hay.includes(kw)) return false;
@@ -594,15 +639,15 @@ function renderShortCard(it, examProg) {
   const anchorId = "short:" + it.id;
 
   const conceptLinksHtml = (it.concepts || []).map((c) => {
-    const url = `exam.html?id=llm-all&mode=drill&concept=${encodeURIComponent(c)}`;
+    const url = `exam.html?id=${encodeURIComponent(MIX_OR_BANK_ID)}&mode=drill&concept=${encodeURIComponent(c)}`;
     return `<a class="s-concept-link" data-practice-url="${esc(url)}" data-practice-title="${esc(c)}" data-practice-label="返回原简答题" data-anchor="${esc(anchorId)}" data-chapter="${esc(it.chapter)}" href="${esc(url)}">#${esc(c)}</a>`;
   }).join(" ");
 
-  const singleUrl = `exam.html?id=llm-short-109&mode=drill&qid=${encodeURIComponent(it.id)}`;
+  const singleUrl = `exam.html?id=${encodeURIComponent(BANK_ID)}&mode=drill&qid=${encodeURIComponent(it.id)}`;
   const primaryConcept = (it.concepts && it.concepts[0]) || "";
   const relatedUrl = primaryConcept
-    ? `exam.html?id=llm-all&mode=drill&concept=${encodeURIComponent(primaryConcept)}`
-    : `exam.html?id=llm-short-109&mode=drill&module=${encodeURIComponent(it.module)}`;
+    ? `exam.html?id=${encodeURIComponent(MIX_OR_BANK_ID)}&mode=drill&concept=${encodeURIComponent(primaryConcept)}`
+    : `exam.html?id=${encodeURIComponent(BANK_ID)}&mode=drill&module=${encodeURIComponent(it.module)}`;
 
   const savedDraft = typeof examProg.answers[it.id] === "string" ? examProg.answers[it.id] : "";
 
@@ -633,10 +678,10 @@ function renderShortCard(it, examProg) {
           <div class="s-label">完整参考答案</div>
           <div class="s-full-ans">${esc(it.fullAnswer)}</div>
         </div>
-        <div class="s-block">
+        ${it.analysis ? `<div class="s-block">
           <div class="s-label">详细知识解析</div>
           <div class="s-analysis">${esc(it.analysis)}</div>
-        </div>
+        </div>` : ""}
         ${(it.pitfalls && it.pitfalls.length) ? `<div class="s-block red">
           <div class="s-label">常见易错点与评分提醒</div>
           <ul class="s-pitfalls">${it.pitfalls.map((pf) => `<li>${esc(pf)}</li>`).join("")}</ul>
@@ -654,9 +699,10 @@ function renderShortCard(it, examProg) {
           <span class="s-badge">${esc(it.module)} · ${esc(it.chapter)}</span>
           <span class="s-badge s-badge-type">${esc(it.qType)}</span>
           ${it.inMock ? `<span class="s-badge s-badge-mock">模拟卷原题</span>` : ""}
+          ${it.hasCode ? `<span class="s-badge s-badge-mock">代码缺陷</span>` : ""}
           ${isMastered ? `<span class="s-badge" style="background:var(--green-soft);color:var(--green)">已掌握</span>` : ""}
         </div>
-        <h3 class="short-stem">${esc(it.stem)}</h3>
+        <h3 class="short-stem">${formatRich(it.stem)}</h3>
         <div class="eh-fold-cue">${cueHtml}</div>
       </div>
       <div class="eh-no-fold" style="display:flex;align-items:center;gap:4px;flex-shrink:0">
@@ -699,7 +745,7 @@ function renderHandbook() {
   renderFilters();
   const esc = StudyCore.escHtml;
   const examProg = getShortExamProgress();
-  const prog = StudyCore.Progress.computeBook({ subjectId: "llm", bookKind: "short-handbook" });
+  const prog = StudyCore.Progress.computeBook({ subjectId, bookKind: "short-handbook", examId: BANK_ID });
 
   const hbProgEl = document.getElementById("hbProgFill");
   if (hbProgEl) {
@@ -713,11 +759,14 @@ function renderHandbook() {
 
   // Bottom bar
   const modQ = activeMod === "all" ? "" : `&module=${encodeURIComponent(activeMod)}`;
-  document.getElementById("bottomBtns").innerHTML = `
-    <a class="btn btn-primary" data-practice-url="exam.html?id=llm-mock-01&mode=do" data-practice-title="权威模拟卷" data-practice-label="返回简答题手册" href="exam.html?id=llm-mock-01&mode=do">权威模拟卷</a>
-    <a class="btn" data-practice-url="exam.html?id=llm-short-109&mode=drill${modQ}" data-practice-title="简答专项刷题" data-practice-label="返回简答题手册" href="exam.html?id=llm-short-109&mode=drill${modQ}">刷简答题</a>
-    <a class="btn" data-practice-url="exam.html?id=llm-short-109&mode=drill&onlyMistakes=1" data-practice-title="简答错题专练" data-practice-label="返回简答题手册" href="exam.html?id=llm-short-109&mode=drill&onlyMistakes=1">练简答错题</a>
-  `;
+  const shortTypeQ = IS_LLM ? "" : `&type=${encodeURIComponent("简答题")}`;
+  document.getElementById("bottomBtns").innerHTML = IS_LLM
+    ? `<a class="btn btn-primary" data-practice-url="exam.html?id=llm-mock-01&mode=do" data-practice-title="权威模拟卷" data-practice-label="返回简答题手册" href="exam.html?id=llm-mock-01&mode=do">权威模拟卷</a>
+       <a class="btn" data-practice-url="exam.html?id=llm-short-109&mode=drill${modQ}" data-practice-title="简答专项刷题" data-practice-label="返回简答题手册" href="exam.html?id=llm-short-109&mode=drill${modQ}">刷简答题</a>
+       <a class="btn" data-practice-url="exam.html?id=llm-short-109&mode=drill&onlyMistakes=1" data-practice-title="简答错题专练" data-practice-label="返回简答题手册" href="exam.html?id=llm-short-109&mode=drill&onlyMistakes=1">练简答错题</a>`
+    : `<a class="btn btn-primary" data-practice-url="exam.html?id=${encodeURIComponent(BANK_ID)}&mode=drill${modQ}${shortTypeQ}" data-practice-title="简答专项刷题" data-practice-label="返回简答题手册" href="exam.html?id=${encodeURIComponent(BANK_ID)}&mode=drill${modQ}${shortTypeQ}">刷简答题</a>
+       <a class="btn" href="guide.html?subject=${encodeURIComponent(subjectId)}&book=overview${modQ}">知识导图</a>
+       <a class="btn" data-practice-url="exam.html?id=${encodeURIComponent(BANK_ID)}&mode=drill&onlyMistakes=1${shortTypeQ}" data-practice-title="简答错题专练" data-practice-label="返回简答题手册" href="exam.html?id=${encodeURIComponent(BANK_ID)}&mode=drill&onlyMistakes=1${shortTypeQ}">练简答错题</a>`;
 
   const root = document.getElementById("handbookRoot");
   if (!items.length) {
@@ -792,7 +841,7 @@ function renderHandbook() {
         </div>
         <div class="eh-no-fold" style="display:flex;align-items:center;gap:5px;flex-shrink:0">
           <button type="button" class="eh-edit-summary-btn" data-edit-summary="${esc(modKey)}" data-edit-label="${esc(mod.id + " " + mod.short_name)}" data-default-sum="${esc(modSum)}" title="编辑模块总结">✎</button>
-          <a class="btn btn-sm" data-practice-url="exam.html?id=llm-short-109&mode=drill&module=${esc(mod.id)}" data-practice-title="${esc(mod.id)} 简答专练" data-practice-label="返回简答题手册" data-anchor="shb-mod:${esc(mod.id)}" href="exam.html?id=llm-short-109&mode=drill&module=${esc(mod.id)}">刷本模块</a>
+          <a class="btn btn-sm" data-practice-url="exam.html?id=${encodeURIComponent(BANK_ID)}&mode=drill&module=${esc(mod.id)}${shortTypeQ}" data-practice-title="${esc(mod.id)} 简答专练" data-practice-label="返回简答题手册" data-anchor="shb-mod:${esc(mod.id)}" href="exam.html?id=${encodeURIComponent(BANK_ID)}&mode=drill&module=${esc(mod.id)}${shortTypeQ}">刷本模块</a>
         </div>
       </div>
       <div class="eh-fold-body"><div class="eh-fold-inner">${chaptersHtml}</div></div>
@@ -1001,7 +1050,7 @@ document.getElementById("handbookRoot").addEventListener("click", (e) => {
     const p = getShortExamProgress();
     if (p.mastered[qid]) delete p.mastered[qid];
     else { p.mastered[qid] = true; delete p.mistakes[qid]; }
-    ExamAccount.saveProgress("llm-short-109", p);
+    ExamAccount.saveProgress(BANK_ID, p);
     StudyCore.Study.setReviewed("short:" + qid, true);
     renderHandbook();
     showToast(p.mastered[qid] ? "已标为掌握" : "已取消掌握");
@@ -1014,7 +1063,7 @@ document.getElementById("handbookRoot").addEventListener("click", (e) => {
     const p = getShortExamProgress();
     if (p.mistakes[qid]) delete p.mistakes[qid];
     else { p.mistakes[qid] = true; delete p.mastered[qid]; }
-    ExamAccount.saveProgress("llm-short-109", p);
+    ExamAccount.saveProgress(BANK_ID, p);
     renderHandbook();
     showToast(p.mistakes[qid] ? "已加入错题集" : "已移出错题集");
     return;
@@ -1033,13 +1082,13 @@ document.getElementById("handbookRoot").addEventListener("click", (e) => {
   }
 });
 
-// Self-test textarea input persists draft directly into llm-short-109 answers without losing focus
+// Self-test textarea input persists draft directly into bank answers without losing focus
 document.getElementById("handbookRoot").addEventListener("input", (e) => {
   if (e.target.matches("[data-test-input]")) {
     const qid = e.target.dataset.testInput;
     const p = getShortExamProgress();
     p.answers[qid] = e.target.value;
-    ExamAccount.saveProgress("llm-short-109", p);
+    ExamAccount.saveProgress(BANK_ID, p);
   }
 });
 

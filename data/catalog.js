@@ -17,6 +17,15 @@ window.EXAM_CATALOG = {
       accent: "#b86a1b",
       defaultColor: "ochre",
       summary: "M1–M7 七大模块，覆盖 100 核心考点、模拟卷、721 分类题库与 109 简答题。"
+    },
+    {
+      id: "sqt",
+      name: "软件质量测试",
+      shortName: "软测",
+      description: "涵盖 M1–M6 六大知识模块、23 个子知识点与 401 道全题型精编题库。",
+      accent: "#325658",
+      defaultColor: "teal",
+      summary: "M1–M6 六大模块，含 401 题全题型题库、思维导图手册与 92 道简答及代码缺陷实战。"
     }
   ],
   exams: [
@@ -79,6 +88,21 @@ window.EXAM_CATALOG = {
       url: "exam.html?id=llm-all",
       tags: ["830 题", "按题型"],
       updatedAt: "2026-11-28"
+    },
+    {
+      id: "sqt-401-bank",
+      kind: "bank",
+      subjectId: "sqt",
+      title: "软件质量测试 401 题 · 全题型精编题库",
+      shortLabel: "401 全库",
+      subtitle: "单选 139 / 多选 74 / 判断 96 / 简答 92（含 26 道静态代码缺陷实战）",
+      questionCount: 401,
+      totalScore: null,
+      defaultDrawCount: 20,
+      url: "exam.html?id=sqt-401-bank",
+      dataScript: "data/sqt-401-bank.js",
+      tags: ["401 题", "M1–M6"],
+      updatedAt: "2026-12-01"
     }
   ],
   books: [
@@ -194,6 +218,65 @@ window.EXAM_CATALOG = {
       color: "plum",
       url: "mistakes.html?subject=llm",
       summary: "集中管理本科目错题与重点收藏标记，支持错题专项重练与攻克追踪。",
+      keywords: ["错题攻克", "重点标记", "专项重练"]
+    },
+    {
+      id: "book-sqt-401",
+      subjectId: "sqt",
+      title: "全题型精编题库",
+      category: "专项题库",
+      bookKind: "exam",
+      examId: "sqt-401-bank",
+      featured: true,
+      badge: "401 题",
+      color: "teal",
+      url: "exam.html?id=sqt-401-bank&mode=drill",
+      summary: "401 道已去重清洗精编题（单选 139 / 多选 74 / 判断 96 / 简答 92），覆盖 M1–M6 六大模块。",
+      keywords: ["401 题", "M1–M6", "全题型"],
+      quickModes: [
+        { label: "刷题", url: "exam.html?id=sqt-401-bank&mode=drill" },
+        { label: "做题", url: "exam.html?id=sqt-401-bank&mode=do" },
+        { label: "背题", url: "exam.html?id=sqt-401-bank&mode=study" }
+      ]
+    },
+    {
+      id: "book-sqt-guide",
+      subjectId: "sqt",
+      title: "思维导图与考点手册",
+      category: "导图手册",
+      bookKind: "guide-subject",
+      examId: "sqt-401-bank",
+      color: "sage",
+      url: "guide.html?subject=sqt&book=overview",
+      summary: "全景与 M1–M6 分块矢量思维导图、23 个子知识点速览、高频错判陷阱与简答采分要点。",
+      keywords: ["矢量导图", "23 专题", "错判陷阱"]
+    },
+    {
+      id: "book-sqt-short",
+      subjectId: "sqt",
+      title: "简答与代码缺陷手册",
+      category: "知识手册",
+      bookKind: "short-handbook",
+      examId: "sqt-401-bank",
+      color: "terracotta",
+      url: "short-handbook.html?subject=sqt",
+      summary: "92 道简答题与 26 道 Java/Python/SQL 静态代码缺陷实战剖析，支持关键词背诵与自测。",
+      keywords: ["92 简答", "26 代码缺陷", "速记自测"],
+      quickModes: [
+        { label: "手册", url: "short-handbook.html?subject=sqt" },
+        { label: "刷题", url: "exam.html?id=sqt-401-bank&mode=drill&type=%E7%AE%80%E7%AD%94%E9%A2%98" },
+        { label: "背题", url: "exam.html?id=sqt-401-bank&mode=study&type=%E7%AE%80%E7%AD%94%E9%A2%98" }
+      ]
+    },
+    {
+      id: "book-sqt-mistakes",
+      subjectId: "sqt",
+      title: "错题集与收藏标记",
+      category: "错题复盘",
+      bookKind: "mistakes",
+      color: "plum",
+      url: "mistakes.html?subject=sqt",
+      summary: "集中管理软件质量测试错题与重点收藏标记，支持错题专项重练与攻克追踪。",
       keywords: ["错题攻克", "重点标记", "专项重练"]
     }
   ]

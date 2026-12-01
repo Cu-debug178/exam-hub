@@ -520,28 +520,50 @@
     saveStudy(st);
   }
 
-  /**
-   * 「刷此考点」用的是综合题库 llm-all 去重后的题目，不是手册卡片上的 counts。
-   * 那些 counts 只加总了 721 分类题，100 个考点里有 91 个比全部刷题少 1 道（多半是 109 简答），
-   * 另有 9 个少 2 道。模拟卷同题通常在去重时并进已有题，不会稳定地多出一整道。
-   * 复习是否完成必须按这次真能刷到的题来算，否则做完全部题仍会停在待复习，或少做一道就被标成已复习。
-   * 索引只建一次；作答记录每次现读，分多次刷完回到列表时也能对上。
-   */
-  let topicQuestionCache = null;
+  function getGuideForSubject(subjectId) {
+    const sid = subjectId || "llm";
+    if (window.EXAM_GUIDES && window.EXAM_GUIDES[sid]) return window.EXAM_GUIDES[sid];
+    if (sid === "llm" && window.LLM_GUIDE) return window.LLM_GUIDE;
+    return null;
+  }
 
-  function topicQuestionIndex() {
-    if (topicQuestionCache) return topicQuestionCache;
-    const empty = { byName: Object.create(null), sources: [] };
-    if (!window.ExamAccount || typeof ExamAccount.buildMixBank !== "function") return empty;
-    const exams = (window.EXAM_CATALOG && window.EXAM_CATALOG.exams) || [];
-    const meta = exams.find((e) => e && e.id === "llm-all" && e.kind === "mix");
-    if (!meta) return empty;
+  function getShortHandbookForSubject(subjectId) {
+    const sid = subjectId || "llm";
+    if (window.EXAM_SHORT_HANDBOOKS && window.EXAM_SHORT_HANDBOOKS[sid]) return window.EXAM_SHORT_HANDBOOKS[sid];
+    if (sid === "llm" && window.LLM_SHORT_HANDBOOK) return window.LLM_SHORT_HANDBOOK;
+    return null;
+  }
+
+  /**
+   * 考点「已复习」自动派生规则：当该考点在对应科目刷题入口里的全部题目都至少作答过一次，
+   * 即视为已复习，按科目独立缓存题目索引（优先综合混合库，否则使用科目主实体题库）。
+   */
+  const topicQuestionCaches = Object.create(null);
+
+  function topicQuestionIndex(subjectId) {
+    const sid = subjectId || "llm";
+    if (topicQuestionCaches[sid]) return topicQuestionCaches[sid];
+    const empty = { byName: Object.create(null), sources: [], singleBankId: "" };
+    if (!window.ExamAccount) return empty;
+    const exams = getAllExamsForSubject(sid);
+    const mixMeta = exams.find((e) => e && e.kind === "mix");
     let bank = null;
-    try {
-      // 浅拷贝，避免 buildMixBank 改写目录里的 questionCount。
-      bank = ExamAccount.buildMixBank(Object.assign({}, meta));
-    } catch (e) {
-      bank = null;
+    let sources = [];
+    let singleBankId = "";
+    if (mixMeta && typeof ExamAccount.buildMixBank === "function") {
+      try {
+        bank = ExamAccount.buildMixBank(Object.assign({}, mixMeta));
+        sources = Array.isArray(bank && bank.sources) && bank.sources.length ? bank.sources.slice() : (mixMeta.sources || []).slice();
+      } catch (e) {
+        bank = null;
+      }
+    } else {
+      const entityMeta = exams.find((e) => e && e.kind !== "mix");
+      if (entityMeta) {
+        const raw = resolveRawBank(entityMeta.id);
+        bank = ExamAccount.normalizeBank(entityMeta, raw);
+        singleBankId = entityMeta.id;
+      }
     }
     if (!bank || !Array.isArray(bank.questions) || !bank.questions.length) return empty;
     const byName = Object.create(null);
@@ -556,19 +578,21 @@
         if (byName[key].indexOf(id) < 0) byName[key].push(id);
       });
     });
-    topicQuestionCache = {
-      byName,
-      sources: Array.isArray(bank.sources) && bank.sources.length ? bank.sources.slice() : (meta.sources || []).slice(),
-    };
-    return topicQuestionCache;
+    topicQuestionCaches[sid] = { byName, sources, singleBankId };
+    return topicQuestionCaches[sid];
   }
 
-  function isConceptFullyPracticed(name) {
-    const idx = topicQuestionIndex();
+  function isConceptFullyPracticed(name, subjectId) {
+    const idx = topicQuestionIndex(subjectId || "llm");
     const ids = idx.byName[String(name || "")];
-    if (!ids || !ids.length || !idx.sources.length || !window.ExamAccount) return false;
+    if (!ids || !ids.length || !window.ExamAccount) return false;
     let progress = null;
-    try { progress = ExamAccount.loadMixProgress(idx.sources); } catch (e) { progress = null; }
+    try {
+      if (idx.sources.length) progress = ExamAccount.loadMixProgress(idx.sources);
+      else if (idx.singleBankId) progress = ExamAccount.loadProgress(idx.singleBankId);
+    } catch (e) {
+      progress = null;
+    }
     if (!progress) return false;
     for (let i = 0; i < ids.length; i++) {
       if (!ExamAccount.isAnswered(progress, ids[i])) return false;
@@ -576,9 +600,11 @@
     return true;
   }
 
-  function isConceptReviewed(name) {
-    if (isUnitReviewed("concept:" + name)) return true;
-    return isConceptFullyPracticed(name);
+  function isConceptReviewed(name, subjectId) {
+    const sid = subjectId || "llm";
+    const key = sid === "llm" ? "concept:" + name : "concept:" + sid + ":" + name;
+    if (isUnitReviewed(key) || (sid !== "llm" && isUnitReviewed("concept:" + name))) return true;
+    return isConceptFullyPracticed(name, sid);
   }
 
   /* ==================== 3. UNIFIED PROGRESS & DEDUP ENGINE ==================== */
@@ -629,9 +655,13 @@
     }
 
     if (bookMeta.bookKind === "short-handbook") {
-      const hb = window.LLM_SHORT_HANDBOOK;
-      const items = hb ? hb.items : ((window.EXAM_BANKS && window.EXAM_BANKS["llm-short-109"] && window.EXAM_BANKS["llm-short-109"].questions) || []);
-      const p = ExamAccount.loadProgress("llm-short-109");
+      const hb = getShortHandbookForSubject(subjectId);
+      const bankId = bookMeta.examId || (hb && hb.bankId) || (subjectId === "llm" ? "llm-short-109" : "");
+      const rawBank = bankId ? resolveRawBank(bankId) : null;
+      const items = hb && Array.isArray(hb.items)
+        ? hb.items
+        : ((rawBank && rawBank.questions) || []).filter((q) => q.qt === "essay");
+      const p = bankId ? ExamAccount.loadProgress(bankId) : ExamAccount.emptyProgress();
       let done = 0, wrong = 0, flagged = 0, mastered = 0;
       items.forEach((it) => {
         const qid = it.id;
@@ -640,17 +670,41 @@
         if (p.flags[qid]) flagged++;
         if (p.mastered[qid]) mastered++;
       });
-      const total = items.length || 109;
+      const total = items.length || (hb && hb.totalCount) || 0;
       return { done, total, pct: total ? Math.round((done / total) * 100) : 0, accuracy: null, mastered, wrong, flagged };
     }
 
     if (bookMeta.bookKind === "concepts") {
-      const concepts = (window.LLM_GUIDE && window.LLM_GUIDE.concepts) || [];
+      const guide = getGuideForSubject(subjectId);
+      const concepts = (guide && guide.concepts) || [];
       let done = 0;
       concepts.forEach((c) => {
-        if (isConceptReviewed(c.name)) done++;
+        if (isConceptReviewed(c.name, subjectId)) done++;
       });
-      const total = concepts.length || 100;
+      const total = concepts.length || (subjectId === "llm" ? 100 : 0);
+      return { done, total, pct: total ? Math.round((done / total) * 100) : 0, accuracy: null, mastered: 0, wrong: 0, flagged: 0 };
+    }
+
+    if (bookMeta.bookKind === "guide-subject") {
+      const guide = getGuideForSubject(subjectId);
+      const concepts = (guide && guide.concepts) || [];
+      const bankId = bookMeta.examId || (guide && guide.bankId) || "";
+      const rawBank = bankId ? resolveRawBank(bankId) : null;
+      const qs = (rawBank && rawBank.questions) || [];
+      const p = bankId ? ExamAccount.loadProgress(bankId) : ExamAccount.emptyProgress();
+      const traps = qs.filter((q) => q.qt === "true_false" && q.ans === "错");
+      const essays = qs.filter((q) => q.qt === "essay");
+      let done = 0;
+      concepts.forEach((c) => {
+        if (isConceptReviewed(c.name, subjectId)) done++;
+      });
+      traps.forEach((q) => {
+        if (study.reviewed["qread:" + q.id] || ExamAccount.isAnswered(p, q.id)) done++;
+      });
+      essays.forEach((q) => {
+        if (study.reviewed["essay:" + q.id] || study.reviewed["short:" + q.id] || ExamAccount.isAnswered(p, q.id)) done++;
+      });
+      const total = concepts.length + traps.length + essays.length;
       return { done, total, pct: total ? Math.round((done / total) * 100) : 0, accuracy: null, mastered: 0, wrong: 0, flagged: 0 };
     }
 
@@ -777,10 +831,10 @@
           canonMap.set(cid, rec);
         }
         const answered = ExamAccount.isAnswered(progress, q.id);
-        // 简答题手册显式确认复习也可作为该题的复习进度，但不影响客观正确率或掌握度
-        const shortReviewed = meta.id === "llm-short-109" && !!study.reviewed["short:" + q.id];
-        const q290Reviewed = meta.id === "llm-721-bank" && !!study.reviewed["qread:" + q.id];
-        if (answered || shortReviewed || q290Reviewed) rec.done = true;
+        // 手册显式确认复习也可作为该题的复习进度，但不影响客观正确率或掌握度
+        const shortReviewed = !!study.reviewed["short:" + q.id] || !!study.reviewed["essay:" + q.id];
+        const qReadReviewed = !!study.reviewed["qread:" + q.id];
+        if (answered || shortReviewed || qReadReviewed) rec.done = true;
         if (progress.mistakes[q.id]) rec.wrong = true;
         if (progress.flags[q.id]) rec.flagged = true;
         if (progress.mastered[q.id]) rec.mastered = true;
@@ -804,15 +858,16 @@
     });
     const totalQuestions = canonMap.size;
 
-    // Canonical knowledge units (concepts for LLM + custom material knowledge units)
+    // Canonical knowledge units (subject guide concepts + custom material knowledge units)
     const knowledgeUnits = new Set();
     let reviewedConcepts = 0;
-    if (subjectId === "llm" && window.LLM_GUIDE && Array.isArray(window.LLM_GUIDE.concepts)) {
-      window.LLM_GUIDE.concepts.forEach((c) => {
-        const uid = "concept:" + c.name;
+    const guide = getGuideForSubject(subjectId);
+    if (guide && Array.isArray(guide.concepts)) {
+      guide.concepts.forEach((c) => {
+        const uid = subjectId === "llm" ? ("concept:" + c.name) : ("concept:" + subjectId + ":" + c.name);
         if (!knowledgeUnits.has(uid)) {
           knowledgeUnits.add(uid);
-          if (isConceptReviewed(c.name)) reviewedConcepts++;
+          if (isConceptReviewed(c.name, subjectId)) reviewedConcepts++;
         }
       });
     }
@@ -1453,6 +1508,8 @@
       createSubject,
       getAllExamsForSubject,
       resolveRawBank,
+      getGuideForSubject,
+      getShortHandbookForSubject,
       getBooksForSubject,
       getCustomMaterials,
       getCustomMaterial,

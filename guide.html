@@ -331,6 +331,22 @@
     .mod-table td:nth-child(7)::before { content: var(--label-7); }
     .mod-table td:nth-child(8)::before { content: var(--label-8); }
   }
+  .mod-table.mod-table-sqt {
+    --label-2: "专题";
+    --label-3: "单选";
+    --label-4: "多选";
+    --label-5: "判断";
+    --label-6: "简答";
+    --label-7: "合计";
+  }
+  .rich-code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.9em;
+    background: var(--surface-2);
+    border-radius: 4px;
+    padding: 0 4px;
+  }
+  pre.rich-code { display: block; margin: 8px 0; padding: 8px 10px; overflow-x: auto; white-space: pre-wrap; font-weight: 400; }
 
   /* 考点条目（单层卡片，零套娃，独立折叠 + 显式已复习 + 原位返回练习入口） */
   .concept-grid {
@@ -544,26 +560,47 @@
   <div class="eh-toast" id="ehToast" popover="manual"></div>
 </div>
 
-<script src="data/catalog.js?v=20261201d"></script>
-<script src="data/llm-guide-data.js?v=20261201d"></script>
-<script src="data/llm-721-bank.js?v=20261201d"></script>
-<script src="data/llm-mock-01.js?v=20261201d"></script>
-<script src="data/llm-short-109.js?v=20261201d"></script>
-<script src="assets/account.js?v=20261201d"></script>
-<script src="assets/study-core.js?v=20261201d"></script>
+<script src="data/catalog.js?v=20261201e"></script>
+<script src="data/llm-guide-data.js?v=20261201e"></script>
+<script src="data/llm-721-bank.js?v=20261201e"></script>
+<script src="data/llm-mock-01.js?v=20261201e"></script>
+<script src="data/llm-short-109.js?v=20261201e"></script>
+<script src="data/sqt-401-bank.js?v=20261201e"></script>
+<script src="data/sqt-guide-data.js?v=20261201e"></script>
+<script src="assets/account.js?v=20261201e"></script>
+<script src="assets/study-core.js?v=20261201e"></script>
 <script>
 /**
- * 统一手册阅读器（核心考点 / 431 思维导图与考点手册 / 290 填空判断手册）：
+ * 统一多科目手册阅读器（支持大模型与软件质量测试等科目）：
  * 1. 多层级独立折叠与收纳：资料分区 → 模块 → 章节 → 单考点/单题 → 答案解析，默认显示「标题 + 一句话总结」，支持用户编辑摘要与动效定制。
  * 2. 精准阅读现场记忆与原位返回：点击任意考点或模块练习前写入 StudyCore.Nav.openPractice，
  *    无论通过页内返回、手机浏览器返回键、练完结果页还是刷新页面，都精准恢复模块、筛选、展开状态与原考点滚动位置。
- * 3. 复习状态：点击「已复习」仍写入 StudyCore.Study。考点若在综合刷题中每一题都至少作答过一次，列表直接显示已复习，不必再点一次。
+ * 3. 复习状态：点击「已复习」写入 StudyCore.Study；若考点在刷题中全部题目都至少作答一次，自动标为已复习。
  */
-const GUIDE = window.LLM_GUIDE;
-const BANK721 = window.EXAM_BANKS["llm-721-bank"];
 const params = new URLSearchParams(location.search);
+const subjectId = params.get("subject") || "llm";
+const IS_LLM = subjectId === "llm";
+const GUIDE = StudyCore.Library.getGuideForSubject(subjectId) || window.LLM_GUIDE;
+const PRIMARY_BANK_ID = IS_LLM ? "llm-721-bank" : ((GUIDE && GUIDE.bankId) || "sqt-401-bank");
+const PRACTICE_EXAM_ID = IS_LLM ? "llm-all" : PRIMARY_BANK_ID;
+const PRIMARY_BANK = (window.EXAM_BANKS && window.EXAM_BANKS[PRIMARY_BANK_ID]) || { questions: [] };
+const SUBJECT_NAME = (GUIDE && GUIDE.subjectName) || (IS_LLM ? "大模型技术与应用" : "知识手册");
+const VALID_BOOKS = IS_LLM ? ["concepts", "431", "290"] : ["concepts", "overview", "traps"];
+const DEFAULT_BOOK = IS_LLM ? "431" : "overview";
 
-let activeBook = ["concepts", "431", "290"].includes(params.get("book")) ? params.get("book") : "431";
+document.getElementById("btnBackCourse").href = `course.html?subject=${encodeURIComponent(subjectId)}`;
+if (!IS_LLM) {
+  const switchEl = document.querySelector(".book-switch");
+  if (switchEl) {
+    switchEl.innerHTML = `
+      <button class="book-btn" data-book="concepts" type="button" role="tab" aria-selected="false" tabindex="-1">核心考点</button>
+      <button class="book-btn active" data-book="overview" type="button" role="tab" aria-selected="true" tabindex="0">导图手册</button>
+      <button class="book-btn" data-book="traps" type="button" role="tab" aria-selected="false" tabindex="-1">错判与简答</button>
+    `;
+  }
+}
+
+let activeBook = VALID_BOOKS.includes(params.get("book")) ? params.get("book") : DEFAULT_BOOK;
 let activeMod = params.get("module") || "overview";
 let conceptSearch = "";
 let reviewFilter = "all"; // all | todo | done
@@ -573,24 +610,45 @@ function showToast(msg) {
   if (window.ExamUI) ExamUI.showToast(msg);
 }
 
+function formatRich(str) {
+  const esc = StudyCore.escHtml(str);
+  if (!esc) return "";
+  return esc
+    .replace(/```([\s\S]*?)```/g, (_, code) => `<pre class="rich-code">${code.replace(/^\n|\n$/g, "")}</pre>`)
+    .replace(/`([^`\n]+)`/g, (_, code) => `<code class="rich-code">${code}</code>`);
+}
+
+function conceptReviewKey(name) {
+  return IS_LLM ? ("concept:" + name) : ("concept:" + subjectId + ":" + name);
+}
+
 function pageKey() {
-  return "guide::" + activeBook;
+  return IS_LLM ? ("guide::" + activeBook) : ("guide::" + subjectId + "::" + activeBook);
 }
 
 function bookTitle() {
-  if (activeBook === "concepts") return "核心考点手册";
-  if (activeBook === "290") return "填空判断手册 (290)";
-  return "思维导图与考点手册 (431)";
+  if (IS_LLM) {
+    if (activeBook === "concepts") return "核心考点手册";
+    if (activeBook === "290") return "填空判断手册 (290)";
+    return "思维导图与考点手册 (431)";
+  }
+  if (activeBook === "concepts") return `${SUBJECT_NAME} · 核心考点`;
+  if (activeBook === "traps") return `${SUBJECT_NAME} · 错判与简答要点`;
+  return `${SUBJECT_NAME} · 思维导图与考点手册`;
 }
 
 function bookKindForProgress() {
-  if (activeBook === "concepts") return "concepts";
-  if (activeBook === "290") return "guide-290";
-  return "guide-431";
+  if (IS_LLM) {
+    if (activeBook === "concepts") return "concepts";
+    if (activeBook === "290") return "guide-290";
+    return "guide-431";
+  }
+  return activeBook === "concepts" ? "concepts" : "guide-subject";
 }
 
 function currentSourceUrl() {
   const u = new URL("guide.html", location.href);
+  if (!IS_LLM) u.searchParams.set("subject", subjectId);
   u.searchParams.set("book", activeBook);
   if (activeMod && activeMod !== "overview") u.searchParams.set("module", activeMod);
   return "guide.html" + u.search;
@@ -600,8 +658,8 @@ function saveCurrentReading(anchorId) {
   const modObj = GUIDE.taxonomy.find((m) => m.id === activeMod);
   const sub = activeMod === "overview" ? "全景总览" : (modObj ? `${modObj.id} ${modObj.short_name}` : activeMod);
   StudyCore.Nav.saveLiveReading(pageKey(), {
-    subjectId: "llm",
-    bookId: "guide-" + activeBook,
+    subjectId,
+    bookId: IS_LLM ? ("guide-" + activeBook) : ("book-" + subjectId + "-guide"),
     sourcePage: "guide.html",
     sessionTitle: bookTitle(),
     sessionSubtitle: sub,
@@ -616,10 +674,10 @@ function saveCurrentReading(anchorId) {
 function openLinkedPractice(url, opts) {
   const modObj = GUIDE.taxonomy.find((m) => m.id === activeMod);
   const modLabel = modObj ? `${modObj.id} ${modObj.short_name}` : "全景总览";
-  const prog = StudyCore.Progress.computeBook({ subjectId: "llm", bookKind: bookKindForProgress() });
+  const prog = StudyCore.Progress.computeBook({ subjectId, bookKind: bookKindForProgress(), examId: PRIMARY_BANK_ID });
   StudyCore.Nav.openPractice(url, {
-    subjectId: "llm",
-    bookId: "guide-" + activeBook,
+    subjectId,
+    bookId: IS_LLM ? ("guide-" + activeBook) : ("book-" + subjectId + "-guide"),
     pageKey: pageKey(),
     sourcePage: "guide.html",
     sourceTitle: `${bookTitle()} · ${opts.title || modLabel}`,
@@ -637,10 +695,10 @@ function openLinkedPractice(url, opts) {
 function filterConceptItem(c) {
   if (conceptSearch.trim()) {
     const kw = conceptSearch.trim().toLowerCase();
-    const hay = `${c.name} ${c.definition} ${c.scenario || ""} ${c.branch} ${c.module}`.toLowerCase();
+    const hay = `${c.code || ""} ${c.name} ${c.definition} ${c.scenario || ""} ${c.branch} ${c.module}`.toLowerCase();
     if (!hay.includes(kw)) return false;
   }
-  const reviewed = StudyCore.Study.isConceptReviewed(c.name);
+  const reviewed = StudyCore.Study.isConceptReviewed(c.name, subjectId);
   if (reviewFilter === "done" && !reviewed) return false;
   if (reviewFilter === "todo" && reviewed) return false;
   return true;
@@ -660,17 +718,25 @@ function renderModStrip() {
     b.setAttribute("aria-selected", active ? "true" : "false");
     b.tabIndex = active ? 0 : -1;
   });
-  document.title = `${bookTitle()} · 大模型技术与应用`;
+  document.title = `${bookTitle()} · ${SUBJECT_NAME}`;
   if (window.ExamUI) ExamUI.initScrollFades();
 }
 
 function renderBottomBar() {
   const modQuery = activeMod === "overview" ? "" : `&module=${encodeURIComponent(activeMod)}`;
-  document.getElementById("bottomBtns").innerHTML = `
-    <a class="btn btn-primary" data-practice-url="exam.html?id=llm-mock-01&mode=do" data-practice-title="权威模拟卷" data-practice-label="返回手册" href="exam.html?id=llm-mock-01&mode=do">权威模拟卷</a>
-    <a class="btn" data-practice-url="exam.html?id=llm-all&mode=drill${modQuery}" data-practice-title="模块刷题" data-practice-label="返回手册" href="exam.html?id=llm-all&mode=drill${modQuery}">刷题</a>
-    <a class="btn" data-practice-url="exam.html?id=llm-all&mode=study${modQuery}" data-practice-title="模块背题" data-practice-label="返回手册" href="exam.html?id=llm-all&mode=study${modQuery}">背题</a>
-  `;
+  if (IS_LLM) {
+    document.getElementById("bottomBtns").innerHTML = `
+      <a class="btn btn-primary" data-practice-url="exam.html?id=llm-mock-01&mode=do" data-practice-title="权威模拟卷" data-practice-label="返回手册" href="exam.html?id=llm-mock-01&mode=do">权威模拟卷</a>
+      <a class="btn" data-practice-url="exam.html?id=llm-all&mode=drill${modQuery}" data-practice-title="模块刷题" data-practice-label="返回手册" href="exam.html?id=llm-all&mode=drill${modQuery}">刷题</a>
+      <a class="btn" data-practice-url="exam.html?id=llm-all&mode=study${modQuery}" data-practice-title="模块背题" data-practice-label="返回手册" href="exam.html?id=llm-all&mode=study${modQuery}">背题</a>
+    `;
+  } else {
+    document.getElementById("bottomBtns").innerHTML = `
+      <a class="btn btn-primary" data-practice-url="exam.html?id=${encodeURIComponent(PRACTICE_EXAM_ID)}&mode=drill${modQuery}" data-practice-title="全库刷题" data-practice-label="返回手册" href="exam.html?id=${encodeURIComponent(PRACTICE_EXAM_ID)}&mode=drill${modQuery}">刷题</a>
+      <a class="btn" href="short-handbook.html?subject=${encodeURIComponent(subjectId)}${modQuery}">简答手册</a>
+      <a class="btn" data-practice-url="exam.html?id=${encodeURIComponent(PRACTICE_EXAM_ID)}&mode=study${modQuery}" data-practice-title="全库背题" data-practice-label="返回手册" href="exam.html?id=${encodeURIComponent(PRACTICE_EXAM_ID)}&mode=study${modQuery}">背题</a>
+    `;
+  }
 }
 
 function applyZoom() {
@@ -683,14 +749,17 @@ function applyZoom() {
 function renderConceptCard(c) {
   const esc = StudyCore.escHtml;
   const total = c.counts.single + c.counts.multi + c.counts.essay + c.counts.fill + c.counts.judge;
-  const foldKey = `guide::${activeBook}::concept::${c.name}`;
+  const foldKey = `guide::${subjectId}::${activeBook}::concept::${c.name}`;
   const collapsed = StudyCore.Collapse.isCollapsed(foldKey, false);
-  const reviewed = StudyCore.Study.isConceptReviewed(c.name);
+  const reviewed = StudyCore.Study.isConceptReviewed(c.name, subjectId);
   const defaultSum = c.definition;
   const defaultKws = [c.module, c.branch, c.name];
   const cueHtml = StudyCore.Collapse.renderCueHtml(foldKey, defaultSum, defaultKws);
   const anchorId = "concept:" + c.name;
-  const practiceUrl = `exam.html?id=llm-all&mode=drill&concept=${encodeURIComponent(c.name)}`;
+  const practiceUrl = `exam.html?id=${encodeURIComponent(PRACTICE_EXAM_ID)}&mode=drill&concept=${encodeURIComponent(c.name)}`;
+  const countBits = IS_LLM
+    ? `单${c.counts.single}/多${c.counts.multi}/填${c.counts.fill}/判${c.counts.judge}/论${c.counts.essay}`
+    : `单${c.counts.single}/多${c.counts.multi}/判${c.counts.judge}/简${c.counts.essay}`;
 
   return `<article class="concept-card eh-fold ${collapsed ? "is-collapsed" : ""} ${reviewed ? "is-reviewed" : ""}" data-fold-key="${esc(foldKey)}" data-anchor-id="${esc(anchorId)}">
     <div class="eh-fold-head" data-toggle-fold="${esc(foldKey)}">
@@ -698,7 +767,7 @@ function renderConceptCard(c) {
         <div class="concept-top-row">
           <div class="concept-name-wrap">
             <span class="eh-fold-chevron">▾</span>
-            <span class="concept-name">${esc(c.name)}</span>
+            <span class="concept-name">${c.code ? `${esc(c.code)} ` : ""}${esc(c.name)}</span>
           </div>
           <span class="concept-tag">${esc(c.module)}</span>
         </div>
@@ -706,7 +775,7 @@ function renderConceptCard(c) {
       </div>
       <div class="eh-no-fold" style="display:flex;align-items:center;gap:4px;flex-shrink:0">
         <button type="button" class="eh-edit-summary-btn" data-edit-summary="${esc(foldKey)}" data-edit-label="${esc(c.name)}" data-default-sum="${esc(defaultSum)}" data-default-kws="${esc(defaultKws.join(","))}" title="编辑一句话总结">✎</button>
-        <button type="button" class="review-check-btn ${reviewed ? "done" : ""}" data-toggle-review="${esc("concept:" + c.name)}">${reviewed ? "✓ 已复习" : "待复习"}</button>
+        <button type="button" class="review-check-btn ${reviewed ? "done" : ""}" data-toggle-review="${esc(conceptReviewKey(c.name))}">${reviewed ? "✓ 已复习" : "待复习"}</button>
       </div>
     </div>
     <div class="eh-fold-body"><div class="eh-fold-inner">
@@ -714,7 +783,7 @@ function renderConceptCard(c) {
         <div class="concept-def">${esc(c.definition)}</div>
         ${c.scenario ? `<div class="concept-scene">${esc(c.scenario)}</div>` : ""}
         <div class="concept-foot">
-          <span>${total} 题（单${c.counts.single}/多${c.counts.multi}/填${c.counts.fill}/判${c.counts.judge}/论${c.counts.essay}）</span>
+          <span>${total} 题（${countBits}）</span>
           <a class="concept-link" data-practice-url="${esc(practiceUrl)}" data-practice-title="${esc(c.name)}" data-practice-label="返回原考点" data-anchor="${esc(anchorId)}" data-chapter="${esc(c.branch)}" href="${esc(practiceUrl)}">刷此考点 →</a>
         </div>
       </div>
@@ -727,14 +796,14 @@ function renderChapterBlock(mod, branch) {
   const branchConcepts = GUIDE.concepts.filter((c) => c.module === mod.id && c.branch === branch.name && filterConceptItem(c));
   if (!branchConcepts.length) return "";
 
-  const chKey = `guide::${activeBook}::chapter::${mod.id}::${branch.name}`;
+  const chKey = `guide::${subjectId}::${activeBook}::chapter::${mod.id}::${branch.name}`;
   const collapsed = StudyCore.Collapse.isCollapsed(chKey, false);
-  const reviewedCount = branchConcepts.filter((c) => StudyCore.Study.isConceptReviewed(c.name)).length;
+  const reviewedCount = branchConcepts.filter((c) => StudyCore.Study.isConceptReviewed(c.name, subjectId)).length;
   const allDone = reviewedCount === branchConcepts.length;
   const defaultSum = `包含 ${branchConcepts.length} 个考点：${branchConcepts.map((c) => c.name).join("、")}。`;
   const defaultKws = branchConcepts.slice(0, 5).map((c) => c.name);
   const cueHtml = StudyCore.Collapse.renderCueHtml(chKey, defaultSum, defaultKws);
-  const unitIds = branchConcepts.map((c) => "concept:" + c.name).join("||");
+  const unitIds = branchConcepts.map((c) => conceptReviewKey(c.name)).join("||");
 
   return `<div class="chapter-block eh-fold ${collapsed ? "is-collapsed" : ""}" data-fold-key="${esc(chKey)}" data-anchor-id="chapter:${esc(mod.id + ":" + branch.name)}">
     <div class="chapter-head eh-fold-head" data-toggle-fold="${esc(chKey)}">
@@ -764,13 +833,14 @@ function renderGroupedConceptsForModules(mods) {
     if (!branchesHtml) return "";
     if (mods.length === 1) return branchesHtml;
 
-    const modKey = `guide::${activeBook}::mod::${mod.id}`;
+    const modKey = `guide::${subjectId}::${activeBook}::mod::${mod.id}`;
     const collapsed = StudyCore.Collapse.isCollapsed(modKey, false);
     const modConcepts = GUIDE.concepts.filter((c) => c.module === mod.id);
-    const revCnt = modConcepts.filter((c) => StudyCore.Study.isConceptReviewed(c.name)).length;
+    const revCnt = modConcepts.filter((c) => StudyCore.Study.isConceptReviewed(c.name, subjectId)).length;
     const defaultSum = mod.desc || `${mod.name}，共 ${modConcepts.length} 个核心考点。`;
     const defaultKws = (mod.branches || []).map((b) => b.name);
     const cueHtml = StudyCore.Collapse.renderCueHtml(modKey, defaultSum, defaultKws);
+    const modPracticeUrl = `exam.html?id=${encodeURIComponent(PRACTICE_EXAM_ID)}&mode=drill&module=${encodeURIComponent(mod.id)}`;
 
     return `<div class="mod-block eh-fold ${collapsed ? "is-collapsed" : ""}" data-fold-key="${esc(modKey)}" data-anchor-id="mod:${esc(mod.id)}">
       <div class="mod-block-head eh-fold-head" data-toggle-fold="${esc(modKey)}">
@@ -784,7 +854,7 @@ function renderGroupedConceptsForModules(mods) {
         </div>
         <div class="eh-no-fold" style="display:flex;align-items:center;gap:5px;flex-shrink:0">
           <button type="button" class="eh-edit-summary-btn" data-edit-summary="${esc(modKey)}" data-edit-label="${esc(mod.id + " " + mod.short_name)}" data-default-sum="${esc(defaultSum)}" data-default-kws="${esc(defaultKws.join(","))}" title="编辑模块总结">✎</button>
-          <a class="btn btn-sm" data-practice-url="exam.html?id=llm-all&mode=drill&module=${esc(mod.id)}" data-practice-title="${esc(mod.id + " " + mod.short_name)}" data-practice-label="返回原模块" data-anchor="mod:${esc(mod.id)}" href="exam.html?id=llm-all&mode=drill&module=${esc(mod.id)}">刷本模块</a>
+          <a class="btn btn-sm" data-practice-url="${esc(modPracticeUrl)}" data-practice-title="${esc(mod.id + " " + mod.short_name)}" data-practice-label="返回原模块" data-anchor="mod:${esc(mod.id)}" href="${esc(modPracticeUrl)}">刷本模块</a>
         </div>
       </div>
       <div class="eh-fold-body"><div class="eh-fold-inner">${branchesHtml}</div></div>
@@ -819,7 +889,7 @@ function renderCollapsibleSection(secKey, title, countLabel, defaultSummary, def
 
 function renderReaderHeader(titleText, metaText, extraCtaHtml) {
   const esc = StudyCore.escHtml;
-  const prog = StudyCore.Progress.computeBook({ subjectId: "llm", bookKind: bookKindForProgress() });
+  const prog = StudyCore.Progress.computeBook({ subjectId, bookKind: bookKindForProgress(), examId: PRIMARY_BANK_ID });
   return `<section class="reader-head">
     <div class="reader-head-row">
       <div>
@@ -848,28 +918,94 @@ function renderReaderHeader(titleText, metaText, extraCtaHtml) {
   </section>`;
 }
 
+function renderTrapsList(qs) {
+  const esc = StudyCore.escHtml;
+  return `<div class="item-list">${qs.map((q) => {
+    const fKey = `guide::${subjectId}::trap::${q.id}`;
+    const ansKey = `guide::${subjectId}::trap-ans::${q.id}`;
+    const fCol = StudyCore.Collapse.isCollapsed(fKey, false);
+    const aCol = StudyCore.Collapse.isCollapsed(ansKey, false);
+    const rev = StudyCore.Study.isReviewed("qread:" + q.id);
+    const cue = StudyCore.Collapse.renderCueHtml(fKey, q.exp || q.stem, q.cs || []);
+    const pUrl = `exam.html?id=${encodeURIComponent(PRIMARY_BANK_ID)}&mode=drill&qid=${encodeURIComponent(q.id)}`;
+    return `<div class="trap-row eh-fold ${fCol ? "is-collapsed" : ""} ${rev ? "is-reviewed" : ""}" data-fold-key="${esc(fKey)}" data-anchor-id="qread:${esc(q.id)}">
+      <div class="eh-fold-head" data-toggle-fold="${esc(fKey)}">
+        <div style="min-width:0;flex:1">
+          <div class="trap-stem"><span class="eh-fold-chevron">▾</span> <span class="trap-badge">错</span>${esc(q.stem)}</div>
+          <div class="eh-fold-cue">${cue}</div>
+        </div>
+        <div class="eh-no-fold" style="display:flex;align-items:center;gap:4px;flex-shrink:0">
+          <button type="button" class="review-check-btn ${rev ? "done" : ""}" data-toggle-review="qread:${esc(q.id)}">${rev ? "✓ 已复习" : "待复习"}</button>
+          <a class="btn btn-sm" data-practice-url="${esc(pUrl)}" data-practice-title="错判题 ${esc(q.ref)}" data-practice-label="返回原题" data-anchor="qread:${esc(q.id)}" href="${esc(pUrl)}">单练</a>
+        </div>
+      </div>
+      <div class="eh-fold-body"><div class="eh-fold-inner">
+        ${q.exp ? `<div class="eh-fold ${aCol ? "is-collapsed" : ""}" data-fold-key="${esc(ansKey)}" style="margin-top:6px">
+          <div class="eh-fold-head" data-toggle-fold="${esc(ansKey)}" style="font-size:12px;color:var(--text-3)"><span><span class="eh-fold-chevron">▾</span> 纠错解析</span></div>
+          <div class="eh-fold-body"><div class="eh-fold-inner"><div class="trap-exp">${esc(q.exp)}</div></div></div>
+        </div>` : ""}
+      </div></div>
+    </div>`;
+  }).join("")}</div>`;
+}
+
+function renderEssaysList(qs) {
+  const esc = StudyCore.escHtml;
+  const prefix = IS_LLM ? "论述" : "简答";
+  return `<div class="item-list">${qs.map((q) => {
+    const fKey = `guide::${subjectId}::essay::${q.id}`;
+    const fCol = StudyCore.Collapse.isCollapsed(fKey, true);
+    const rev = StudyCore.Study.isReviewed("essay:" + q.id) || StudyCore.Study.isReviewed("short:" + q.id);
+    const defaultSum = (q.ans || "").split(/[。；;\n]/)[0] || q.stem;
+    const cue = StudyCore.Collapse.renderCueHtml(fKey, defaultSum, q.cs || []);
+    const pUrl = `exam.html?id=${encodeURIComponent(PRIMARY_BANK_ID)}&mode=study&qid=${encodeURIComponent(q.id)}`;
+    return `<div class="essay-row eh-fold ${fCol ? "is-collapsed" : ""} ${rev ? "is-reviewed" : ""}" data-fold-key="${esc(fKey)}" data-anchor-id="essay:${esc(q.id)}">
+      <div class="eh-fold-head" data-toggle-fold="${esc(fKey)}">
+        <div style="min-width:0;flex:1">
+          <div class="essay-stem"><span class="eh-fold-chevron">▾</span> ${esc(q.ref)} · ${formatRich(q.stem)}</div>
+          <div class="essay-pair" style="margin-top:3px">${esc((q.cs || []).join(" × "))}</div>
+          <div class="eh-fold-cue">${cue}</div>
+        </div>
+        <div class="eh-no-fold" style="display:flex;align-items:center;gap:4px;flex-shrink:0">
+          <button type="button" class="eh-edit-summary-btn" data-edit-summary="${esc(fKey)}" data-edit-label="${esc(q.ref)}" data-default-sum="${esc(defaultSum)}" data-default-kws="${esc((q.cs || []).join(","))}" title="编辑总结">✎</button>
+          <button type="button" class="review-check-btn ${rev ? "done" : ""}" data-toggle-review="essay:${esc(q.id)}">${rev ? "✓ 已复习" : "待复习"}</button>
+          <a class="btn btn-sm" data-practice-url="${esc(pUrl)}" data-practice-title="${prefix} ${esc(q.ref)}" data-practice-label="返回原题" data-anchor="essay:${esc(q.id)}" href="${esc(pUrl)}">练习</a>
+        </div>
+      </div>
+      <div class="eh-fold-body"><div class="eh-fold-inner">
+        <div class="essay-ans-box">${esc(q.ans)}${q.exp ? "\n\n" + esc(q.exp) : ""}</div>
+      </div></div>
+    </div>`;
+  }).join("")}</div>`;
+}
+
 function renderMain() {
   renderModStrip();
   renderBottomBar();
   const esc = StudyCore.escHtml;
   const container = document.getElementById("mainContainer");
+  const modRange = `${GUIDE.taxonomy[0].id}–${GUIDE.taxonomy[GUIDE.taxonomy.length - 1].id}`;
+  const totalConcepts = GUIDE.concepts.length;
+  const totalBankQs = (PRIMARY_BANK.questions || []).length;
 
   // 1. 纯《核心考点》手册视图
   if (activeBook === "concepts") {
     const mods = activeMod === "overview" ? GUIDE.taxonomy : GUIDE.taxonomy.filter((m) => m.id === activeMod);
     const modObj = mods.length === 1 ? mods[0] : null;
-    const title = modObj ? `${modObj.id} · ${modObj.name}` : "核心考点手册（M1–M7）";
-    const meta = modObj ? `${modObj.desc}` : "100 个核心考点 · 按模块与章节系统归类，可逐级收纳与原位刷题";
+    const title = modObj ? `${modObj.id} · ${modObj.name}` : `核心考点手册（${modRange}）`;
+    const meta = modObj ? `${modObj.desc}` : `${totalConcepts} 个核心考点 · 按模块与章节系统归类，可逐级收纳与原位刷题`;
     const cta = modObj
-      ? `<a class="btn btn-primary btn-sm" data-practice-url="exam.html?id=llm-all&mode=drill&module=${esc(modObj.id)}" data-practice-title="${esc(modObj.id)}" data-practice-label="返回原模块" href="exam.html?id=llm-all&mode=drill&module=${esc(modObj.id)}">刷本模块</a>`
-      : `<a class="btn btn-primary btn-sm" data-practice-url="exam.html?id=llm-mock-01&mode=do" data-practice-title="权威模拟卷" data-practice-label="返回核心考点" href="exam.html?id=llm-mock-01&mode=do">权威模拟卷</a>`;
+      ? `<a class="btn btn-primary btn-sm" data-practice-url="exam.html?id=${encodeURIComponent(PRACTICE_EXAM_ID)}&mode=drill&module=${esc(modObj.id)}" data-practice-title="${esc(modObj.id)}" data-practice-label="返回原模块" href="exam.html?id=${encodeURIComponent(PRACTICE_EXAM_ID)}&mode=drill&module=${esc(modObj.id)}">刷本模块</a>`
+      : (IS_LLM
+          ? `<a class="btn btn-primary btn-sm" data-practice-url="exam.html?id=llm-mock-01&mode=do" data-practice-title="权威模拟卷" data-practice-label="返回核心考点" href="exam.html?id=llm-mock-01&mode=do">权威模拟卷</a>`
+          : `<a class="btn btn-primary btn-sm" data-practice-url="exam.html?id=${encodeURIComponent(PRACTICE_EXAM_ID)}&mode=drill" data-practice-title="全库刷题" data-practice-label="返回核心考点" href="exam.html?id=${encodeURIComponent(PRACTICE_EXAM_ID)}&mode=drill">刷全库 (${totalBankQs})</a>`);
 
     const secHtml = renderCollapsibleSection(
-      `guide::concepts::sec::${activeMod}`,
-      modObj ? `${modObj.id} 核心考点` : "全部 100 核心考点",
+      `guide::${subjectId}::concepts::sec::${activeMod}`,
+      modObj ? `${modObj.id} 核心考点` : `全部 ${totalConcepts} 核心考点`,
       `${GUIDE.concepts.filter((c) => (!modObj || c.module === modObj.id)).length} 考点`,
-      modObj ? modObj.desc : "覆盖大模型基础、Transformer、训练微调、推理优化、提示工程、多模态与智能体共 100 个核心考点。",
-      ["M1–M7", "100 考点"],
+      modObj ? modObj.desc : `覆盖 ${SUBJECT_NAME} ${modRange} 共 ${totalConcepts} 个核心考点与直达练习。`,
+      [modRange, `${totalConcepts} 考点`],
       "",
       renderGroupedConceptsForModules(mods)
     );
@@ -880,24 +1016,71 @@ function renderMain() {
     return;
   }
 
-  // 2. 431 / 290 全景总览
-  const svgMap = activeBook === "290" ? GUIDE.svg290 : GUIDE.svg431;
+  // 2. 全景总览
+  const svgMap = IS_LLM ? (activeBook === "290" ? GUIDE.svg290 : GUIDE.svg431) : (GUIDE.svgMap || {});
   const svgHtml = svgMap[activeMod] || svgMap.overview || "";
 
   if (activeMod === "overview") {
-    const title = activeBook === "290" ? "290 题 · 填空判断手册" : "431 题 · 思维导图与考点手册";
-    const meta = activeBook === "290" ? "112 填空 · 178 判断 · 8 张矢量导图" : "257 单选 · 124 多选 · 50 论述 · 100 核心考点";
-    const cta = `
-      <a class="btn btn-primary btn-sm" data-practice-url="exam.html?id=llm-mock-01&mode=do" data-practice-title="权威模拟卷" data-practice-label="返回手册" href="exam.html?id=llm-mock-01&mode=do">权威模拟卷</a>
-      <a class="btn btn-sm" data-practice-url="exam.html?id=llm-all&mode=drill" data-practice-title="综合刷题" data-practice-label="返回手册" href="exam.html?id=llm-all&mode=drill">综合刷题</a>
-    `;
+    const sumRow = (GUIDE.stats || []).reduce(
+      (a, s) => ({
+        concepts: a.concepts + (s.concepts || 0),
+        single: a.single + (s.single || 0),
+        multi: a.multi + (s.multi || 0),
+        fill: a.fill + (s.fill || 0),
+        judge: a.judge + (s.judge || 0),
+        essay: a.essay + (s.essay || 0),
+        totalAll: a.totalAll + (s.totalAll || 0),
+      }),
+      { concepts: 0, single: 0, multi: 0, fill: 0, judge: 0, essay: 0, totalAll: 0 }
+    );
+
+    const title = IS_LLM
+      ? (activeBook === "290" ? "290 题 · 填空判断手册" : "431 题 · 思维导图与考点手册")
+      : (activeBook === "traps" ? `${SUBJECT_NAME} · 错判陷阱与简答要点` : `${SUBJECT_NAME} · 思维导图与考点手册`);
+    const meta = IS_LLM
+      ? (activeBook === "290" ? "112 填空 · 178 判断 · 8 张矢量导图" : "257 单选 · 124 多选 · 50 论述 · 100 核心考点")
+      : `单选 ${sumRow.single} · 多选 ${sumRow.multi} · 判断 ${sumRow.judge} · 简答 ${sumRow.essay} · ${sumRow.concepts} 子知识点`;
+    const cta = IS_LLM
+      ? `<a class="btn btn-primary btn-sm" data-practice-url="exam.html?id=llm-mock-01&mode=do" data-practice-title="权威模拟卷" data-practice-label="返回手册" href="exam.html?id=llm-mock-01&mode=do">权威模拟卷</a>
+         <a class="btn btn-sm" data-practice-url="exam.html?id=llm-all&mode=drill" data-practice-title="综合刷题" data-practice-label="返回手册" href="exam.html?id=llm-all&mode=drill">综合刷题</a>`
+      : `<a class="btn btn-primary btn-sm" data-practice-url="exam.html?id=${encodeURIComponent(PRACTICE_EXAM_ID)}&mode=drill" data-practice-title="全库刷题" data-practice-label="返回手册" href="exam.html?id=${encodeURIComponent(PRACTICE_EXAM_ID)}&mode=drill">全库刷题 (${sumRow.totalAll})</a>
+         <a class="btn btn-sm" href="short-handbook.html?subject=${encodeURIComponent(subjectId)}">简答与代码手册 (${sumRow.essay})</a>`;
+
+    if (!IS_LLM && activeBook === "traps") {
+      const allTraps = (PRIMARY_BANK.questions || []).filter((q) => q.qt === "true_false" && q.ans === "错");
+      const allShorts = (PRIMARY_BANK.questions || []).filter((q) => q.qt === "essay");
+      const trapsSec = renderCollapsibleSection(
+        `guide::${subjectId}::traps::all-traps`,
+        `全书高频错判陷阱（${allTraps.length}）`,
+        "判断为错",
+        `集中梳理 ${SUBJECT_NAME} 全书 ${allTraps.length} 道易错判断题，强化概念辨析。`,
+        ["错判陷阱", "判断题"],
+        `<a class="btn btn-sm" data-practice-url="exam.html?id=${encodeURIComponent(PRACTICE_EXAM_ID)}&mode=drill&type=${encodeURIComponent("判断题")}" data-practice-title="判断专练" data-practice-label="返回手册" href="exam.html?id=${encodeURIComponent(PRACTICE_EXAM_ID)}&mode=drill&type=${encodeURIComponent("判断题")}">专练判断 →</a>`,
+        renderTrapsList(allTraps)
+      );
+      const shortsSec = renderCollapsibleSection(
+        `guide::${subjectId}::traps::all-shorts`,
+        `简答与代码缺陷要点（${allShorts.length}）`,
+        "点击展开参考答案",
+        `汇总全书 ${allShorts.length} 道简答题与静态代码缺陷剖析，支持直接背诵与跳转练习。`,
+        ["简答要点", "代码缺陷"],
+        `<a class="btn btn-sm" href="short-handbook.html?subject=${encodeURIComponent(subjectId)}">打开简答专题手册 →</a>`,
+        renderEssaysList(allShorts)
+      );
+      container.innerHTML = renderReaderHeader(title, meta, cta) + trapsSec + shortsSec;
+      if (window.ExamUI) ExamUI.syncFolds(container);
+      saveCurrentReading();
+      return;
+    }
 
     const mindmapSec = renderCollapsibleSection(
-      `guide::${activeBook}::sec::overview-map`,
+      `guide::${subjectId}::${activeBook}::sec::overview-map`,
       "全景思维导图",
       "可缩放矢量图",
-      activeBook === "290" ? "290 题填空与判断全景知识树，涵盖 M1–M7 七大模块。" : "431 题单选、多选与论述全景思维导图，完整呈现 M1–M7 架构。",
-      ["全景导图", "M1–M7"],
+      IS_LLM
+        ? (activeBook === "290" ? "290 题填空与判断全景知识树，涵盖 M1–M7 七大模块。" : "431 题单选、多选与论述全景思维导图，完整呈现 M1–M7 架构。")
+        : `${SUBJECT_NAME} ${sumRow.totalAll} 题全景知识思维导图，完整呈现 ${modRange} 架构与 ${sumRow.concepts} 个子知识点。`,
+      ["全景导图", modRange],
       `<div class="zoom-bar">
         <button class="btn btn-sm" id="btnZoomOut" type="button">－</button>
         <span class="zoom-val" id="zoomVal">${zoomPct}%</span>
@@ -907,15 +1090,9 @@ function renderMain() {
       `<div class="svg-viewport"><div class="svg-stage" id="svgStage">${svgHtml}</div></div>`
     );
 
-    const tableSec = renderCollapsibleSection(
-      `guide::${activeBook}::sec::overview-table`,
-      "模块题型分布",
-      "7 模块 · 721 题",
-      "M1–M7 七大模块题型分布统计表（点击任意模块行直达对应分块导图与考点）。",
-      ["模块分布", "721 题"],
-      "",
-      `<div class="table-wrap" tabindex="0" role="region" aria-labelledby="modTableCaption"><table class="mod-table">
-        <caption id="modTableCaption" class="visually-hidden">M1–M7 模块题型分布统计表</caption>
+    const tableHtml = IS_LLM
+      ? `<div class="table-wrap" tabindex="0" role="region" aria-labelledby="modTableCaption"><table class="mod-table">
+        <caption id="modTableCaption" class="visually-hidden">${modRange} 模块题型分布统计表</caption>
         <thead><tr><th scope="col">模块</th><th scope="col">考点</th><th scope="col">单选</th><th scope="col">多选</th><th scope="col">填空</th><th scope="col">判断</th><th scope="col">论述</th><th scope="col">合计</th></tr></thead>
         <tbody>
           ${GUIDE.stats.map((s) => `<tr class="mod-row" data-jump-mod="${s.id}">
@@ -924,18 +1101,41 @@ function renderMain() {
             <td><strong>${s.totalAll}</strong></td>
           </tr>`).join("")}
           <tr class="total-row">
-            <th scope="row">总计</th><td>100</td><td>257</td><td>124</td><td>112</td><td>178</td><td>50</td><td>721</td>
+            <th scope="row">总计</th><td>${sumRow.concepts}</td><td>${sumRow.single}</td><td>${sumRow.multi}</td><td>${sumRow.fill}</td><td>${sumRow.judge}</td><td>${sumRow.essay}</td><td>${sumRow.totalAll}</td>
           </tr>
         </tbody>
       </table></div>`
+      : `<div class="table-wrap" tabindex="0" role="region" aria-labelledby="modTableCaption"><table class="mod-table mod-table-sqt">
+        <caption id="modTableCaption" class="visually-hidden">${modRange} 模块题型分布统计表</caption>
+        <thead><tr><th scope="col">模块</th><th scope="col">专题</th><th scope="col">单选</th><th scope="col">多选</th><th scope="col">判断</th><th scope="col">简答</th><th scope="col">合计</th></tr></thead>
+        <tbody>
+          ${GUIDE.stats.map((s) => `<tr class="mod-row" data-jump-mod="${s.id}">
+            <th scope="row"><button type="button" class="mod-row-btn" data-jump-mod="${s.id}"><strong>${s.id}</strong> ${esc(s.name)}</button></th>
+            <td>${s.concepts}</td><td>${s.single}</td><td>${s.multi}</td><td>${s.judge}</td><td>${s.essay}</td>
+            <td><strong>${s.totalAll}</strong></td>
+          </tr>`).join("")}
+          <tr class="total-row">
+            <th scope="row">总计</th><td>${sumRow.concepts}</td><td>${sumRow.single}</td><td>${sumRow.multi}</td><td>${sumRow.judge}</td><td>${sumRow.essay}</td><td>${sumRow.totalAll}</td>
+          </tr>
+        </tbody>
+      </table></div>`;
+
+    const tableSec = renderCollapsibleSection(
+      `guide::${subjectId}::${activeBook}::sec::overview-table`,
+      "模块题型分布",
+      `${GUIDE.taxonomy.length} 模块 · ${sumRow.totalAll} 题`,
+      `${modRange} 模块题型分布统计表（点击任意模块行直达对应分块导图与考点）。`,
+      ["模块分布", `${sumRow.totalAll} 题`],
+      "",
+      tableHtml
     );
 
     const conceptsSec = renderCollapsibleSection(
-      `guide::${activeBook}::sec::overview-concepts`,
-      "核心考点（100）",
+      `guide::${subjectId}::${activeBook}::sec::overview-concepts`,
+      `核心考点（${totalConcepts}）`,
       "按模块章节归类",
-      "M1–M7 共 100 个核心考点，看完后可将整块考点收纳为本句话，继续复习其他内容。",
-      ["100 核心考点", "按章收纳"],
+      `${modRange} 共 ${totalConcepts} 个核心考点，看完后可将整块考点收纳为本句话，继续复习其他内容。`,
+      [`${totalConcepts} 考点`, "按章收纳"],
       "",
       `<div id="conceptListWrap">${renderGroupedConceptsForModules(GUIDE.taxonomy)}</div>`
     );
@@ -947,21 +1147,21 @@ function renderMain() {
     return;
   }
 
-  // 3. 单模块视图 (M1–M7)
+  // 3. 单模块视图
   const mod = GUIDE.taxonomy.find((m) => m.id === activeMod) || GUIDE.taxonomy[0];
   const st = GUIDE.stats.find((s) => s.id === mod.id);
-  const modEssays = BANK721.questions.filter((q) => q.m === mod.id && q.qt === "essay");
-  const modTraps = BANK721.questions.filter((q) => q.m === mod.id && q.qt === "true_false" && q.ans === "错");
-  const modFills = BANK721.questions.filter((q) => q.m === mod.id && q.qt === "fill_blank");
+  const modEssays = (PRIMARY_BANK.questions || []).filter((q) => q.m === mod.id && q.qt === "essay");
+  const modTraps = (PRIMARY_BANK.questions || []).filter((q) => q.m === mod.id && q.qt === "true_false" && q.ans === "错");
+  const modFills = (PRIMARY_BANK.questions || []).filter((q) => q.m === mod.id && q.qt === "fill_blank");
 
   const cta = `
-    <a class="btn btn-primary btn-sm" data-practice-url="exam.html?id=llm-all&mode=drill&module=${esc(mod.id)}" data-practice-title="${esc(mod.id)} 刷题" data-practice-label="返回 ${esc(mod.id)}" href="exam.html?id=llm-all&mode=drill&module=${esc(mod.id)}">刷本模块</a>
-    <a class="btn btn-sm" data-practice-url="exam.html?id=llm-all&mode=study&module=${esc(mod.id)}" data-practice-title="${esc(mod.id)} 背题" data-practice-label="返回 ${esc(mod.id)}" href="exam.html?id=llm-all&mode=study&module=${esc(mod.id)}">背本模块</a>
-    <a class="btn btn-sm" data-practice-url="exam.html?id=llm-all&mode=do&module=${esc(mod.id)}" data-practice-title="${esc(mod.id)} 自测" data-practice-label="返回 ${esc(mod.id)}" href="exam.html?id=llm-all&mode=do&module=${esc(mod.id)}">自测</a>
+    <a class="btn btn-primary btn-sm" data-practice-url="exam.html?id=${encodeURIComponent(PRACTICE_EXAM_ID)}&mode=drill&module=${esc(mod.id)}" data-practice-title="${esc(mod.id)} 刷题" data-practice-label="返回 ${esc(mod.id)}" href="exam.html?id=${encodeURIComponent(PRACTICE_EXAM_ID)}&mode=drill&module=${esc(mod.id)}">刷本模块</a>
+    <a class="btn btn-sm" data-practice-url="exam.html?id=${encodeURIComponent(PRACTICE_EXAM_ID)}&mode=study&module=${esc(mod.id)}" data-practice-title="${esc(mod.id)} 背题" data-practice-label="返回 ${esc(mod.id)}" href="exam.html?id=${encodeURIComponent(PRACTICE_EXAM_ID)}&mode=study&module=${esc(mod.id)}">背本模块</a>
+    <a class="btn btn-sm" data-practice-url="exam.html?id=${encodeURIComponent(PRACTICE_EXAM_ID)}&mode=do&module=${esc(mod.id)}" data-practice-title="${esc(mod.id)} 自测" data-practice-label="返回 ${esc(mod.id)}" href="exam.html?id=${encodeURIComponent(PRACTICE_EXAM_ID)}&mode=do&module=${esc(mod.id)}">自测</a>
   `;
 
   const mindmapSec = renderCollapsibleSection(
-    `guide::${activeBook}::sec::${mod.id}-map`,
+    `guide::${subjectId}::${activeBook}::sec::${mod.id}-map`,
     `${mod.id} 思维导图`,
     mod.short_name,
     mod.desc,
@@ -976,7 +1176,7 @@ function renderMain() {
   );
 
   const conceptsSec = renderCollapsibleSection(
-    `guide::${activeBook}::sec::${mod.id}-concepts`,
+    `guide::${subjectId}::${activeBook}::sec::${mod.id}-concepts`,
     `核心考点（${st ? st.concepts : ""}）`,
     "按章节整理",
     `${mod.id} 模块共 ${st ? st.concepts : ""} 个核心考点：${(mod.branches || []).map((b) => b.name).join("、")}。`,
@@ -986,35 +1186,8 @@ function renderMain() {
   );
 
   let extraSec = "";
-  if (activeBook === "290") {
-    const trapsBody = `<div class="item-list">${modTraps.map((q) => {
-      const fKey = `guide::290::trap::${q.id}`;
-      const ansKey = `guide::290::trap-ans::${q.id}`;
-      const fCol = StudyCore.Collapse.isCollapsed(fKey, false);
-      const aCol = StudyCore.Collapse.isCollapsed(ansKey, false);
-      const rev = StudyCore.Study.isReviewed("qread:" + q.id);
-      const cue = StudyCore.Collapse.renderCueHtml(fKey, q.exp || q.stem, q.cs || []);
-      const pUrl = `exam.html?id=llm-721-bank&mode=drill&qid=${encodeURIComponent(q.id)}`;
-      return `<div class="trap-row eh-fold ${fCol ? "is-collapsed" : ""} ${rev ? "is-reviewed" : ""}" data-fold-key="${esc(fKey)}" data-anchor-id="qread:${esc(q.id)}">
-        <div class="eh-fold-head" data-toggle-fold="${esc(fKey)}">
-          <div style="min-width:0;flex:1">
-            <div class="trap-stem"><span class="eh-fold-chevron">▾</span> <span class="trap-badge">错</span>${esc(q.stem)}</div>
-            <div class="eh-fold-cue">${cue}</div>
-          </div>
-          <div class="eh-no-fold" style="display:flex;align-items:center;gap:4px;flex-shrink:0">
-            <button type="button" class="review-check-btn ${rev ? "done" : ""}" data-toggle-review="qread:${esc(q.id)}">${rev ? "✓ 已复习" : "待复习"}</button>
-            <a class="btn btn-sm" data-practice-url="${esc(pUrl)}" data-practice-title="错判题 ${esc(q.ref)}" data-practice-label="返回原题" data-anchor="qread:${esc(q.id)}" href="${esc(pUrl)}">单练</a>
-          </div>
-        </div>
-        <div class="eh-fold-body"><div class="eh-fold-inner">
-          ${q.exp ? `<div class="eh-fold ${aCol ? "is-collapsed" : ""}" data-fold-key="${esc(ansKey)}" style="margin-top:6px">
-            <div class="eh-fold-head" data-toggle-fold="${esc(ansKey)}" style="font-size:12px;color:var(--text-3)"><span><span class="eh-fold-chevron">▾</span> 纠错解析</span></div>
-            <div class="eh-fold-body"><div class="eh-fold-inner"><div class="trap-exp">${esc(q.exp)}</div></div></div>
-          </div>` : ""}
-        </div></div>
-      </div>`;
-    }).join("")}</div>`;
-
+  if (IS_LLM && activeBook === "290") {
+    const trapsBody = renderTrapsList(modTraps);
     const fillsBody = `<div class="concept-grid">${modFills.map((q) => {
       const fKey = `guide::290::fill::${q.id}`;
       const fCol = StudyCore.Collapse.isCollapsed(fKey, false);
@@ -1065,33 +1238,7 @@ function renderMain() {
         `<a class="btn btn-sm" data-practice-url="exam.html?id=llm-all&mode=drill&module=${esc(mod.id)}&type=${encodeURIComponent("填空题")}" data-practice-title="${esc(mod.id)} 填空专练" data-practice-label="返回手册" href="exam.html?id=llm-all&mode=drill&module=${esc(mod.id)}&type=${encodeURIComponent("填空题")}">专练填空 →</a>`,
         fillsBody
       );
-  } else {
-    const essaysBody = `<div class="item-list">${modEssays.map((q) => {
-      const fKey = `guide::431::essay::${q.id}`;
-      const fCol = StudyCore.Collapse.isCollapsed(fKey, true);
-      const rev = StudyCore.Study.isReviewed("essay:" + q.id);
-      const defaultSum = (q.ans || "").split(/[。；;\n]/)[0] || q.stem;
-      const cue = StudyCore.Collapse.renderCueHtml(fKey, defaultSum, q.cs || []);
-      const pUrl = `exam.html?id=llm-721-bank&mode=study&qid=${encodeURIComponent(q.id)}`;
-      return `<div class="essay-row eh-fold ${fCol ? "is-collapsed" : ""} ${rev ? "is-reviewed" : ""}" data-fold-key="${esc(fKey)}" data-anchor-id="essay:${esc(q.id)}">
-        <div class="eh-fold-head" data-toggle-fold="${esc(fKey)}">
-          <div style="min-width:0;flex:1">
-            <div class="essay-stem"><span class="eh-fold-chevron">▾</span> ${esc(q.ref)} · ${esc(q.stem)}</div>
-            <div class="essay-pair" style="margin-top:3px">${esc((q.cs || []).join(" × "))}</div>
-            <div class="eh-fold-cue">${cue}</div>
-          </div>
-          <div class="eh-no-fold" style="display:flex;align-items:center;gap:4px;flex-shrink:0">
-            <button type="button" class="eh-edit-summary-btn" data-edit-summary="${esc(fKey)}" data-edit-label="${esc(q.ref)}" data-default-sum="${esc(defaultSum)}" data-default-kws="${esc((q.cs || []).join(","))}" title="编辑总结">✎</button>
-            <button type="button" class="review-check-btn ${rev ? "done" : ""}" data-toggle-review="essay:${esc(q.id)}">${rev ? "✓ 已复习" : "待复习"}</button>
-            <a class="btn btn-sm" data-practice-url="${esc(pUrl)}" data-practice-title="论述 ${esc(q.ref)}" data-practice-label="返回原题" data-anchor="essay:${esc(q.id)}" href="${esc(pUrl)}">练习</a>
-          </div>
-        </div>
-        <div class="eh-fold-body"><div class="eh-fold-inner">
-          <div class="essay-ans-box">${esc(q.ans)}${q.exp ? "\n\n" + esc(q.exp) : ""}</div>
-        </div></div>
-      </div>`;
-    }).join("")}</div>`;
-
+  } else if (IS_LLM) {
     extraSec = renderCollapsibleSection(
       `guide::431::sec::${mod.id}-essays`,
       `论述采分要点（${modEssays.length}）`,
@@ -1099,16 +1246,39 @@ function renderMain() {
       `${mod.id} 模块共 ${modEssays.length} 道论述题，涵盖概念准确性、区别联系与情境分析采分点。`,
       ["论述要点", mod.id],
       `<a class="btn btn-sm" data-practice-url="exam.html?id=llm-all&mode=study&module=${esc(mod.id)}&type=${encodeURIComponent("论述题")}" data-practice-title="${esc(mod.id)} 背论述" data-practice-label="返回手册" href="exam.html?id=llm-all&mode=study&module=${esc(mod.id)}&type=${encodeURIComponent("论述题")}">背论述 →</a>`,
-      essaysBody
+      renderEssaysList(modEssays)
     );
+  } else {
+    if (modTraps.length) {
+      extraSec += renderCollapsibleSection(
+        `guide::${subjectId}::sec::${mod.id}-traps`,
+        `高频错判陷阱（${modTraps.length}）`,
+        "判断为错",
+        `${mod.id} 模块共 ${modTraps.length} 道高频易错判断题。`,
+        ["易错陷阱", "判断题"],
+        `<a class="btn btn-sm" data-practice-url="exam.html?id=${encodeURIComponent(PRACTICE_EXAM_ID)}&mode=drill&module=${esc(mod.id)}&type=${encodeURIComponent("判断题")}" data-practice-title="${esc(mod.id)} 判断专练" data-practice-label="返回手册" href="exam.html?id=${encodeURIComponent(PRACTICE_EXAM_ID)}&mode=drill&module=${esc(mod.id)}&type=${encodeURIComponent("判断题")}">专练判断 →</a>`,
+        renderTrapsList(modTraps)
+      );
+    }
+    if (modEssays.length) {
+      extraSec += renderCollapsibleSection(
+        `guide::${subjectId}::sec::${mod.id}-essays`,
+        `简答与代码缺陷要点（${modEssays.length}）`,
+        "点击展开答案",
+        `${mod.id} 模块共 ${modEssays.length} 道简答题与实战解析。`,
+        ["简答要点", mod.id],
+        `<a class="btn btn-sm" data-practice-url="exam.html?id=${encodeURIComponent(PRACTICE_EXAM_ID)}&mode=study&module=${esc(mod.id)}&type=${encodeURIComponent("简答题")}" data-practice-title="${esc(mod.id)} 背简答" data-practice-label="返回手册" href="exam.html?id=${encodeURIComponent(PRACTICE_EXAM_ID)}&mode=study&module=${esc(mod.id)}&type=${encodeURIComponent("简答题")}">背简答 →</a>`,
+        renderEssaysList(modEssays)
+      );
+    }
   }
 
+  const modMeta = IS_LLM
+    ? `${st.concepts} 考点 · 单 ${st.single} / 多 ${st.multi} / 填 ${st.fill} / 判 ${st.judge} / 论 ${st.essay}`
+    : `${st.concepts} 专题 · 单 ${st.single} / 多 ${st.multi} / 判 ${st.judge} / 简 ${st.essay}（共 ${st.totalAll} 题）`;
+
   container.innerHTML =
-    renderReaderHeader(
-      `${mod.id} · ${mod.name}`,
-      `${st.concepts} 考点 · 单 ${st.single} / 多 ${st.multi} / 填 ${st.fill} / 判 ${st.judge} / 论 ${st.essay}`,
-      cta
-    ) +
+    renderReaderHeader(`${mod.id} · ${mod.name}`, modMeta, cta) +
     mindmapSec +
     conceptsSec +
     extraSec;
@@ -1146,7 +1316,7 @@ function restoreReadingState() {
 
   if (res.isExplicitReturn) {
     if (ctx.filters) {
-      if (ctx.filters.book && ["concepts", "431", "290"].includes(ctx.filters.book) && ctx.filters.book !== activeBook) {
+      if (ctx.filters.book && VALID_BOOKS.includes(ctx.filters.book) && ctx.filters.book !== activeBook) {
         activeBook = ctx.filters.book;
         needRerender = true;
       }

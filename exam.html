@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <meta name="color-scheme" content="light dark" />
 <title>在线刷题 · 复习刷题中心</title>
-<link rel="stylesheet" href="assets/tokens.css?v=20261201d" />
-<script src="assets/eink.js?v=20261201d"></script>
-<script src="assets/modern-ui.js?v=20261201d"></script>
+<link rel="stylesheet" href="assets/tokens.css?v=20261201e" />
+<script src="assets/eink.js?v=20261201e"></script>
+<script src="assets/modern-ui.js?v=20261201e"></script>
 <link rel="expect" href="#main-content" blocking="render" />
 <script type="speculationrules">
 {
@@ -548,7 +548,17 @@
     border-radius: 4px;
     padding: 0 4px;
   }
-  pre.rich-code { display: block; margin: 8px 0; padding: 8px 10px; overflow-x: auto; white-space: pre-wrap; }
+  pre.rich-code {
+    display: block;
+    margin: 10px 0;
+    padding: 10px 13px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow-x: auto;
+    white-space: pre;
+    line-height: 1.55;
+    font-size: 0.88em;
+  }
   .rich-math { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
   .q-missing, .stem-missing { color: var(--text-3); font-weight: 500; }
 
@@ -594,28 +604,6 @@
     word-break: break-word;
     text-wrap: pretty;
   }
-  .opt-kbd {
-    display: none;
-    align-items: center;
-    justify-content: center;
-    min-width: 22px;
-    height: 22px;
-    padding: 0 5px;
-    margin-inline-start: auto;
-    border-radius: 5px;
-    border: 1px solid var(--border);
-    background: var(--surface-2);
-    color: var(--text-3);
-    font: 700 11px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    flex-shrink: 0;
-    align-self: center;
-  }
-  .tf-grid .opt-item { position: relative; }
-  .tf-grid .opt-kbd { position: absolute; inset-inline-end: 12px; }
-  @media (pointer: fine) and (min-width: 720px) {
-    .opt-kbd { display: inline-flex; }
-  }
-  html[data-eink="on"] .opt-kbd { display: none; }
 
   .drill-bottombar {
     flex-shrink: 0;
@@ -923,12 +911,15 @@
 
 <dialog class="eh-dialog" id="kbdModal" closedby="any" aria-labelledby="kbdModalHeading">
   <div class="eh-dialog-inner">
-    <div style="display:flex;justify-content:space-between;align-items:center">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
       <h3 id="kbdModalHeading" style="margin:0;font-size:16px">快捷键</h3>
-      <button class="btn" id="btnCloseKbd" type="button" command="close" commandfor="kbdModal">关闭</button>
+      <div style="display:flex;gap:6px">
+        <button class="btn" id="btnCustomizeKeys" type="button">自定义按键</button>
+        <button class="btn" id="btnCloseKbd" type="button" command="close" commandfor="kbdModal">关闭</button>
+      </div>
     </div>
     <div class="kbd-list">
-      <div><span>选择选项 (A~D)</span><span><kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> <kbd>F</kbd> / <kbd>1</kbd>-<kbd>4</kbd></span></div>
+      <div><span>选择选项 (A~D)</span><span id="kbdOptKeysCell"><kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> <kbd>F</kbd> / <kbd>1</kbd>-<kbd>4</kbd></span></div>
       <div><span>提交 / 下一题</span><span><kbd>Enter</kbd></span></div>
       <div><span>切题</span><span><kbd>J</kbd> <kbd>→</kbd> / <kbd>K</kbd> <kbd>←</kbd></span></div>
       <div><span>看答案</span><span><kbd>R</kbd></span></div>
@@ -943,13 +934,14 @@
   <div class="eh-toast" id="toast" popover="manual"></div>
 </div>
 
-<script src="data/catalog.js?v=20261201d"></script>
-<script src="data/llm-mock-01.js?v=20261201d"></script>
-<script src="data/llm-721-bank.js?v=20261201d"></script>
-<script src="data/llm-short-109.js?v=20261201d"></script>
-<script src="assets/account.js?v=20261201d"></script>
-<script src="assets/study-core.js?v=20261201d"></script>
-<script src="assets/session.js?v=20261201d"></script>
+<script src="data/catalog.js?v=20261201e"></script>
+<script src="data/llm-mock-01.js?v=20261201e"></script>
+<script src="data/llm-721-bank.js?v=20261201e"></script>
+<script src="data/llm-short-109.js?v=20261201e"></script>
+<script src="data/sqt-401-bank.js?v=20261201e"></script>
+<script src="assets/account.js?v=20261201e"></script>
+<script src="assets/study-core.js?v=20261201e"></script>
+<script src="assets/session.js?v=20261201e"></script>
 <script>
 /**
  * 通用三模式刷题页（做题 / 背题 / 刷题）。
@@ -1188,7 +1180,7 @@ function formatRich(str) {
   const esc = escapeHtml(str);
   if (!esc) return "";
   return esc
-    .replace(/```([\s\S]*?)```/g, (_, code) => `<pre class="rich-code">${code}</pre>`)
+    .replace(/```([\s\S]*?)```/g, (_, code) => `<pre class="rich-code">${code.replace(/^\n+|\n+$/g, "")}</pre>`)
     .replace(/`([^`\n]+)`/g, (_, code) => `<code class="rich-code">${code}</code>`)
     .replace(/\$\$([\s\S]+?)\$\$/g, (_, tex) => `<span class="rich-math">${tex}</span>`)
     .replace(/(^|[^\\])\$([^$\n]+?)\$/g, (_, pre, tex) => `${pre}<span class="rich-math">${tex}</span>`);
@@ -1383,10 +1375,18 @@ function rememberSpec(spec) {
  * 而不是一叠旧会话，也不会直接掉回首页。
  */
 function prefetchTopicCatalog(highPriority) {
-  if (window.LLM_GUIDE || document.getElementById("topicCatalogScript")) return;
+  const subjectId = examMeta.subjectId || "llm";
+  if (window.StudyCore && StudyCore.Library.getGuideForSubject(subjectId)) return;
+  const scriptId = "topicCatalogScript-" + subjectId;
+  if (document.getElementById(scriptId)) return;
+  const srcMap = {
+    llm: "data/llm-guide-data.js?v=20261201e",
+    sqt: "data/sqt-guide-data.js?v=20261201e",
+  };
+  if (!srcMap[subjectId]) return;
   const s = document.createElement("script");
-  s.id = "topicCatalogScript";
-  s.src = "data/llm-guide-data.js?v=20261201d";
+  s.id = scriptId;
+  s.src = srcMap[subjectId];
   s.async = true;
   if (!highPriority) s.fetchPriority = "low";
   s.onload = function () {
@@ -1497,10 +1497,13 @@ function syncUrl() {
 
 SessionEngine.setNavigation(function () {
   const subjectId = examMeta.subjectId || "llm";
+  const hasGuide = subjectId === "llm" || subjectId === "sqt" || !!(window.StudyCore && StudyCore.Library.getGuideForSubject(subjectId));
   return {
     returnCtx: returnCtx,
     rootReturnCtx: rootReturnCtx,
-    topicsListUrl: subjectId === "llm" ? "guide.html?book=concepts" : fallbackCourseUrl,
+    topicsListUrl: hasGuide
+      ? (subjectId === "llm" ? "guide.html?book=concepts" : `guide.html?subject=${encodeURIComponent(subjectId)}&book=concepts`)
+      : fallbackCourseUrl,
     fallbackCourseUrl: fallbackCourseUrl,
   };
 });
@@ -1767,7 +1770,7 @@ function renderListCard(q, displayIdx) {
         <button class="text-btn ${flagged ? "flagged" : ""}" data-flag="${escapeHtml(q.id)}" type="button">${flagged ? "已标记" : "标记"}</button>
       </div>
     </div>
-    <p class="q-stem">${stemHtml(q)}</p>
+    <div class="q-stem">${stemHtml(q)}</div>
     ${body}
     ${ansHtml}
   </article>`;
@@ -2249,7 +2252,6 @@ function renderDrillView() {
   const isTF = q.qt === "true_false";
   const inMistake = !!progress.mistakes[q.id];
   const isMastered = !!progress.mastered[q.id];
-  const optKbdMap = { A: "A", B: "S", C: "D", D: "F", E: "G", F: "H" };
 
   let bodyHtml = "";
   const opts = choiceOpts(q);
@@ -2263,7 +2265,6 @@ function renderDrillView() {
       opts.map(opt => {
         const isSel = drill.selected.includes(opt.k);
         const isCorr = isTF ? ExamAccount.normJudge(opt.t) === refJudge : ansLetters.includes(opt.k);
-        const kbdHint = optKbdMap[opt.k] ? `<kbd class="opt-kbd" aria-hidden="true">${optKbdMap[opt.k]}</kbd>` : "";
         let cls = "opt-item";
         if (drill.revealed) {
           if (isCorr && (isSel || !isMulti)) cls += " opt-correct";
@@ -2273,12 +2274,11 @@ function renderDrillView() {
           cls += " selected";
         }
         if (isTF) {
-          return `<button class="${cls}" data-dopt="${opt.k}" type="button" ${drill.revealed ? "disabled" : ""}><span>${opt.t === "对" ? "✓ 对" : "✗ 错"}</span>${kbdHint}</button>`;
+          return `<button class="${cls}" data-dopt="${opt.k}" type="button" ${drill.revealed ? "disabled" : ""}>${opt.t === "对" ? "✓ 对" : "✗ 错"}</button>`;
         }
         return `<button class="${cls}" data-dopt="${opt.k}" type="button" ${drill.revealed ? "disabled" : ""}>
           <span class="opt-key">${opt.k}</span>
           <span class="opt-text">${formatRich(opt.t)}</span>
-          ${kbdHint}
         </button>`;
       }).join("") + `</div>`;
 
@@ -2328,7 +2328,7 @@ function renderDrillView() {
       </div>
       <span class="drill-count">${drill.idx + 1} / ${activeQueue.length}</span>
     </div>
-    <p class="drill-stem">${stemHtml(q)}</p>
+    <div class="drill-stem">${stemHtml(q)}</div>
     ${bodyHtml}
     ${ansHtml}
   `;
@@ -2918,7 +2918,38 @@ document.getElementById("drillMaster").addEventListener("click", () => {
   showToast(progress.mastered[q.id] ? "已标为掌握" : "已取消掌握");
 });
 
-/* 桌面端全键盘快捷键（QuizDesk 哲学，左手主行 ASDF 映射 A-D 选项） */
+/* 桌面端全键盘快捷键（默认左手主行 ASDF 映射 A-D 选项，可在「设置 → 刷题」中自定义） */
+const DRILL_OPTION_LETTERS = ["A", "B", "C", "D", "E", "F"];
+const DEFAULT_DRILL_OPT_KEYS = ["A", "S", "D", "F", "G", "H"];
+
+function getDrillOptionKeys() {
+  const raw = hubPrefs().drillOptionKeys;
+  if (Array.isArray(raw) && raw.length >= 4) {
+    return DRILL_OPTION_LETTERS.map((_, i) => String(raw[i] || DEFAULT_DRILL_OPT_KEYS[i]).toUpperCase());
+  }
+  return DEFAULT_DRILL_OPT_KEYS.slice();
+}
+
+function syncKbdHelp() {
+  const cell = document.getElementById("kbdOptKeysCell");
+  if (!cell) return;
+  const keys = getDrillOptionKeys();
+  const primary = keys.slice(0, 4).map(k => `<kbd>${escapeHtml(k)}</kbd>`).join(" ");
+  const hasNum = keys.slice(0, 4).every(k => !/^[1-4]$/.test(k));
+  cell.innerHTML = hasNum ? `${primary} / <kbd>1</kbd>-<kbd>4</kbd>` : primary;
+}
+
+const btnCustomizeKeys = document.getElementById("btnCustomizeKeys");
+if (btnCustomizeKeys) {
+  btnCustomizeKeys.addEventListener("click", () => {
+    const kbdModal = document.getElementById("kbdModal");
+    if (kbdModal && kbdModal.open && window.ExamUI) ExamUI.closeDialog(kbdModal);
+    if (window.ExamAccount && typeof ExamAccount.openSettings === "function") {
+      ExamAccount.openSettings("drill");
+    }
+  });
+}
+
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && document.getElementById("sidebar")?.classList.contains("mobile-open")) {
     e.preventDefault();
@@ -2936,6 +2967,7 @@ window.addEventListener("keydown", (e) => {
     if (kbdModal && kbdModal.open) {
       if (window.ExamUI) ExamUI.closeDialog(kbdModal);
     } else if (window.ExamUI) {
+      syncKbdHelp();
       ExamUI.openDialog(kbdModal);
     }
     return;
@@ -2950,11 +2982,12 @@ window.addEventListener("keydown", (e) => {
 
   const opts = choiceOpts(q);
   if (!drill.revealed && opts.length) {
-    // 左手主行 ASDF（以及 5-6 选项的 G/H）代替 ABCD，贴合盲打指位，同时避免与 C（判对）/ E（错题）冲突
-    const keyMap = {
-      A: "A", S: "B", D: "C", F: "D", G: "E", H: "F",
-      "1": "A", "2": "B", "3": "C", "4": "D", "5": "E", "6": "F",
-    };
+    // 默认左手主行 ASDF（以及 5-6 选项的 G/H）对应 A-F，支持在「设置 → 刷题」自定义；1-6 始终作为兜底
+    const keyMap = { "1": "A", "2": "B", "3": "C", "4": "D", "5": "E", "6": "F" };
+    const customKeys = getDrillOptionKeys();
+    customKeys.forEach((bindKey, idx) => {
+      if (bindKey && DRILL_OPTION_LETTERS[idx]) keyMap[bindKey] = DRILL_OPTION_LETTERS[idx];
+    });
     const mapped = keyMap[k];
     if (mapped && opts.some(o => o.k === mapped)) {
       e.preventDefault();
@@ -3143,6 +3176,7 @@ ExamAccount.onChange(({ kind }) => {
       sheetCollapsed = p.desktopSheet === "closed";
     }
     if (resort || (prefs.onlyMistakes && activeQueue.length === 0)) rebuildQueue();
+    syncKbdHelp();
     rerenderPreservingFocus();
   }
 });
@@ -3188,6 +3222,7 @@ if (targetQid && mode === "drill" && BANK.questions.some(q => q.id === String(ta
   }
 }
 renderAll();
+syncKbdHelp();
 
 if (targetQid && mode !== "drill") {
   requestAnimationFrame(() => scrollToListQuestion(String(targetQid)));
@@ -3215,6 +3250,9 @@ window.addEventListener("eh-prefs", (ev) => {
     prefs.autoNext = p.defaultAutoNext !== false;
     const chk = document.getElementById("chkAutoNext");
     if (chk) chk.checked = prefs.autoNext;
+  }
+  if (key === "drillOptionKeys" || key === "reset" || key === "sync" || key === "logout" || key === "session") {
+    syncKbdHelp();
   }
   if (key === "studyAnswers") {
     try { renderAll(); } catch (e) {}

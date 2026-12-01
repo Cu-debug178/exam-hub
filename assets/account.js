@@ -20,6 +20,13 @@
   const THEME_LABELS = { light: "护眼", eyecare: "深色", dark: "浅色" };
   const DEVICE_KEY = "exam_hub_device_v1";
   const SYNC_AT_KEY = "exam_hub_sync_at_v1";
+  const DEFAULT_OPTION_KEYS = ["A", "S", "D", "F", "G", "H"];
+  const OPTION_KEY_PRESETS = {
+    asdf: ["A", "S", "D", "F", "G", "H"],
+    abcd: ["A", "B", "C", "D", "E", "F"],
+  };
+  const OPTION_SLOT_LABELS = ["A", "B", "C", "D", "E", "F"];
+  const DRILL_ACTION_KEYS = { J: "下一题", K: "上一题", R: "看答案", C: "判对", X: "记错题", M: "掌握", E: "错题" };
   const PREF_DEFAULTS = {
     theme: "light",
     font: "normal",
@@ -29,6 +36,7 @@
     defaultRandom: false,
     defaultAutoNext: true,
     defaultOnlyMistakes: false,
+    drillOptionKeys: DEFAULT_OPTION_KEYS.slice(),
     desktopSheet: "open",
     sheetAfterSubmit: true,
     studyAnswers: "show",
@@ -1242,6 +1250,40 @@
   let panelNote = "";
   let panelNoteTimer = null;
 
+  function sanitizeOptionKeys(raw) {
+    const arr = Array.isArray(raw) ? raw : [];
+    const out = new Array(OPTION_SLOT_LABELS.length).fill("");
+    const used = new Set();
+    for (let i = 0; i < out.length; i++) {
+      const ch = String(arr[i] == null ? "" : arr[i]).trim().toUpperCase();
+      if (/^[A-Z0-9]$/.test(ch) && !used.has(ch)) {
+        out[i] = ch;
+        used.add(ch);
+      }
+    }
+    const fallbacks = DEFAULT_OPTION_KEYS.concat(OPTION_KEY_PRESETS.abcd, ["1", "2", "3", "4", "5", "6"]);
+    for (let i = 0; i < out.length; i++) {
+      if (out[i]) continue;
+      const pref = DEFAULT_OPTION_KEYS[i];
+      if (!used.has(pref)) {
+        out[i] = pref;
+        used.add(pref);
+        continue;
+      }
+      const next = fallbacks.find((k) => !used.has(k)) || OPTION_SLOT_LABELS[i];
+      out[i] = next;
+      used.add(next);
+    }
+    return out;
+  }
+
+  function detectOptionKeyPreset(keys) {
+    const sig = sanitizeOptionKeys(keys).join("");
+    if (sig === OPTION_KEY_PRESETS.asdf.join("")) return "asdf";
+    if (sig === OPTION_KEY_PRESETS.abcd.join("")) return "abcd";
+    return "custom";
+  }
+
   function sanitizePrefs(stored) {
     const s = stored || {};
     const theme = THEMES.includes(s.theme) ? s.theme : PREF_DEFAULTS.theme;
@@ -1261,6 +1303,7 @@
       defaultRandom: !!s.defaultRandom,
       defaultAutoNext: s.defaultAutoNext === false ? false : true,
       defaultOnlyMistakes: !!s.defaultOnlyMistakes,
+      drillOptionKeys: sanitizeOptionKeys(s.drillOptionKeys),
       desktopSheet: s.desktopSheet === "closed" ? "closed" : "open",
       sheetAfterSubmit: s.sheetAfterSubmit === false ? false : true,
       studyAnswers: s.studyAnswers === "hide" ? "hide" : "show",
@@ -1374,7 +1417,7 @@
   function resetAllSettings() {
     const lib = loadState("_eh_library", null) || {};
     const next = Object.assign({}, lib);
-    next.prefs = Object.assign({}, PREF_DEFAULTS);
+    next.prefs = Object.assign({}, PREF_DEFAULTS, { drillOptionKeys: DEFAULT_OPTION_KEYS.slice() });
     saveState("_eh_library", next, { delay: 300 });
     try {
       localStorage.setItem(DEVICE_KEY, JSON.stringify({ reduceMotion: false, longPressMs: 520 }));
@@ -1521,6 +1564,12 @@
         .eh-seg{display:flex;flex-wrap:wrap;gap:6px}
         .eh-seg button{flex:1 1 72px;min-block-size:40px;padding:6px 8px;border:1.5px solid var(--border,#e1d9c9);background:var(--surface,#fffdf8);color:var(--text-2,#4b514c);border-radius:9px;font-size:.84375rem;font-weight:750;cursor:pointer}
         .eh-seg button[aria-pressed="true"]{background:var(--primary,#2d3230);border-color:var(--primary,#2d3230);color:var(--on-primary,#fffdf8)}
+        .eh-key-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin-block-start:2px}
+        .eh-key-cell{display:flex;flex-direction:column;align-items:center;gap:4px}
+        .eh-key-slot{font-size:.75rem;font-weight:700;color:var(--text-3,#6c7068)}
+        .eh-key-input{inline-size:100%;min-block-size:40px;padding:4px;border:1.5px solid var(--border,#e1d9c9);border-radius:9px;background:var(--surface-2,#ede8dc);color:var(--text,#1e2320);text-align:center;font:800 .9375rem/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;text-transform:uppercase;caret-color:transparent;cursor:pointer}
+        .eh-key-input:hover{border-color:var(--border-strong,#cabfa9)}
+        .eh-key-input:focus{border-color:var(--primary,#2d3230);background:var(--surface,#fffdf8)}
         .eh-auth-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:3px;margin:12px 0;background:var(--surface-2,#ede8dc);border-radius:11px}
         .eh-auth-tab{min-block-size:38px;border:none;background:transparent;color:var(--text-2,#4b514c);border-radius:8px;font-size:.875rem;font-weight:750;cursor:pointer}
         .eh-auth-tab.active{background:var(--surface,#fffdf8);color:var(--text,#1e2320)}
@@ -1559,11 +1608,12 @@
           dialog.eh-auth-dialog{margin:0;inline-size:100dvw;max-inline-size:100dvw;block-size:100dvh;max-block-size:100dvh;border:none;border-radius:0;box-shadow:none}
           .eh-auth-head,.eh-tabs{padding-inline:16px}
           .eh-auth-scroll,.eh-auth-foot{padding-inline:16px}
+          .eh-key-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
         }
       }
       @layer overrides {
         html[data-eink="on"] dialog.eh-auth-dialog{box-shadow:none;border:2px solid #000;border-radius:4px}
-        html[data-eink="on"] :is(.eh-auth-close,.eh-tab,.eh-seg button,.eh-auth-submit,.eh-auth-logout,.eh-text-btn,.eh-auth-tab,.eh-pwd-toggle){min-block-size:44px;border-radius:4px}
+        html[data-eink="on"] :is(.eh-auth-close,.eh-tab,.eh-seg button,.eh-auth-submit,.eh-auth-logout,.eh-text-btn,.eh-auth-tab,.eh-pwd-toggle,.eh-key-input){min-block-size:44px;border-radius:4px}
         html[data-eink="on"] .eh-badge{border-color:#000;background:#fff;color:#000;border-radius:2px}
       }
     `;
@@ -1807,9 +1857,34 @@
     const p = getPrefs();
     const countChoice = countCustomOpen ? "custom" : (p.defaultCount === "catalog" ? "catalog" : (p.defaultCount === 10 || p.defaultCount === 20 || p.defaultCount === 50 || p.defaultCount === 999 ? String(p.defaultCount) : "custom"));
     const customValue = p.defaultCount === "catalog" || p.defaultCount === 999 ? "" : String(p.defaultCount);
+    const optKeys = sanitizeOptionKeys(p.drillOptionKeys);
+    const keyPreset = detectOptionKeyPreset(optKeys);
+    const conflicts = optKeys
+      .filter((k) => Object.prototype.hasOwnProperty.call(DRILL_ACTION_KEYS, k))
+      .map((k) => `${k}(${DRILL_ACTION_KEYS[k]})`);
     return `
       <h2 class="eh-set-kicker">随账号同步</h2>
       ${toggleRow("showTopicTags", p.showTopicTags, "显示考点分类", "题目前的眼睛按钮会跟着变。默认隐藏，避免考点名称提示答案。", "cloud")}
+      <div class="eh-set-row stack">
+        <div class="eh-set-copy">
+          <div class="eh-set-label">刷题选项快捷键<span class="eh-badge cloud">云同步</span></div>
+          <div class="eh-set-hint">桌面端刷题模式生效，选中任意格直接按键改键，数字 1–6 始终可用。</div>
+        </div>
+        <div class="eh-seg" role="group" aria-label="刷题选项快捷键方案">
+          <button type="button" data-set="drillOptionKeysPreset" data-val="asdf" aria-pressed="${keyPreset === "asdf" ? "true" : "false"}">A S D F（默认）</button>
+          <button type="button" data-set="drillOptionKeysPreset" data-val="abcd" aria-pressed="${keyPreset === "abcd" ? "true" : "false"}">A B C D</button>
+          ${keyPreset === "custom" ? `<button type="button" data-act="reset-option-keys" aria-pressed="false">恢复默认</button>` : ""}
+        </div>
+        <div class="eh-key-grid" role="group" aria-label="自定义选项按键">
+          ${OPTION_SLOT_LABELS.map((slot, i) => `
+            <label class="eh-key-cell">
+              <span class="eh-key-slot">选项 ${slot}</span>
+              <input class="eh-key-input" type="text" maxlength="1" autocomplete="off" spellcheck="false" data-opt-key-idx="${i}" value="${escHtml(optKeys[i])}" aria-label="选项 ${slot} 快捷键，当前为 ${escHtml(optKeys[i])}" />
+            </label>
+          `).join("")}
+        </div>
+        ${conflicts.length ? `<div class="eh-set-hint">未揭晓答案时选项键优先（已复用 ${escHtml(conflicts.join("、"))}）。</div>` : ""}
+      </div>
       ${segRow("默认进入模式", "只在打开题目时链接没有指定 mode 才使用。", "cloud", "defaultMode", p.defaultMode, [
         { value: "do", label: "做题" },
         { value: "study", label: "背题" },
@@ -2068,6 +2143,12 @@
         renderAuthModalBody();
         return;
       }
+      if (name === "reset-option-keys") {
+        setPref("drillOptionKeys", DEFAULT_OPTION_KEYS.slice());
+        flashPanel("已恢复默认选项快捷键（A S D F）");
+        renderAuthModalBody();
+        return;
+      }
       if (name === "ask-reset-settings") { confirmKind = "settings"; renderAuthModalBody(); return; }
       if (name === "ask-reset-order") { confirmKind = "order"; renderAuthModalBody(); return; }
       if (name === "cancel-confirm") { confirmKind = ""; renderAuthModalBody(); return; }
@@ -2108,6 +2189,10 @@
         StudyCore.Collapse.setPrefs(patch);
       }
       dispatchPrefs(field);
+    } else if (name === "drillOptionKeysPreset") {
+      const presetKeys = OPTION_KEY_PRESETS[val] || DEFAULT_OPTION_KEYS;
+      setPref("drillOptionKeys", presetKeys.slice());
+      flashPanel(val === "abcd" ? "已切换为 A B C D 选项快捷键" : "已切换为默认 A S D F 选项快捷键");
     } else if (name === "defaultCount") {
       if (val === "custom") {
         countCustomOpen = true;
@@ -2151,6 +2236,72 @@
     }
   }
 
+  function applySingleOptionKey(idx, rawKey) {
+    if (!Number.isInteger(idx) || idx < 0 || idx >= OPTION_SLOT_LABELS.length) return;
+    const ch = String(rawKey || "").trim().toUpperCase();
+    if (!/^[A-Z0-9]$/.test(ch)) return;
+    const next = sanitizeOptionKeys(getPrefs().drillOptionKeys);
+    if (next[idx] !== ch) {
+      const dupIdx = next.indexOf(ch);
+      if (dupIdx !== -1 && dupIdx !== idx) next[dupIdx] = next[idx];
+      next[idx] = ch;
+      setPref("drillOptionKeys", next);
+      flashPanel(`选项 ${OPTION_SLOT_LABELS[idx]} 已设为 ${ch}`);
+      renderAuthModalBody();
+    }
+    const nextIdx = Math.min(OPTION_SLOT_LABELS.length - 1, idx + 1);
+    const targetInput = document.querySelector(`#ehAuthDialog [data-opt-key-idx="${nextIdx}"]`);
+    if (targetInput) {
+      targetInput.focus();
+      try { targetInput.select(); } catch (err) {}
+    }
+  }
+
+  function handleSettingsKeydown(e) {
+    const target = e.target;
+    if (!target || !target.dataset || target.dataset.optKeyIdx == null) return;
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const idx = Number(target.dataset.optKeyIdx);
+    if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+      e.preventDefault();
+      const nextIdx = e.key === "ArrowRight"
+        ? (idx + 1) % OPTION_SLOT_LABELS.length
+        : (idx - 1 + OPTION_SLOT_LABELS.length) % OPTION_SLOT_LABELS.length;
+      const el = document.querySelector(`#ehAuthDialog [data-opt-key-idx="${nextIdx}"]`);
+      if (el) { el.focus(); try { el.select(); } catch (err) {} }
+      return;
+    }
+    if (e.key === "Backspace" || e.key === "Delete") {
+      e.preventDefault();
+      return;
+    }
+    if (/^[a-zA-Z0-9]$/.test(e.key)) {
+      e.preventDefault();
+      applySingleOptionKey(idx, e.key);
+    }
+  }
+
+  function handleSettingsInput(e) {
+    const target = e.target;
+    if (!target || !target.dataset || target.dataset.optKeyIdx == null) return;
+    const idx = Number(target.dataset.optKeyIdx);
+    const m = String(target.value || "").toUpperCase().match(/[A-Z0-9](?=[^A-Z0-9]*$)/);
+    if (m) {
+      applySingleOptionKey(idx, m[0]);
+    } else {
+      const cur = sanitizeOptionKeys(getPrefs().drillOptionKeys);
+      target.value = cur[idx] || DEFAULT_OPTION_KEYS[idx];
+    }
+  }
+
+  function handleSettingsFocusIn(e) {
+    const target = e.target;
+    if (target && target.dataset && target.dataset.optKeyIdx != null) {
+      try { target.select(); } catch (err) {}
+    }
+  }
+
   function refreshOpenSettings(kind) {
     try {
       const dlg = document.getElementById("ehAuthDialog");
@@ -2173,6 +2324,9 @@
       dlg.dataset.bound = "1";
       dlg.addEventListener("click", handleSettingsClick);
       dlg.addEventListener("change", handleSettingsChange);
+      dlg.addEventListener("keydown", handleSettingsKeydown);
+      dlg.addEventListener("input", handleSettingsInput);
+      dlg.addEventListener("focusin", handleSettingsFocusIn);
     }
     renderAuthModalBody();
     if (window.ExamUI && typeof ExamUI.openDialog === "function") ExamUI.openDialog(dlg);

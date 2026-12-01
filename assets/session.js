@@ -272,7 +272,7 @@
     return picked;
   }
 
-  function topicOrder(bank) {
+  function topicOrder(bank, spec) {
     const seen = new Set();
     const ordered = [];
     const push = function (name) {
@@ -280,7 +280,10 @@
       seen.add(name);
       ordered.push(String(name));
     };
-    const guide = (typeof root !== "undefined" && root.LLM_GUIDE) || null;
+    const sid = (spec && spec.subjectId) || "llm";
+    const guide = (typeof root !== "undefined" && root.EXAM_GUIDES && root.EXAM_GUIDES[sid])
+      || (sid === "llm" && typeof root !== "undefined" && root.LLM_GUIDE)
+      || null;
     if (guide && Array.isArray(guide.concepts)) {
       guide.concepts.forEach(function (c) {
         if (typeof c === "string") push(c);
@@ -301,7 +304,7 @@
   }
 
   function nextTopicName(spec, bank) {
-    const order = topicOrder(bank);
+    const order = topicOrder(bank, spec);
     const counts = Object.create(null);
     ((bank && bank.questions) || []).forEach(function (q) {
       (Array.isArray(q && q.concepts) ? q.concepts : []).forEach(function (name) {

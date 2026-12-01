@@ -249,14 +249,17 @@
   <div class="eh-toast" id="ehToast" popover="manual"></div>
 </div>
 
-<script src="data/catalog.js?v=20261201d"></script>
-<script src="data/llm-mock-01.js?v=20261201d"></script>
-<script src="data/llm-721-bank.js?v=20261201d"></script>
-<script src="data/llm-short-109.js?v=20261201d"></script>
-<script src="data/llm-guide-data.js?v=20261201d"></script>
-<script src="data/llm-short-handbook.js?v=20261201d"></script>
-<script src="assets/account.js?v=20261201d"></script>
-<script src="assets/study-core.js?v=20261201d"></script>
+<script src="data/catalog.js?v=20261201e"></script>
+<script src="data/llm-mock-01.js?v=20261201e"></script>
+<script src="data/llm-721-bank.js?v=20261201e"></script>
+<script src="data/llm-short-109.js?v=20261201e"></script>
+<script src="data/llm-guide-data.js?v=20261201e"></script>
+<script src="data/llm-short-handbook.js?v=20261201e"></script>
+<script src="data/sqt-401-bank.js?v=20261201e"></script>
+<script src="data/sqt-guide-data.js?v=20261201e"></script>
+<script src="data/sqt-short-handbook.js?v=20261201e"></script>
+<script src="assets/account.js?v=20261201e"></script>
+<script src="assets/study-core.js?v=20261201e"></script>
 <script>
 /**
  * 科目独立复习空间（书架式布局）：
@@ -384,16 +387,21 @@ function renderFoldedBookStrip(book) {
 
 function renderModuleQuickSection() {
   const sec = document.getElementById("moduleQuickSec");
-  if (subjectId !== "llm" || !window.LLM_GUIDE) {
+  const guide = StudyCore.Library.getGuideForSubject(subjectId);
+  if (!guide || !Array.isArray(guide.taxonomy) || !guide.taxonomy.length) {
     sec.hidden = true;
     return;
   }
   sec.hidden = false;
   const esc = StudyCore.escHtml;
+  const exams = StudyCore.Library.getAllExamsForSubject(subjectId);
+  const mixExam = exams.find((e) => e.kind === "mix");
+  const targetExamId = (mixExam && mixExam.id) || guide.bankId || (exams[0] && exams[0].id) || "";
+  const modRange = `${guide.taxonomy[0].id}–${guide.taxonomy[guide.taxonomy.length - 1].id}`;
   const foldKey = `course::${subjectId}::modules`;
   const collapsed = StudyCore.Collapse.isCollapsed(foldKey, shelfGroupsClosed());
-  const defaultSum = "按 M1–M7 七大模块直达跨库刷题或导图阅读。";
-  const cueHtml = StudyCore.Collapse.renderCueHtml(foldKey, defaultSum, ["M1–M7", "按模块刷题"]);
+  const defaultSum = `按 ${modRange} 共 ${guide.taxonomy.length} 大模块直达刷题。`;
+  const cueHtml = StudyCore.Collapse.renderCueHtml(foldKey, defaultSum, [modRange, "按模块刷题"]);
 
   sec.innerHTML = `<div class="eh-fold ${collapsed ? "is-collapsed" : ""}" data-fold-key="${foldKey}">
     <div class="shelf-group-head eh-fold-head" data-toggle-fold="${foldKey}">
@@ -410,12 +418,13 @@ function renderModuleQuickSection() {
     </div>
     <div class="eh-fold-body"><div class="eh-fold-inner">
       <div class="mod-grid">
-        ${LLM_GUIDE.taxonomy.map((m) => {
-          const st = LLM_GUIDE.stats.find((x) => x.id === m.id);
-          const url = `exam.html?id=llm-all&mode=drill&module=${encodeURIComponent(m.id)}`;
+        ${guide.taxonomy.map((m) => {
+          const st = (guide.stats || []).find((x) => x.id === m.id);
+          const url = `exam.html?id=${encodeURIComponent(targetExamId)}&mode=drill&module=${encodeURIComponent(m.id)}`;
+          const countLabel = st ? (subjectId === "llm" ? `${st.concepts} 考点` : `${st.totalAll} 题`) : "刷题";
           return `<a class="mod-link" data-open-book-url="${esc(url)}" data-book-title="${esc(m.id + " " + m.short_name)}" href="${esc(url)}">
             <span><strong>${esc(m.id)}</strong> ${esc(m.short_name)}</span>
-            <small>${st ? st.concepts + " 考点" : "刷题"} →</small>
+            <small>${countLabel} →</small>
           </a>`;
         }).join("")}
       </div>
