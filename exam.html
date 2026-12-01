@@ -929,13 +929,22 @@
 <script src="data/llm-mock-01.js?v=20261130b"></script>
 <script src="data/llm-721-bank.js?v=20261130b"></script>
 <script src="data/llm-short-109.js?v=20261130b"></script>
+<script>
+  // 下一考点按手册 taxonomy 排序。只在链接里已经带了考点时同步加载，模拟卷不必多下一份导图数据。
+  if (/[?&]concept=/.test(location.search)) {
+    document.write('<script src="data/llm-guide-data.js?v=20261130b"><\/script>');
+  }
+</script>
 <script src="assets/account.js?v=20261130b"></script>
 <script src="assets/study-core.js?v=20261130b"></script>
+<script src="assets/session.js?v=20261201"></script>
 <script>
 /**
  * 通用三模式刷题页（做题 / 背题 / 刷题）。
  * - 混合题库（examMeta.kind === "mix"，如 llm-all）通过 ExamAccount.buildMixBank 动态聚合同科目题库，
  *   作答与错题经 loadMixProgress/saveMixProgress 按 `<srcId>::<qid>` 路由回各自来源题库，graded 仅存内存。
+ * - 抽题与完成页按钮不写在本页：SessionSpec 描述一组练习，SessionStrategy 按 mode 出题并给出下一组，
+ *   QuizRunner 只渲染题目、记录作答、画出策略返回的按钮。点按钮时用 nextSpec 换组，地址栏 replace 不压历史。
  * - 自动兼容自定义导入的新题库（StudyCore.Library.getAllExamsForSubject / resolveRawBank）。
  * - 精准原位返回：通过 StudyCore.Nav.getReturnContext() 识别来源考点/手册/错题集，
  *   页内返回、刷题完成结果页、做题交卷结果条与空状态均精准返回原页面与原考点位置。
@@ -1046,17 +1055,12 @@ function saveExamLiveState() {
   else if (prefs.module && prefs.module !== "all") subParts.push(prefs.module);
   if (curQ) subParts.push(`${drill.idx + 1}/${activeQueue.length}`);
 
-  const resumeParams = new URLSearchParams();
-  resumeParams.set("id", BANK.id);
-  resumeParams.set("mode", mode);
-  if (prefs.module !== "all") resumeParams.set("module", prefs.module);
-  if (prefs.type !== "all") resumeParams.set("type", prefs.type);
-  if (prefs.concept) resumeParams.set("concept", prefs.concept);
-  if (prefs.keyword.trim()) resumeParams.set("keyword", prefs.keyword.trim());
-  if (prefs.onlyMistakes) resumeParams.set("onlyMistakes", "1");
-  if (prefs.count >= 999) resumeParams.set("count", "all");
-  else resumeParams.set("count", String(prefs.count));
-  if (curQ && mode === "drill") resumeParams.set("idx", String(drill.idx));
+  const resumeSpec = sessionSpec || specFromPrefs();
+  const resumeParams = SessionEngine.specToSearch(resumeSpec, {
+    catalogCount: catalogDrawCount(),
+    ret: currentRet(),
+    idx: (curQ && mode === "drill") ? drill.idx : 0,
+  });
 
   StudyCore.Nav.saveLiveReading("exam::" + BANK.id, {
     subjectId: examMeta.subjectId || "llm",
@@ -1139,6 +1143,7 @@ function studyShowsAnswer(qid) {
 }
 
 let activeQueue = [];
+let sessionSpec = null;
 let pendingExamId = BANK.id;
 
 let drill = {
@@ -1317,34 +1322,176 @@ function syncGradedMistake(q) {
   }
 }
 
-function syncUrl() {
-  const q = new URLSearchParams();
-  q.set("id", BANK.id);
-  q.set("mode", mode);
-  if (prefs.module !== "all") q.set("module", prefs.module);
-  if (prefs.type !== "all") q.set("type", prefs.type);
-  if (prefs.concept) q.set("concept", prefs.concept);
-  if (prefs.keyword.trim()) q.set("keyword", prefs.keyword.trim());
-  if (prefs.onlyMistakes) q.set("onlyMistakes", "1");
-  if (prefs.random) q.set("random", "1");
-  const defaultCount = catalogDrawCount();
-  if (prefs.count !== defaultCount) q.set("count", prefs.count >= 999 ? "all" : String(prefs.count));
-  if (mode === "drill" && drill.idx > 0) q.set("idx", String(drill.idx));
-  const qid = params.get("qid") || params.get("q");
-  if (qid) q.set(params.get("qid") ? "qid" : "q", qid);
-  if (params.get("ret")) q.set("ret", params.get("ret"));
-  const search = "?" + q.toString();
-  if (search !== location.search) history.replaceState(history.state, "", location.pathname + search);
+function currentRet() {
+  if (returnCtx && returnCtx.token) return returnCtx.token;
+  const live = new URLSearchParams(location.search).get("ret");
+  return live || params.get("ret") || "";
 }
 
-function shuffle(arr) {
-  const out = [...arr];
-  for (let i = out.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [out[i], out[j]] = [out[j], out[i]];
-  }
-  return out;
+function specFromPrefs() {
+  return SessionEngine.specFromFilters({
+    subjectId: examMeta.subjectId || "llm",
+    examId: BANK.id,
+    view: mode,
+    moduleId: prefs.module !== "all" ? prefs.module : "",
+    type: prefs.type !== "all" ? prefs.type : "",
+    topicId: prefs.concept || "",
+    keyword: prefs.keyword || "",
+    onlyMistakes: !!prefs.onlyMistakes,
+    random: !!prefs.random,
+    count: prefs.count,
+    bankKind: BANK.kind,
+    questionCount: (BANK.questions || []).length,
+    defaultCount: catalogDrawCount(),
+    catalogCount: catalogDrawCount(),
+  });
 }
+
+function applySpecToPrefs(spec) {
+  prefs.module = spec.moduleId || "all";
+  prefs.type = spec.type || "all";
+  prefs.concept = spec.topicId || "";
+  prefs.keyword = spec.keyword || "";
+  prefs.onlyMistakes = !!spec.onlyMistakes;
+  // shuffle 只影响题目顺序；考点完成页仍由 topic 策略给出「下一考点」。
+  prefs.random = spec.mode === "random" || !!spec.shuffle;
+  if (spec.count != null) prefs.count = spec.count;
+  if (spec.view === "do" || spec.view === "study" || spec.view === "drill") mode = spec.view;
+}
+
+function rememberSpec(spec) {
+  const copy = Object.assign({}, spec);
+  if (Array.isArray(spec.excludeIds)) copy.excludeIds = spec.excludeIds.slice();
+  if (Array.isArray(spec.questionIds)) copy.questionIds = spec.questionIds.slice();
+  if (spec.resumeSpec) copy.resumeSpec = spec.resumeSpec;
+  sessionSpec = copy;
+  return copy;
+}
+
+/**
+ * 换一组只替换当前这条历史。连点几次「再来一组 / 下一考点」后，返回键回到进入练习前的列表，
+ * 而不是一叠旧会话，也不会直接掉回首页。
+ */
+function prefetchTopicCatalog() {
+  if (window.LLM_GUIDE || document.getElementById("topicCatalogScript")) return;
+  const s = document.createElement("script");
+  s.id = "topicCatalogScript";
+  s.src = "data/llm-guide-data.js?v=20261130b";
+  s.onload = function () {
+    if (drill.finished && sessionSpec && (sessionSpec.mode === "topic" || sessionSpec.continueTopic)) {
+      renderDrillView();
+    }
+  };
+  document.body.appendChild(s);
+}
+
+function commitSession(spec) {
+  clearTimeout(autoNextTimer);
+  if (spec.mode === "topic" || spec.continueTopic) prefetchTopicCatalog();
+  if (spec.examId && spec.examId !== BANK.id) {
+    const q = SessionEngine.specToSearch(spec, {
+      catalogCount: catalogDrawCount(),
+      ret: currentRet(),
+      forceCount: true,
+    });
+    location.replace("exam.html?" + q.toString());
+    return;
+  }
+  rememberSpec(spec);
+  applySpecToPrefs(sessionSpec);
+  const next = SessionEngine.QuizRunner.questionsFor(sessionSpec, BANK, progress);
+  // 只在题目集合真正变化时清掉题库判分。首次进入要保留上次交卷结果，换一组才避免新题直接露答案。
+  const prevSig = activeQueue.map(q => q.id).join("\n");
+  const nextSig = next.map(q => q.id).join("\n");
+  if (BANK.kind !== "paper" && progress.graded && activeQueue.length && prevSig !== nextSig) {
+    progress.graded = false;
+    persist();
+  }
+  activeQueue = next;
+  drill.idx = 0;
+  drill.startedAt = Date.now();
+  drill.correct = 0;
+  drill.wrong = 0;
+  drill.wrongIds = [];
+  drill.finished = false;
+  resetDrillQuestion();
+}
+
+function rebuildQueue(customIds) {
+  if (Array.isArray(customIds)) {
+    commitSession(SessionEngine.pinQuestions(specFromPrefs(), customIds));
+    return;
+  }
+  commitSession(specFromPrefs());
+}
+
+function sessionResult() {
+  return {
+    correct: drill.correct,
+    wrong: drill.wrong,
+    wrongIds: drill.wrongIds.slice(),
+    questionIds: activeQueue.map(q => q.id),
+    elapsedMs: Date.now() - drill.startedAt,
+  };
+}
+
+function renderCompletionActions() {
+  const spec = sessionSpec || specFromPrefs();
+  const actions = SessionEngine.QuizRunner.completionActions(spec, sessionResult(), BANK);
+  return actions.map((a, i) =>
+    `<button class="btn ${a.primary ? "btn-primary" : ""}" data-session-action="${i}" type="button">${escapeHtml(a.label)}</button>`
+  ).join("");
+}
+
+function activateSessionAction(index) {
+  const spec = sessionSpec || specFromPrefs();
+  const actions = SessionEngine.QuizRunner.completionActions(spec, sessionResult(), BANK);
+  const action = actions[index];
+  if (!action) return;
+  if (action.exit) {
+    if (action.exit.kind === "return-origin") {
+      StudyCore.Nav.returnToOrigin(action.exit.which === "root" ? rootReturnCtx : returnCtx, fallbackCourseUrl);
+      return;
+    }
+    if (action.exit.href) {
+      if (action.exit.replace) location.replace(action.exit.href);
+      else location.href = action.exit.href;
+    }
+    return;
+  }
+  if (!action.nextSpec) return;
+  commitSession(action.nextSpec);
+  renderAll();
+  const stage = document.getElementById("drillStage");
+  if (stage) stage.scrollTop = 0;
+}
+
+function syncUrl() {
+  const spec = sessionSpec || specFromPrefs();
+  const q = SessionEngine.specToSearch(spec, {
+    catalogCount: catalogDrawCount(),
+    ret: currentRet(),
+    idx: (mode === "drill" && drill.idx > 0) ? drill.idx : 0,
+  });
+  const search = "?" + q.toString();
+  if (search !== location.search) {
+    const state = Object.assign({}, history.state, {
+      sessionMode: spec.mode,
+      topicId: spec.topicId || "",
+    });
+    history.replaceState(state, "", location.pathname + search);
+  }
+}
+
+SessionEngine.setNavigation(function () {
+  const subjectId = examMeta.subjectId || "llm";
+  return {
+    returnCtx: returnCtx,
+    rootReturnCtx: rootReturnCtx,
+    topicsListUrl: subjectId === "llm" ? "guide.html?book=concepts" : fallbackCourseUrl,
+    fallbackCourseUrl: fallbackCourseUrl,
+  };
+});
 
 function getAllTypesInBank(bank) {
   return [...new Set(((bank || BANK).questions || []).filter(q => q && q.tl).map(q => q.tl))];
@@ -1375,35 +1522,6 @@ function getFilteredBase(typeOverride, bankOverride, customPrefs) {
     }
     return true;
   });
-}
-
-function rebuildQueue(customIds) {
-  clearTimeout(autoNextTimer);
-  let next;
-  if (Array.isArray(customIds)) {
-    const map = new Map(BANK.questions.map(q => [q.id, q]));
-    next = customIds.map(id => map.get(String(id))).filter(Boolean);
-  } else {
-    let list = getFilteredBase();
-    if (prefs.random) list = shuffle(list);
-    if (prefs.count < 999) list = list.slice(0, prefs.count);
-    next = list;
-  }
-  // 只在题目集合真正变化时清掉题库判分。首次进入要保留上次交卷结果，换一组才避免新题直接露答案。
-  const prevSig = activeQueue.map(q => q.id).join("\n");
-  const nextSig = next.map(q => q.id).join("\n");
-  if (BANK.kind !== "paper" && progress.graded && activeQueue.length && prevSig !== nextSig) {
-    progress.graded = false;
-    persist();
-  }
-  activeQueue = next;
-  drill.idx = 0;
-  drill.startedAt = Date.now();
-  drill.correct = 0;
-  drill.wrong = 0;
-  drill.wrongIds = [];
-  drill.finished = false;
-  resetDrillQuestion();
 }
 
 function resetDrillQuestion() {
@@ -2071,12 +2189,6 @@ function renderDrillView() {
     bottom.style.display = "none";
     const totalObj = drill.correct + drill.wrong;
     const acc = totalObj > 0 ? Math.round((drill.correct / totalObj) * 100) : 100;
-    const originBtnHtml = returnCtx
-      ? `<button class="btn btn-primary" id="btnDrillReturnOrigin" type="button">← ${escapeHtml(returnCtx.sourceLabel || "返回原位置")}</button>`
-      : "";
-    const rootBtnHtml = (rootReturnCtx && returnCtx && rootReturnCtx.token !== returnCtx.token)
-      ? `<button class="btn" id="btnDrillReturnRoot" type="button">返回最初手册</button>`
-      : "";
     inner.innerHTML = `<section class="report-card">
       <div style="font-size:13px;color:var(--text-3);font-weight:700">本组完成</div>
       <div class="report-score">${totalObj > 0 ? acc + "%" : "已完成"}</div>
@@ -2087,10 +2199,7 @@ function renderDrillView() {
         <div class="report-stat"><strong>${formatDuration(Date.now() - drill.startedAt)}</strong><span>用时</span></div>
       </div>
       <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
-        ${originBtnHtml}
-        ${rootBtnHtml}
-        ${drill.wrongIds.length ? `<button class="btn" id="btnDrillRetryWrong" type="button">重刷错题 (${drill.wrongIds.length})</button>` : ""}
-        <button class="btn ${returnCtx ? "" : "btn-primary"}" id="btnDrillRestart" type="button">再来一组</button>
+        ${renderCompletionActions()}
       </div>
     </section>`;
     return;
@@ -2452,6 +2561,7 @@ document.querySelectorAll(".mode-btn").forEach(btn => {
   btn.addEventListener("click", () => {
     modeTouched = true;
     mode = btn.dataset.mode;
+    if (sessionSpec) sessionSpec.view = mode;
     if (mode === "drill") {
       drill.finished = false;
       resetDrillQuestion();
@@ -2686,17 +2796,16 @@ document.getElementById("drillInner").addEventListener("click", (e) => {
     return;
   }
 
+  const sessionAction = e.target.closest("[data-session-action]");
+  if (sessionAction) { activateSessionAction(Number(sessionAction.dataset.sessionAction)); return; }
   const opt = e.target.closest("[data-dopt]");
   if (opt) { drillSelectOption(opt.dataset.dopt); return; }
   if (e.target.closest("#btnDrillReturnOrigin")) { StudyCore.Nav.returnToOrigin(returnCtx, fallbackCourseUrl); return; }
-  if (e.target.closest("#btnDrillReturnRoot")) { StudyCore.Nav.returnToOrigin(rootReturnCtx, fallbackCourseUrl); return; }
   if (e.target.closest("#btnDrillMultiSubmit")) { drillSubmitMulti(); return; }
   if (e.target.closest("#btnDrillFillSubmit")) { drillSubmitFill(); return; }
   if (e.target.closest("#btnDrillEssayReveal")) { drillRevealEssay(); return; }
   if (e.target.closest("#btnDrillOverrideRight")) { drillOverride(true); return; }
   if (e.target.closest("#btnDrillOverrideWrong")) { drillOverride(false); return; }
-  if (e.target.closest("#btnDrillRestart")) { rebuildQueue(); renderDrillView(); return; }
-  if (e.target.closest("#btnDrillRetryWrong")) { rebuildQueue([...drill.wrongIds]); renderDrillView(); return; }
   if (e.target.closest("#btnDrillResetFilter")) { resetAllFilters(); }
 });
 
@@ -2868,17 +2977,13 @@ document.getElementById("btnApplyFilter").addEventListener("click", () => {
     if (String(document.getElementById("inpCustomCount").value).trim()) applyCustomCountFromInput();
   }
   if (pendingExamId && pendingExamId !== BANK.id) {
-    const q = new URLSearchParams();
-    q.set("id", pendingExamId);
-    q.set("mode", mode);
-    if (prefs.module !== "all") q.set("module", prefs.module);
-    if (prefs.type !== "all") q.set("type", prefs.type);
-    if (prefs.concept) q.set("concept", prefs.concept);
-    if (prefs.keyword.trim()) q.set("keyword", prefs.keyword.trim());
-    if (prefs.onlyMistakes) q.set("onlyMistakes", "1");
-    q.set("count", prefs.count >= 999 ? "all" : String(prefs.count));
-    if (prefs.random) q.set("random", "1");
-    if (returnCtx && returnCtx.token) q.set("ret", returnCtx.token);
+    const spec = specFromPrefs();
+    spec.examId = pendingExamId;
+    const q = SessionEngine.specToSearch(spec, {
+      catalogCount: catalogDrawCount(),
+      ret: currentRet(),
+      forceCount: true,
+    });
     location.href = "exam.html?" + q.toString();
     return;
   }
