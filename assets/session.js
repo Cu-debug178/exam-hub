@@ -402,14 +402,19 @@
     };
   }
 
-  function repeatActions(spec, result, mutateNext) {
+  /**
+   * 「再来一组」是这些模式的主操作，即使是从书架或手册进来的也保持主按钮。
+   * 错题本传入 yieldToReturn：从错题集进来时，返回错题集仍是主按钮。
+   */
+  function repeatActions(spec, result, mutateNext, opts) {
     const actions = [];
-    const retry = retryWrongAction(spec, result, "重刷错题 (" + ((result && result.wrongIds) || []).length + ")");
-    if (retry && result.wrongIds.length) actions.push(retry);
     const next = copyForward(spec, { questionIds: undefined, questionId: "", excludeIds: [] });
     if (mutateNext) mutateNext(next, result);
     actions.push({ label: "再来一组", primary: true, nextSpec: next });
-    return withChrome(actions, { keepPrimary: false });
+    const retry = retryWrongAction(spec, result, "重刷错题 (" + ((result && result.wrongIds) || []).length + ")");
+    if (retry && result.wrongIds.length) actions.push(retry);
+    const yieldToReturn = !!(opts && opts.yieldToReturn);
+    return withChrome(actions, { keepPrimary: !yieldToReturn });
   }
 
   function topicActions(spec, result, bank) {
@@ -512,7 +517,7 @@
         next.questionIds = undefined;
         next.questionId = "";
         next.excludeIds = [];
-      });
+      }, { yieldToReturn: true });
     },
   });
 
