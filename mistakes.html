@@ -3,11 +3,26 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
 <title>错题集与收藏标记 · 个人学习图书馆</title>
-<link rel="stylesheet" href="assets/tokens.css?v=20261130b" />
-<script src="assets/eink.js?v=20261130b"></script>
-<link rel="stylesheet" href="assets/library.css?v=20261130b" />
+<link rel="stylesheet" href="assets/tokens.css?v=20261201d" />
+<script src="assets/eink.js?v=20261201d"></script>
+<script src="assets/modern-ui.js?v=20261201d"></script>
+<link rel="stylesheet" href="assets/library.css?v=20261201d" />
+<link rel="expect" href="#main-content" blocking="render" />
+<script type="speculationrules">
+{
+  "prefetch": [{
+    "where": { "and": [
+      { "href_matches": "/*" },
+      { "not": { "href_matches": "/api/*" } }
+    ]},
+    "eagerness": "moderate"
+  }]
+}
+</script>
 <style>
+@layer pages {
   .toolbar {
     padding-bottom: 14px;
     margin-bottom: 8px;
@@ -60,6 +75,10 @@
     box-shadow: var(--shadow-sm);
     scroll-margin-top: 86px;
   }
+  .m-card:nth-child(n + 6) {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 14rem;
+  }
   .m-card.is-wrong { border-left: 3.5px solid var(--red); }
   .m-card.is-flag { border-left: 3.5px solid var(--accent); }
 
@@ -91,6 +110,7 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     word-break: break-word;
+    text-wrap: pretty;
   }
   .opt-list { display: grid; gap: 4px; margin-bottom: 10px; padding-left: 2px; }
   .opt { padding: 3px 0; font-size: 14px; color: var(--text-2); overflow-wrap: anywhere; }
@@ -104,7 +124,7 @@
   }
   .ans-line { font-weight: 700; color: var(--green); margin-bottom: 3px; }
   .user-line { font-size: 13px; color: var(--red); margin-bottom: 3px; }
-  .exp { white-space: pre-line; color: var(--text-2); font-size: 13.5px; margin-top: 4px; }
+  .exp { white-space: pre-line; color: var(--text-2); font-size: 13.5px; margin-top: 4px; text-wrap: pretty; }
 
   .card-actions { display: flex; gap: 7px; flex-wrap: wrap; align-items: center; }
   .text-btn {
@@ -128,9 +148,11 @@
   @media (max-width: 640px) {
     .m-card { padding: 13px 14px; }
   }
+}
 </style>
 </head>
 <body>
+<a class="skip-link visually-hidden" href="#main-content">跳到主内容</a>
 
 <header class="topbar">
   <div class="topbar-inner">
@@ -146,7 +168,8 @@
   </div>
 </header>
 
-<main class="page-container">
+<main class="page-container" id="main-content">
+  <h1 class="visually-hidden" id="pageHeading">错题集与收藏标记</h1>
   <div class="toolbar">
     <div class="toolbar-row">
       <div class="pills" id="examPills"></div>
@@ -175,15 +198,17 @@
   <div id="listWrap"></div>
 </main>
 
-<div class="eh-toast" id="ehToast"></div>
+<div class="eh-toast-region" role="region" aria-label="状态提示">
+  <div class="eh-toast" id="ehToast" popover="manual"></div>
+</div>
 
-<script src="data/catalog.js?v=20261130b"></script>
-<script src="data/llm-mock-01.js?v=20261130b"></script>
-<script src="data/llm-721-bank.js?v=20261130b"></script>
-<script src="data/llm-short-109.js?v=20261130b"></script>
-<script src="data/llm-guide-data.js?v=20261130b"></script>
-<script src="assets/account.js?v=20261130b"></script>
-<script src="assets/study-core.js?v=20261201c"></script>
+<script src="data/catalog.js?v=20261201d"></script>
+<script src="data/llm-mock-01.js?v=20261201d"></script>
+<script src="data/llm-721-bank.js?v=20261201d"></script>
+<script src="data/llm-short-109.js?v=20261201d"></script>
+<script src="data/llm-guide-data.js?v=20261201d"></script>
+<script src="assets/account.js?v=20261201d"></script>
+<script src="assets/study-core.js?v=20261201d"></script>
 <script>
 /**
  * 错题集与收藏标记本：
@@ -196,7 +221,6 @@ const subjectScope = params.get("subject") || "";
 let activeExam = params.get("exam") || "all";
 let activeTab = ["all", "wrong", "flagged"].includes(params.get("tab")) ? params.get("tab") : "all";
 let showAns = true;
-let toastTimer = null;
 
 const returnCtx = StudyCore.Nav.getReturnContext();
 const backBtn = document.getElementById("btnBack");
@@ -214,11 +238,7 @@ if (returnCtx) {
 }
 
 function showToast(msg) {
-  const el = document.getElementById("ehToast");
-  el.textContent = msg;
-  el.classList.add("show");
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove("show"), 1500);
+  if (window.ExamUI) ExamUI.showToast(msg);
 }
 
 function pageKey() {
@@ -307,7 +327,10 @@ function render() {
 
   const subj = subjectScope ? StudyCore.Library.getSubjectById(subjectScope) : null;
   if (subj) {
-    document.getElementById("pageTitle").textContent = `${subj.shortName || subj.name} · 错题与收藏`;
+    const titleStr = `${subj.shortName || subj.name} · 错题与收藏`;
+    document.getElementById("pageTitle").textContent = titleStr;
+    const h1 = document.getElementById("pageHeading");
+    if (h1) h1.textContent = titleStr;
   }
 
   const realExams = getRealExams();
@@ -339,7 +362,7 @@ function render() {
     const url = `exam.html?id=${encodeURIComponent(targetExam)}&mode=drill&onlyMistakes=1`;
     drillWrap.innerHTML = `<a class="btn btn-primary btn-sm" data-practice-url="${esc(url)}" data-practice-title="专练错题" href="${esc(url)}">专练错题 →</a>`;
   } else {
-    drillWrap.innerHTML = "";
+    drillWrap.replaceChildren();
   }
 
   const list = activeTab === "wrong" ? wrongs : (activeTab === "flagged" ? flags : byExam);
@@ -421,6 +444,7 @@ function render() {
     </article>`;
   }).join("");
 
+  if (window.ExamUI) ExamUI.syncFolds(wrap);
   saveLiveState();
 }
 
@@ -523,7 +547,10 @@ document.getElementById("listWrap").addEventListener("click", (e) => {
     const box = toggle.closest(".eh-fold");
     const defCol = box && box.classList.contains("is-collapsed");
     const next = StudyCore.Collapse.toggle(key, defCol);
-    if (box) box.classList.toggle("is-collapsed", next);
+    if (box) {
+      box.classList.toggle("is-collapsed", next);
+      if (window.ExamUI) ExamUI.syncFold(box, next);
+    }
   }
 });
 

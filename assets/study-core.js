@@ -980,7 +980,7 @@
     return summary ? `<span class="eh-fold-summary">${escHtml(summary)}</span>` : "";
   }
 
-  /* Reusable Collapse Settings & Summary Editor Modals */
+  /* Reusable Collapse Settings & Summary Editor Modals (native <dialog>) */
   let uiModalsMounted = false;
   function ensureCollapseModals() {
     if (uiModalsMounted) return;
@@ -988,49 +988,68 @@
     const host = document.createElement("div");
     host.id = "ehStudyModals";
     host.innerHTML = `
-      <div class="eh-modal-backdrop" id="ehCollapseSettingsModal" role="dialog" aria-modal="true" aria-label="收纳与动效设置">
-        <div class="eh-modal-card">
+      <dialog class="eh-dialog" id="ehCollapseSettingsModal" closedby="any" aria-labelledby="ehCollapseSettingsHeading">
+        <div class="eh-dialog-inner">
           <div class="eh-modal-head">
-            <h3>收纳与动效设置</h3>
-            <button class="btn" id="ehCloseCollapseSettings" type="button">完成</button>
+            <h1 id="ehCollapseSettingsHeading">收纳与动效设置</h1>
+            <button class="btn btn-sm" id="ehCloseCollapseSettings" type="button" autofocus>完成</button>
           </div>
           <div class="eh-modal-field">
             <label>收纳后显示方式</label>
-            <div class="eh-seg-group" id="ehSegDisplayMode"></div>
+            <div class="eh-seg-group" id="ehSegDisplayMode" role="group" aria-label="收纳后显示方式"></div>
           </div>
           <div class="eh-modal-field">
             <label>折叠动画风格</label>
-            <div class="eh-seg-group" id="ehSegAnimStyle"></div>
+            <div class="eh-seg-group" id="ehSegAnimStyle" role="group" aria-label="折叠动画风格"></div>
           </div>
           <div class="eh-modal-field">
             <label>动画速度</label>
-            <div class="eh-seg-group" id="ehSegAnimSpeed"></div>
+            <div class="eh-seg-group" id="ehSegAnimSpeed" role="group" aria-label="动画速度"></div>
           </div>
         </div>
-      </div>
+      </dialog>
 
-      <div class="eh-modal-backdrop" id="ehSummaryEditModal" role="dialog" aria-modal="true" aria-label="编辑摘要">
-        <div class="eh-modal-card">
+      <dialog class="eh-dialog" id="ehSummaryEditModal" closedby="any" aria-labelledby="ehSummaryEditHeading">
+        <div class="eh-dialog-inner">
           <div class="eh-modal-head">
-            <h3 id="ehSummaryEditHeading">编辑收纳摘要</h3>
-            <button class="btn" id="ehCloseSummaryEdit" type="button">关闭</button>
+            <h1 id="ehSummaryEditHeading">编辑收纳摘要</h1>
+            <button class="btn btn-sm" id="ehCloseSummaryEdit" type="button">关闭</button>
           </div>
-          <div class="eh-modal-field">
-            <label for="ehSummaryTextarea">一句话总结</label>
-            <textarea id="ehSummaryTextarea" class="eh-input" rows="3" placeholder="输入简明的一句话总结..."></textarea>
-          </div>
-          <div class="eh-modal-field">
-            <label for="ehKeywordsInput">关键词（用逗号分隔）</label>
-            <input id="ehKeywordsInput" class="eh-input" type="text" placeholder="关键词1, 关键词2, 关键词3" />
-          </div>
-          <div class="eh-modal-foot">
-            <button class="btn" id="ehResetSummaryBtn" type="button">恢复默认</button>
-            <button class="btn btn-primary" id="ehSaveSummaryBtn" type="button">保存</button>
-          </div>
+          <form id="ehSummaryEditForm">
+            <div class="eh-modal-field">
+              <label for="ehSummaryTextarea">一句话总结</label>
+              <textarea id="ehSummaryTextarea" name="summary" class="eh-input" rows="3" placeholder="输入简明的一句话总结..."></textarea>
+            </div>
+            <div class="eh-modal-field">
+              <label for="ehKeywordsInput">关键词（用逗号分隔）</label>
+              <input id="ehKeywordsInput" name="keywords" class="eh-input" type="text" enterkeyhint="done" placeholder="关键词1, 关键词2, 关键词3" />
+            </div>
+            <div class="eh-modal-foot">
+              <button class="btn" id="ehResetSummaryBtn" type="button">恢复默认</button>
+              <button class="btn btn-primary" id="ehSaveSummaryBtn" type="submit">保存</button>
+            </div>
+          </form>
         </div>
-      </div>
+      </dialog>
     `;
     document.body.appendChild(host);
+    if (window.ExamUI && typeof ExamUI.wireAllDialogs === "function") {
+      ExamUI.wireAllDialogs(host);
+    }
+  }
+
+  function showDialogEl(dlg) {
+    if (!dlg) return;
+    if (window.ExamUI && typeof ExamUI.openDialog === "function") ExamUI.openDialog(dlg);
+    else if (typeof dlg.showModal === "function") { if (!dlg.open) dlg.showModal(); }
+    else dlg.setAttribute("open", "");
+  }
+
+  function hideDialogEl(dlg) {
+    if (!dlg) return;
+    if (window.ExamUI && typeof ExamUI.closeDialog === "function") ExamUI.closeDialog(dlg);
+    else if (typeof dlg.close === "function") { if (dlg.open) dlg.close(); }
+    else dlg.removeAttribute("open");
   }
 
   let collapseSettingsCb = null;
@@ -1041,21 +1060,21 @@
     const renderModal = () => {
       const p = getCollapsePrefs();
       document.getElementById("ehSegDisplayMode").innerHTML = DISPLAY_MODES.map(
-        (d) => `<button type="button" class="eh-seg-btn ${p.displayMode === d.id ? "active" : ""}" data-cdisp="${d.id}">${d.name}</button>`
+        (d) => `<button type="button" class="eh-seg-btn ${p.displayMode === d.id ? "active" : ""}" aria-pressed="${p.displayMode === d.id ? "true" : "false"}" data-cdisp="${d.id}">${d.name}</button>`
       ).join("");
       document.getElementById("ehSegAnimStyle").innerHTML = COLLAPSE_ANIMS.map(
-        (a) => `<button type="button" class="eh-seg-btn ${p.animStyle === a.id ? "active" : ""}" data-canim="${a.id}">${a.name}</button>`
+        (a) => `<button type="button" class="eh-seg-btn ${p.animStyle === a.id ? "active" : ""}" aria-pressed="${p.animStyle === a.id ? "true" : "false"}" data-canim="${a.id}">${a.name}</button>`
       ).join("");
       document.getElementById("ehSegAnimSpeed").innerHTML = COLLAPSE_SPEEDS.map(
-        (s) => `<button type="button" class="eh-seg-btn ${p.animSpeed === s.id ? "active" : ""}" data-cspeed="${s.id}">${s.name}</button>`
+        (s) => `<button type="button" class="eh-seg-btn ${p.animSpeed === s.id ? "active" : ""}" aria-pressed="${p.animSpeed === s.id ? "true" : "false"}" data-cspeed="${s.id}">${s.name}</button>`
       ).join("");
     };
     renderModal();
-    modal.classList.add("open");
+    showDialogEl(modal);
 
     modal.onclick = (e) => {
-      if (e.target === modal || e.target.id === "ehCloseCollapseSettings") {
-        modal.classList.remove("open");
+      if (e.target.id === "ehCloseCollapseSettings") {
+        hideDialogEl(modal);
         return;
       }
       const d = e.target.closest("[data-cdisp]");
@@ -1073,27 +1092,29 @@
     document.getElementById("ehSummaryEditHeading").textContent = label ? `编辑摘要 · ${label}` : "编辑收纳摘要";
     const ta = document.getElementById("ehSummaryTextarea");
     const ki = document.getElementById("ehKeywordsInput");
+    const form = document.getElementById("ehSummaryEditForm");
     ta.value = getSummary(key, defaultSummary);
     ki.value = getKeywords(key, defaultKeywords).join("，");
-    modal.classList.add("open");
+    showDialogEl(modal);
     ta.focus();
 
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      setSummary(key, ta.value);
+      setKeywords(key, ki.value);
+      hideDialogEl(modal);
+      if (onSavedCb) onSavedCb();
+    };
+
     modal.onclick = (e) => {
-      if (e.target === modal || e.target.id === "ehCloseSummaryEdit") {
-        modal.classList.remove("open");
+      if (e.target.id === "ehCloseSummaryEdit") {
+        hideDialogEl(modal);
         return;
       }
       if (e.target.id === "ehResetSummaryBtn") {
         setSummary(key, "");
         setKeywords(key, []);
-        modal.classList.remove("open");
-        if (onSavedCb) onSavedCb();
-        return;
-      }
-      if (e.target.id === "ehSaveSummaryBtn") {
-        setSummary(key, ta.value);
-        setKeywords(key, ki.value);
-        modal.classList.remove("open");
+        hideDialogEl(modal);
         if (onSavedCb) onSavedCb();
       }
     };

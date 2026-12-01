@@ -238,7 +238,7 @@
     if (subjectId !== "llm" || !window.LLM_GUIDE || !Array.isArray(window.LLM_GUIDE.concepts)) return [];
     const hay = String(text || "").toLowerCase();
     const hits = [];
-    const sorted = [...window.LLM_GUIDE.concepts].sort((a, b) => b.name.length - a.name.length);
+    const sorted = window.LLM_GUIDE.concepts.toSorted((a, b) => b.name.length - a.name.length);
     for (const c of sorted) {
       if (c.name.length >= 2 && hay.includes(c.name.toLowerCase())) {
         hits.push(c.name);

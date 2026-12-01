@@ -3,11 +3,29 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
 <title>个人学习图书馆 · Exam Hub</title>
-<link rel="stylesheet" href="assets/tokens.css?v=20261130b" />
-<script src="assets/eink.js?v=20261130b"></script>
-<link rel="stylesheet" href="assets/library.css?v=20261130b" />
+<link rel="stylesheet" href="assets/tokens.css?v=20261201d" />
+<script src="assets/eink.js?v=20261201d"></script>
+<script src="assets/modern-ui.js?v=20261201d"></script>
+<link rel="stylesheet" href="assets/library.css?v=20261201d" />
+<link rel="expect" href="#main-content" blocking="render" />
+<script type="speculationrules">
+{
+  "prefetch": [{
+    "where": {
+      "and": [
+        { "href_matches": "/*" },
+        { "not": { "href_matches": "/api/*" } },
+        { "not": { "selector_matches": ".no-prefetch" } }
+      ]
+    },
+    "eagerness": "moderate"
+  }]
+}
+</script>
 <style>
+@layer pages {
   /* 首页专属：简洁书架头部、分组收纳、归档抽屉与管理弹窗 */
   .sync-bar {
     display: flex;
@@ -15,8 +33,8 @@
     justify-content: space-between;
     gap: 10px;
     flex-wrap: wrap;
-    margin-bottom: 18px;
-    font-size: 12.5px;
+    margin-block-end: 18px;
+    font-size: 0.78125rem;
     color: var(--text-3);
   }
   .sync-status {
@@ -25,8 +43,8 @@
     gap: 7px;
   }
   .sync-dot {
-    width: 7px;
-    height: 7px;
+    inline-size: 7px;
+    block-size: 7px;
     border-radius: 50%;
     background: var(--border-strong);
     display: inline-block;
@@ -51,11 +69,11 @@
     gap: 10px;
     flex-wrap: wrap;
     padding: 10px 14px;
-    margin-bottom: 18px;
+    margin-block-end: 18px;
     background: var(--surface);
     border: 1px solid var(--amber-border);
     border-radius: var(--radius);
-    font-size: 13px;
+    font-size: 0.8125rem;
   }
   .manage-banner.show { display: flex; }
   .manage-banner-actions {
@@ -66,9 +84,9 @@
   }
 
   .archive-section {
-    margin-top: 28px;
-    padding-top: 14px;
-    border-top: 1px solid var(--border);
+    margin-block-start: 28px;
+    padding-block-start: 14px;
+    border-block-start: 1px solid var(--border);
   }
   .archive-head {
     display: flex;
@@ -77,7 +95,7 @@
     gap: 10px;
     cursor: pointer;
     padding: 4px 0;
-    font-size: 13.5px;
+    font-size: 0.84375rem;
     font-weight: 700;
     color: var(--text-2);
   }
@@ -86,11 +104,13 @@
     padding: 40px 16px;
     text-align: center;
     color: var(--text-3);
-    font-size: 14px;
+    font-size: 0.875rem;
   }
+}
 </style>
 </head>
 <body>
+<a class="skip-link visually-hidden" href="#main-content">跳到主内容</a>
 
 <header class="topbar">
   <div class="topbar-inner">
@@ -100,19 +120,20 @@
         <span>个人学习图书馆</span>
       </a>
     </div>
-    <nav class="nav-actions">
+    <nav class="nav-actions" aria-label="主导航">
       <a class="btn" href="import.html">导入资料</a>
-      <button class="btn" id="btnToggleManage" type="button">整理</button>
+      <button class="btn" id="btnToggleManage" type="button" aria-pressed="false">整理</button>
       <button class="btn" id="btnTheme" type="button">护眼</button>
       <button class="btn btn-primary btn-compact" id="btnAccount" type="button">登录</button>
     </nav>
   </div>
 </header>
 
-<main class="page-container">
+<main class="page-container" id="main-content">
+  <h1 class="visually-hidden">个人学习图书馆书架</h1>
   <div class="sync-bar">
     <div class="sync-status" id="syncStatus">
-      <span class="sync-dot"></span>
+      <span class="sync-dot" aria-hidden="true"></span>
       <span id="syncText">游客 · 本机保存</span>
       <button class="sync-inline-btn" id="btnStripAuth" type="button">登录同步</button>
     </div>
@@ -142,51 +163,51 @@
   <div id="shelfRoot"></div>
 
   <!-- 已归档科目区 -->
-  <section class="archive-section" id="archiveSection" style="display:none"></section>
+  <section class="archive-section" id="archiveSection" hidden></section>
 </main>
 
-<!-- 新建科目弹窗 -->
-<div class="eh-modal-backdrop" id="newSubjectModal" role="dialog" aria-modal="true" aria-label="新建科目">
-  <div class="eh-modal-card">
+<!-- 新建科目弹窗（原生顶层 <dialog closedby="any">） -->
+<dialog class="eh-dialog" id="newSubjectModal" closedby="any" aria-labelledby="newSubjHeading">
+  <div class="eh-dialog-inner">
     <div class="eh-modal-head">
-      <h3>新建科目书本</h3>
-      <button class="btn btn-sm" id="closeNewSubj" type="button">关闭</button>
+      <h1 id="newSubjHeading">新建科目书本</h1>
+      <button class="btn btn-sm" id="closeNewSubj" type="button" command="close" commandfor="newSubjectModal">关闭</button>
     </div>
     <form id="newSubjectForm">
       <div class="eh-modal-field">
         <label for="inpSubjName">科目名称</label>
-        <input id="inpSubjName" class="eh-input" type="text" maxlength="32" required placeholder="例如：操作系统、机器学习" />
+        <input id="inpSubjName" name="subject_name" class="eh-input" type="text" maxlength="32" enterkeyhint="next" required autofocus placeholder="例如：操作系统、机器学习" />
       </div>
       <div class="eh-modal-field">
         <label for="inpSubjSummary">一句话简介（收纳时展示，可选）</label>
-        <input id="inpSubjSummary" class="eh-input" type="text" maxlength="80" placeholder="简明概括本科目核心范围" />
+        <input id="inpSubjSummary" name="subject_summary" class="eh-input" type="text" maxlength="80" enterkeyhint="done" placeholder="简明概括本科目核心范围" />
       </div>
       <div class="eh-modal-field">
         <label>书本封面配色</label>
-        <div class="swatch-row" id="newSubjSwatches"></div>
+        <div class="swatch-row" id="newSubjSwatches" role="group" aria-label="书本封面配色"></div>
       </div>
       <div class="eh-modal-foot">
-        <button class="btn" id="cancelNewSubj" type="button">取消</button>
+        <button class="btn" id="cancelNewSubj" type="button" command="close" commandfor="newSubjectModal">取消</button>
         <button class="btn btn-primary" type="submit">放入书架</button>
       </div>
     </form>
   </div>
-</div>
+</dialog>
 
 <!-- 单本科目属性设置弹窗（颜色 / 分组 / 归档 / 收纳） -->
-<div class="eh-modal-backdrop" id="subjEditModal" role="dialog" aria-modal="true" aria-label="书本设置">
-  <div class="eh-modal-card">
+<dialog class="eh-dialog" id="subjEditModal" closedby="any" aria-labelledby="subjEditTitle">
+  <div class="eh-dialog-inner">
     <div class="eh-modal-head">
-      <h3 id="subjEditTitle">书本设置</h3>
-      <button class="btn btn-sm" id="closeSubjEdit" type="button">完成</button>
+      <h1 id="subjEditTitle">书本设置</h1>
+      <button class="btn btn-sm" id="closeSubjEdit" type="button" command="close" commandfor="subjEditModal" autofocus>完成</button>
     </div>
     <div class="eh-modal-field">
       <label>封面配色</label>
-      <div class="swatch-row" id="editSubjSwatches"></div>
+      <div class="swatch-row" id="editSubjSwatches" role="group" aria-label="封面配色"></div>
     </div>
     <div class="eh-modal-field">
       <label for="selSubjFolder">所属分组 / 文件夹</label>
-      <select id="selSubjFolder" class="eh-input"></select>
+      <select id="selSubjFolder" name="subject_folder" class="eh-input"></select>
     </div>
     <div class="eh-modal-field">
       <label>状态操作</label>
@@ -197,37 +218,39 @@
       </div>
     </div>
   </div>
-</div>
+</dialog>
 
 <!-- 新建/重命名分组弹窗 -->
-<div class="eh-modal-backdrop" id="folderModal" role="dialog" aria-modal="true" aria-label="分组管理">
-  <div class="eh-modal-card">
+<dialog class="eh-dialog" id="folderModal" closedby="any" aria-labelledby="folderModalTitle">
+  <div class="eh-dialog-inner">
     <div class="eh-modal-head">
-      <h3 id="folderModalTitle">新建分组文件夹</h3>
-      <button class="btn btn-sm" id="closeFolderModal" type="button">关闭</button>
+      <h1 id="folderModalTitle">新建分组文件夹</h1>
+      <button class="btn btn-sm" id="closeFolderModal" type="button" command="close" commandfor="folderModal">关闭</button>
     </div>
     <form id="folderForm">
       <div class="eh-modal-field">
         <label for="inpFolderName">分组名称</label>
-        <input id="inpFolderName" class="eh-input" type="text" maxlength="24" required placeholder="例如：本学期考试、专业核心" />
+        <input id="inpFolderName" name="folder_name" class="eh-input" type="text" maxlength="24" enterkeyhint="done" required autofocus placeholder="例如：本学期考试、专业核心" />
       </div>
       <div class="eh-modal-foot">
-        <button class="btn" id="cancelFolderModal" type="button">取消</button>
+        <button class="btn" id="cancelFolderModal" type="button" command="close" commandfor="folderModal">取消</button>
         <button class="btn btn-primary" type="submit">保存</button>
       </div>
     </form>
   </div>
+</dialog>
+
+<div class="eh-toast-region" role="region" aria-label="状态提示">
+  <div class="eh-toast" id="ehToast" popover="manual"></div>
 </div>
 
-<div class="eh-toast" id="ehToast"></div>
-
-<script src="data/catalog.js?v=20261130b"></script>
-<script src="data/llm-mock-01.js?v=20261130b"></script>
-<script src="data/llm-721-bank.js?v=20261130b"></script>
-<script src="data/llm-short-109.js?v=20261130b"></script>
-<script src="data/llm-guide-data.js?v=20261130b"></script>
-<script src="assets/account.js?v=20261130b"></script>
-<script src="assets/study-core.js?v=20261201c"></script>
+<script src="data/catalog.js?v=20261201d"></script>
+<script src="data/llm-mock-01.js?v=20261201d"></script>
+<script src="data/llm-721-bank.js?v=20261201d"></script>
+<script src="data/llm-short-109.js?v=20261201d"></script>
+<script src="data/llm-guide-data.js?v=20261201d"></script>
+<script src="assets/account.js?v=20261201d"></script>
+<script src="assets/study-core.js?v=20261201d"></script>
 <script>
 /**
  * 个人学习书架首页：
@@ -239,20 +262,15 @@ let manageMode = false;
 let editingSubjectId = null;
 let editingFolderId = null;
 let selectedNewColor = "sage";
-let toastTimer = null;
 
 function showToast(msg) {
-  const el = document.getElementById("ehToast");
-  el.textContent = msg;
-  el.classList.add("show");
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove("show"), 1600);
+  ExamUI.showToast(msg);
 }
 
 function renderSwatches(containerId, activeColor, onPick) {
   const wrap = document.getElementById(containerId);
   wrap.innerHTML = StudyCore.BOOK_COLORS.map(
-    (c) => `<button type="button" class="swatch-dot ${c.id === activeColor ? "active" : ""}" data-swatch="${c.id}" title="${c.name}" style="background:${c.spine}"></button>`
+    (c) => `<button type="button" class="swatch-dot ${c.id === activeColor ? "active" : ""}" data-swatch="${c.id}" aria-pressed="${c.id === activeColor ? "true" : "false"}" aria-label="配色：${c.name}" title="${c.name}" style="background:${c.spine}"></button>`
   ).join("");
   wrap.onclick = (e) => {
     const btn = e.target.closest("[data-swatch]");
@@ -286,7 +304,7 @@ function renderResumeStrip() {
   const wrap = document.getElementById("resumeWrap");
   const last = StudyCore.Nav.getLastSession();
   if (!last || !last.url) {
-    wrap.innerHTML = "";
+    wrap.replaceChildren();
     return;
   }
   const esc = StudyCore.escHtml;
@@ -308,8 +326,8 @@ function renderSubjectBookCard(subj, idx, total) {
   const manageBar = manageMode
     ? `<div class="book-manage-bar">
         <div style="display:flex;gap:3px">
-          <button type="button" class="book-manage-btn" data-move-subj="${esc(subj.id)}" data-dir="-1" ${idx === 0 ? "disabled" : ""} title="前移">←</button>
-          <button type="button" class="book-manage-btn" data-move-subj="${esc(subj.id)}" data-dir="1" ${idx === total - 1 ? "disabled" : ""} title="后移">→</button>
+          <button type="button" class="book-manage-btn" data-move-subj="${esc(subj.id)}" data-dir="-1" ${idx === 0 ? "disabled" : ""} aria-label="前移 ${esc(subj.name)}" title="前移">←</button>
+          <button type="button" class="book-manage-btn" data-move-subj="${esc(subj.id)}" data-dir="1" ${idx === total - 1 ? "disabled" : ""} aria-label="后移 ${esc(subj.name)}" title="后移">→</button>
         </div>
         <div style="display:flex;gap:3px">
           <button type="button" class="book-manage-btn" data-fold-subj="${esc(subj.id)}">收纳</button>
@@ -323,7 +341,7 @@ function renderSubjectBookCard(subj, idx, total) {
       <span class="book-cover-title">${esc(subj.name)}</span>
     </a>
     <div class="book-prog" title="学习进度 ${prog.doneUnits}/${prog.totalUnits}">
-      <div class="book-prog-track"><div class="book-prog-fill" style="width:${prog.pct}%"></div></div>
+      <progress class="eh-progress" max="100" value="${prog.pct}" aria-label="${esc(subj.name)} 学习进度 ${prog.pct}%"></progress>
       <span class="book-prog-pct">${prog.pct}%</span>
     </div>
     ${manageBar}
@@ -404,6 +422,7 @@ function renderShelf() {
 
   const manageBtn = document.getElementById("btnToggleManage");
   manageBtn.classList.toggle("btn-accent", manageMode);
+  manageBtn.setAttribute("aria-pressed", manageMode ? "true" : "false");
   manageBtn.textContent = manageMode ? "完成" : "整理";
   document.getElementById("manageBanner").classList.toggle("show", manageMode);
   const sortHint = document.getElementById("sortHint");
@@ -444,12 +463,12 @@ function renderShelf() {
   // Archived subjects drawer
   const archSec = document.getElementById("archiveSection");
   if (archivedSubjects.length) {
-    archSec.style.display = "";
+    archSec.hidden = false;
     const archKey = "shelf::archived";
     const archCollapsed = StudyCore.Collapse.isCollapsed(archKey, true);
     archSec.innerHTML = `<div class="eh-fold ${archCollapsed ? "is-collapsed" : ""}" data-fold-key="${archKey}">
       <div class="archive-head eh-fold-head" data-toggle-fold="${archKey}">
-        <span><span class="eh-fold-chevron">▾</span> 已归档科目（${archivedSubjects.length}）</span>
+        <span><span class="eh-fold-chevron" aria-hidden="true">▾</span> 已归档科目（${archivedSubjects.length}）</span>
         <span style="font-size:12px;color:var(--text-3)">点击展开或恢复</span>
       </div>
       <div class="eh-fold-body"><div class="eh-fold-inner">
@@ -471,9 +490,10 @@ function renderShelf() {
       </div></div>
     </div>`;
   } else {
-    archSec.style.display = "none";
-    archSec.innerHTML = "";
+    archSec.hidden = true;
+    archSec.replaceChildren();
   }
+  ExamUI.syncFolds(document.getElementById("main-content"));
 }
 
 function moveSubjectOrder(subjId, dir) {
@@ -510,7 +530,7 @@ function openSubjectEditModal(subjId) {
 
   document.getElementById("btnSubjFoldToggle").textContent = subj.folded ? "展开此科目" : "收纳此科目";
   document.getElementById("btnSubjArchiveToggle").textContent = subj.archived ? "恢复至书架" : "归档此科目";
-  document.getElementById("subjEditModal").classList.add("open");
+  ExamUI.openDialog(document.getElementById("subjEditModal"));
 }
 
 /* ==================== Event Bindings ==================== */
@@ -607,7 +627,7 @@ document.getElementById("shelfRoot").addEventListener("click", (e) => {
     editingFolderId = f.id;
     document.getElementById("folderModalTitle").textContent = "重命名分组";
     document.getElementById("inpFolderName").value = f.name;
-    document.getElementById("folderModal").classList.add("open");
+    ExamUI.openDialog(document.getElementById("folderModal"));
     document.getElementById("inpFolderName").focus();
     return;
   }
@@ -630,7 +650,10 @@ document.getElementById("shelfRoot").addEventListener("click", (e) => {
     const key = foldToggle.dataset.toggleFold;
     const next = StudyCore.Collapse.toggle(key, false);
     const box = foldToggle.closest(".eh-fold");
-    if (box) box.classList.toggle("is-collapsed", next);
+    if (box) {
+      box.classList.toggle("is-collapsed", next);
+      ExamUI.syncFold(box, next);
+    }
   }
 });
 
@@ -680,17 +703,14 @@ document.getElementById("archiveSection").addEventListener("click", (e) => {
   if (toggle) {
     const next = StudyCore.Collapse.toggle(toggle.dataset.toggleFold, true);
     const box = toggle.closest(".eh-fold");
-    if (box) box.classList.toggle("is-collapsed", next);
+    if (box) {
+      box.classList.toggle("is-collapsed", next);
+      ExamUI.syncFold(box, next);
+    }
   }
 });
 
 // Subject edit modal actions
-document.getElementById("closeSubjEdit").addEventListener("click", () => {
-  document.getElementById("subjEditModal").classList.remove("open");
-});
-document.getElementById("subjEditModal").addEventListener("click", (e) => {
-  if (e.target.id === "subjEditModal") e.target.classList.remove("open");
-});
 document.getElementById("selSubjFolder").addEventListener("change", (e) => {
   if (!editingSubjectId) return;
   const lib = StudyCore.Library.load();
@@ -705,13 +725,13 @@ document.getElementById("btnSubjFoldToggle").addEventListener("click", () => {
   if (lib.foldedSubjects[editingSubjectId]) delete lib.foldedSubjects[editingSubjectId];
   else lib.foldedSubjects[editingSubjectId] = true;
   StudyCore.Library.save(lib);
-  document.getElementById("subjEditModal").classList.remove("open");
+  ExamUI.closeDialog(document.getElementById("subjEditModal"));
   renderShelf();
 });
 document.getElementById("btnSubjSummaryEdit").addEventListener("click", () => {
   const subj = StudyCore.Library.getSubjectById(editingSubjectId);
   if (!subj) return;
-  document.getElementById("subjEditModal").classList.remove("open");
+  ExamUI.closeDialog(document.getElementById("subjEditModal"));
   StudyCore.Collapse.openSummaryEditorModal(
     `subject::${subj.id}`,
     subj.name,
@@ -728,7 +748,7 @@ document.getElementById("btnSubjArchiveToggle").addEventListener("click", () => 
   else list.add(editingSubjectId);
   lib.archivedSubjects = [...list];
   StudyCore.Library.save(lib);
-  document.getElementById("subjEditModal").classList.remove("open");
+  ExamUI.closeDialog(document.getElementById("subjEditModal"));
   renderShelf();
   showToast(list.has(editingSubjectId) ? "已归档科目" : "已恢复科目");
 });
@@ -743,13 +763,8 @@ document.getElementById("btnNewSubject").addEventListener("click", () => {
     renderSwatches("newSubjSwatches", selectedNewColor, pickNewColor);
   };
   renderSwatches("newSubjSwatches", selectedNewColor, pickNewColor);
-  document.getElementById("newSubjectModal").classList.add("open");
+  ExamUI.openDialog(document.getElementById("newSubjectModal"));
   document.getElementById("inpSubjName").focus();
-});
-document.getElementById("closeNewSubj").addEventListener("click", () => document.getElementById("newSubjectModal").classList.remove("open"));
-document.getElementById("cancelNewSubj").addEventListener("click", () => document.getElementById("newSubjectModal").classList.remove("open"));
-document.getElementById("newSubjectModal").addEventListener("click", (e) => {
-  if (e.target.id === "newSubjectModal") e.target.classList.remove("open");
 });
 document.getElementById("newSubjectForm").addEventListener("submit", (e) => {
   e.preventDefault();
@@ -757,7 +772,7 @@ document.getElementById("newSubjectForm").addEventListener("submit", (e) => {
   const summary = document.getElementById("inpSubjSummary").value.trim();
   if (!name) return;
   StudyCore.Library.createSubject({ name, summary, color: selectedNewColor });
-  document.getElementById("newSubjectModal").classList.remove("open");
+  ExamUI.closeDialog(document.getElementById("newSubjectModal"));
   renderShelf();
   showToast(`已添加《${name}》`);
 });
@@ -767,13 +782,8 @@ document.getElementById("btnNewFolder").addEventListener("click", () => {
   editingFolderId = null;
   document.getElementById("folderModalTitle").textContent = "新建分组文件夹";
   document.getElementById("inpFolderName").value = "";
-  document.getElementById("folderModal").classList.add("open");
+  ExamUI.openDialog(document.getElementById("folderModal"));
   document.getElementById("inpFolderName").focus();
-});
-document.getElementById("closeFolderModal").addEventListener("click", () => document.getElementById("folderModal").classList.remove("open"));
-document.getElementById("cancelFolderModal").addEventListener("click", () => document.getElementById("folderModal").classList.remove("open"));
-document.getElementById("folderModal").addEventListener("click", (e) => {
-  if (e.target.id === "folderModal") e.target.classList.remove("open");
 });
 document.getElementById("folderForm").addEventListener("submit", (e) => {
   e.preventDefault();
@@ -788,7 +798,7 @@ document.getElementById("folderForm").addEventListener("submit", (e) => {
     lib.folders.push({ id: "fld_" + Date.now().toString(36), name });
   }
   StudyCore.Library.save(lib);
-  document.getElementById("folderModal").classList.remove("open");
+  ExamUI.closeDialog(document.getElementById("folderModal"));
   renderShelf();
   showToast(editingFolderId ? "已重命名分组" : "已新建分组");
 });

@@ -3,33 +3,46 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
 <title>在线刷题 · 复习刷题中心</title>
-<link rel="stylesheet" href="assets/tokens.css?v=20261130b" />
-<script src="assets/eink.js?v=20261130b"></script>
+<link rel="stylesheet" href="assets/tokens.css?v=20261201d" />
+<script src="assets/eink.js?v=20261201d"></script>
+<script src="assets/modern-ui.js?v=20261201d"></script>
+<link rel="expect" href="#main-content" blocking="render" />
+<script type="speculationrules">
+{
+  "prefetch": [{
+    "where": { "and": [
+      { "href_matches": "/*" },
+      { "not": { "href_matches": "/api/*" } }
+    ]},
+    "eagerness": "moderate"
+  }]
+}
+</script>
 <style>
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { height: 100%; margin: 0; overflow: hidden; }
+@layer pages {
+  html, body { height: 100%; overflow: hidden; }
   body {
     display: flex;
     flex-direction: column;
     height: 100vh;
     height: 100dvh;
     overflow: hidden;
-    font-family: var(--font-ui);
-    background: var(--bg);
-    color: var(--text);
-    font-size: var(--font-size-base);
-    line-height: 1.65;
-    -webkit-font-smoothing: antialiased;
   }
   /* Via 的 100vh 含浏览器顶栏，墨水屏上会把底栏和答题卡顶出可视区 */
   html[data-eink="on"] body {
     height: 100svh;
     max-height: 100svh;
   }
-  button, input, select, textarea { font: inherit; }
-  button { cursor: pointer; }
   button:disabled { opacity: 0.42; cursor: not-allowed; }
+  .exam-main {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
 
   /* 顶部栏：单行 48px，弱化 chrome 让正文居中 */
   .topbar {
@@ -260,7 +273,6 @@
     background: var(--surface);
     color: var(--text);
     font-size: 13px;
-    outline: none;
   }
   .search-input:focus { border-color: var(--primary); }
   #inpCustomCount {
@@ -297,11 +309,15 @@
   .section-title { font-size: 15.5px; font-weight: 800; margin: 0; }
   .section-meta { font-size: 12px; color: var(--text-3); }
 
-  /* 无外框题块：以细分隔线和留白划分 */
+  /* 无外框题块：以细分隔线和留白划分；首屏之后启用 content-visibility 加速长题库渲染 */
   .q-item {
     padding: 20px 0 22px;
     border-bottom: 1px solid var(--border);
     scroll-margin-top: 12px;
+  }
+  .q-item:nth-of-type(n + 5) {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 18rem;
   }
   .q-item.is-flagged { border-left: 3px solid var(--accent); padding-left: 14px; }
   @keyframes jumpHighlight { 0% { background: var(--accent-soft); } 100% { background: transparent; } }
@@ -373,6 +389,7 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     word-break: break-word;
+    text-wrap: pretty;
   }
 
   /* 选项样式（做题 / 背题 / 刷题通用） */
@@ -421,7 +438,6 @@
     background: var(--surface);
     color: var(--text);
     font-size: 15.5px;
-    outline: none;
   }
   .blank-input { max-width: 460px; }
   .essay-input { min-height: 96px; resize: vertical; line-height: 1.65; }
@@ -442,8 +458,8 @@
   .ans-title { font-size: 13px; font-weight: 800; color: var(--green); margin-bottom: 4px; }
   .ans-box.wrong .ans-title { color: var(--red); }
   .ans-box.neutral .ans-title { color: var(--text-2); }
-  .ans-body { font-size: 0.94em; white-space: pre-line; line-height: 1.7; color: var(--text); }
-  .ans-exp { margin-top: 6px; font-size: 13px; color: var(--text-2); line-height: 1.65; }
+  .ans-body { font-size: 0.94em; white-space: pre-line; line-height: 1.7; color: var(--text); text-wrap: pretty; }
+  .ans-exp { margin-top: 6px; font-size: 13px; color: var(--text-2); line-height: 1.65; text-wrap: pretty; }
   .ans-points { margin-top: 6px; font-size: 13px; color: var(--text-2); }
   .ans-points ul { margin: 4px 0 0; padding-left: 18px; }
   .self-grade { margin-top: 10px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12.5px; color: var(--text-3); }
@@ -473,12 +489,11 @@
     padding-right: 10px;
     scrollbar-gutter: stable;
   }
-  .sheet-head, .progress-bar, .sheet-legend { flex-shrink: 0; }
+  .sheet-head, .sidebar-progress, .sheet-legend { flex-shrink: 0; }
   .sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
   .sheet-title { font-size: 14px; font-weight: 800; margin: 0; }
   .sheet-progress-text { font-size: 12.5px; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; }
-  .progress-bar { width: 100%; height: 4px; background: var(--surface-2); border-radius: 999px; overflow: hidden; margin-bottom: 10px; }
-  .progress-fill { height: 100%; background: var(--accent); width: 0%; transition: width 0.2s ease; }
+  .sidebar-progress { margin-bottom: 10px; --prog-height: 4px; --prog-track: var(--surface-2); --prog-fill: var(--accent); }
   .sheet-legend { display: flex; gap: 9px; flex-wrap: wrap; font-size: 11px; color: var(--text-3); margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
   .legend-item { display: inline-flex; align-items: center; gap: 4px; }
   .dot { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
@@ -546,8 +561,7 @@
     overflow: hidden;
   }
   .drill-layout.hidden { display: none; }
-  .drill-progress { flex-shrink: 0; height: 3px; background: var(--border); }
-  .drill-progress span { display: block; height: 100%; width: 0%; background: var(--accent); transition: width 0.2s ease; }
+  .drill-progress { flex-shrink: 0; --prog-height: 3px; --prog-radius: 0; --prog-track: var(--border); --prog-fill: var(--accent); }
 
   .drill-stage {
     flex: 1;
@@ -578,7 +592,30 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     word-break: break-word;
+    text-wrap: pretty;
   }
+  .opt-kbd {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    height: 22px;
+    padding: 0 5px;
+    margin-inline-start: auto;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text-3);
+    font: 700 11px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    flex-shrink: 0;
+    align-self: center;
+  }
+  .tf-grid .opt-item { position: relative; }
+  .tf-grid .opt-kbd { position: absolute; inset-inline-end: 12px; }
+  @media (pointer: fine) and (min-width: 720px) {
+    .opt-kbd { display: inline-flex; }
+  }
+  html[data-eink="on"] .opt-kbd { display: none; }
 
   .drill-bottombar {
     flex-shrink: 0;
@@ -635,23 +672,13 @@
   }
   .empty-state p { margin: 0 0 16px; font-size: 14.5px; }
 
-  /* 筛选抽屉 & 弹窗 */
-  .sheet-backdrop { display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); z-index: 60; }
-  .sheet-backdrop.open { display: block; }
-  .filter-sheet {
-    position: fixed; left: 0; right: 0; bottom: 0; max-height: 86vh; overflow-y: auto;
-    background: var(--surface); border-radius: 16px 16px 0 0;
-    padding: 18px 18px calc(20px + env(safe-area-inset-bottom));
-    z-index: 65; box-shadow: var(--shadow-md);
-    transform: translateY(105%); transition: transform 0.2s ease;
-  }
-  .filter-sheet.open { transform: translateY(0); }
+  /* 筛选抽屉 & 弹窗内部控件（外层由 tokens.css 原生 dialog.eh-dialog / .eh-dialog-sheet 驱动） */
   .field { margin-bottom: 13px; }
   .field label { display: block; font-size: 12.5px; font-weight: 700; color: var(--text-2); margin-bottom: 6px; }
   .field select, .field input[type="search"] {
     width: 100%; min-height: 40px; padding: 7px 11px;
     border: 1.5px solid var(--border); border-radius: 9px;
-    background: var(--surface-2); color: var(--text); font-size: 14.5px; outline: none;
+    background: var(--surface-2); color: var(--text); font-size: 14.5px;
   }
   .field select:focus, .field input[type="search"]:focus { border-color: var(--primary); background: var(--surface); }
   .pill-row { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -661,14 +688,9 @@
     border-radius: 8px; font-size: 13px; font-weight: 700;
   }
   .choice-pill.active { border-color: var(--primary); background: var(--primary-soft); color: var(--primary); }
-  .switch-row { display: flex; align-items: center; justify-content: space-between; padding: 9px 0; border-top: 1px solid var(--border); font-size: 14px; }
-  .switch-row input { width: 17px; height: 17px; accent-color: var(--primary); }
-
-  .modal-backdrop { display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.5); z-index: 75; place-items: center; padding: 18px; }
-  .modal-backdrop.open { display: grid; }
-  .modal-card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; max-width: 400px; width: 100%; padding: 20px; box-shadow: var(--shadow-md); }
+  .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid var(--border); font-size: 14px; cursor: pointer; }
   .kbd-list { display: grid; gap: 6px; font-size: 13px; margin: 12px 0 4px; }
-  .kbd-list div { display: flex; justify-content: space-between; padding: 6px 0; border-top: 1px solid var(--border); }
+  .kbd-list div { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid var(--border); }
   .kbd-list kbd { padding: 1px 6px; border: 1px solid var(--border-strong); border-radius: 5px; background: var(--surface-2); font: 12px ui-monospace, Consolas, monospace; }
 
   .mobile-fab {
@@ -677,23 +699,9 @@
     background: var(--primary); color: var(--on-primary); border: none; border-radius: 999px;
     padding: 9px 15px; font-size: 13px; font-weight: 700; box-shadow: var(--shadow-md);
   }
-  .drawer-backdrop { display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); z-index: 50; }
+  .drawer-backdrop { display: none; position: fixed; inset: 0; background: var(--backdrop-bg); z-index: 50; }
   .drawer-backdrop.open { display: block; }
-
-  .toast {
-    position: fixed; left: 50%; bottom: 72px; transform: translateX(-50%) translateY(14px);
-    background: var(--primary); color: var(--on-primary); padding: 7px 15px; border-radius: 999px;
-    font-size: 13px; font-weight: 600; opacity: 0; pointer-events: none; transition: all 0.18s ease; z-index: 95;
-  }
-  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
-
-  @media (min-width: 720px) {
-    .filter-sheet {
-      left: 50%; right: auto; bottom: auto; top: 50%; width: 460px; border-radius: 14px;
-      transform: translate(-50%, -46%) scale(0.96); opacity: 0; pointer-events: none; transition: all 0.18s ease;
-    }
-    .filter-sheet.open { transform: translate(-50%, -50%) scale(1); opacity: 1; pointer-events: auto; }
-  }
+  #btnCloseMobileSheet[hidden] { display: none !important; }
 
   @media (max-width: 960px) {
     .brand-title { display: none; }
@@ -707,7 +715,7 @@
     .sidebar.mobile-open { transform: translateY(0); }
     .sheet-grid { grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); }
     .sheet-num { height: 40px; font-size: 13px; }
-    .list-layout:not(.hidden) ~ .mobile-fab { display: inline-flex; }
+    body:not([data-mode="drill"]) .mobile-fab { display: inline-flex; }
     .topbar-inner { padding: 6px 10px; gap: 6px; flex-wrap: wrap; }
     .brand-left { order: 1; }
     .mode-switch { order: 2; margin-left: auto; }
@@ -730,11 +738,13 @@
     .btn { padding: 4px 7px; font-size: 12px; }
     .btn-compact { max-width: 72px; }
   }
+}
 </style>
 </head>
-<body>
+<body data-mode="do">
+<a class="skip-link visually-hidden" href="#main-content">跳到主内容</a>
 
-<header class="topbar">
+<header class="topbar" id="examTopbar">
   <div class="topbar-inner">
     <div class="brand-left">
       <a class="back-link" href="course.html?subject=llm" aria-label="返回课程">←</a>
@@ -742,9 +752,9 @@
     </div>
 
     <div class="mode-switch" role="tablist" aria-label="复习模式">
-      <button class="mode-btn active" data-mode="do" type="button">做题</button>
-      <button class="mode-btn" data-mode="study" type="button">背题</button>
-      <button class="mode-btn" data-mode="drill" type="button">刷题</button>
+      <button class="mode-btn active" data-mode="do" type="button" role="tab" aria-selected="true" tabindex="0">做题</button>
+      <button class="mode-btn" data-mode="study" type="button" role="tab" aria-selected="false" tabindex="-1">背题</button>
+      <button class="mode-btn" data-mode="drill" type="button" role="tab" aria-selected="false" tabindex="-1">刷题</button>
     </div>
 
     <div class="top-actions">
@@ -756,163 +766,169 @@
   </div>
 </header>
 
-<main class="list-layout" id="listLayout">
-  <div class="paper-col" id="paperCol">
-    <section class="result-banner" id="resultBanner" aria-live="polite">
-      <div class="result-top">
-        <div class="score-group" id="scoreGroup"></div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button class="btn btn-primary" id="btnReturnOriginBanner" type="button" style="display:none">← 返回原位置</button>
-          <button class="btn" id="btnFilterWrongBanner" type="button">只看错题</button>
-          <button class="btn" id="btnContinueEdit" type="button">继续修改</button>
+<main id="main-content" class="exam-main">
+  <h1 class="visually-hidden" id="pageHeading">在线刷题</h1>
+
+  <div class="list-layout" id="listLayout">
+    <div class="paper-col" id="paperCol">
+      <section class="result-banner" id="resultBanner" aria-live="polite">
+        <div class="result-top">
+          <div class="score-group" id="scoreGroup"></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn btn-primary" id="btnReturnOriginBanner" type="button" style="display:none">← 返回原位置</button>
+            <button class="btn" id="btnFilterWrongBanner" type="button">只看错题</button>
+            <button class="btn" id="btnContinueEdit" type="button">继续修改</button>
+          </div>
+        </div>
+        <div class="stat-line" id="statLine"></div>
+      </section>
+
+      <search class="paper-toolbar" aria-label="题目筛选与搜索">
+        <div class="toolbar-left">
+          <button class="btn" id="btnReopenSheet" type="button" hidden>答题卡</button>
+          <div class="type-chips hidden" id="listTypeChips"></div>
+          <div class="filter-pills" id="listFilterPills">
+            <button class="chip-btn active" data-filter="all" type="button">全部 <span id="cntAll">0</span></button>
+            <button class="chip-btn" data-filter="todo" type="button">未做 <span id="cntTodo">0</span></button>
+            <button class="chip-btn" data-filter="flagged" type="button">标记 <span id="cntFlag">0</span></button>
+            <button class="chip-btn" data-filter="wrong" type="button">错题 <span id="cntWrong">0</span></button>
+          </div>
+        </div>
+        <input class="search-input" id="listSearchInput" type="search" aria-label="搜索题目" placeholder="搜索..." />
+      </search>
+
+      <div class="active-scope-bar" id="activeScopeBar">
+        <span id="activeScopeText"></span>
+        <button class="text-btn open" id="btnClearScope" type="button">清除筛选</button>
+      </div>
+
+      <div id="paperContainer"></div>
+    </div>
+
+    <aside class="sidebar" id="sidebar" aria-label="答题卡">
+      <div class="sheet-head">
+        <h2 class="sheet-title">答题卡</h2>
+        <div class="sheet-head-actions">
+          <span class="sheet-progress-text" id="progressText">0 / 0</span>
+          <button class="text-btn" id="btnCollapseSheet" type="button">收起</button>
+          <button class="text-btn" id="btnCloseMobileSheet" type="button" hidden>关闭</button>
         </div>
       </div>
-      <div class="stat-line" id="statLine"></div>
-    </section>
+      <progress class="eh-progress sidebar-progress" id="progressFill" max="100" value="0" aria-label="本组作答进度"></progress>
+      <div class="sheet-legend">
+        <span class="legend-item"><i class="dot dot-todo"></i>未做</span>
+        <span class="legend-item"><i class="dot dot-done"></i>已做</span>
+        <span class="legend-item"><i class="dot dot-ok"></i>答对</span>
+        <span class="legend-item"><i class="dot dot-err"></i>答错</span>
+        <span class="legend-item" id="legendEmpty" hidden><i class="dot dot-empty"></i>未答</span>
+        <span class="legend-item"><i class="dot dot-flag"></i>标记</span>
+      </div>
+      <div id="sheetBody"></div>
+      <div class="sheet-footer">
+        <button class="text-btn" id="btnReset" type="button" command="show-modal" commandfor="resetModal">清空本组</button>
+      </div>
+    </aside>
+  </div>
 
-    <div class="paper-toolbar">
-      <div class="toolbar-left">
-        <button class="btn" id="btnReopenSheet" type="button" hidden>答题卡</button>
-        <div class="type-chips hidden" id="listTypeChips"></div>
-        <div class="filter-pills" id="listFilterPills">
-          <button class="chip-btn active" data-filter="all" type="button">全部 <span id="cntAll">0</span></button>
-          <button class="chip-btn" data-filter="todo" type="button">未做 <span id="cntTodo">0</span></button>
-          <button class="chip-btn" data-filter="flagged" type="button">标记 <span id="cntFlag">0</span></button>
-          <button class="chip-btn" data-filter="wrong" type="button">错题 <span id="cntWrong">0</span></button>
+  <div class="drill-layout hidden" id="drillLayout">
+    <progress class="eh-progress drill-progress" id="drillProgressFill" max="100" value="0" aria-label="刷题进度"></progress>
+    <div class="drill-stage" id="drillStage">
+      <div class="drill-inner" id="drillInner"></div>
+    </div>
+    <footer class="drill-bottombar" id="drillBottombar">
+      <div class="drill-bottombar-inner">
+        <div class="drill-group">
+          <button class="btn" id="drillPrev" type="button">上一题</button>
+          <button class="btn" id="drillReveal" type="button">看答案</button>
+        </div>
+        <div class="drill-group">
+          <button class="btn" id="drillMistake" type="button">错题</button>
+          <button class="btn" id="drillMaster" type="button">掌握</button>
+          <button class="btn btn-primary" id="drillNext" type="button" style="min-width:86px">下一题 →</button>
+          <button class="kbd-dot" id="btnHelpKbd" type="button" title="快捷键" aria-label="查看快捷键" command="show-modal" commandfor="kbdModal">?</button>
         </div>
       </div>
-      <input class="search-input" id="listSearchInput" type="search" placeholder="搜索..." />
-    </div>
-
-    <div class="active-scope-bar" id="activeScopeBar">
-      <span id="activeScopeText"></span>
-      <button class="text-btn open" id="btnClearScope" type="button">清除筛选</button>
-    </div>
-
-    <div id="paperContainer"></div>
+    </footer>
   </div>
-
-  <aside class="sidebar" id="sidebar" aria-label="答题卡">
-    <div class="sheet-head">
-      <h2 class="sheet-title">答题卡</h2>
-      <div class="sheet-head-actions">
-        <span class="sheet-progress-text" id="progressText">0 / 0</span>
-        <button class="text-btn" id="btnCollapseSheet" type="button">收起</button>
-      </div>
-    </div>
-    <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
-    <div class="sheet-legend">
-      <span class="legend-item"><i class="dot dot-todo"></i>未做</span>
-      <span class="legend-item"><i class="dot dot-done"></i>已做</span>
-      <span class="legend-item"><i class="dot dot-ok"></i>答对</span>
-      <span class="legend-item"><i class="dot dot-err"></i>答错</span>
-      <span class="legend-item" id="legendEmpty" hidden><i class="dot dot-empty"></i>未答</span>
-      <span class="legend-item"><i class="dot dot-flag"></i>标记</span>
-    </div>
-    <div id="sheetBody"></div>
-    <div class="sheet-footer">
-      <button class="text-btn" id="btnReset" type="button">清空本组</button>
-    </div>
-  </aside>
-</main>
-
-<main class="drill-layout hidden" id="drillLayout">
-  <div class="drill-progress"><span id="drillProgressFill"></span></div>
-  <div class="drill-stage" id="drillStage">
-    <div class="drill-inner" id="drillInner"></div>
-  </div>
-  <footer class="drill-bottombar" id="drillBottombar">
-    <div class="drill-bottombar-inner">
-      <div class="drill-group">
-        <button class="btn" id="drillPrev" type="button">上一题</button>
-        <button class="btn" id="drillReveal" type="button">看答案</button>
-      </div>
-      <div class="drill-group">
-        <button class="btn" id="drillMistake" type="button">错题</button>
-        <button class="btn" id="drillMaster" type="button">掌握</button>
-        <button class="btn btn-primary" id="drillNext" type="button" style="min-width:86px">下一题 →</button>
-        <button class="kbd-dot" id="btnHelpKbd" type="button" title="快捷键">?</button>
-      </div>
-    </div>
-  </footer>
 </main>
 
 <button class="mobile-fab" id="mobileFab" type="button">答题卡 <span id="fabCount">0/0</span></button>
 <div class="drawer-backdrop" id="drawerBackdrop"></div>
 
-<div class="sheet-backdrop" id="sheetBackdrop"></div>
-<section class="filter-sheet" id="filterSheet" role="dialog" aria-modal="true" aria-label="筛选">
-  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px">
-    <h2 style="margin:0;font-size:16px;font-weight:800">筛选</h2>
-    <button class="btn" id="btnCloseFilter" type="button">关闭</button>
-  </div>
-  <div class="field" id="examField">
-    <label for="selExam">题库</label>
-    <select id="selExam"></select>
-  </div>
-  <div class="field" id="moduleField">
-    <label for="selModule">模块</label>
-    <select id="selModule"></select>
-  </div>
-  <div class="field" id="conceptField">
-    <label for="selConcept">考点</label>
-    <select id="selConcept"></select>
-  </div>
-  <div class="field">
-    <label>题型</label>
-    <div class="pill-row" id="sheetTypePills"></div>
-  </div>
-  <div class="field">
-    <label for="inpKeyword">关键词</label>
-    <input id="inpKeyword" type="search" placeholder="输入关键词..." />
-  </div>
-  <div class="field">
-    <label>题量</label>
-    <div class="pill-row" id="sheetCountPills">
-      <button class="choice-pill" data-count="10" type="button">10 题</button>
-      <button class="choice-pill" data-count="20" type="button">20 题</button>
-      <button class="choice-pill" data-count="50" type="button">50 题</button>
-      <button class="choice-pill" data-count="999" type="button">全部</button>
-      <button class="choice-pill" data-count="custom" type="button">自定义</button>
+<dialog class="eh-dialog eh-dialog-sheet" id="filterSheet" closedby="any" aria-labelledby="filterSheetHeading">
+  <div class="eh-dialog-inner">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px">
+      <h2 id="filterSheetHeading" style="margin:0;font-size:16px;font-weight:800">筛选</h2>
+      <button class="btn" id="btnCloseFilter" type="button" command="close" commandfor="filterSheet">关闭</button>
     </div>
-    <div id="customCountField" hidden style="margin-top:8px">
-      <input id="inpCustomCount" type="number" inputmode="numeric" min="1" step="1" placeholder="输入题数" />
+    <div class="field" id="examField">
+      <label for="selExam">题库</label>
+      <select id="selExam"></select>
     </div>
+    <div class="field" id="moduleField">
+      <label for="selModule">模块</label>
+      <select id="selModule"></select>
+    </div>
+    <div class="field" id="conceptField">
+      <label for="selConcept">考点</label>
+      <select id="selConcept"></select>
+    </div>
+    <div class="field">
+      <label>题型</label>
+      <div class="pill-row" id="sheetTypePills"></div>
+    </div>
+    <div class="field">
+      <label for="inpKeyword">关键词</label>
+      <input id="inpKeyword" type="search" placeholder="输入关键词..." />
+    </div>
+    <div class="field">
+      <label>题量</label>
+      <div class="pill-row" id="sheetCountPills">
+        <button class="choice-pill" data-count="10" type="button">10 题</button>
+        <button class="choice-pill" data-count="20" type="button">20 题</button>
+        <button class="choice-pill" data-count="50" type="button">50 题</button>
+        <button class="choice-pill" data-count="999" type="button">全部</button>
+        <button class="choice-pill" data-count="custom" type="button">自定义</button>
+      </div>
+      <div id="customCountField" hidden style="margin-top:8px">
+        <input id="inpCustomCount" type="number" inputmode="numeric" min="1" step="1" aria-label="自定义题数" placeholder="输入题数" />
+      </div>
+    </div>
+    <label class="switch-row">
+      <span>随机顺序</span>
+      <input id="chkRandom" type="checkbox" switch class="eh-native-switch" />
+    </label>
+    <label class="switch-row">
+      <span>答对自动下一题</span>
+      <input id="chkAutoNext" type="checkbox" switch class="eh-native-switch" checked />
+    </label>
+    <label class="switch-row">
+      <span>只练错题</span>
+      <input id="chkOnlyMistakes" type="checkbox" switch class="eh-native-switch" />
+    </label>
+    <button class="btn btn-primary" id="btnApplyFilter" type="button" style="width:100%;min-height:44px;margin-top:10px;font-size:14.5px">开始</button>
   </div>
-  <label class="switch-row">
-    <span>随机顺序</span>
-    <input id="chkRandom" type="checkbox" />
-  </label>
-  <label class="switch-row">
-    <span>答对自动下一题</span>
-    <input id="chkAutoNext" type="checkbox" checked />
-  </label>
-  <label class="switch-row">
-    <span>只练错题</span>
-    <input id="chkOnlyMistakes" type="checkbox" />
-  </label>
-  <button class="btn btn-primary" id="btnApplyFilter" type="button" style="width:100%;min-height:44px;margin-top:10px;font-size:14.5px">开始</button>
-</section>
+</dialog>
 
-<div class="modal-backdrop" id="resetModal" role="dialog" aria-modal="true">
-  <div class="modal-card">
-    <h3 style="margin:0 0 14px;font-size:16.5px">清空本组作答？</h3>
+<dialog class="eh-dialog" id="resetModal" closedby="any" aria-labelledby="resetModalHeading">
+  <div class="eh-dialog-inner">
+    <h3 id="resetModalHeading" style="margin:0 0 14px;font-size:16.5px">清空本组作答？</h3>
     <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap">
-      <button class="btn" id="btnCancelReset" type="button">取消</button>
+      <button class="btn" id="btnCancelReset" type="button" command="close" commandfor="resetModal" autofocus>取消</button>
       <button class="btn" id="btnResetKeepMistakes" type="button">仅清作答</button>
       <button class="btn btn-danger" id="btnResetAll" type="button">连同错题/标记一起清</button>
     </div>
   </div>
-</div>
+</dialog>
 
-<div class="modal-backdrop" id="kbdModal" role="dialog" aria-modal="true">
-  <div class="modal-card">
+<dialog class="eh-dialog" id="kbdModal" closedby="any" aria-labelledby="kbdModalHeading">
+  <div class="eh-dialog-inner">
     <div style="display:flex;justify-content:space-between;align-items:center">
-      <h3 style="margin:0;font-size:16px">快捷键</h3>
-      <button class="btn" id="btnCloseKbd" type="button">关闭</button>
+      <h3 id="kbdModalHeading" style="margin:0;font-size:16px">快捷键</h3>
+      <button class="btn" id="btnCloseKbd" type="button" command="close" commandfor="kbdModal">关闭</button>
     </div>
     <div class="kbd-list">
-      <div><span>选择选项</span><span><kbd>A</kbd>-<kbd>D</kbd> / <kbd>1</kbd>-<kbd>4</kbd></span></div>
+      <div><span>选择选项 (A~D)</span><span><kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> <kbd>F</kbd> / <kbd>1</kbd>-<kbd>4</kbd></span></div>
       <div><span>提交 / 下一题</span><span><kbd>Enter</kbd></span></div>
       <div><span>切题</span><span><kbd>J</kbd> <kbd>→</kbd> / <kbd>K</kbd> <kbd>←</kbd></span></div>
       <div><span>看答案</span><span><kbd>R</kbd></span></div>
@@ -921,23 +937,19 @@
       <div><span>快捷键</span><span><kbd>?</kbd></span></div>
     </div>
   </div>
+</dialog>
+
+<div class="eh-toast-region" role="region" aria-label="状态提示">
+  <div class="eh-toast" id="toast" popover="manual"></div>
 </div>
 
-<div class="toast" id="toast"></div>
-
-<script src="data/catalog.js?v=20261130b"></script>
-<script src="data/llm-mock-01.js?v=20261130b"></script>
-<script src="data/llm-721-bank.js?v=20261130b"></script>
-<script src="data/llm-short-109.js?v=20261130b"></script>
-<script>
-  // 下一考点按手册 taxonomy 排序。只在链接里已经带了考点时同步加载，模拟卷不必多下一份导图数据。
-  if (/[?&]concept=/.test(location.search)) {
-    document.write('<script src="data/llm-guide-data.js?v=20261130b"><\/script>');
-  }
-</script>
-<script src="assets/account.js?v=20261130b"></script>
-<script src="assets/study-core.js?v=20261201c"></script>
-<script src="assets/session.js?v=20261201b"></script>
+<script src="data/catalog.js?v=20261201d"></script>
+<script src="data/llm-mock-01.js?v=20261201d"></script>
+<script src="data/llm-721-bank.js?v=20261201d"></script>
+<script src="data/llm-short-109.js?v=20261201d"></script>
+<script src="assets/account.js?v=20261201d"></script>
+<script src="assets/study-core.js?v=20261201d"></script>
+<script src="assets/session.js?v=20261201d"></script>
 <script>
 /**
  * 通用三模式刷题页（做题 / 背题 / 刷题）。
@@ -997,6 +1009,8 @@ if (!BANK) {
 }
 document.title = `${BANK.title} · 个人学习图书馆`;
 document.getElementById("brandTitle").textContent = BANK.title;
+const pageHeadingEl = document.getElementById("pageHeading");
+if (pageHeadingEl) pageHeadingEl.textContent = BANK.title;
 
 const fallbackCourseUrl = `course.html?subject=${encodeURIComponent(examMeta.subjectId || "llm")}`;
 const backLinkEl = document.querySelector(".back-link");
@@ -1122,6 +1136,7 @@ function sheetIsDocked() {
 }
 function applySheetLayout() {
   const docked = sheetIsDocked();
+  if (docked) closeMobileDrawer(false);
   const closed = docked && sheetCollapsed;
   const layout = document.getElementById("listLayout");
   if (layout) layout.classList.toggle("sheet-collapsed", closed);
@@ -1160,14 +1175,9 @@ let drill = {
 };
 
 let autoNextTimer = null;
-let toastTimer = null;
 
 function showToast(msg) {
-  const el = document.getElementById("toast");
-  el.textContent = msg;
-  el.classList.add("show");
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove("show"), 1600);
+  if (window.ExamUI) ExamUI.showToast(msg);
 }
 
 function escapeHtml(str) {
@@ -1372,11 +1382,13 @@ function rememberSpec(spec) {
  * 换一组只替换当前这条历史。连点几次「再来一组 / 下一考点」后，返回键回到进入练习前的列表，
  * 而不是一叠旧会话，也不会直接掉回首页。
  */
-function prefetchTopicCatalog() {
+function prefetchTopicCatalog(highPriority) {
   if (window.LLM_GUIDE || document.getElementById("topicCatalogScript")) return;
   const s = document.createElement("script");
   s.id = "topicCatalogScript";
-  s.src = "data/llm-guide-data.js?v=20261130b";
+  s.src = "data/llm-guide-data.js?v=20261201d";
+  s.async = true;
+  if (!highPriority) s.fetchPriority = "low";
   s.onload = function () {
     if (drill.finished && sessionSpec && (sessionSpec.mode === "topic" || sessionSpec.continueTopic)) {
       renderDrillView();
@@ -1538,7 +1550,7 @@ function renderListTypeChips() {
   // 模拟卷靠题型分段标题导航，工具条不再重复铺一层题型芯片。
   if (BANK.kind === "paper" || types.length <= 1) {
     wrap.classList.add("hidden");
-    wrap.innerHTML = "";
+    wrap.replaceChildren();
     return;
   }
   wrap.classList.remove("hidden");
@@ -1573,8 +1585,12 @@ function renderActiveScopeBar() {
 }
 
 function syncHeaderControls() {
+  document.body.dataset.mode = mode;
   document.querySelectorAll(".mode-btn").forEach(b => {
-    b.classList.toggle("active", b.dataset.mode === mode);
+    const active = b.dataset.mode === mode;
+    b.classList.toggle("active", active);
+    b.setAttribute("aria-selected", active ? "true" : "false");
+    b.tabIndex = active ? 0 : -1;
   });
   document.getElementById("btnSubmitPaper").style.display = mode === "do" ? "" : "none";
   document.getElementById("listLayout").classList.toggle("hidden", mode === "drill");
@@ -1702,12 +1718,12 @@ function renderListCard(q, displayIdx) {
           cls += " selected";
         }
         if (isTF) {
-          return `<div class="${cls}" data-lq="${escapeHtml(q.id)}" data-lopt="${opt.k}" role="button" tabindex="0">${opt.t === "对" ? "✓ 对" : "✗ 错"}</div>`;
+          return `<button class="${cls}" data-lq="${escapeHtml(q.id)}" data-lopt="${opt.k}" type="button">${opt.t === "对" ? "✓ 对" : "✗ 错"}</button>`;
         }
-        return `<div class="${cls}" data-lq="${escapeHtml(q.id)}" data-lopt="${opt.k}" role="button" tabindex="0">
+        return `<button class="${cls}" data-lq="${escapeHtml(q.id)}" data-lopt="${opt.k}" type="button">
           <span class="opt-key">${opt.k}</span>
           <span class="opt-text">${formatRich(opt.t)}</span>
-        </div>`;
+        </button>`;
       }).join("") + `</div>`;
   } else if (q.qt === "fill_blank") {
     const val = typeof progress.answers[q.id] === "string" ? progress.answers[q.id] : "";
@@ -1925,7 +1941,11 @@ function updateProgressChrome() {
   document.getElementById("cntWrong").textContent = stats.wrong;
   document.getElementById("progressText").textContent = `${stats.answered} / ${qs.length}`;
   document.getElementById("fabCount").textContent = `${stats.answered}/${qs.length}`;
-  document.getElementById("progressFill").style.width = qs.length ? Math.round((stats.answered / qs.length) * 100) + "%" : "0%";
+  const progEl = document.getElementById("progressFill");
+  if (progEl) {
+    progEl.max = Math.max(1, qs.length);
+    progEl.value = qs.length ? stats.answered : 0;
+  }
   document.querySelectorAll("#listFilterPills .chip-btn").forEach(b => {
     b.classList.toggle("active", b.dataset.filter === listFilter);
   });
@@ -2077,7 +2097,7 @@ function drillSelectOption(key) {
 function drillSubmitMulti() {
   const q = currentDrillQ();
   if (!q || drill.revealed || !drill.selected.length) return;
-  const val = [...drill.selected].sort();
+  const val = drill.selected.toSorted();
   const ok = ExamAccount.checkAnswer(q, val);
   drill.result = ok;
   drill.revealed = true;
@@ -2185,7 +2205,8 @@ function renderDrillView() {
   const fill = document.getElementById("drillProgressFill");
 
   if (drill.finished) {
-    fill.style.width = "100%";
+    fill.max = Math.max(1, activeQueue.length);
+    fill.value = fill.max;
     bottom.style.display = "none";
     const totalObj = drill.correct + drill.wrong;
     const acc = totalObj > 0 ? Math.round((drill.correct / totalObj) * 100) : 100;
@@ -2207,7 +2228,8 @@ function renderDrillView() {
 
   const q = currentDrillQ();
   if (!q) {
-    fill.style.width = "0%";
+    fill.max = 100;
+    fill.value = 0;
     bottom.style.display = "none";
     inner.innerHTML = `<section class="empty-state">
       <p>没有符合条件的题目</p>
@@ -2220,12 +2242,14 @@ function renderDrillView() {
   }
 
   bottom.style.display = "";
-  fill.style.width = Math.round(((drill.idx + 1) / activeQueue.length) * 100) + "%";
+  fill.max = Math.max(1, activeQueue.length);
+  fill.value = drill.idx + 1;
 
   const isMulti = q.qt === "multiple_choice";
   const isTF = q.qt === "true_false";
   const inMistake = !!progress.mistakes[q.id];
   const isMastered = !!progress.mastered[q.id];
+  const optKbdMap = { A: "A", B: "S", C: "D", D: "F", E: "G", F: "H" };
 
   let bodyHtml = "";
   const opts = choiceOpts(q);
@@ -2239,6 +2263,7 @@ function renderDrillView() {
       opts.map(opt => {
         const isSel = drill.selected.includes(opt.k);
         const isCorr = isTF ? ExamAccount.normJudge(opt.t) === refJudge : ansLetters.includes(opt.k);
+        const kbdHint = optKbdMap[opt.k] ? `<kbd class="opt-kbd" aria-hidden="true">${optKbdMap[opt.k]}</kbd>` : "";
         let cls = "opt-item";
         if (drill.revealed) {
           if (isCorr && (isSel || !isMulti)) cls += " opt-correct";
@@ -2248,11 +2273,12 @@ function renderDrillView() {
           cls += " selected";
         }
         if (isTF) {
-          return `<button class="${cls}" data-dopt="${opt.k}" type="button" ${drill.revealed ? "disabled" : ""}>${opt.t === "对" ? "✓ 对" : "✗ 错"}</button>`;
+          return `<button class="${cls}" data-dopt="${opt.k}" type="button" ${drill.revealed ? "disabled" : ""}><span>${opt.t === "对" ? "✓ 对" : "✗ 错"}</span>${kbdHint}</button>`;
         }
         return `<button class="${cls}" data-dopt="${opt.k}" type="button" ${drill.revealed ? "disabled" : ""}>
           <span class="opt-key">${opt.k}</span>
           <span class="opt-text">${formatRich(opt.t)}</span>
+          ${kbdHint}
         </button>`;
       }).join("") + `</div>`;
 
@@ -2321,7 +2347,7 @@ function renderDrillView() {
   document.getElementById("drillNext").textContent = drill.idx >= activeQueue.length - 1 ? "完成" : "下一题 →";
 
   // 仅桌面端指针设备自动聚焦填空输入框，手机端避免自动弹出软键盘遮挡题干
-  if (!drill.revealed && q.qt === "fill_blank" && window.matchMedia && window.matchMedia("(pointer: fine)").matches && !document.querySelector(".modal-backdrop.open, .filter-sheet.open, .eh-auth-backdrop.open")) {
+  if (!drill.revealed && q.qt === "fill_blank" && window.matchMedia && window.matchMedia("(pointer: fine)").matches && !document.querySelector("dialog[open]")) {
     const inp = document.getElementById("drillTextInput");
     if (inp && document.activeElement !== inp) inp.focus({ preventScroll: true });
   }
@@ -2390,9 +2416,43 @@ function resetAllFilters() {
   renderAll();
 }
 
-function closeMobileDrawer() {
-  document.getElementById("sidebar").classList.remove("mobile-open");
-  document.getElementById("drawerBackdrop").classList.remove("open");
+function setDrawerBackgroundInert(flag) {
+  ["examTopbar", "paperCol", "mobileFab"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.inert = !!flag;
+  });
+}
+
+function openMobileDrawer() {
+  if (sheetIsDocked()) return;
+  const sidebar = document.getElementById("sidebar");
+  const backdrop = document.getElementById("drawerBackdrop");
+  const closeBtn = document.getElementById("btnCloseMobileSheet");
+  if (!sidebar || !backdrop) return;
+  sidebar.classList.add("mobile-open");
+  sidebar.setAttribute("role", "dialog");
+  sidebar.setAttribute("aria-modal", "true");
+  backdrop.classList.add("open");
+  if (closeBtn) closeBtn.hidden = false;
+  setDrawerBackgroundInert(true);
+  if (closeBtn) closeBtn.focus();
+}
+
+function closeMobileDrawer(restoreFocus) {
+  const sidebar = document.getElementById("sidebar");
+  const backdrop = document.getElementById("drawerBackdrop");
+  const closeBtn = document.getElementById("btnCloseMobileSheet");
+  if (!sidebar || !sidebar.classList.contains("mobile-open")) return;
+  sidebar.classList.remove("mobile-open");
+  sidebar.removeAttribute("role");
+  sidebar.removeAttribute("aria-modal");
+  if (backdrop) backdrop.classList.remove("open");
+  if (closeBtn) closeBtn.hidden = true;
+  setDrawerBackgroundInert(false);
+  if (restoreFocus !== false) {
+    const fab = document.getElementById("mobileFab");
+    if (fab && fab.offsetParent !== null) fab.focus();
+  }
 }
 
 function scrollToListQuestion(qid) {
@@ -2443,11 +2503,7 @@ function populateFilterControlsForBank(previewBank) {
   const allConcepts = Object.keys(conceptCounts);
   if (allConcepts.length) {
     conceptField.style.display = "";
-    const byMod = {};
-    allConcepts.forEach(c => {
-      const mId = conceptMod[c] || "_other";
-      (byMod[mId] = byMod[mId] || []).push(c);
-    });
+    const byMod = Object.groupBy(allConcepts, c => conceptMod[c] || "_other");
     let optsHtml = `<option value="">全部考点 (${allConcepts.length})</option>`;
     const modOrder = (previewBank.modules || []).map(m => m.id);
     const modLabels = Object.fromEntries((previewBank.modules || []).map(m => [m.id, `${m.id} · ${m.short}`]));
@@ -2540,13 +2596,11 @@ function openFilterSheet() {
   document.getElementById("chkOnlyMistakes").checked = prefs.onlyMistakes;
   updateApplyBtn();
 
-  document.getElementById("sheetBackdrop").classList.add("open");
-  document.getElementById("filterSheet").classList.add("open");
+  if (window.ExamUI) ExamUI.openDialog(document.getElementById("filterSheet"));
 }
 
 function closeFilterSheet() {
-  document.getElementById("sheetBackdrop").classList.remove("open");
-  document.getElementById("filterSheet").classList.remove("open");
+  if (window.ExamUI) ExamUI.closeDialog(document.getElementById("filterSheet"));
 }
 
 function updateApplyBtn() {
@@ -2557,16 +2611,33 @@ function updateApplyBtn() {
 }
 
 /* ==================== EVENT LISTENERS ==================== */
-document.querySelectorAll(".mode-btn").forEach(btn => {
-  btn.addEventListener("click", () => {
-    modeTouched = true;
-    mode = btn.dataset.mode;
-    if (sessionSpec) sessionSpec.view = mode;
-    if (mode === "drill") {
-      drill.finished = false;
-      resetDrillQuestion();
+const modeBtns = [...document.querySelectorAll(".mode-btn")];
+function activateMode(nextMode, moveFocus) {
+  modeTouched = true;
+  mode = nextMode;
+  if (sessionSpec) sessionSpec.view = mode;
+  if (mode === "drill") {
+    drill.finished = false;
+    resetDrillQuestion();
+  }
+  renderAll();
+  if (moveFocus) {
+    const target = modeBtns.find(b => b.dataset.mode === mode);
+    if (target) target.focus();
+  }
+}
+modeBtns.forEach((btn, idx) => {
+  btn.addEventListener("click", () => activateMode(btn.dataset.mode, false));
+  btn.addEventListener("keydown", (e) => {
+    let nextIdx = -1;
+    if (e.key === "ArrowRight") nextIdx = (idx + 1) % modeBtns.length;
+    else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + modeBtns.length) % modeBtns.length;
+    else if (e.key === "Home") nextIdx = 0;
+    else if (e.key === "End") nextIdx = modeBtns.length - 1;
+    if (nextIdx >= 0) {
+      e.preventDefault();
+      activateMode(modeBtns[nextIdx].dataset.mode, true);
     }
-    renderAll();
   });
 });
 
@@ -2744,8 +2815,7 @@ document.getElementById("btnSubmitPaper").addEventListener("click", () => {
     sheetCollapsed = false;
     applySheetLayout();
     if (!sheetIsDocked()) {
-      document.getElementById("sidebar").classList.add("mobile-open");
-      document.getElementById("drawerBackdrop").classList.add("open");
+      openMobileDrawer();
     }
   }
   document.getElementById("paperCol").scrollTo({ top: 0, behavior: "smooth" });
@@ -2848,25 +2918,29 @@ document.getElementById("drillMaster").addEventListener("click", () => {
   showToast(progress.mastered[q.id] ? "已标为掌握" : "已取消掌握");
 });
 
-/* 桌面端全键盘快捷键（QuizDesk 哲学） */
+/* 桌面端全键盘快捷键（QuizDesk 哲学，左手主行 ASDF 映射 A-D 选项） */
 window.addEventListener("keydown", (e) => {
-  if (mode !== "drill") return;
-  if (document.getElementById("ehAuthBackdrop")?.classList.contains("open")) return;
-  if (document.getElementById("filterSheet").classList.contains("open")) {
-    if (e.key === "Escape") closeFilterSheet();
+  if (e.key === "Escape" && document.getElementById("sidebar")?.classList.contains("mobile-open")) {
+    e.preventDefault();
+    closeMobileDrawer(true);
     return;
   }
+  if (mode !== "drill") return;
+  if (e.isComposing || e.keyCode === 229) return;
   const kbdModal = document.getElementById("kbdModal");
+  const openDialog = document.querySelector("dialog[open]");
   if (e.key === "?" || (e.key === "/" && e.shiftKey)) {
     if (e.target && ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return;
+    if (openDialog && openDialog !== kbdModal) return;
     e.preventDefault();
-    kbdModal.classList.toggle("open");
+    if (kbdModal && kbdModal.open) {
+      if (window.ExamUI) ExamUI.closeDialog(kbdModal);
+    } else if (window.ExamUI) {
+      ExamUI.openDialog(kbdModal);
+    }
     return;
   }
-  if (kbdModal.classList.contains("open")) {
-    if (e.key === "Escape") kbdModal.classList.remove("open");
-    return;
-  }
+  if (openDialog) return;
   if (e.target && ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return;
   if (e.ctrlKey || e.metaKey || e.altKey) return;
 
@@ -2874,10 +2948,15 @@ window.addEventListener("keydown", (e) => {
   if (!q || drill.finished) return;
   const k = e.key.toUpperCase();
 
-  if (!drill.revealed && q.opts && q.opts.length) {
-    const numMap = { "1": "A", "2": "B", "3": "C", "4": "D", "5": "E", "6": "F" };
-    const mapped = numMap[k] || k;
-    if (q.opts.some(o => o.k === mapped)) {
+  const opts = choiceOpts(q);
+  if (!drill.revealed && opts.length) {
+    // 左手主行 ASDF（以及 5-6 选项的 G/H）代替 ABCD，贴合盲打指位，同时避免与 C（判对）/ E（错题）冲突
+    const keyMap = {
+      A: "A", S: "B", D: "C", F: "D", G: "E", H: "F",
+      "1": "A", "2": "B", "3": "C", "4": "D", "5": "E", "6": "F",
+    };
+    const mapped = keyMap[k];
+    if (mapped && opts.some(o => o.k === mapped)) {
       e.preventDefault();
       drillSelectOption(mapped);
       return;
@@ -2905,8 +2984,6 @@ window.addEventListener("keydown", (e) => {
 
 /* 筛选抽屉事件 */
 document.getElementById("btnOpenFilter").addEventListener("click", openFilterSheet);
-document.getElementById("btnCloseFilter").addEventListener("click", closeFilterSheet);
-document.getElementById("sheetBackdrop").addEventListener("click", closeFilterSheet);
 document.getElementById("selExam").addEventListener("change", (e) => {
   pendingExamId = e.target.value;
   populateFilterControlsForBank(getPreviewBank());
@@ -2994,9 +3071,6 @@ document.getElementById("btnApplyFilter").addEventListener("click", () => {
 
 /* 清空本组弹窗、快捷键弹窗、抽屉、主题、账号 */
 const resetModal = document.getElementById("resetModal");
-document.getElementById("btnReset").addEventListener("click", () => resetModal.classList.add("open"));
-document.getElementById("btnCancelReset").addEventListener("click", () => resetModal.classList.remove("open"));
-resetModal.addEventListener("click", (e) => { if (e.target === resetModal) resetModal.classList.remove("open"); });
 document.getElementById("btnResetKeepMistakes").addEventListener("click", () => {
   activeQueue.forEach(q => {
     delete progress.answers[q.id];
@@ -3006,7 +3080,7 @@ document.getElementById("btnResetKeepMistakes").addEventListener("click", () => 
   progress.graded = false;
   listFilter = "all";
   persist();
-  resetModal.classList.remove("open");
+  if (window.ExamUI) ExamUI.closeDialog(resetModal);
   renderAll();
   showToast("已清空作答");
 });
@@ -3022,24 +3096,21 @@ document.getElementById("btnResetAll").addEventListener("click", () => {
   progress.graded = false;
   listFilter = "all";
   persist();
-  resetModal.classList.remove("open");
+  if (window.ExamUI) ExamUI.closeDialog(resetModal);
   renderAll();
   showToast("已全部清空");
 });
 
-const kbdModal = document.getElementById("kbdModal");
-document.getElementById("btnHelpKbd").addEventListener("click", () => kbdModal.classList.add("open"));
-document.getElementById("btnCloseKbd").addEventListener("click", () => kbdModal.classList.remove("open"));
-kbdModal.addEventListener("click", (e) => { if (e.target === kbdModal) kbdModal.classList.remove("open"); });
-
-document.getElementById("mobileFab").addEventListener("click", () => {
-  document.getElementById("sidebar").classList.add("mobile-open");
-  document.getElementById("drawerBackdrop").classList.add("open");
-});
-document.getElementById("drawerBackdrop").addEventListener("click", closeMobileDrawer);
+document.getElementById("mobileFab").addEventListener("click", openMobileDrawer);
+document.getElementById("drawerBackdrop").addEventListener("click", () => closeMobileDrawer(true));
+document.getElementById("btnCloseMobileSheet").addEventListener("click", () => closeMobileDrawer(true));
 document.getElementById("btnCollapseSheet").addEventListener("click", () => setSheetCollapsed(true, true));
 document.getElementById("btnReopenSheet").addEventListener("click", () => setSheetCollapsed(false, true));
 window.addEventListener("resize", applySheetLayout);
+if (window.ExamUI) {
+  ExamUI.wireAllDialogs();
+  ExamUI.markNativeSwitches();
+}
 
 const btnTheme = document.getElementById("btnTheme");
 ExamAccount.applyTheme(ExamAccount.getTheme(), btnTheme);
@@ -3092,6 +3163,7 @@ if (params.get("count")) {
 if (params.get("concept")) {
   prefs.concept = params.get("concept");
   prefs.count = 999;
+  prefetchTopicCatalog(true);
 }
 if (params.get("keyword")) {
   prefs.keyword = params.get("keyword");

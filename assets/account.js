@@ -255,7 +255,7 @@
 
   function cloneValue(v) {
     if (v == null || typeof v !== "object") return v;
-    return JSON.parse(JSON.stringify(v));
+    return structuredClone(v);
   }
 
   function sameValue(a, b) {
@@ -1226,7 +1226,7 @@
     if (Array.isArray(ans)) {
       if (!ans.length) return "未作答";
       if (q.qt === "true_false") return normJudge(ans[0]) === "对" ? "A. 对" : "B. 错";
-      return [...ans].sort().join("、");
+      return ans.toSorted().join("、");
     }
     const s = String(ans).trim();
     if (!s) return "未作答";
@@ -1444,8 +1444,8 @@
       window.dispatchEvent(new CustomEvent("eh-tags-pref", { detail: { show: value } }));
     }
     if (persistLib !== false) {
-      const bd = document.getElementById("ehAuthBackdrop");
-      if (bd && bd.classList.contains("open")) renderAuthModalBody();
+      const dlg = document.getElementById("ehAuthDialog");
+      if (dlg && dlg.open) renderAuthModalBody();
     }
   }
 
@@ -1473,7 +1473,7 @@
     refresh();
   }
 
-  /* 账户与设置面板。样式随脚本注入，这样没引 library.css 的做题页也能用。 */
+  /* 账户与设置面板：使用原生顶层 <dialog closedby="any">、原生 switch 复选框与无障碍标签页。 */
   let modalMounted = false;
   let modalTab = "login";
 
@@ -1482,119 +1482,146 @@
     modalMounted = true;
     const style = document.createElement("style");
     style.textContent = `
-      html.eh-no-scroll, html.eh-no-scroll body { overflow: hidden; }
-      .eh-auth-backdrop{display:none;position:fixed;inset:0;z-index:120;background:rgba(28,26,22,.46);padding:18px}
-      .eh-auth-backdrop.open{display:grid;place-items:center}
-      .eh-auth-card{width:min(680px,100%);max-height:min(860px,calc(100vh - 36px));display:flex;flex-direction:column;background:var(--surface,#fffdf8);color:var(--text,#1e2320);border:1px solid var(--border,#e1d9c9);border-radius:16px;box-shadow:var(--shadow-md,0 10px 28px rgba(30,35,32,.13));font-family:inherit}
-      .eh-auth-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:18px 22px 0}
-      .eh-auth-head h3{margin:0;font-size:18px;font-weight:800;letter-spacing:.01em}
-      .eh-save-note{margin:4px 0 0;font-size:12.5px;line-height:1.4;color:var(--text-3,#787c74);min-height:1.4em}
-      .eh-save-note[data-state="syncing"]{color:var(--accent,#b86a1b)}
-      .eh-save-note[data-state="error"]{color:var(--red,#b23a2e)}
-      .eh-save-note[data-state="ok"]{color:var(--green,#2f7a49)}
-      .eh-auth-close{min-height:40px;padding:0 14px;border:1px solid var(--border,#e1d9c9);background:var(--surface,#fffdf8);color:var(--text,#1e2320);border-radius:10px;font-size:14px;font-weight:700;cursor:pointer}
-      .eh-tabs{display:flex;gap:6px;flex-wrap:wrap;padding:12px 22px 0}
-      .eh-tab{flex:1 1 72px;min-height:40px;border:1px solid transparent;background:transparent;color:var(--text-2,#4b514c);border-radius:999px;font-size:13.5px;font-weight:750;cursor:pointer}
-      .eh-tab[aria-selected="true"]{background:var(--primary,#2d3230);color:var(--on-primary,#fffdf8);border-color:var(--primary,#2d3230)}
-      .eh-auth-scroll{flex:1 1 auto;min-height:0;overflow:auto;padding:8px 22px 22px;-webkit-overflow-scrolling:touch}
-      .eh-auth-foot{flex:0 0 auto;padding:10px 22px 14px;border-top:1px solid var(--border,#e1d9c9);font-size:12.5px;line-height:1.45;color:var(--text-3,#787c74)}
-      .eh-set-kicker{margin:16px 0 0;padding-top:4px;font-size:12px;font-weight:800;letter-spacing:.08em;color:var(--text-3,#787c74)}
-      .eh-set-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:13px 0;border-top:1px solid var(--border,#e1d9c9)}
-      .eh-set-row.stack{flex-direction:column;align-items:stretch}
-      .eh-set-copy{min-width:0;flex:1}
-      .eh-set-label{font-size:14.5px;font-weight:750;line-height:1.35}
-      .eh-set-hint{margin-top:3px;font-size:12.5px;line-height:1.45;color:var(--text-3,#787c74)}
-      .eh-badge{display:inline-block;margin-left:6px;padding:0 6px;border:1px solid var(--border-strong,#cabfa9);border-radius:999px;font-size:11px;font-weight:750;vertical-align:1px;color:var(--text-2,#4b514c)}
-      .eh-badge.cloud{background:var(--accent-soft,#f6ead9);border-color:var(--amber-border,#e4c69e);color:var(--accent,#b86a1b)}
-      .eh-badge.local{background:var(--surface-2,#ede8dc)}
-      .eh-seg{display:flex;flex-wrap:wrap;gap:6px}
-      .eh-seg button{flex:1 1 72px;min-height:40px;padding:6px 8px;border:1.5px solid var(--border,#e1d9c9);background:var(--surface,#fffdf8);color:var(--text-2,#4b514c);border-radius:9px;font-size:13.5px;font-weight:750;cursor:pointer}
-      .eh-seg button[aria-pressed="true"]{background:var(--primary,#2d3230);border-color:var(--primary,#2d3230);color:var(--on-primary,#fffdf8)}
-      .eh-switch{position:relative;flex:0 0 auto;width:48px;height:28px;padding:0;border:1.5px solid var(--border-strong,#cabfa9);border-radius:999px;background:var(--surface-2,#ede8dc);cursor:pointer}
-      .eh-switch-knob{position:absolute;top:2px;left:2px;width:21px;height:21px;border-radius:50%;background:#fffdf8;box-shadow:0 1px 2px rgba(38,31,22,.18)}
-      .eh-switch[aria-checked="true"]{background:var(--primary,#2d3230);border-color:var(--primary,#2d3230)}
-      .eh-switch[aria-checked="true"] .eh-switch-knob{transform:translateX(20px)}
-      html[data-motion="reduce"] .eh-switch-knob{transition:none}
-      .eh-auth-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:3px;margin:12px 0;background:var(--surface-2,#ede8dc);border-radius:11px}
-      .eh-auth-tab{min-height:38px;border:none;background:transparent;color:var(--text-2,#4b514c);border-radius:8px;font-size:14px;font-weight:750;cursor:pointer}
-      .eh-auth-tab.active{background:var(--surface,#fffdf8);color:var(--text,#1e2320)}
-      .eh-auth-field{margin-bottom:12px}
-      .eh-auth-field label{display:block;margin-bottom:5px;font-size:12.5px;font-weight:750;color:var(--text-2,#4b514c)}
-      .eh-auth-field input{width:100%;min-height:44px;padding:8px 12px;box-sizing:border-box;border:1.5px solid var(--border,#e1d9c9);border-radius:10px;background:var(--surface-2,#ede8dc);color:var(--text,#1e2320);font-size:16px;outline:none}
-      .eh-auth-field input:focus{border-color:var(--primary,#2d3230);background:var(--surface,#fffdf8)}
-      .eh-auth-check{display:flex;align-items:center;gap:8px;margin:4px 0 14px;font-size:13.5px;color:var(--text-2,#4b514c);cursor:pointer}
-      .eh-auth-err{display:none;margin-bottom:12px;padding:9px 12px;border-radius:9px;background:var(--red-soft,#f8e8e5);border:1px solid var(--red-border,#e5bbb4);color:var(--red,#b23a2e);font-size:13px;font-weight:700}
-      .eh-auth-err.show{display:block}
-      .eh-auth-submit,.eh-auth-logout,.eh-text-btn{min-height:44px;border-radius:10px;font-size:14.5px;font-weight:750;cursor:pointer}
-      .eh-auth-submit{width:100%;border:none;background:var(--primary,#2d3230);color:var(--on-primary,#fffdf8)}
-      .eh-auth-submit:disabled{opacity:.55;cursor:not-allowed}
-      .eh-auth-logout{width:100%;border:1px solid var(--red-border,#e5bbb4);background:var(--red-soft,#f8e8e5);color:var(--red,#b23a2e)}
-      .eh-btn-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
-      .eh-text-btn{padding:0 14px;border:1px solid var(--border,#e1d9c9);background:var(--surface,#fffdf8);color:var(--text,#1e2320)}
-      .eh-text-btn.primary{background:var(--primary,#2d3230);border-color:var(--primary,#2d3230);color:var(--on-primary,#fffdf8)}
-      .eh-text-btn.warn{border-color:var(--amber-border,#e4c69e);background:var(--accent-soft,#f6ead9);color:var(--accent,#b86a1b)}
-      .eh-profile-name{margin:0;font-size:18px;font-weight:800}
-      .eh-profile-meta{margin:4px 0 0;font-size:13px;color:var(--text-3,#787c74)}
-      .eh-sync-line{margin:8px 0 0;font-size:13px;font-weight:700;color:var(--green,#2f7a49)}
-      .eh-sync-line[data-state="error"]{color:var(--red,#b23a2e)}
-      .eh-sync-line[data-state="syncing"]{color:var(--accent,#b86a1b)}
-      .eh-role-badge{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:800;background:var(--accent-soft,#f6ead9);color:var(--accent,#b86a1b)}
-      .eh-admin-box{margin-top:8px;padding-top:10px;border-top:1px solid var(--border,#e1d9c9);font-size:12.5px}
-      .eh-admin-users{max-height:140px;overflow:auto;display:grid;gap:4px;margin-top:6px}
-      .eh-admin-row{display:flex;justify-content:space-between;gap:8px;color:var(--text-2,#4b514c)}
-      .eh-panel-note{margin:8px 0 0;font-size:13px;font-weight:700;color:var(--accent,#b86a1b)}
-      .eh-panel-note:empty{display:none}
-      @media (max-width:560px){
-        .eh-auth-backdrop{padding:0}
-        .eh-auth-backdrop.open{display:block}
-        .eh-auth-card{width:100%;height:100%;max-height:none;border:none;border-radius:0;box-shadow:none}
-        .eh-auth-head,.eh-tabs{padding-left:16px;padding-right:16px}
-        .eh-auth-scroll,.eh-auth-foot{padding-left:16px;padding-right:16px}
+      @layer components {
+        dialog.eh-auth-dialog {
+          inline-size: min(680px, calc(100dvw - 28px));
+          max-inline-size: 680px;
+          max-block-size: min(860px, calc(100dvh - 36px));
+          overflow: hidden;
+          font-family: inherit;
+        }
+        dialog.eh-auth-dialog[open] {
+          display: flex;
+          flex-direction: column;
+        }
+        .eh-auth-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:18px 22px 0;flex-shrink:0}
+        .eh-auth-head h1{margin:0;font-size:1.125rem;font-weight:800;letter-spacing:.01em}
+        .eh-save-note{margin:4px 0 0;font-size:.78125rem;line-height:1.4;color:var(--text-3,#6c7068);min-block-size:1.4em}
+        .eh-save-note[data-state="syncing"]{color:var(--accent,#b86a1b)}
+        .eh-save-note[data-state="error"]{color:var(--red,#b23a2e)}
+        .eh-save-note[data-state="ok"]{color:var(--green,#2f7a49)}
+        .eh-auth-close{min-block-size:40px;padding:0 14px;border:1px solid var(--border,#e1d9c9);background:var(--surface,#fffdf8);color:var(--text,#1e2320);border-radius:10px;font-size:.875rem;font-weight:700;cursor:pointer}
+        .eh-auth-close:hover{background:var(--surface-2,#ede8dc);border-color:var(--border-strong,#cabfa9)}
+        .eh-tabs{display:flex;gap:6px;padding:12px 22px 0;flex-shrink:0;overflow-x:auto;scrollbar-width:none}
+        .eh-tabs::-webkit-scrollbar{display:none}
+        .eh-tab{position:relative;flex:1 0 auto;min-inline-size:72px;min-block-size:40px;padding:0 10px;border:1px solid transparent;background:transparent;color:var(--text-2,#4b514c);border-radius:999px;font-size:.84375rem;font-weight:750;cursor:pointer}
+        .eh-tab[aria-selected="true"]{background:var(--primary,#2d3230);color:var(--on-primary,#fffdf8);border-color:var(--primary,#2d3230)}
+        .eh-tab[aria-selected="true"]::after{content:"";position:absolute;inset-inline:20%;inset-block-end:2px;border-block-end:2px solid currentColor;opacity:.75}
+        .eh-auth-scroll{flex:1 1 auto;min-block-size:0;overflow-y:auto;overscroll-behavior:contain;padding:8px 22px 22px;-webkit-overflow-scrolling:touch}
+        .eh-auth-foot{flex:0 0 auto;padding:10px 22px 14px;border-block-start:1px solid var(--border,#e1d9c9);font-size:.78125rem;line-height:1.45;color:var(--text-3,#6c7068)}
+        .eh-set-kicker{margin:16px 0 0;padding-block-start:4px;font-size:.75rem;font-weight:800;letter-spacing:.08em;color:var(--text-3,#6c7068)}
+        .eh-set-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:13px 0;border-block-start:1px solid var(--border,#e1d9c9)}
+        .eh-set-row.stack{flex-direction:column;align-items:stretch}
+        .eh-set-copy{min-inline-size:0;flex:1}
+        .eh-set-label{display:block;font-size:.90625rem;font-weight:750;line-height:1.35;cursor:pointer}
+        .eh-set-hint{margin-block-start:3px;font-size:.78125rem;line-height:1.45;color:var(--text-3,#6c7068)}
+        .eh-badge{display:inline-block;margin-inline-start:6px;padding:0 6px;border:1px solid var(--border-strong,#cabfa9);border-radius:999px;font-size:.6875rem;font-weight:750;vertical-align:1px;color:var(--text-2,#4b514c)}
+        .eh-badge.cloud{background:var(--accent-soft,#f6ead9);border-color:var(--amber-border,#e4c69e);color:var(--accent,#b86a1b)}
+        .eh-badge.local{background:var(--surface-2,#ede8dc)}
+        .eh-seg{display:flex;flex-wrap:wrap;gap:6px}
+        .eh-seg button{flex:1 1 72px;min-block-size:40px;padding:6px 8px;border:1.5px solid var(--border,#e1d9c9);background:var(--surface,#fffdf8);color:var(--text-2,#4b514c);border-radius:9px;font-size:.84375rem;font-weight:750;cursor:pointer}
+        .eh-seg button[aria-pressed="true"]{background:var(--primary,#2d3230);border-color:var(--primary,#2d3230);color:var(--on-primary,#fffdf8)}
+        .eh-auth-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:3px;margin:12px 0;background:var(--surface-2,#ede8dc);border-radius:11px}
+        .eh-auth-tab{min-block-size:38px;border:none;background:transparent;color:var(--text-2,#4b514c);border-radius:8px;font-size:.875rem;font-weight:750;cursor:pointer}
+        .eh-auth-tab.active{background:var(--surface,#fffdf8);color:var(--text,#1e2320)}
+        .eh-auth-field{margin-block-end:12px}
+        .eh-auth-field label{display:block;margin-block-end:5px;font-size:.78125rem;font-weight:750;color:var(--text-2,#4b514c)}
+        .eh-auth-field input{inline-size:100%;min-block-size:44px;padding:8px 12px;border:1.5px solid var(--border,#e1d9c9);border-radius:10px;background:var(--surface-2,#ede8dc);color:var(--text,#1e2320);font-size:max(1rem,1em)}
+        .eh-auth-field input:focus{border-color:var(--primary,#2d3230);background:var(--surface,#fffdf8)}
+        .eh-pwd-wrap{display:flex;align-items:stretch;gap:6px}
+        .eh-pwd-wrap input{flex:1 1 auto;min-inline-size:0}
+        .eh-pwd-toggle{flex:0 0 auto;min-block-size:44px;padding:0 12px;border:1.5px solid var(--border,#e1d9c9);border-radius:10px;background:var(--surface,#fffdf8);color:var(--text-2,#4b514c);font-size:.8125rem;font-weight:700;white-space:nowrap}
+        .eh-pwd-toggle[aria-pressed="true"]{background:var(--primary-soft,#eae5da);border-color:var(--primary-border,#c6beae);color:var(--text,#1e2320)}
+        .eh-auth-check{display:flex;align-items:center;gap:8px;margin:4px 0 14px;font-size:.84375rem;color:var(--text-2,#4b514c);cursor:pointer;min-block-size:36px}
+        .eh-auth-check input{inline-size:18px;block-size:18px;accent-color:var(--primary,#2d3230)}
+        .eh-auth-err{display:none;margin-block-end:12px;padding:9px 12px;border-radius:9px;background:var(--red-soft,#f8e8e5);border:1px solid var(--red-border,#e5bbb4);color:var(--red,#b23a2e);font-size:.8125rem;font-weight:700}
+        .eh-auth-err.show{display:block}
+        .eh-auth-submit,.eh-auth-logout,.eh-text-btn{min-block-size:44px;border-radius:10px;font-size:.90625rem;font-weight:750;cursor:pointer}
+        .eh-auth-submit{inline-size:100%;border:none;background:var(--primary,#2d3230);color:var(--on-primary,#fffdf8)}
+        .eh-auth-submit:disabled{opacity:.55;cursor:not-allowed}
+        .eh-auth-logout{inline-size:100%;border:1px solid var(--red-border,#e5bbb4);background:var(--red-soft,#f8e8e5);color:var(--red,#b23a2e)}
+        .eh-btn-row{display:flex;flex-wrap:wrap;gap:8px;margin-block-start:8px}
+        .eh-text-btn{padding:0 14px;border:1px solid var(--border,#e1d9c9);background:var(--surface,#fffdf8);color:var(--text,#1e2320)}
+        .eh-text-btn.primary{background:var(--primary,#2d3230);border-color:var(--primary,#2d3230);color:var(--on-primary,#fffdf8)}
+        .eh-text-btn.warn{border-color:var(--amber-border,#e4c69e);background:var(--accent-soft,#f6ead9);color:var(--accent,#b86a1b)}
+        .eh-profile-name{margin:0;font-size:1.125rem;font-weight:800}
+        .eh-profile-meta{margin:4px 0 0;font-size:.8125rem;color:var(--text-3,#6c7068)}
+        .eh-sync-line{margin:8px 0 0;font-size:.8125rem;font-weight:700;color:var(--green,#2f7a49)}
+        .eh-sync-line[data-state="error"]{color:var(--red,#b23a2e)}
+        .eh-sync-line[data-state="syncing"]{color:var(--accent,#b86a1b)}
+        .eh-role-badge{display:inline-block;margin-inline-start:6px;padding:1px 8px;border-radius:999px;font-size:.6875rem;font-weight:800;background:var(--accent-soft,#f6ead9);color:var(--accent,#b86a1b)}
+        .eh-admin-box{margin-block-start:8px;padding-block-start:10px;border-block-start:1px solid var(--border,#e1d9c9);font-size:.78125rem}
+        .eh-admin-users{max-block-size:140px;overflow:auto;display:grid;gap:4px;margin-block-start:6px}
+        .eh-admin-row{display:flex;justify-content:space-between;gap:8px;color:var(--text-2,#4b514c)}
+        .eh-panel-note{margin:8px 0 0;font-size:.8125rem;font-weight:700;color:var(--accent,#b86a1b)}
+        .eh-panel-note:empty{display:none}
+        @media (max-width:560px){
+          dialog.eh-auth-dialog{margin:0;inline-size:100dvw;max-inline-size:100dvw;block-size:100dvh;max-block-size:100dvh;border:none;border-radius:0;box-shadow:none}
+          .eh-auth-head,.eh-tabs{padding-inline:16px}
+          .eh-auth-scroll,.eh-auth-foot{padding-inline:16px}
+        }
       }
-      html[data-eink="on"] .eh-auth-backdrop{background:#fff}
-      html[data-eink="on"] .eh-auth-card{box-shadow:none;border:2px solid #000;border-radius:4px}
-      html[data-eink="on"] .eh-auth-close,
-      html[data-eink="on"] .eh-tab,
-      html[data-eink="on"] .eh-seg button,
-      html[data-eink="on"] .eh-auth-submit,
-      html[data-eink="on"] .eh-auth-logout,
-      html[data-eink="on"] .eh-text-btn,
-      html[data-eink="on"] .eh-auth-tab{min-height:44px;border-radius:4px}
-      html[data-eink="on"] .eh-switch{width:52px;height:32px;border-radius:4px;border:2px solid #000;background:#fff}
-      html[data-eink="on"] .eh-switch-knob{width:22px;height:22px;border-radius:2px;background:#000;box-shadow:none}
-      html[data-eink="on"] .eh-switch[aria-checked="true"]{background:#000}
-      html[data-eink="on"] .eh-switch[aria-checked="true"] .eh-switch-knob{background:#fff;transform:translateX(22px)}
-      html[data-eink="on"] .eh-badge{border-color:#000;background:#fff;color:#000;border-radius:2px}
+      @layer overrides {
+        html[data-eink="on"] dialog.eh-auth-dialog{box-shadow:none;border:2px solid #000;border-radius:4px}
+        html[data-eink="on"] :is(.eh-auth-close,.eh-tab,.eh-seg button,.eh-auth-submit,.eh-auth-logout,.eh-text-btn,.eh-auth-tab,.eh-pwd-toggle){min-block-size:44px;border-radius:4px}
+        html[data-eink="on"] .eh-badge{border-color:#000;background:#fff;color:#000;border-radius:2px}
+      }
     `;
     document.head.appendChild(style);
 
-    const wrap = document.createElement("div");
-    wrap.className = "eh-auth-backdrop";
-    wrap.id = "ehAuthBackdrop";
-    wrap.innerHTML = `<div class="eh-auth-card" role="dialog" aria-modal="true" aria-labelledby="ehAuthHeading">
+    const dlg = document.createElement("dialog");
+    dlg.className = "eh-dialog eh-dialog-wide eh-auth-dialog";
+    dlg.id = "ehAuthDialog";
+    dlg.setAttribute("closedby", "any");
+    dlg.setAttribute("aria-labelledby", "ehAuthHeading");
+    dlg.innerHTML = `
       <div class="eh-auth-head">
         <div>
-          <h3 id="ehAuthHeading">账户与设置</h3>
+          <h1 id="ehAuthHeading">账户与设置</h1>
           <p class="eh-save-note" id="ehSaveNote">改动会立即保存</p>
         </div>
         <button class="eh-auth-close" id="ehAuthClose" type="button">关闭</button>
       </div>
-      <div class="eh-tabs" role="tablist" aria-label="设置分区">
-        <button class="eh-tab" type="button" data-stab="account" role="tab">账户</button>
-        <button class="eh-tab" type="button" data-stab="appearance" role="tab">外观</button>
-        <button class="eh-tab" type="button" data-stab="drill" role="tab">刷题</button>
-        <button class="eh-tab" type="button" data-stab="shelf" role="tab">书架</button>
+      <div class="eh-tabs" id="ehSettingsTablist" role="tablist" aria-label="设置分区">
+        <button class="eh-tab" id="ehTabAccount" type="button" data-stab="account" role="tab" aria-selected="true" tabindex="0">账户</button>
+        <button class="eh-tab" id="ehTabAppearance" type="button" data-stab="appearance" role="tab" aria-selected="false" tabindex="-1">外观</button>
+        <button class="eh-tab" id="ehTabDrill" type="button" data-stab="drill" role="tab" aria-selected="false" tabindex="-1">刷题</button>
+        <button class="eh-tab" id="ehTabShelf" type="button" data-stab="shelf" role="tab" aria-selected="false" tabindex="-1">书架</button>
       </div>
-      <div class="eh-auth-scroll" id="ehAuthBody"></div>
+      <div class="eh-auth-scroll" id="ehAuthBody" role="tabpanel" aria-labelledby="ehTabAccount"></div>
       <div class="eh-auth-foot" id="ehAuthFoot"></div>
-    </div>`;
-    document.body.appendChild(wrap);
-    wrap.addEventListener("click", (e) => {
-      if (e.target === wrap || e.target.id === "ehAuthClose") closeAuthModal();
+    `;
+    document.body.appendChild(dlg);
+    if (window.ExamUI && typeof ExamUI.wireDialog === "function") {
+      ExamUI.wireDialog(dlg);
+    }
+    dlg.addEventListener("close", () => {
+      confirmKind = "";
     });
-    document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && wrap.classList.contains("open")) closeAuthModal();
+    dlg.addEventListener("click", (e) => {
+      if (e.target && e.target.id === "ehAuthClose") closeAuthModal();
     });
+    // 遵循 tabs 指南：tablist 支持左右方向键、Home/End 切换且选中随焦点移动
+    const tablist = dlg.querySelector("#ehSettingsTablist");
+    if (tablist) {
+      tablist.addEventListener("keydown", (e) => {
+        const tabs = [...tablist.querySelectorAll('[role="tab"]')];
+        const idx = tabs.indexOf(document.activeElement);
+        if (idx < 0) return;
+        let next = -1;
+        if (e.key === "ArrowRight") next = (idx + 1) % tabs.length;
+        else if (e.key === "ArrowLeft") next = (idx - 1 + tabs.length) % tabs.length;
+        else if (e.key === "Home") next = 0;
+        else if (e.key === "End") next = tabs.length - 1;
+        if (next < 0) return;
+        e.preventDefault();
+        const targetTab = tabs[next];
+        settingsTab = targetTab.dataset.stab;
+        confirmKind = "";
+        renderAuthModalBody();
+        targetTab.focus();
+      });
+    }
   }
 
   function formatSyncTime(ts) {
@@ -1671,12 +1698,14 @@
   }
 
   function toggleRow(name, on, label, hint, kind) {
+    const id = "ehSw_" + name.replace(/[^a-zA-Z0-9_-]/g, "_");
+    const hintId = hint ? id + "_hint" : "";
     return `<div class="eh-set-row">
       <div class="eh-set-copy">
-        <div class="eh-set-label">${escHtml(label)}${badge(kind)}</div>
-        ${hint ? `<div class="eh-set-hint">${escHtml(hint)}</div>` : ""}
+        <label class="eh-set-label" for="${id}">${escHtml(label)}${badge(kind)}</label>
+        ${hint ? `<div class="eh-set-hint" id="${hintId}">${escHtml(hint)}</div>` : ""}
       </div>
-      <button type="button" class="eh-switch" role="switch" data-toggle="${name}" aria-checked="${on ? "true" : "false"}" aria-label="${escHtml(label)}"><span class="eh-switch-knob"></span></button>
+      <input type="checkbox" switch class="eh-native-switch" id="${id}" name="${escHtml(name)}" data-toggle="${escHtml(name)}" ${on ? "checked" : ""} ${hintId ? `aria-describedby="${hintId}"` : ""} />
     </div>`;
   }
 
@@ -1692,28 +1721,32 @@
 
   function renderAccountTab() {
     if (!currentUser) {
+      const isReg = modalTab === "register";
       return `
         <p class="eh-set-hint" style="margin-top:12px">登录后，做题记录和标了云同步的偏好会在设备之间合并。墨水屏仍只属于这台设备。</p>
-        <div class="eh-auth-tabs">
-          <button class="eh-auth-tab ${modalTab === "login" ? "active" : ""}" data-atab="login" type="button">登录</button>
-          <button class="eh-auth-tab ${modalTab === "register" ? "active" : ""}" data-atab="register" type="button">注册</button>
+        <div class="eh-auth-tabs" role="group" aria-label="登录或注册">
+          <button class="eh-auth-tab ${!isReg ? "active" : ""}" data-atab="login" aria-pressed="${!isReg ? "true" : "false"}" type="button">登录</button>
+          <button class="eh-auth-tab ${isReg ? "active" : ""}" data-atab="register" aria-pressed="${isReg ? "true" : "false"}" type="button">注册</button>
         </div>
-        <div class="eh-auth-err" id="ehAuthErr"></div>
-        <form id="ehAuthForm">
+        <div class="eh-auth-err" id="ehAuthErr" role="alert"></div>
+        <form id="ehAuthForm" novalidate>
           <div class="eh-auth-field">
             <label for="ehUsername">用户名</label>
-            <input id="ehUsername" type="text" autocomplete="username" maxlength="24" required />
+            <input id="ehUsername" name="username" type="text" autocomplete="username" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="next" minlength="2" maxlength="24" required />
           </div>
-          ${modalTab === "register" ? `<div class="eh-auth-field"><label for="ehDisplay">显示名（可选）</label><input id="ehDisplay" type="text" maxlength="24" autocomplete="nickname" /></div>` : ""}
+          ${isReg ? `<div class="eh-auth-field"><label for="ehDisplay">显示名（可选）</label><input id="ehDisplay" name="display_name" type="text" maxlength="24" autocomplete="nickname" enterkeyhint="next" /></div>` : ""}
           <div class="eh-auth-field">
             <label for="ehPassword">密码</label>
-            <input id="ehPassword" type="password" autocomplete="${modalTab === "register" ? "new-password" : "current-password"}" required />
+            <div class="eh-pwd-wrap">
+              <input id="ehPassword" name="password" type="password" autocomplete="${isReg ? "new-password" : "current-password"}" minlength="4" maxlength="64" enterkeyhint="done" required />
+              <button class="eh-pwd-toggle" id="ehTogglePwd" type="button" aria-pressed="false" aria-label="显示密码">显示</button>
+            </div>
           </div>
-          <label class="eh-auth-check">
-            <input id="ehMergeGuest" type="checkbox" ${modalTab === "register" ? "checked" : ""} />
+          <label class="eh-auth-check" for="ehMergeGuest">
+            <input id="ehMergeGuest" name="merge_guest" type="checkbox" ${isReg ? "checked" : ""} />
             <span>合并本机游客的做题进度和设置</span>
           </label>
-          <button class="eh-auth-submit" id="ehSubmitBtn" type="submit">${modalTab === "register" ? "注册并登录" : "登录"}</button>
+          <button class="eh-auth-submit" id="ehSubmitBtn" type="submit">${isReg ? "注册并登录" : "登录"}</button>
         </form>`;
     }
     const admin = currentUser.role === "admin";
@@ -1750,7 +1783,7 @@
       einkHint = (detected ? "这台设备会被识别为墨水屏或大屏阅读器。" : "这台设备目前不会自动打开墨水屏。") + (info.on ? " 当前已启用。" : " 当前未启用。");
     }
     return `
-      <h4 class="eh-set-kicker">随账号同步</h4>
+      <h2 class="eh-set-kicker">随账号同步</h2>
       ${segRow("主题", "纸色是日常阅读，护眼偏绿，深色用于晚上。", "cloud", "theme", p.theme, [
         { value: "light", label: "纸色" },
         { value: "eyecare", label: "护眼" },
@@ -1761,7 +1794,7 @@
         { value: "large", label: "偏大" },
         { value: "xlarge", label: "更大" },
       ])}
-      <h4 class="eh-set-kicker">只留在这台设备</h4>
+      <h2 class="eh-set-kicker">只留在这台设备</h2>
       ${toggleRow("device.reduceMotion", dev.reduceMotion, "减少动效", "关掉折叠、切页和按钮动画，老设备与墨水屏更稳。", "local")}
       ${segRow("墨水屏", einkHint, "local", "eink", einkMode, [
         { value: "auto", label: "自动" },
@@ -1775,7 +1808,7 @@
     const countChoice = countCustomOpen ? "custom" : (p.defaultCount === "catalog" ? "catalog" : (p.defaultCount === 10 || p.defaultCount === 20 || p.defaultCount === 50 || p.defaultCount === 999 ? String(p.defaultCount) : "custom"));
     const customValue = p.defaultCount === "catalog" || p.defaultCount === 999 ? "" : String(p.defaultCount);
     return `
-      <h4 class="eh-set-kicker">随账号同步</h4>
+      <h2 class="eh-set-kicker">随账号同步</h2>
       ${toggleRow("showTopicTags", p.showTopicTags, "显示考点分类", "题目前的眼睛按钮会跟着变。默认隐藏，避免考点名称提示答案。", "cloud")}
       ${segRow("默认进入模式", "只在打开题目时链接没有指定 mode 才使用。", "cloud", "defaultMode", p.defaultMode, [
         { value: "do", label: "做题" },
@@ -1790,7 +1823,7 @@
         { value: "999", label: "全部" },
         { value: "custom", label: "自定义" },
       ])}
-      ${countChoice === "custom" ? `<div class="eh-auth-field"><label for="ehCustomCount">自定义题数（1–500）</label><input id="ehCustomCount" type="number" inputmode="numeric" min="1" max="500" step="1" value="${escHtml(customValue)}" /></div>` : ""}
+      ${countChoice === "custom" ? `<div class="eh-auth-field"><label for="ehCustomCount">自定义题数（1–500）</label><input id="ehCustomCount" name="custom_count" type="number" inputmode="numeric" min="1" max="500" step="1" value="${escHtml(customValue)}" /></div>` : ""}
       ${toggleRow("defaultRandom", p.defaultRandom, "随机顺序", "下次抽题默认打乱。当前这组题不会中途重排。", "cloud")}
       ${toggleRow("defaultAutoNext", p.defaultAutoNext, "答对自动下一题", "刷题时答对后自动前进。筛选里仍可临时关掉。", "cloud")}
       ${toggleRow("defaultOnlyMistakes", p.defaultOnlyMistakes, "只练错题", "下次进入时只抽已收录的错题。", "cloud")}
@@ -1817,7 +1850,7 @@
         ? `<div class="eh-set-row stack"><div class="eh-set-hint">恢复默认排序？科目和书目回到目录顺序，权威模拟卷仍排在第一位。不会删除做题进度。</div><div class="eh-btn-row"><button class="eh-text-btn" type="button" data-act="cancel-confirm">取消</button><button class="eh-text-btn warn" type="button" data-act="confirm-reset-order">确认恢复排序</button></div></div>`
         : "";
     return `
-      <h4 class="eh-set-kicker">随账号同步</h4>
+      <h2 class="eh-set-kicker">随账号同步</h2>
       ${segRow("书架分组", "文件夹和「按模块快速刷题」这类有标题的分组，没单独点过时用这个默认。", "cloud", "shelfGroups", p.shelfGroups, [
         { value: "open", label: "默认展开" },
         { value: "closed", label: "默认收纳" },
@@ -1840,7 +1873,7 @@
         { value: "normal", label: "适中" },
         { value: "slow", label: "舒缓" },
       ])}
-      <h4 class="eh-set-kicker">只留在这台设备</h4>
+      <h2 class="eh-set-kicker">只留在这台设备</h2>
       ${segRow("长按灵敏度", "按住书本多久进入排序。灵敏适合手指，稳妥适合墨水屏防误触。", "local", "device.longPressMs", String(dev.longPressMs), [
         { value: "380", label: "灵敏" },
         { value: "520", label: "标准" },
@@ -1862,27 +1895,57 @@
   function bindAccountForm() {
     const form = document.getElementById("ehAuthForm");
     if (!form) return;
+    const userEl = document.getElementById("ehUsername");
+    const pwdEl = document.getElementById("ehPassword");
+    const togglePwdBtn = document.getElementById("ehTogglePwd");
+    const errEl = document.getElementById("ehAuthErr");
+
+    const clearFieldErr = (el) => {
+      if (!el) return;
+      el.removeAttribute("aria-invalid");
+      if (el.getAttribute("aria-describedby") === "ehAuthErr") el.removeAttribute("aria-describedby");
+    };
+    const showFieldErr = (el, msg) => {
+      if (errEl) {
+        errEl.textContent = msg;
+        errEl.classList.add("show");
+      }
+      if (el) {
+        el.setAttribute("aria-invalid", "true");
+        el.setAttribute("aria-describedby", "ehAuthErr");
+        el.focus();
+      }
+    };
+
+    if (userEl) userEl.addEventListener("input", () => clearFieldErr(userEl));
+    if (pwdEl) pwdEl.addEventListener("input", () => clearFieldErr(pwdEl));
+    if (togglePwdBtn && pwdEl) {
+      togglePwdBtn.addEventListener("click", () => {
+        const showing = pwdEl.type === "text";
+        pwdEl.type = showing ? "password" : "text";
+        togglePwdBtn.setAttribute("aria-pressed", showing ? "false" : "true");
+        togglePwdBtn.setAttribute("aria-label", showing ? "显示密码" : "隐藏密码");
+        togglePwdBtn.textContent = showing ? "显示" : "隐藏";
+      });
+    }
+
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
-      const errEl = document.getElementById("ehAuthErr");
       const btn = document.getElementById("ehSubmitBtn");
       if (errEl) errEl.classList.remove("show");
-      const username = document.getElementById("ehUsername").value.trim();
-      const password = document.getElementById("ehPassword").value;
+      clearFieldErr(userEl);
+      clearFieldErr(pwdEl);
+
+      const username = userEl.value.trim();
+      const password = pwdEl.value;
       const display = document.getElementById("ehDisplay");
       const mergeGuest = document.getElementById("ehMergeGuest").checked;
       if (!/^[\w\u4e00-\u9fa5-]{2,24}$/.test(username)) {
-        if (errEl) {
-          errEl.textContent = "用户名需为 2–24 位中文、字母、数字、下划线或短横线";
-          errEl.classList.add("show");
-        }
+        showFieldErr(userEl, "用户名需为 2–24 位中文、字母、数字、下划线或短横线");
         return;
       }
       if (password.length < 4 || password.length > 64) {
-        if (errEl) {
-          errEl.textContent = "密码长度需在 4–64 位之间";
-          errEl.classList.add("show");
-        }
+        showFieldErr(pwdEl, "密码长度需在 4–64 位之间");
         return;
       }
       btn.disabled = true;
@@ -1937,10 +2000,14 @@
     const body = document.getElementById("ehAuthBody");
     if (!body) return;
     const top = body.scrollTop;
-    document.querySelectorAll("#ehAuthBackdrop [data-stab]").forEach((tab) => {
+    let activeTabId = "ehTabAccount";
+    document.querySelectorAll("#ehAuthDialog [data-stab]").forEach((tab) => {
       const on = tab.dataset.stab === settingsTab;
       tab.setAttribute("aria-selected", on ? "true" : "false");
+      tab.tabIndex = on ? 0 : -1;
+      if (on && tab.id) activeTabId = tab.id;
     });
+    body.setAttribute("aria-labelledby", activeTabId);
     const html = settingsTab === "appearance"
       ? renderAppearanceTab()
       : settingsTab === "drill"
@@ -1949,6 +2016,9 @@
           ? renderShelfTab()
           : renderAccountTab();
     body.innerHTML = `<p class="eh-panel-note" id="ehPanelNote">${escHtml(panelNote)}</p>` + html;
+    if (window.ExamUI && typeof ExamUI.markNativeSwitches === "function") {
+      ExamUI.markNativeSwitches(body);
+    }
     body.scrollTop = top;
     paintSyncChrome();
     if (settingsTab === "account") {
@@ -2016,18 +2086,6 @@
         return;
       }
     }
-    const toggled = e.target.closest("[data-toggle]");
-    if (toggled) {
-      const name = toggled.dataset.toggle;
-      const next = toggled.getAttribute("aria-checked") !== "true";
-      if (name === "device.reduceMotion") setDevicePref("reduceMotion", next);
-      else if (name === "showTopicTags") {
-        setShowTopicTags(next, true);
-        dispatchPrefs("showTopicTags");
-      } else setPref(name, next);
-      renderAuthModalBody();
-      return;
-    }
     const setBtn = e.target.closest("[data-set]");
     if (!setBtn) return;
     const name = setBtn.dataset.set;
@@ -2067,10 +2125,36 @@
     }
   }
 
+  function handleSettingsChange(e) {
+    const target = e.target;
+    if (!target) return;
+    if (target.dataset && target.dataset.toggle) {
+      const name = target.dataset.toggle;
+      const next = !!target.checked;
+      if (name === "device.reduceMotion") setDevicePref("reduceMotion", next);
+      else if (name === "showTopicTags") {
+        setShowTopicTags(next, true);
+        dispatchPrefs("showTopicTags");
+      } else {
+        setPref(name, next);
+      }
+      paintSyncChrome();
+      return;
+    }
+    if (target.id === "ehCustomCount") {
+      const n = Math.floor(Number(target.value));
+      if (!Number.isFinite(n)) return;
+      countCustomOpen = true;
+      setPref("defaultCount", Math.min(500, Math.max(1, n)));
+      flashPanel("已保存自定义题数");
+      renderAuthModalBody();
+    }
+  }
+
   function refreshOpenSettings(kind) {
     try {
-      const bd = document.getElementById("ehAuthBackdrop");
-      if (!bd || !bd.classList.contains("open")) return;
+      const dlg = document.getElementById("ehAuthDialog");
+      if (!dlg || !dlg.open) return;
       if (kind === "data") renderAuthModalBody();
       else paintSyncChrome();
     } catch (e) {}
@@ -2084,24 +2168,16 @@
     } else if (defaultTab === "appearance" || defaultTab === "drill" || defaultTab === "shelf" || defaultTab === "account") {
       settingsTab = defaultTab;
     }
-    const card = document.getElementById("ehAuthBackdrop");
-    if (!card.dataset.bound) {
-      card.dataset.bound = "1";
-      card.addEventListener("click", handleSettingsClick);
-      card.addEventListener("change", (e) => {
-        if (e.target && e.target.id === "ehCustomCount") {
-          const n = Math.floor(Number(e.target.value));
-          if (!Number.isFinite(n)) return;
-          countCustomOpen = true;
-          setPref("defaultCount", Math.min(500, Math.max(1, n)));
-          flashPanel("已保存自定义题数");
-          renderAuthModalBody();
-        }
-      });
+    const dlg = document.getElementById("ehAuthDialog");
+    if (!dlg.dataset.bound) {
+      dlg.dataset.bound = "1";
+      dlg.addEventListener("click", handleSettingsClick);
+      dlg.addEventListener("change", handleSettingsChange);
     }
     renderAuthModalBody();
-    card.classList.add("open");
-    document.documentElement.classList.add("eh-no-scroll");
+    if (window.ExamUI && typeof ExamUI.openDialog === "function") ExamUI.openDialog(dlg);
+    else if (typeof dlg.showModal === "function") { if (!dlg.open) dlg.showModal(); }
+    else dlg.setAttribute("open", "");
   }
 
   function openSettings(section) {
@@ -2109,9 +2185,12 @@
   }
 
   function closeAuthModal() {
-    const el = document.getElementById("ehAuthBackdrop");
-    if (el) el.classList.remove("open");
-    document.documentElement.classList.remove("eh-no-scroll");
+    const dlg = document.getElementById("ehAuthDialog");
+    if (dlg) {
+      if (window.ExamUI && typeof ExamUI.closeDialog === "function") ExamUI.closeDialog(dlg);
+      else if (typeof dlg.close === "function") { if (dlg.open) dlg.close(); }
+      else dlg.removeAttribute("open");
+    }
     confirmKind = "";
   }
 

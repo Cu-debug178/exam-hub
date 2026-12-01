@@ -3,11 +3,26 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
 <title>知识导图与考点手册 · 大模型技术与应用</title>
-<link rel="stylesheet" href="assets/tokens.css?v=20261130b" />
-<script src="assets/eink.js?v=20261130b"></script>
-<link rel="stylesheet" href="assets/library.css?v=20261130b" />
+<link rel="stylesheet" href="assets/tokens.css?v=20261201d" />
+<script src="assets/eink.js?v=20261201d"></script>
+<script src="assets/modern-ui.js?v=20261201d"></script>
+<link rel="stylesheet" href="assets/library.css?v=20261201d" />
+<link rel="expect" href="#mainContainer" blocking="render" />
+<script type="speculationrules">
+{
+  "prefetch": [{
+    "where": { "and": [
+      { "href_matches": "/*" },
+      { "not": { "href_matches": "/api/*" } }
+    ]},
+    "eagerness": "moderate"
+  }]
+}
+</script>
 <style>
+@layer pages {
   body { padding-bottom: 74px; }
 
   .book-switch {
@@ -105,18 +120,11 @@
     color: var(--text-2);
     font-variant-numeric: tabular-nums;
   }
-  .reader-prog-track {
+  .reader-prog {
     flex: 1;
-    height: 4px;
-    border-radius: 999px;
-    background: var(--surface-2);
-    overflow: hidden;
-  }
-  .reader-prog-fill {
-    height: 100%;
-    border-radius: 999px;
-    background: var(--green);
-    transition: width 0.25s ease;
+    --prog-height: 4px;
+    --prog-track: var(--surface-2);
+    --prog-fill: var(--green);
   }
 
   .reader-toolbar {
@@ -141,7 +149,6 @@
     background: var(--surface);
     color: var(--text);
     font-size: 13.5px;
-    outline: none;
   }
   .search-input:focus { border-color: var(--primary); }
 
@@ -225,28 +232,105 @@
   .svg-stage svg { display: block; width: 100%; height: auto; }
 
   .table-wrap {
-    overflow-x: auto;
+    overflow: auto;
+    max-inline-size: 100%;
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius);
+    container-type: inline-size;
+    container-name: modtable;
   }
-  table {
+  .mod-table {
     width: 100%;
-    border-collapse: collapse;
+    border-collapse: separate;
+    border-spacing: 0;
     font-size: 13px;
     min-width: 520px;
     font-variant-numeric: tabular-nums;
+    --label-2: "考点";
+    --label-3: "单选";
+    --label-4: "多选";
+    --label-5: "填空";
+    --label-6: "判断";
+    --label-7: "论述";
+    --label-8: "合计";
   }
-  th, td {
+  .mod-table th, .mod-table td {
     padding: 8px 9px;
     border-bottom: 1px solid var(--border);
     text-align: center;
   }
-  th { background: var(--surface-2); color: var(--text-2); font-weight: 700; }
-  td:first-child, th:first-child { text-align: left; }
-  tr.mod-row { cursor: pointer; }
-  tr.mod-row:hover { background: var(--surface-2); }
-  tr:last-child td { border-bottom: none; }
+  .mod-table thead th {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 2;
+    background: var(--surface-2);
+    color: var(--text-2);
+    font-weight: 700;
+  }
+  .mod-table tbody th {
+    position: sticky;
+    inset-inline-start: 0;
+    z-index: 1;
+    background: var(--surface);
+    text-align: start;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .mod-table thead th:first-child { text-align: start; z-index: 3; }
+  .mod-table tr.mod-row { cursor: pointer; }
+  .mod-table tr.mod-row:hover td,
+  .mod-table tr.mod-row:hover th { background: var(--surface-2); }
+  .mod-table tr.total-row th,
+  .mod-table tr.total-row td { background: var(--surface-2); font-weight: 800; }
+  .mod-table tbody tr:last-child td,
+  .mod-table tbody tr:last-child th { border-bottom: none; }
+  .mod-row-btn {
+    border: none;
+    background: transparent;
+    color: inherit;
+    padding: 0;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+  @container modtable (width < 560px) {
+    .mod-table { min-width: 0; }
+    .mod-table, .mod-table tbody, .mod-table tr, .mod-table th, .mod-table td { display: block; }
+    .mod-table thead { display: none; }
+    .mod-table tbody tr {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+      gap: 2px 10px;
+    }
+    .mod-table tbody tr:last-child { border-bottom: none; }
+    .mod-table tbody th {
+      position: static;
+      grid-column: 1 / -1;
+      border-bottom: none;
+      padding: 4px 0 6px;
+      font-size: 13.5px;
+    }
+    .mod-table tbody td {
+      border-bottom: none;
+      padding: 2px 0;
+      text-align: start;
+      display: flex;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 12.5px;
+    }
+    .mod-table td::before { color: var(--text-3); font-weight: 600; }
+    .mod-table td:nth-child(2)::before { content: var(--label-2); }
+    .mod-table td:nth-child(3)::before { content: var(--label-3); }
+    .mod-table td:nth-child(4)::before { content: var(--label-4); }
+    .mod-table td:nth-child(5)::before { content: var(--label-5); }
+    .mod-table td:nth-child(6)::before { content: var(--label-6); }
+    .mod-table td:nth-child(7)::before { content: var(--label-7); }
+    .mod-table td:nth-child(8)::before { content: var(--label-8); }
+  }
 
   /* 考点条目（单层卡片，零套娃，独立折叠 + 显式已复习 + 原位返回练习入口） */
   .concept-grid {
@@ -262,6 +346,10 @@
     display: flex;
     flex-direction: column;
     scroll-margin-top: 96px;
+  }
+  .concept-card:nth-child(n + 7) {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 10rem;
   }
   .concept-card.is-reviewed {
     border-left: 3px solid var(--green);
@@ -297,13 +385,14 @@
     flex-direction: column;
     gap: 7px;
   }
-  .concept-def { font-size: 13.5px; color: var(--text); line-height: 1.65; }
+  .concept-def { font-size: 13.5px; color: var(--text); line-height: 1.65; text-wrap: pretty; }
   .concept-scene {
     font-size: 12.5px;
     color: var(--text-2);
     padding-left: 9px;
     border-left: 2px solid var(--border-strong);
     line-height: 1.6;
+    text-wrap: pretty;
   }
   .concept-foot {
     display: flex;
@@ -339,6 +428,10 @@
     padding: 11px 14px;
     scroll-margin-top: 96px;
   }
+  .trap-row:nth-child(n + 6) {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 9rem;
+  }
   .trap-row.is-reviewed { border-left-color: var(--green); }
   .trap-stem { font-size: 14px; font-weight: 600; line-height: 1.6; }
   .trap-badge { color: var(--red); font-weight: 800; margin-right: 5px; }
@@ -348,6 +441,7 @@
     border-left: 2px solid var(--border-strong);
     font-size: 13px;
     color: var(--text-2);
+    text-wrap: pretty;
   }
 
   .essay-row {
@@ -356,6 +450,10 @@
     border-radius: 8px;
     padding: 12px 14px;
     scroll-margin-top: 96px;
+  }
+  .essay-row:nth-child(n + 6) {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 10rem;
   }
   .essay-row.is-reviewed { border-left: 3px solid var(--green); }
   .essay-stem { font-size: 14.5px; font-weight: 700; line-height: 1.6; }
@@ -368,6 +466,7 @@
     white-space: pre-line;
     color: var(--text-2);
     line-height: 1.68;
+    text-wrap: pretty;
   }
 
   /* 底部固定快捷条 */
@@ -405,18 +504,20 @@
     .bottom-btns { width: 100%; display: grid; grid-template-columns: repeat(3, 1fr); margin-left: 0; }
     .bottom-btns .btn { padding: 6px 4px; font-size: 12px; }
   }
+}
 </style>
 </head>
 <body>
+<a class="skip-link visually-hidden" href="#mainContainer">跳到主内容</a>
 
 <header class="topbar">
   <div class="topbar-inner">
     <div class="brand-group">
       <a class="btn" id="btnBackCourse" href="course.html?subject=llm">← 课程</a>
       <div class="book-switch" role="tablist" aria-label="切换手册">
-        <button class="book-btn" data-book="concepts" type="button">核心考点</button>
-        <button class="book-btn active" data-book="431" type="button">431 导图</button>
-        <button class="book-btn" data-book="290" type="button">290 填判</button>
+        <button class="book-btn" data-book="concepts" type="button" role="tab" aria-selected="false" tabindex="-1">核心考点</button>
+        <button class="book-btn active" data-book="431" type="button" role="tab" aria-selected="true" tabindex="0">431 导图</button>
+        <button class="book-btn" data-book="290" type="button" role="tab" aria-selected="false" tabindex="-1">290 填判</button>
       </div>
     </div>
     <nav class="nav-actions">
@@ -428,7 +529,7 @@
 </header>
 
 <nav class="mod-strip" aria-label="知识模块">
-  <div class="mod-strip-inner" id="modStrip"></div>
+  <div class="mod-strip-inner eh-scroll-x" id="modStrip"></div>
 </nav>
 
 <main class="page-container" id="mainContainer"></main>
@@ -439,15 +540,17 @@
   </div>
 </div>
 
-<div class="eh-toast" id="ehToast"></div>
+<div class="eh-toast-region" role="region" aria-label="状态提示">
+  <div class="eh-toast" id="ehToast" popover="manual"></div>
+</div>
 
-<script src="data/catalog.js?v=20261130b"></script>
-<script src="data/llm-guide-data.js?v=20261130b"></script>
-<script src="data/llm-721-bank.js?v=20261130b"></script>
-<script src="data/llm-mock-01.js?v=20261130b"></script>
-<script src="data/llm-short-109.js?v=20261130b"></script>
-<script src="assets/account.js?v=20261130b"></script>
-<script src="assets/study-core.js?v=20261201c"></script>
+<script src="data/catalog.js?v=20261201d"></script>
+<script src="data/llm-guide-data.js?v=20261201d"></script>
+<script src="data/llm-721-bank.js?v=20261201d"></script>
+<script src="data/llm-mock-01.js?v=20261201d"></script>
+<script src="data/llm-short-109.js?v=20261201d"></script>
+<script src="assets/account.js?v=20261201d"></script>
+<script src="assets/study-core.js?v=20261201d"></script>
 <script>
 /**
  * 统一手册阅读器（核心考点 / 431 思维导图与考点手册 / 290 填空判断手册）：
@@ -465,14 +568,9 @@ let activeMod = params.get("module") || "overview";
 let conceptSearch = "";
 let reviewFilter = "all"; // all | todo | done
 let zoomPct = window.innerWidth < 680 ? 180 : 100;
-let toastTimer = null;
 
 function showToast(msg) {
-  const el = document.getElementById("ehToast");
-  el.textContent = msg;
-  el.classList.add("show");
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove("show"), 1500);
+  if (window.ExamUI) ExamUI.showToast(msg);
 }
 
 function pageKey() {
@@ -556,8 +654,14 @@ function renderModStrip() {
   document.getElementById("modStrip").innerHTML = pills.map(
     (p) => `<button class="mod-pill ${activeMod === p.id ? "active" : ""}" data-mod="${p.id}" type="button">${esc(p.label)}</button>`
   ).join("");
-  document.querySelectorAll(".book-btn").forEach((b) => b.classList.toggle("active", b.dataset.book === activeBook));
+  document.querySelectorAll(".book-btn").forEach((b) => {
+    const active = b.dataset.book === activeBook;
+    b.classList.toggle("active", active);
+    b.setAttribute("aria-selected", active ? "true" : "false");
+    b.tabIndex = active ? 0 : -1;
+  });
   document.title = `${bookTitle()} · 大模型技术与应用`;
+  if (window.ExamUI) ExamUI.initScrollFades();
 }
 
 function renderBottomBar() {
@@ -726,12 +830,12 @@ function renderReaderHeader(titleText, metaText, extraCtaHtml) {
     </div>
     <div class="reader-prog-bar">
       <span>本书复习进度</span>
-      <div class="reader-prog-track"><div class="reader-prog-fill" style="width:${prog.pct}%"></div></div>
+      <progress class="eh-progress reader-prog" max="${Math.max(1, prog.total)}" value="${prog.done}" aria-label="本书复习进度"></progress>
       <strong>${prog.done} / ${prog.total} (${prog.pct}%)</strong>
     </div>
-    <div class="reader-toolbar">
+    <search class="reader-toolbar" aria-label="考点筛选与搜索">
       <div class="toolbar-group">
-        <input class="search-input" id="conceptSearchInput" type="search" value="${esc(conceptSearch)}" placeholder="搜索考点 / 关键词..." />
+        <input class="search-input" id="conceptSearchInput" type="search" aria-label="搜索考点或关键词" value="${esc(conceptSearch)}" placeholder="搜索考点 / 关键词..." />
         <button type="button" class="btn btn-sm ${reviewFilter === "all" ? "btn-primary" : ""}" data-rfilter="all">全部</button>
         <button type="button" class="btn btn-sm ${reviewFilter === "todo" ? "btn-primary" : ""}" data-rfilter="todo">待复习</button>
         <button type="button" class="btn btn-sm ${reviewFilter === "done" ? "btn-primary" : ""}" data-rfilter="done">已复习</button>
@@ -740,7 +844,7 @@ function renderReaderHeader(titleText, metaText, extraCtaHtml) {
         <button type="button" class="btn btn-sm" id="btnFoldAllPage">全部收纳</button>
         <button type="button" class="btn btn-sm" id="btnExpandAllPage">全部展开</button>
       </div>
-    </div>
+    </search>
   </section>`;
 }
 
@@ -771,6 +875,7 @@ function renderMain() {
     );
 
     container.innerHTML = renderReaderHeader(title, meta, cta) + secHtml;
+    if (window.ExamUI) ExamUI.syncFolds(container);
     saveCurrentReading();
     return;
   }
@@ -809,16 +914,17 @@ function renderMain() {
       "M1–M7 七大模块题型分布统计表（点击任意模块行直达对应分块导图与考点）。",
       ["模块分布", "721 题"],
       "",
-      `<div class="table-wrap"><table>
-        <thead><tr><th>模块</th><th>考点</th><th>单选</th><th>多选</th><th>填空</th><th>判断</th><th>论述</th><th>合计</th></tr></thead>
+      `<div class="table-wrap" tabindex="0" role="region" aria-labelledby="modTableCaption"><table class="mod-table">
+        <caption id="modTableCaption" class="visually-hidden">M1–M7 模块题型分布统计表</caption>
+        <thead><tr><th scope="col">模块</th><th scope="col">考点</th><th scope="col">单选</th><th scope="col">多选</th><th scope="col">填空</th><th scope="col">判断</th><th scope="col">论述</th><th scope="col">合计</th></tr></thead>
         <tbody>
           ${GUIDE.stats.map((s) => `<tr class="mod-row" data-jump-mod="${s.id}">
-            <td><strong>${s.id}</strong> ${esc(s.name)}</td>
+            <th scope="row"><button type="button" class="mod-row-btn" data-jump-mod="${s.id}"><strong>${s.id}</strong> ${esc(s.name)}</button></th>
             <td>${s.concepts}</td><td>${s.single}</td><td>${s.multi}</td><td>${s.fill}</td><td>${s.judge}</td><td>${s.essay}</td>
             <td><strong>${s.totalAll}</strong></td>
           </tr>`).join("")}
-          <tr style="background:var(--surface-2);font-weight:800">
-            <td>总计</td><td>100</td><td>257</td><td>124</td><td>112</td><td>178</td><td>50</td><td>721</td>
+          <tr class="total-row">
+            <th scope="row">总计</th><td>100</td><td>257</td><td>124</td><td>112</td><td>178</td><td>50</td><td>721</td>
           </tr>
         </tbody>
       </table></div>`
@@ -836,6 +942,7 @@ function renderMain() {
 
     container.innerHTML = renderReaderHeader(title, meta, cta) + mindmapSec + tableSec + conceptsSec;
     applyZoom();
+    if (window.ExamUI) ExamUI.syncFolds(container);
     saveCurrentReading();
     return;
   }
@@ -1006,6 +1113,7 @@ function renderMain() {
     conceptsSec +
     extraSec;
   applyZoom();
+  if (window.ExamUI) ExamUI.syncFolds(container);
   saveCurrentReading();
 }
 
@@ -1022,6 +1130,7 @@ function ensureAnchorAncestorsExpanded(anchorId) {
   while (cur) {
     if (cur.classList && cur.classList.contains("eh-fold") && cur.classList.contains("is-collapsed")) {
       cur.classList.remove("is-collapsed");
+      if (window.ExamUI) ExamUI.syncFold(cur, false);
       if (cur.dataset.foldKey) StudyCore.Collapse.setCollapsed(cur.dataset.foldKey, false);
     }
     cur = cur.parentElement;
@@ -1071,13 +1180,30 @@ function restoreReadingState() {
 }
 
 /* ==================== Event Listeners ==================== */
-document.querySelectorAll(".book-btn").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    activeBook = btn.dataset.book;
-    zoomPct = window.innerWidth < 680 ? 180 : 100;
-    try { history.replaceState(null, "", currentSourceUrl()); } catch (e) {}
-    renderMain();
-    window.scrollTo({ top: 0, behavior: "auto" });
+const bookBtns = [...document.querySelectorAll(".book-btn")];
+function activateBook(bookKey, moveFocus) {
+  activeBook = bookKey;
+  zoomPct = window.innerWidth < 680 ? 180 : 100;
+  try { history.replaceState(null, "", currentSourceUrl()); } catch (e) {}
+  renderMain();
+  window.scrollTo({ top: 0, behavior: "auto" });
+  if (moveFocus) {
+    const target = bookBtns.find((b) => b.dataset.book === activeBook);
+    if (target) target.focus();
+  }
+}
+bookBtns.forEach((btn, idx) => {
+  btn.addEventListener("click", () => activateBook(btn.dataset.book, false));
+  btn.addEventListener("keydown", (e) => {
+    let nextIdx = -1;
+    if (e.key === "ArrowRight") nextIdx = (idx + 1) % bookBtns.length;
+    else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + bookBtns.length) % bookBtns.length;
+    else if (e.key === "Home") nextIdx = 0;
+    else if (e.key === "End") nextIdx = bookBtns.length - 1;
+    if (nextIdx >= 0) {
+      e.preventDefault();
+      activateBook(bookBtns[nextIdx].dataset.book, true);
+    }
   });
 });
 
@@ -1181,7 +1307,10 @@ document.getElementById("mainContainer").addEventListener("click", (e) => {
     const box = foldToggle.closest(".eh-fold");
     const defaultCol = box && box.classList.contains("is-collapsed");
     const next = StudyCore.Collapse.toggle(key, defaultCol);
-    if (box) box.classList.toggle("is-collapsed", next);
+    if (box) {
+      box.classList.toggle("is-collapsed", next);
+      if (window.ExamUI) ExamUI.syncFold(box, next);
+    }
   }
 });
 
@@ -1192,6 +1321,7 @@ document.getElementById("mainContainer").addEventListener("input", (e) => {
     const wrap = document.getElementById("conceptListWrap");
     if (wrap) {
       wrap.innerHTML = renderGroupedConceptsForModules(mods);
+      if (window.ExamUI) ExamUI.syncFolds(wrap);
     } else if (activeBook === "concepts") {
       // Keep focus while refreshing concepts list
       const caret = e.target.selectionStart;

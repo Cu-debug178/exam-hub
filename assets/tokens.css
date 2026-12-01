@@ -1,431 +1,1030 @@
 /*
- * Exam Hub · 共享设计变量（米白护眼纸张 + 墨色 + 赭石标注 + 8 款低饱和书本布纹色板）
- * 统一管理浅色（默认米白护眼）/ 柔绿护眼 / 深色三套主题、大字号开关与折叠动效速率，零外部字体/CDN 依赖。
+ * Exam Hub · 共享设计令牌与现代 CSS 层级架构（零外部字体/CDN 依赖）
+ *
+ * 架构说明：
+ * 1. 声明显式级联层顺序 `@layer reset, tokens, base, components, pages, overrides;`：
+ *    各页面内联样式放入 `@layer pages`，墨水屏与减少动效覆盖放入 `@layer overrides`，
+ *    因此无需堆砌 `!important` 即可保证覆盖优先级稳定可预测。
+ * 2. 根元素通过 `color-scheme`、系统高对比度 (`forced-colors`)、`accent-color`、
+ *    `scrollbar-color` 与 `::selection` 统一驱动浏览器原生控件着色。
+ * 3. 开启 `interpolate-size: allow-keywords` 与跨文档 `@view-transition`（遵守减弱动态效果与墨水屏约束）。
  */
-:root {
-  --bg: #f4f1ea;
-  --surface: #fffdf8;
-  --surface-2: #ede8dc;
-  --shelf-wood: #dfd6c5;
-  --shelf-shadow: rgba(54, 42, 26, 0.09);
-  --border: #e1d9c9;
-  --border-strong: #cabfa9;
-  --text: #1e2320;
-  --text-2: #4b514c;
-  --text-3: #787c74;
-  --primary: #2d3230;
-  --primary-hover: #1d211f;
-  --primary-soft: #eae5da;
-  --primary-border: #c6beae;
-  --on-primary: #fffdf8;
-  --accent: #b86a1b;
-  --accent-soft: #f6ead9;
-  --green: #2f7a49;
-  --green-soft: #e7f2ea;
-  --green-border: #b6d6bf;
-  --red: #b23a2e;
-  --red-soft: #f8e8e5;
-  --red-border: #e5bbb4;
-  --amber: #b86a1b;
-  --amber-soft: #f6ead9;
-  --amber-border: #e4c69e;
-  --shadow-sm: 0 1px 2px rgba(38, 31, 22, 0.06);
-  --shadow-book: 0 4px 10px rgba(42, 33, 21, 0.08), 0 1px 2px rgba(42, 33, 21, 0.06);
-  --shadow-book-hover: 0 8px 18px rgba(42, 33, 21, 0.13), 0 2px 5px rgba(42, 33, 21, 0.07);
-  --shadow-md: 0 10px 28px rgba(30, 35, 32, 0.13);
-  --page-edge: #faf6ec;
-  --page-edge-line: #e4dccb;
-  --radius: 10px;
-  --font-ui: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
-  --font-serif: "Songti SC", "Noto Serif SC", "STSong", "SimSun", Georgia, serif;
-  --font-size-base: 15px;
-  --fold-dur: 240ms;
-  --fold-ease: cubic-bezier(0.22, 1, 0.36, 1);
+@layer reset, tokens, base, components, pages, overrides;
 
-  /* 8 款低饱和度布面精装书配色（严禁蓝紫霓虹渐变） */
-  --book-ochre-cover: #efe2d0;      --book-ochre-spine: #9b5c29;      --book-ochre-ink: #462910;
-  --book-sage-cover: #dde7df;       --book-sage-spine: #3f5c4a;       --book-sage-ink: #1d3225;
-  --book-slate-cover: #dde4e8;      --book-slate-spine: #3c505e;      --book-slate-ink: #1e2d37;
-  --book-terracotta-cover: #ecdcd6; --book-terracotta-spine: #804236; --book-terracotta-ink: #441f18;
-  --book-teal-cover: #d9e6e6;       --book-teal-spine: #325658;       --book-teal-ink: #183234;
-  --book-olive-cover: #e6e6d5;      --book-olive-spine: #595a38;      --book-olive-ink: #2c2d19;
-  --book-walnut-cover: #e6ddd3;     --book-walnut-spine: #5c4837;     --book-walnut-ink: #312317;
-  --book-plum-cover: #e8dce0;       --book-plum-spine: #5e424b;       --book-plum-ink: #351f27;
-}
-
-[data-theme="eyecare"] {
-  --bg: #e9eedf;
-  --surface: #f4f7ec;
-  --surface-2: #e1e8d4;
-  --shelf-wood: #d1dac0;
-  --border: #d0d9bf;
-  --border-strong: #b4c19f;
-  --text: #222b1e;
-  --text-2: #485442;
-  --text-3: #66725e;
-  --primary: #2f3b2a;
-  --primary-hover: #212a1d;
-  --primary-soft: #dde5cf;
-  --primary-border: #b4c19f;
-  --on-primary: #f4f7ec;
-  --page-edge: #f1f5e7;
-  --page-edge-line: #d4dec2;
-}
-
-[data-theme="dark"] {
-  --bg: #151614;
-  --surface: #1d1f1c;
-  --surface-2: #252723;
-  --shelf-wood: #2f312b;
-  --shelf-shadow: rgba(0, 0, 0, 0.36);
-  --border: #33362f;
-  --border-strong: #474a42;
-  --text: #ebe7de;
-  --text-2: #c2bdb2;
-  --text-3: #8f8b82;
-  --primary: #ebe7de;
-  --primary-hover: #ffffff;
-  --primary-soft: rgba(235, 231, 222, 0.08);
-  --primary-border: rgba(235, 231, 222, 0.28);
-  --on-primary: #151614;
-  --accent: #e0a050;
-  --accent-soft: rgba(224, 160, 80, 0.14);
-  --green: #6cc08a;
-  --green-soft: rgba(108, 192, 138, 0.14);
-  --green-border: rgba(108, 192, 138, 0.35);
-  --red: #ef8a7e;
-  --red-soft: rgba(239, 138, 126, 0.14);
-  --red-border: rgba(239, 138, 126, 0.35);
-  --amber: #e0a050;
-  --amber-soft: rgba(224, 160, 80, 0.14);
-  --amber-border: rgba(224, 160, 80, 0.35);
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.28);
-  --shadow-book: 0 4px 12px rgba(0, 0, 0, 0.4);
-  --shadow-book-hover: 0 8px 20px rgba(0, 0, 0, 0.55);
-  --shadow-md: 0 12px 30px rgba(0, 0, 0, 0.48);
-  --page-edge: #2b2d27;
-  --page-edge-line: #3d4038;
-
-  --book-ochre-cover: #33271d;      --book-ochre-spine: #965d2d;      --book-ochre-ink: #f0dfd0;
-  --book-sage-cover: #212c25;       --book-sage-spine: #486b56;       --book-sage-ink: #dce9e0;
-  --book-slate-cover: #222a30;      --book-slate-spine: #486173;      --book-slate-ink: #dce4ea;
-  --book-terracotta-cover: #312220; --book-terracotta-spine: #8d4b3e; --book-terracotta-ink: #f0dcd8;
-  --book-teal-cover: #1e2c2d;       --book-teal-spine: #3b676a;       --book-teal-ink: #d8e9ea;
-  --book-olive-cover: #292a1e;      --book-olive-spine: #676841;      --book-olive-ink: #e8e8d6;
-  --book-walnut-cover: #2c241e;     --book-walnut-spine: #6b5441;     --book-walnut-ink: #ebe0d6;
-  --book-plum-cover: #2c2226;       --book-plum-spine: #6e4e58;       --book-plum-ink: #ecdde2;
-}
-
-[data-font="large"] {
-  --font-size-base: 17px;
-}
-
-[data-font="xlarge"] {
-  --font-size-base: 19.5px;
-}
-
-html[data-eink="on"][data-font="large"] {
-  --font-size-base: 20px;
-}
-
-html[data-eink="on"][data-font="xlarge"] {
-  --font-size-base: 22px;
-}
-
-/* 减少动效：老设备和墨水屏。偏好只写在本机，不进账号同步。 */
-html[data-motion="reduce"] *,
-html[data-motion="reduce"] *::before,
-html[data-motion="reduce"] *::after {
-  animation-duration: 0.01ms !important;
-  animation-iteration-count: 1 !important;
-  transition-duration: 0.01ms !important;
-  scroll-behavior: auto !important;
-}
-
-[data-collapse-speed="fast"] { --fold-dur: 140ms; }
-[data-collapse-speed="normal"] { --fold-dur: 250ms; }
-[data-collapse-speed="slow"] { --fold-dur: 400ms; }
-[data-collapse-anim="none"] { --fold-dur: 0ms; }
-
-/*
- * 墨水屏（html[data-eink="on"]，由 assets/eink.js 设置）。
- * 只改这一支，浅色/护眼/深色在普通屏上保持原样。
- * Carta 只有约 16 级灰：浅灰字、浅色底、红绿都会糊在一起，所以状态改用黑白填色和线型区分。
- */
-html[data-eink="on"] {
-  --bg: #fff;
-  --surface: #fff;
-  --surface-2: #fff;
-  --shelf-wood: #fff;
-  --shelf-shadow: transparent;
-  --border: #000;
-  --border-strong: #000;
-  --text: #000;
-  --text-2: #000;
-  --text-3: #111;
-  --primary: #000;
-  --primary-hover: #000;
-  --primary-soft: #fff;
-  --primary-border: #000;
-  --on-primary: #fff;
-  --accent: #000;
-  --accent-soft: #fff;
-  --green: #000;
-  --green-soft: #fff;
-  --green-border: #000;
-  --red: #000;
-  --red-soft: #fff;
-  --red-border: #000;
-  --amber: #000;
-  --amber-soft: #fff;
-  --amber-border: #000;
-  --shadow-sm: 0 0 0 transparent;
-  --shadow-book: 0 0 0 transparent;
-  --shadow-book-hover: 0 0 0 transparent;
-  --shadow-md: 0 0 0 transparent;
-  --page-edge: #fff;
-  --page-edge-line: #000;
-  --font-size-base: 18px;
-  --fold-dur: 0ms;
-  --radius: 4px;
-  color-scheme: light;
-
-  --book-ochre-cover: #fff;      --book-ochre-spine: #000;      --book-ochre-ink: #000;
-  --book-sage-cover: #fff;       --book-sage-spine: #000;       --book-sage-ink: #000;
-  --book-slate-cover: #fff;      --book-slate-spine: #000;      --book-slate-ink: #000;
-  --book-terracotta-cover: #fff; --book-terracotta-spine: #000; --book-terracotta-ink: #000;
-  --book-teal-cover: #fff;       --book-teal-spine: #000;       --book-teal-ink: #000;
-  --book-olive-cover: #fff;      --book-olive-spine: #000;      --book-olive-ink: #000;
-  --book-walnut-cover: #fff;     --book-walnut-spine: #000;     --book-walnut-ink: #000;
-  --book-plum-cover: #fff;       --book-plum-spine: #000;       --book-plum-ink: #000;
-}
-
-html[data-eink="on"] body {
-  font-weight: 500;
-  -webkit-font-smoothing: auto;
-  text-rendering: optimizeSpeed;
-}
-
-html[data-eink="on"] *,
-html[data-eink="on"] *::before,
-html[data-eink="on"] *::after {
-  animation: none !important;
-  transition: none !important;
-  scroll-behavior: auto !important;
-  text-shadow: none !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-}
-
-html[data-eink="on"] .btn,
-html[data-eink="on"] .mode-btn,
-html[data-eink="on"] .chip-btn,
-html[data-eink="on"] .choice-pill,
-html[data-eink="on"] .text-btn,
-html[data-eink="on"] .sync-inline-btn,
-html[data-eink="on"] #btnEink {
-  min-height: 44px;
-  font-weight: 700;
-}
-
-html[data-eink="on"] #btnEink[aria-pressed="true"] {
-  background: #000;
-  color: #fff;
-  border-color: #000;
-}
-
-html[data-eink="on"] button:disabled {
-  opacity: 1;
-  color: #000;
-  background: #fff;
-  border-style: dashed;
-}
-
-html[data-eink="on"] input,
-html[data-eink="on"] textarea,
-html[data-eink="on"] select {
-  font-size: 18px;
-  color: #000;
-  background: #fff;
-  border-color: #000;
-}
-
-html[data-eink="on"] .chip-btn.active,
-html[data-eink="on"] .choice-pill.active,
-html[data-eink="on"] .mode-btn.active,
-html[data-eink="on"] .btn-primary {
-  background: #000;
-  color: #fff;
-  border-color: #000;
-}
-
-html[data-eink="on"] .book-cover {
-  background: #fff;
-  color: #000;
-  border: 2px solid #000;
-}
-html[data-eink="on"] .book-cover:hover,
-html[data-eink="on"] .book-cover:active {
-  transform: none;
-}
-
-/* 遮罩用实色白，不用半透明灰，否则刷新后会留一层脏灰 */
-html[data-eink="on"] .sheet-backdrop,
-html[data-eink="on"] .drawer-backdrop,
-html[data-eink="on"] .modal-backdrop,
-html[data-eink="on"] .eh-auth-backdrop {
-  background: #fff;
-}
-html[data-eink="on"] .sidebar,
-html[data-eink="on"] .filter-sheet,
-html[data-eink="on"] .modal-card,
-html[data-eink="on"] .eh-auth-card,
-html[data-eink="on"] .mobile-fab,
-html[data-eink="on"] .toast {
-  box-shadow: none;
-  border-color: #000;
-}
-html[data-eink="on"] .mobile-fab {
-  background: #000;
-  color: #fff;
-  min-height: 48px;
-  font-size: 16px;
-}
-
-/* 答题卡：未做白底黑框，已做反白，答对加粗下沿，答错反白加删除线，未答虚线 */
-html[data-eink="on"] .sheet-num {
-  height: 44px;
-  background: #fff;
-  color: #000;
-  border: 2px solid #000;
-  font-weight: 800;
-}
-html[data-eink="on"] .sheet-num.done {
-  background: #000;
-  color: #fff;
-  border-color: #000;
-}
-html[data-eink="on"] .sheet-num.ok {
-  background: #fff;
-  color: #000;
-  border: 3px solid #000;
-  box-shadow: inset 0 -5px 0 #000;
-}
-html[data-eink="on"] .sheet-num.err {
-  background: #000;
-  color: #fff;
-  border-color: #000;
-  text-decoration: line-through;
-  text-decoration-thickness: 2px;
-}
-html[data-eink="on"] .sheet-num.empty {
-  background: #fff;
-  color: #000;
-  border: 2px dashed #000;
-  text-decoration: none;
-}
-html[data-eink="on"] .dot-todo { background: #fff; border: 2px solid #000; }
-html[data-eink="on"] .dot-done,
-html[data-eink="on"] .dot-flag { background: #000; border-color: #000; }
-html[data-eink="on"] .dot-ok { background: #fff; border: 3px solid #000; box-sizing: border-box; }
-html[data-eink="on"] .dot-err { background: #000; border-color: #000; }
-html[data-eink="on"] .dot-empty { background: #fff; border: 2px dashed #000; }
-
-html[data-eink="on"] .opt-item {
-  background: #fff;
-  color: #000;
-  border: 2px solid #000;
-  min-height: 48px;
-}
-html[data-eink="on"] .opt-item.opt-dim { opacity: 1; }
-html[data-eink="on"] .opt-item.selected,
-html[data-eink="on"] .opt-item.opt-wrong {
-  background: #000;
-  color: #fff;
-  border-color: #000;
-}
-html[data-eink="on"] .opt-item.opt-correct,
-html[data-eink="on"] .opt-item.opt-missed {
-  background: #fff;
-  color: #000;
-  border: 3px solid #000;
-}
-html[data-eink="on"] .opt-item.selected .opt-key,
-html[data-eink="on"] .opt-item.opt-wrong .opt-key {
-  background: #fff;
-  color: #000;
-  border-color: #000;
-}
-html[data-eink="on"] .opt-item.opt-correct .opt-key,
-html[data-eink="on"] .opt-item.opt-missed .opt-key {
-  background: #000;
-  color: #fff;
-  border-color: #000;
-}
-
-html[data-eink="on"] .q-status-badge.ok::before { content: "✓ "; }
-html[data-eink="on"] .q-status-badge.err { text-decoration: line-through; text-decoration-thickness: 2px; }
-html[data-eink="on"] .ans-box { border-left-width: 6px; border-left-color: #000; }
-html[data-eink="on"] .ans-box.wrong { border-left-style: dashed; }
-html[data-eink="on"] .rich-code,
-html[data-eink="on"] .rich-math,
-html[data-eink="on"] pre.rich-code {
-  background: #fff;
-  color: #000;
-  border: 1px solid #000;
-}
-html[data-eink="on"] .progress-fill,
-html[data-eink="on"] .prog-fill,
-html[data-eink="on"] .drill-progress span {
-  background: #000;
-}
-html[data-eink="on"] .m-card.is-wrong { border-left: 6px solid #000; }
-html[data-eink="on"] .tag-err { color: #000; text-decoration: underline; text-underline-offset: 2px; }
-html[data-eink="on"] .opt.correct { color: #000; font-weight: 800; text-decoration: underline; text-underline-offset: 3px; }
-
-html[data-eink="on"] .paper-col { padding-bottom: 108px; }
-html[data-eink="on"] .book-manage-btn {
-  min-width: 44px;
-  min-height: 44px;
-  color: #000;
-  background: #fff;
-  border: 2px solid #000;
-  font-weight: 800;
-}
-html[data-eink="on"] .book-slot.is-sort-dragging .book-cover,
-html[data-eink="on"] .book-slot.is-sort-target .book-cover {
-  outline-color: #000;
-}
-html[data-eink="on"] .tag-eye {
-  width: 44px;
-  height: 44px;
-  border: 2px solid #000;
-  background: #fff;
-  color: #000;
-}
-html[data-eink="on"] .tag-eye[aria-pressed="true"] {
-  background: #000;
-  color: #fff;
-}
-
-/* 10 寸竖屏大约 900px 宽，仍放得下答题卡。避免底栏浮钮盖住题干。更窄的屏继续用底部答题卡。 */
-@media (min-width: 840px) {
-  html[data-eink="on"] .list-layout {
-    grid-template-columns: minmax(0, 1fr) 280px;
+@layer reset {
+  :where(*, *::before, *::after) {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
   }
-  html[data-eink="on"] .brand-title { display: inline; }
-  html[data-eink="on"] .sidebar {
-    position: static;
-    top: auto;
-    left: auto;
-    right: auto;
-    bottom: auto;
-    margin: 16px 0;
-    max-height: calc(100% - 32px);
+
+  :where(button, input, select, textarea) {
+    font: inherit;
+    color: inherit;
+  }
+
+  :where(button) {
+    cursor: pointer;
+  }
+
+  :where(button:disabled) {
+    cursor: not-allowed;
+  }
+}
+
+@layer tokens {
+  :root {
+    color-scheme: light;
+    interpolate-size: allow-keywords;
+
+    --bg: #f4f1ea;
+    --surface: #fffdf8;
+    --surface-2: #ede8dc;
+    --shelf-wood: #dfd6c5;
+    --shelf-shadow: rgb(54 42 26 / 0.09);
+    --border: #e1d9c9;
+    --border-strong: #cabfa9;
+    --text: #1e2320;
+    --text-2: #4b514c;
+    --text-3: #6c7068;
+    --primary: #2d3230;
+    --primary-hover: #1d211f;
+    --primary-soft: #eae5da;
+    --primary-border: #c6beae;
+    --on-primary: #fffdf8;
+    --accent: #b86a1b;
+    --accent-soft: #f6ead9;
+    --green: #2f7a49;
+    --green-soft: #e7f2ea;
+    --green-border: #b6d6bf;
+    --red: #b23a2e;
+    --red-soft: #f8e8e5;
+    --red-border: #e5bbb4;
+    --amber: #b86a1b;
+    --amber-soft: #f6ead9;
+    --amber-border: #e4c69e;
+    --backdrop-bg: rgb(28 26 22 / 0.48);
+    --scrollbar-thumb: #9e9686;
+    --scrollbar-track: #ebe5d8;
+    --shadow-sm: 0 1px 2px rgb(38 31 22 / 0.06);
+    --shadow-book: 0 4px 10px rgb(42 33 21 / 0.08), 0 1px 2px rgb(42 33 21 / 0.06);
+    --shadow-book-hover: 0 8px 18px rgb(42 33 21 / 0.13), 0 2px 5px rgb(42 33 21 / 0.07);
+    --shadow-md: 0 10px 28px rgb(30 35 32 / 0.14);
+    --page-edge: #faf6ec;
+    --page-edge-line: #e4dccb;
+    --radius: 10px;
+    --header-height: 56px;
+    --font-ui: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+    --font-serif: "Songti SC", "Noto Serif SC", "STSong", "SimSun", Georgia, serif;
+    --font-size-base: 0.9375rem;
+    --fold-dur: 240ms;
+    --fold-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+    /* 8 款低饱和度布面精装书配色（严禁蓝紫霓虹渐变） */
+    --book-ochre-cover: #efe2d0;      --book-ochre-spine: #9b5c29;      --book-ochre-ink: #462910;
+    --book-sage-cover: #dde7df;       --book-sage-spine: #3f5c4a;       --book-sage-ink: #1d3225;
+    --book-slate-cover: #dde4e8;      --book-slate-spine: #3c505e;      --book-slate-ink: #1e2d37;
+    --book-terracotta-cover: #ecdcd6; --book-terracotta-spine: #804236; --book-terracotta-ink: #441f18;
+    --book-teal-cover: #d9e6e6;       --book-teal-spine: #325658;       --book-teal-ink: #183234;
+    --book-olive-cover: #e6e6d5;      --book-olive-spine: #595a38;      --book-olive-ink: #2c2d19;
+    --book-walnut-cover: #e6ddd3;     --book-walnut-spine: #5c4837;     --book-walnut-ink: #312317;
+    --book-plum-cover: #e8dce0;       --book-plum-spine: #5e424b;       --book-plum-ink: #351f27;
+
+    accent-color: var(--primary);
+    /* 遵循 dark-mode 指南：不给 scrollbar-color 加过渡，规避 WebKit 闪烁缺陷 */
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  }
+
+  [data-theme="eyecare"] {
+    color-scheme: light;
+    --bg: #e9eedf;
+    --surface: #f4f7ec;
+    --surface-2: #e1e8d4;
+    --shelf-wood: #d1dac0;
+    --border: #d0d9bf;
+    --border-strong: #b4c19f;
+    --text: #222b1e;
+    --text-2: #485442;
+    --text-3: #5d6a56;
+    --primary: #2f3b2a;
+    --primary-hover: #212a1d;
+    --primary-soft: #dde5cf;
+    --primary-border: #b4c19f;
+    --on-primary: #f4f7ec;
+    --page-edge: #f1f5e7;
+    --page-edge-line: #d4dec2;
+    --scrollbar-thumb: #889675;
+    --scrollbar-track: #dfe7d0;
+  }
+
+  [data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #151614;
+    --surface: #1d1f1c;
+    --surface-2: #252723;
+    --shelf-wood: #2f312b;
+    --shelf-shadow: rgb(0 0 0 / 0.36);
+    --border: #33362f;
+    --border-strong: #4d5148;
+    --text: #ebe7de;
+    --text-2: #c2bdb2;
+    --text-3: #99958c;
+    --primary: #ebe7de;
+    --primary-hover: #ffffff;
+    --primary-soft: rgb(235 231 222 / 0.09);
+    --primary-border: rgb(235 231 222 / 0.3);
+    --on-primary: #151614;
+    --accent: #e0a050;
+    --accent-soft: rgb(224 160 80 / 0.14);
+    --green: #6cc08a;
+    --green-soft: rgb(108 192 138 / 0.14);
+    --green-border: rgb(108 192 138 / 0.38);
+    --red: #ef8a7e;
+    --red-soft: rgb(239 138 126 / 0.14);
+    --red-border: rgb(239 138 126 / 0.38);
+    --amber: #e0a050;
+    --amber-soft: rgb(224 160 80 / 0.14);
+    --amber-border: rgb(224 160 80 / 0.38);
+    --backdrop-bg: rgb(0 0 0 / 0.64);
+    --scrollbar-thumb: #7b7e74;
+    --scrollbar-track: #222420;
+    --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.28);
+    --shadow-book: 0 4px 12px rgb(0 0 0 / 0.4);
+    --shadow-book-hover: 0 8px 20px rgb(0 0 0 / 0.55);
+    --shadow-md: 0 12px 30px rgb(0 0 0 / 0.48);
+    --page-edge: #2b2d27;
+    --page-edge-line: #3d4038;
+
+    --book-ochre-cover: #33271d;      --book-ochre-spine: #965d2d;      --book-ochre-ink: #f0dfd0;
+    --book-sage-cover: #212c25;       --book-sage-spine: #486b56;       --book-sage-ink: #dce9e0;
+    --book-slate-cover: #222a30;      --book-slate-spine: #486173;      --book-slate-ink: #dce4ea;
+    --book-terracotta-cover: #312220; --book-terracotta-spine: #8d4b3e; --book-terracotta-ink: #f0dcd8;
+    --book-teal-cover: #1e2c2d;       --book-teal-spine: #3b676a;       --book-teal-ink: #d8e9ea;
+    --book-olive-cover: #292a1e;      --book-olive-spine: #676841;      --book-olive-ink: #e8e8d6;
+    --book-walnut-cover: #2c241e;     --book-walnut-spine: #6b5441;     --book-walnut-ink: #ebe0d6;
+    --book-plum-cover: #2c2226;       --book-plum-spine: #6e4e58;       --book-plum-ink: #ecdde2;
+
+    accent-color: var(--accent);
+  }
+
+  [data-font="large"] {
+    --font-size-base: 1.0625rem;
+  }
+
+  [data-font="xlarge"] {
+    --font-size-base: 1.21875rem;
+  }
+
+  [data-collapse-speed="fast"] { --fold-dur: 140ms; }
+  [data-collapse-speed="normal"] { --fold-dur: 250ms; }
+  [data-collapse-speed="slow"] { --fold-dur: 400ms; }
+  [data-collapse-anim="none"] { --fold-dur: 0ms; }
+
+  @media (prefers-contrast: more) {
+    :root:not([data-eink="on"]) {
+      --border: #a59b87;
+      --border-strong: #6d6558;
+      --text-3: #4b514c;
+    }
+    [data-theme="dark"]:not([data-eink="on"]) {
+      --border: #5c6055;
+      --border-strong: #878b7f;
+      --text-3: #c2bdb2;
+    }
+  }
+}
+
+@layer base {
+  /* 跨文档视图过渡：仅在用户未要求减少动效时启用；墨水屏/本机降动效在 pagereveal 中跳过 */
+  @media (prefers-reduced-motion: no-preference) {
+    @view-transition {
+      navigation: auto;
+    }
+
+    :active-view-transition-type(forward) {
+      &::view-transition-old(root) {
+        animation: 170ms cubic-bezier(0.22, 1, 0.36, 1) both eh-vt-fade-out;
+      }
+      &::view-transition-new(root) {
+        animation: 210ms cubic-bezier(0.22, 1, 0.36, 1) both eh-vt-slide-in-forward;
+      }
+    }
+
+    :active-view-transition-type(back) {
+      &::view-transition-old(root) {
+        animation: 170ms cubic-bezier(0.22, 1, 0.36, 1) both eh-vt-fade-out;
+      }
+      &::view-transition-new(root) {
+        animation: 210ms cubic-bezier(0.22, 1, 0.36, 1) both eh-vt-slide-in-back;
+      }
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    @view-transition {
+      navigation: none;
+    }
+  }
+
+  @keyframes eh-vt-fade-out {
+    to { opacity: 0; }
+  }
+  @keyframes eh-vt-slide-in-forward {
+    from { opacity: 0; translate: 14px 0; }
+  }
+  @keyframes eh-vt-slide-in-back {
+    from { opacity: 0; translate: -14px 0; }
+  }
+
+  html {
+    overflow-x: clip;
+    scroll-padding-block-start: calc(var(--header-height) + 16px);
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  body {
+    margin: 0;
+    font-family: var(--font-ui);
+    background: var(--bg);
+    color: var(--text);
+    font-size: var(--font-size-base);
+    line-height: 1.65;
+    text-align: start;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  ::selection {
+    background: var(--accent-soft);
+    color: var(--text);
+  }
+
+  /* 统一键盘焦点指示器：严禁裸 outline: none，始终保留 >= 3:1 高对比度焦点环 */
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2.5px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  /* 仅对短标题与表头启用平衡换行，避免全局使用造成布局开销 */
+  :where(h1, h2, h3, h4, th) {
+    text-wrap: balance;
+  }
+
+  /* 规范的视觉隐藏工具类（支持跳过链接与屏幕阅读器语境） */
+  .visually-hidden:where(:not(:focus-within, :active)) {
+    position: absolute !important;
+    clip-path: inset(50%) !important;
+    overflow: hidden !important;
+    width: 1px !important;
+    height: 1px !important;
+    margin: -1px !important;
+    padding: 0 !important;
+    border: 0 !important;
+    white-space: nowrap !important;
+  }
+
+  .skip-link {
+    position: fixed;
+    inset-block-start: 8px;
+    inset-inline-start: 8px;
+    z-index: 200;
+    padding: 8px 14px;
+    border-radius: 8px;
+    background: var(--primary);
+    color: var(--on-primary);
+    font-size: 0.875rem;
+    font-weight: 700;
+    text-decoration: none;
+    box-shadow: var(--shadow-md);
+  }
+
+  /* 表单交互后校验态（使用 :user-invalid 避免初始空白必填项报错） */
+  :where(input:not([type="range"], [type="checkbox"], [type="radio"]), textarea, select):user-invalid {
+    border-color: var(--red);
+  }
+
+  /* 兼容不支持标准 scrollbar-color 的旧 WebKit 浏览器 */
+  @supports not (scrollbar-color: auto) {
+    ::-webkit-scrollbar {
+      width: 10px;
+      height: 10px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: var(--scrollbar-thumb);
+      border-radius: 999px;
+    }
+    ::-webkit-scrollbar-track {
+      background: var(--scrollbar-track);
+    }
+  }
+}
+
+@layer components {
+  /* ==================== 原生 <dialog> 顶层弹窗与底部抽屉体系 ==================== */
+  /*
+   * 遵循 dialog / prevent-page-scroll-under-modal-dialog / animate-to-from-top-layer 规范：
+   * 1. 不在 dialog 上无条件设置 display（仅在 dialog[open] 覆盖布局模式）。
+   * 2. dialog:modal 与 dialog::backdrop（必须配 overflow: hidden 成为滚动容器）共同使用
+   *    overscroll-behavior: contain，替代会引发布局抖动的 html overflow: hidden 锁滚方案。
+   * 3. transition-behavior: allow-discrete 单独声明在 transition-property 之后，
+   *    兼容不支持简写扩展的旧浏览器；配合 :where(:not([data-closing])) 支持 Firefox/Safari 退场动效。
+   */
+  dialog.eh-dialog {
+    margin: auto;
+    padding: 0;
+    inline-size: min(440px, calc(100dvw - 28px));
+    max-inline-size: calc(100dvw - 28px);
+    max-block-size: min(86dvh, 840px);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: var(--shadow-md);
+    overflow: auto;
+    opacity: 0;
+    transition-property: opacity, transform, display, overlay;
+    transition-duration: 180ms;
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    transition-behavior: allow-discrete;
+
+    @media (prefers-reduced-motion: no-preference) {
+      transform: translateY(8px) scale(0.97);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      transition-duration: 80ms;
+    }
+  }
+
+  dialog.eh-dialog.eh-dialog-wide {
+    inline-size: min(640px, calc(100dvw - 28px));
+  }
+
+  dialog.eh-dialog:modal {
+    overscroll-behavior: contain;
+  }
+
+  dialog.eh-dialog::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
+    background-color: rgb(28 26 22 / 0);
+    transition-property: background-color, display, overlay;
+    transition-duration: 180ms;
+    transition-timing-function: ease-out;
+    transition-behavior: allow-discrete;
+  }
+
+  dialog.eh-dialog[open]:where(:not([data-closing])) {
+    opacity: 1;
+
+    @starting-style {
+      opacity: 0;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      transform: none;
+
+      @starting-style {
+        transform: translateY(8px) scale(0.97);
+      }
+    }
+
+    &::backdrop {
+      background-color: var(--backdrop-bg);
+
+      @starting-style {
+        background-color: rgb(28 26 22 / 0);
+      }
+    }
+  }
+
+  .eh-dialog-inner {
+    padding: 18px 20px;
+  }
+
+  /* 筛选/详情底部抽屉变体：移动端贴底上滑，桌面端居中卡片 */
+  dialog.eh-dialog.eh-dialog-sheet {
+    margin: auto 0 0 0;
+    inline-size: 100%;
+    max-inline-size: 100%;
+    max-block-size: 86dvh;
+    border-radius: 16px 16px 0 0;
+    border-inline: none;
+    border-block-end: none;
+
+    @media (prefers-reduced-motion: no-preference) {
+      transform: translateY(24px);
+    }
+  }
+
+  dialog.eh-dialog.eh-dialog-sheet[open]:where(:not([data-closing])) {
+    @media (prefers-reduced-motion: no-preference) {
+      transform: none;
+
+      @starting-style {
+        transform: translateY(24px);
+      }
+    }
+  }
+
+  @media (min-width: 720px) {
+    dialog.eh-dialog.eh-dialog-sheet {
+      margin: auto;
+      inline-size: min(460px, calc(100dvw - 32px));
+      max-inline-size: 460px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+
+      @media (prefers-reduced-motion: no-preference) {
+        transform: translateY(8px) scale(0.97);
+      }
+    }
+
+    dialog.eh-dialog.eh-dialog-sheet[open]:where(:not([data-closing])) {
+      @media (prefers-reduced-motion: no-preference) {
+        transform: none;
+
+        @starting-style {
+          transform: translateY(8px) scale(0.97);
+        }
+      }
+    }
+  }
+
+  /* ==================== 原生 Top-Layer Toast（popover="manual" + 降级） ==================== */
+  .eh-toast-region {
+    position: fixed;
+    inset-block-end: calc(24px + env(safe-area-inset-bottom));
+    inset-inline: 16px;
+    pointer-events: none;
+    z-index: 160;
+    display: flex;
+    justify-content: center;
+  }
+
+  .eh-toast[popover] {
+    position: fixed;
+    inset: auto auto calc(24px + env(safe-area-inset-bottom)) 50%;
+    margin: 0;
+    border: 1px solid transparent;
+    background: var(--primary);
+    color: var(--on-primary);
+    padding: 8px 16px;
+    border-radius: 999px;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.4;
+    max-inline-size: min(92dvw, 420px);
+    box-shadow: var(--shadow-md);
+    translate: -50% 10px;
+    opacity: 0;
+    transition-property: opacity, translate, display, overlay;
+    transition-duration: 180ms;
+    transition-timing-function: ease-out;
+    transition-behavior: allow-discrete;
+
+    @media (prefers-reduced-motion: reduce) {
+      translate: -50% 0;
+      transition-duration: 80ms;
+    }
+  }
+
+  .eh-toast[popover]:is(:popover-open, .\:popover-open):where(:not([data-closing])) {
+    opacity: 1;
+    translate: -50% 0;
+
+    @starting-style {
+      opacity: 0;
+      translate: -50% 10px;
+    }
+  }
+
+  @supports not selector(:popover-open) {
+    .eh-toast[popover]:not(.\:popover-open) {
+      display: none;
+    }
+    .eh-toast[popover].\:popover-open {
+      display: block;
+      z-index: 160;
+    }
+  }
+
+  /* ==================== 原生语义 <progress> 进度条 ==================== */
+  progress.eh-progress {
+    --prog-track: var(--surface-2);
+    --prog-fill: var(--accent);
+    --prog-height: 4px;
+    --prog-radius: 999px;
+
+    appearance: none;
+    -webkit-appearance: none;
+    display: block;
+    inline-size: 100%;
+    block-size: var(--prog-height);
+    border: 0 solid;
+    border-radius: var(--prog-radius);
+    background: var(--prog-track);
+    overflow: clip;
+  }
+
+  progress.eh-progress::-webkit-progress-bar {
+    background: transparent;
+  }
+
+  /* 严格分开声明 WebKit 与 Firefox 伪元素，禁止合并到同一选择器列表 */
+  progress.eh-progress::-webkit-progress-value {
+    background: var(--prog-fill);
+    border-radius: var(--prog-radius);
+    transition: inline-size 240ms ease;
+  }
+
+  progress.eh-progress::-moz-progress-bar {
+    background: var(--prog-fill);
+    border-radius: var(--prog-radius);
+    transition: inline-size 240ms ease;
+  }
+
+  /* ==================== 原生 <input type="checkbox" switch> 控件 ==================== */
+  input.eh-native-switch[type="checkbox"] {
+    accent-color: var(--primary);
+    cursor: pointer;
+    margin: 0;
+    flex: 0 0 auto;
+  }
+
+  /* 对尚不支持原生 HTML switch 属性的浏览器，保留原生复选框语义并渲染清晰开关外观 */
+  @supports not (selector(:checked)) {
+    input.eh-native-switch[type="checkbox"] {
+      inline-size: 20px;
+      block-size: 20px;
+    }
+  }
+
+  input.eh-native-switch[type="checkbox"]:not(.eh-has-native-switch) {
+    appearance: none;
+    -webkit-appearance: none;
+    position: relative;
+    inline-size: 48px;
+    block-size: 28px;
+    border: 1.5px solid var(--border-strong);
+    border-radius: 999px;
+    background: var(--surface-2);
+    transition: background-color 150ms ease, border-color 150ms ease;
+  }
+
+  input.eh-native-switch[type="checkbox"]:not(.eh-has-native-switch)::before {
+    content: "";
+    position: absolute;
+    inset-block-start: 2px;
+    inset-inline-start: 2px;
+    inline-size: 21px;
+    block-size: 21px;
+    border-radius: 50%;
+    background: var(--surface);
+    box-shadow: 0 1px 2px rgb(38 31 22 / 0.22);
+    transition: translate 150ms ease;
+  }
+
+  input.eh-native-switch[type="checkbox"]:not(.eh-has-native-switch):checked {
+    background: var(--primary);
+    border-color: var(--primary);
+  }
+
+  input.eh-native-switch[type="checkbox"]:not(.eh-has-native-switch):checked::before {
+    translate: 20px 0;
+    background: var(--on-primary);
+  }
+
+  /* ==================== 横向滚动渐隐提示（Scroll-Driven Animation + IO 降级） ==================== */
+  @property --fade-start {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+  }
+
+  @property --fade-end {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+  }
+
+  .eh-scroll-x {
+    --fade-size: 2.25rem;
+    --fade-dir: right;
+    --fade-start-pos: 0;
+    --fade-end-pos: 100%;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scroll-padding-inline: var(--fade-size);
+    scrollbar-width: none;
+  }
+
+  .eh-scroll-x::-webkit-scrollbar {
+    display: none;
+  }
+
+  @supports (animation-timeline: scroll(self inline)) {
+    .eh-scroll-x {
+      mask:
+        linear-gradient(#000, #000) no-clip subtract,
+        linear-gradient(to var(--fade-dir), #000, transparent) var(--fade-start-pos) 0 / var(--fade-start) 100% no-repeat no-clip,
+        linear-gradient(to var(--fade-dir), transparent, #000) var(--fade-end-pos) 0 / var(--fade-end) 100% no-repeat no-clip;
+      animation: eh-reveal-fade-start linear both, eh-hide-fade-end linear both;
+      animation-timeline: scroll(self inline);
+      animation-range: 0 var(--fade-size), calc(100% - var(--fade-size)) 100%;
+    }
+  }
+
+  @supports not (animation-timeline: scroll(self inline)) {
+    .eh-scroll-x.more-start,
+    .eh-scroll-x.more-end {
+      mask:
+        linear-gradient(#000, #000) no-clip subtract,
+        linear-gradient(to var(--fade-dir), #000, transparent) var(--fade-start-pos) 0 / var(--fade-start) 100% no-repeat no-clip,
+        linear-gradient(to var(--fade-dir), transparent, #000) var(--fade-end-pos) 0 / var(--fade-end) 100% no-repeat no-clip;
+      transition: --fade-start 180ms ease, --fade-end 180ms ease;
+    }
+    .eh-scroll-x.more-start { --fade-start: var(--fade-size); }
+    .eh-scroll-x.more-end { --fade-end: var(--fade-size); }
+  }
+
+  @keyframes eh-reveal-fade-start {
+    to { --fade-start: var(--fade-size); }
+  }
+  @keyframes eh-hide-fade-end {
+    from { --fade-end: var(--fade-size); }
+  }
+}
+
+@layer overrides {
+  /* Windows 高对比度 / Forced Colors Mode 适配：不依赖背景色或阴影表达状态 */
+  @media (forced-colors: active) {
+    .book-cover,
+    .btn,
+    .opt-item,
+    .sheet-num,
+    .concept-card,
+    .short-card,
+    .m-card,
+    dialog.eh-dialog,
+    .eh-toast[popover] {
+      border: 1px solid CanvasText;
+    }
+    .swatch-dot {
+      forced-color-adjust: none;
+      border: 2px solid CanvasText;
+    }
+    :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+      outline: 3px solid Highlight;
+    }
+  }
+
+  /* 减少动效偏好（含系统级 prefers-reduced-motion 与本机开关）：保留色态反馈，移除位移动画 */
+  @media (prefers-reduced-motion: reduce) {
+    :root {
+      --fold-dur: 0ms;
+    }
+    .book-cover:hover,
+    .book-cover:active {
+      transform: none;
+    }
+    .eh-fold-body,
+    .eh-fold-toggle-btn,
+    .eh-fold-chevron,
+    progress.eh-progress::-webkit-progress-value,
+    progress.eh-progress::-moz-progress-bar {
+      transition: none;
+    }
+    .eh-return-highlight,
+    .q-item.jump-flash {
+      animation: none;
+    }
+  }
+
+  html[data-motion="reduce"] {
+    --fold-dur: 0ms;
+    scroll-behavior: auto;
+  }
+
+  html[data-motion="reduce"] .eh-fold-body,
+  html[data-motion="reduce"] .eh-fold-toggle-btn,
+  html[data-motion="reduce"] .eh-fold-chevron,
+  html[data-motion="reduce"] dialog.eh-dialog,
+  html[data-motion="reduce"] dialog.eh-dialog::backdrop,
+  html[data-motion="reduce"] .eh-toast[popover],
+  html[data-motion="reduce"] .book-cover,
+  html[data-motion="reduce"] input.eh-native-switch::before {
+    animation: none;
+    transition: none;
+  }
+
+  /*
+   * 墨水屏（html[data-eink="on"]，由 assets/eink.js 在 head 同步设置）。
+   * 放在最高优先级 overrides 层：Carta 只有约 16 级灰，统一改用纯黑白、粗边框与线型表达状态。
+   */
+  html[data-eink="on"] {
+    color-scheme: light;
+    --bg: #fff;
+    --surface: #fff;
+    --surface-2: #fff;
+    --shelf-wood: #fff;
+    --shelf-shadow: transparent;
+    --border: #000;
+    --border-strong: #000;
+    --text: #000;
+    --text-2: #000;
+    --text-3: #111;
+    --primary: #000;
+    --primary-hover: #000;
+    --primary-soft: #fff;
+    --primary-border: #000;
+    --on-primary: #fff;
+    --accent: #000;
+    --accent-soft: #fff;
+    --green: #000;
+    --green-soft: #fff;
+    --green-border: #000;
+    --red: #000;
+    --red-soft: #fff;
+    --red-border: #000;
+    --amber: #000;
+    --amber-soft: #fff;
+    --amber-border: #000;
+    --backdrop-bg: #fff;
+    --scrollbar-thumb: #000;
+    --scrollbar-track: #fff;
+    --shadow-sm: 0 0 0 transparent;
+    --shadow-book: 0 0 0 transparent;
+    --shadow-book-hover: 0 0 0 transparent;
+    --shadow-md: 0 0 0 transparent;
+    --page-edge: #fff;
+    --page-edge-line: #000;
+    --font-size-base: 1.125rem;
+    --fold-dur: 0ms;
+    --radius: 4px;
+
+    --book-ochre-cover: #fff;      --book-ochre-spine: #000;      --book-ochre-ink: #000;
+    --book-sage-cover: #fff;       --book-sage-spine: #000;       --book-sage-ink: #000;
+    --book-slate-cover: #fff;      --book-slate-spine: #000;      --book-slate-ink: #000;
+    --book-terracotta-cover: #fff; --book-terracotta-spine: #000; --book-terracotta-ink: #000;
+    --book-teal-cover: #fff;       --book-teal-spine: #000;       --book-teal-ink: #000;
+    --book-olive-cover: #fff;      --book-olive-spine: #000;      --book-olive-ink: #000;
+    --book-walnut-cover: #fff;     --book-walnut-spine: #000;     --book-walnut-ink: #000;
+    --book-plum-cover: #fff;       --book-plum-spine: #000;       --book-plum-ink: #000;
+  }
+
+  html[data-eink="on"][data-font="large"] {
+    --font-size-base: 1.25rem;
+  }
+
+  html[data-eink="on"][data-font="xlarge"] {
+    --font-size-base: 1.375rem;
+  }
+
+  html[data-eink="on"] body {
+    font-weight: 500;
+    -webkit-font-smoothing: auto;
+    text-rendering: optimizeSpeed;
+  }
+
+  html[data-eink="on"] :where(*, *::before, *::after) {
+    animation: none;
+    transition: none;
+    scroll-behavior: auto;
+    text-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  html[data-eink="on"] .eh-scroll-x {
+    mask: none;
+    animation: none;
+  }
+
+  html[data-eink="on"] :is(.btn, .mode-btn, .chip-btn, .choice-pill, .text-btn, .sync-inline-btn, #btnEink) {
+    min-block-size: 44px;
+    font-weight: 700;
+  }
+
+  html[data-eink="on"] #btnEink[aria-pressed="true"] {
+    background: #000;
+    color: #fff;
+    border-color: #000;
+  }
+
+  html[data-eink="on"] button:disabled {
+    opacity: 1;
+    color: #000;
+    background: #fff;
+    border-style: dashed;
+  }
+
+  html[data-eink="on"] :is(input, textarea, select) {
+    font-size: 1.125rem;
+    color: #000;
+    background: #fff;
+    border-color: #000;
+  }
+
+  html[data-eink="on"] :is(.chip-btn.active, .choice-pill.active, .mode-btn.active, .btn-primary) {
+    background: #000;
+    color: #fff;
+    border-color: #000;
+  }
+
+  html[data-eink="on"] .book-cover {
+    background: #fff;
+    color: #000;
+    border: 2px solid #000;
+  }
+
+  html[data-eink="on"] .book-cover:is(:hover, :active) {
     transform: none;
-    z-index: auto;
+  }
+
+  /* 墨水屏弹窗遮罩使用实色白，避免半透明灰残影 */
+  html[data-eink="on"] dialog.eh-dialog {
+    box-shadow: none;
+    border: 2px solid #000;
+    border-radius: 4px;
+    transform: none;
+  }
+
+  html[data-eink="on"] dialog.eh-dialog::backdrop,
+  html[data-eink="on"] .drawer-backdrop {
+    background: #fff;
+  }
+
+  html[data-eink="on"] .eh-toast[popover] {
+    background: #000;
+    color: #fff;
+    border: 2px solid #000;
+    box-shadow: none;
     border-radius: 4px;
   }
-  html[data-eink="on"] .mobile-fab { display: none !important; }
-  html[data-eink="on"] .paper-col { padding-bottom: 28px; }
+
+  html[data-eink="on"] progress.eh-progress {
+    --prog-track: #fff;
+    --prog-fill: #000;
+    --prog-height: 6px;
+    --prog-radius: 2px;
+    border: 1.5px solid #000;
+  }
+
+  html[data-eink="on"] input.eh-native-switch[type="checkbox"]:not(.eh-has-native-switch) {
+    inline-size: 52px;
+    block-size: 32px;
+    border-radius: 4px;
+    border: 2px solid #000;
+    background: #fff;
+  }
+
+  html[data-eink="on"] input.eh-native-switch[type="checkbox"]:not(.eh-has-native-switch)::before {
+    inline-size: 22px;
+    block-size: 22px;
+    border-radius: 2px;
+    background: #000;
+    box-shadow: none;
+  }
+
+  html[data-eink="on"] input.eh-native-switch[type="checkbox"]:not(.eh-has-native-switch):checked {
+    background: #000;
+  }
+
+  html[data-eink="on"] input.eh-native-switch[type="checkbox"]:not(.eh-has-native-switch):checked::before {
+    background: #fff;
+    translate: 22px 0;
+  }
+
+  html[data-eink="on"] :is(.sidebar, .mobile-fab) {
+    box-shadow: none;
+    border-color: #000;
+  }
+
+  html[data-eink="on"] .mobile-fab {
+    background: #000;
+    color: #fff;
+    min-block-size: 48px;
+    font-size: 1rem;
+  }
+
+  /* 答题卡：未做白底黑框，已做反白，答对加粗下沿，答错反白加删除线，未答虚线 */
+  html[data-eink="on"] .sheet-num {
+    min-block-size: 44px;
+    background: #fff;
+    color: #000;
+    border: 2px solid #000;
+    font-weight: 800;
+  }
+  html[data-eink="on"] .sheet-num.done {
+    background: #000;
+    color: #fff;
+    border-color: #000;
+  }
+  html[data-eink="on"] .sheet-num.ok {
+    background: #fff;
+    color: #000;
+    border: 3px solid #000;
+    box-shadow: inset 0 -5px 0 #000;
+  }
+  html[data-eink="on"] .sheet-num.err {
+    background: #000;
+    color: #fff;
+    border-color: #000;
+    text-decoration: line-through;
+    text-decoration-thickness: 2px;
+  }
+  html[data-eink="on"] .sheet-num.empty {
+    background: #fff;
+    color: #000;
+    border: 2px dashed #000;
+    text-decoration: none;
+  }
+  html[data-eink="on"] .dot-todo { background: #fff; border: 2px solid #000; }
+  html[data-eink="on"] :is(.dot-done, .dot-flag, .dot-err) { background: #000; border-color: #000; }
+  html[data-eink="on"] .dot-ok { background: #fff; border: 3px solid #000; }
+  html[data-eink="on"] .dot-empty { background: #fff; border: 2px dashed #000; }
+
+  html[data-eink="on"] .opt-item {
+    background: #fff;
+    color: #000;
+    border: 2px solid #000;
+    min-block-size: 48px;
+  }
+  html[data-eink="on"] .opt-item.opt-dim { opacity: 1; }
+  html[data-eink="on"] .opt-item:is(.selected, .opt-wrong) {
+    background: #000;
+    color: #fff;
+    border-color: #000;
+  }
+  html[data-eink="on"] .opt-item:is(.opt-correct, .opt-missed) {
+    background: #fff;
+    color: #000;
+    border: 3px solid #000;
+  }
+  html[data-eink="on"] .opt-item:is(.selected, .opt-wrong) .opt-key {
+    background: #fff;
+    color: #000;
+    border-color: #000;
+  }
+  html[data-eink="on"] .opt-item:is(.opt-correct, .opt-missed) .opt-key {
+    background: #000;
+    color: #fff;
+    border-color: #000;
+  }
+
+  html[data-eink="on"] .q-status-badge.ok::before { content: "✓ "; }
+  html[data-eink="on"] .q-status-badge.err { text-decoration: line-through; text-decoration-thickness: 2px; }
+  html[data-eink="on"] .ans-box { border-inline-start-width: 6px; border-inline-start-color: #000; }
+  html[data-eink="on"] .ans-box.wrong { border-inline-start-style: dashed; }
+  html[data-eink="on"] :is(.rich-code, .rich-math, pre.rich-code) {
+    background: #fff;
+    color: #000;
+    border: 1px solid #000;
+  }
+  html[data-eink="on"] .m-card.is-wrong { border-inline-start: 6px solid #000; }
+  html[data-eink="on"] .tag-err { color: #000; text-decoration: underline; text-underline-offset: 2px; }
+  html[data-eink="on"] .opt.correct { color: #000; font-weight: 800; text-decoration: underline; text-underline-offset: 3px; }
+
+  html[data-eink="on"] .paper-col { padding-block-end: 108px; }
+  html[data-eink="on"] .book-manage-btn {
+    min-inline-size: 44px;
+    min-block-size: 44px;
+    color: #000;
+    background: #fff;
+    border: 2px solid #000;
+    font-weight: 800;
+  }
+  html[data-eink="on"] .book-slot:is(.is-sort-dragging, .is-sort-target) .book-cover {
+    outline-color: #000;
+  }
+  html[data-eink="on"] .tag-eye {
+    min-inline-size: 44px;
+    min-block-size: 44px;
+    border: 2px solid #000;
+    background: #fff;
+    color: #000;
+  }
+  html[data-eink="on"] .tag-eye[aria-pressed="true"] {
+    background: #000;
+    color: #fff;
+  }
+
+  /* 10 寸竖屏大约 900px 宽，仍放得下答题卡；避免底栏浮钮盖住题干。 */
+  @media (min-width: 840px) {
+    html[data-eink="on"] .list-layout {
+      grid-template-columns: minmax(0, 1fr) 280px;
+    }
+    html[data-eink="on"] .brand-title { display: inline; }
+    html[data-eink="on"] .sidebar {
+      position: static;
+      inset: auto;
+      margin-block: 16px;
+      max-block-size: calc(100% - 32px);
+      transform: none;
+      z-index: auto;
+      border-radius: 4px;
+    }
+    html[data-eink="on"] .mobile-fab { display: none; }
+    html[data-eink="on"] .paper-col { padding-block-end: 28px; }
+  }
 }
