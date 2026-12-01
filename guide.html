@@ -447,14 +447,14 @@
 <script src="data/llm-mock-01.js?v=20261130b"></script>
 <script src="data/llm-short-109.js?v=20261130b"></script>
 <script src="assets/account.js?v=20261130b"></script>
-<script src="assets/study-core.js?v=20261130b"></script>
+<script src="assets/study-core.js?v=20261201c"></script>
 <script>
 /**
  * 统一手册阅读器（核心考点 / 431 思维导图与考点手册 / 290 填空判断手册）：
  * 1. 多层级独立折叠与收纳：资料分区 → 模块 → 章节 → 单考点/单题 → 答案解析，默认显示「标题 + 一句话总结」，支持用户编辑摘要与动效定制。
  * 2. 精准阅读现场记忆与原位返回：点击任意考点或模块练习前写入 StudyCore.Nav.openPractice，
  *    无论通过页内返回、手机浏览器返回键、练完结果页还是刷新页面，都精准恢复模块、筛选、展开状态与原考点滚动位置。
- * 3. 显式复习确认：点击「已复习」写入 StudyCore.Study，与折叠状态及掌握度严格分离。
+ * 3. 复习状态：点击「已复习」仍写入 StudyCore.Study。考点若在综合刷题中每一题都至少作答过一次，列表直接显示已复习，不必再点一次。
  */
 const GUIDE = window.LLM_GUIDE;
 const BANK721 = window.EXAM_BANKS["llm-721-bank"];
@@ -542,7 +542,7 @@ function filterConceptItem(c) {
     const hay = `${c.name} ${c.definition} ${c.scenario || ""} ${c.branch} ${c.module}`.toLowerCase();
     if (!hay.includes(kw)) return false;
   }
-  const reviewed = StudyCore.Study.isReviewed("concept:" + c.name);
+  const reviewed = StudyCore.Study.isConceptReviewed(c.name);
   if (reviewFilter === "done" && !reviewed) return false;
   if (reviewFilter === "todo" && reviewed) return false;
   return true;
@@ -581,7 +581,7 @@ function renderConceptCard(c) {
   const total = c.counts.single + c.counts.multi + c.counts.essay + c.counts.fill + c.counts.judge;
   const foldKey = `guide::${activeBook}::concept::${c.name}`;
   const collapsed = StudyCore.Collapse.isCollapsed(foldKey, false);
-  const reviewed = StudyCore.Study.isReviewed("concept:" + c.name);
+  const reviewed = StudyCore.Study.isConceptReviewed(c.name);
   const defaultSum = c.definition;
   const defaultKws = [c.module, c.branch, c.name];
   const cueHtml = StudyCore.Collapse.renderCueHtml(foldKey, defaultSum, defaultKws);
@@ -625,7 +625,7 @@ function renderChapterBlock(mod, branch) {
 
   const chKey = `guide::${activeBook}::chapter::${mod.id}::${branch.name}`;
   const collapsed = StudyCore.Collapse.isCollapsed(chKey, false);
-  const reviewedCount = branchConcepts.filter((c) => StudyCore.Study.isReviewed("concept:" + c.name)).length;
+  const reviewedCount = branchConcepts.filter((c) => StudyCore.Study.isConceptReviewed(c.name)).length;
   const allDone = reviewedCount === branchConcepts.length;
   const defaultSum = `包含 ${branchConcepts.length} 个考点：${branchConcepts.map((c) => c.name).join("、")}。`;
   const defaultKws = branchConcepts.slice(0, 5).map((c) => c.name);
@@ -663,7 +663,7 @@ function renderGroupedConceptsForModules(mods) {
     const modKey = `guide::${activeBook}::mod::${mod.id}`;
     const collapsed = StudyCore.Collapse.isCollapsed(modKey, false);
     const modConcepts = GUIDE.concepts.filter((c) => c.module === mod.id);
-    const revCnt = modConcepts.filter((c) => StudyCore.Study.isReviewed("concept:" + c.name)).length;
+    const revCnt = modConcepts.filter((c) => StudyCore.Study.isConceptReviewed(c.name)).length;
     const defaultSum = mod.desc || `${mod.name}，共 ${modConcepts.length} 个核心考点。`;
     const defaultKws = (mod.branches || []).map((b) => b.name);
     const cueHtml = StudyCore.Collapse.renderCueHtml(modKey, defaultSum, defaultKws);
@@ -1220,8 +1220,10 @@ window.addEventListener("scroll", () => {
   scrollTick = setTimeout(() => saveCurrentReading(), 260);
 }, { passive: true });
 
-// Restore on browser back (bfcache or fresh load)
-window.addEventListener("pageshow", () => {
+// 从刷题返回时浏览器常直接恢复离开前的页面，不会重跑脚本。
+// 考点是否已复习取决于刚写入的作答记录，所以冻结页被唤回时要整页重画。
+window.addEventListener("pageshow", (e) => {
+  if (e.persisted) renderMain();
   restoreReadingState();
 });
 

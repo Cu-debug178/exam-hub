@@ -3,7 +3,8 @@
  *
  * 职责与核心子系统：
  * 1. StudyCore.Library   — 书架定制（顺序、低饱和书本配色、分组文件夹、折叠收纳、归档恢复、自定义科目与导入资料索引）
- * 2. StudyCore.Study     — 显式复习确认记录（与折叠状态、答题状态、掌握状态严格解耦）
+ * 2. StudyCore.Study     — 显式复习确认记录（手动标记仍与折叠、掌握度分开存放）。
+ *    考点列表的「已复习」另含一条派生规则：综合刷题里该考点的题全部至少作答一次，即视为已复习。
  * 3. StudyCore.Progress  — 统一动态学习进度与跨资料去重引擎（按标准化题干唯一标识去重，独立计算进度/正确率/掌握度）
  * 4. StudyCore.Collapse  — 多层级折叠收纳、一句话总结/关键词展示与用户编辑、可自定义折叠动效与速度
  * 5. StudyCore.Nav       — 全局阅读位置记忆与精准原位返回引擎（兼容页内返回、手机浏览器返回键、刷新、完成/中途退出练习）
@@ -519,6 +520,67 @@
     saveStudy(st);
   }
 
+  /**
+   * 「刷此考点」用的是综合题库 llm-all 去重后的题目，不是手册卡片上的 counts。
+   * 那些 counts 只加总了 721 分类题，100 个考点里有 91 个比全部刷题少 1 道（多半是 109 简答），
+   * 另有 9 个少 2 道。模拟卷同题通常在去重时并进已有题，不会稳定地多出一整道。
+   * 复习是否完成必须按这次真能刷到的题来算，否则做完全部题仍会停在待复习，或少做一道就被标成已复习。
+   * 索引只建一次；作答记录每次现读，分多次刷完回到列表时也能对上。
+   */
+  let topicQuestionCache = null;
+
+  function topicQuestionIndex() {
+    if (topicQuestionCache) return topicQuestionCache;
+    const empty = { byName: Object.create(null), sources: [] };
+    if (!window.ExamAccount || typeof ExamAccount.buildMixBank !== "function") return empty;
+    const exams = (window.EXAM_CATALOG && window.EXAM_CATALOG.exams) || [];
+    const meta = exams.find((e) => e && e.id === "llm-all" && e.kind === "mix");
+    if (!meta) return empty;
+    let bank = null;
+    try {
+      // 浅拷贝，避免 buildMixBank 改写目录里的 questionCount。
+      bank = ExamAccount.buildMixBank(Object.assign({}, meta));
+    } catch (e) {
+      bank = null;
+    }
+    if (!bank || !Array.isArray(bank.questions) || !bank.questions.length) return empty;
+    const byName = Object.create(null);
+    bank.questions.forEach((q) => {
+      const id = q && q.id != null ? String(q.id) : "";
+      if (!id) return;
+      const concepts = Array.isArray(q.concepts) ? q.concepts : [];
+      concepts.forEach((name) => {
+        if (!name) return;
+        const key = String(name);
+        if (!byName[key]) byName[key] = [];
+        if (byName[key].indexOf(id) < 0) byName[key].push(id);
+      });
+    });
+    topicQuestionCache = {
+      byName,
+      sources: Array.isArray(bank.sources) && bank.sources.length ? bank.sources.slice() : (meta.sources || []).slice(),
+    };
+    return topicQuestionCache;
+  }
+
+  function isConceptFullyPracticed(name) {
+    const idx = topicQuestionIndex();
+    const ids = idx.byName[String(name || "")];
+    if (!ids || !ids.length || !idx.sources.length || !window.ExamAccount) return false;
+    let progress = null;
+    try { progress = ExamAccount.loadMixProgress(idx.sources); } catch (e) { progress = null; }
+    if (!progress) return false;
+    for (let i = 0; i < ids.length; i++) {
+      if (!ExamAccount.isAnswered(progress, ids[i])) return false;
+    }
+    return true;
+  }
+
+  function isConceptReviewed(name) {
+    if (isUnitReviewed("concept:" + name)) return true;
+    return isConceptFullyPracticed(name);
+  }
+
   /* ==================== 3. UNIFIED PROGRESS & DEDUP ENGINE ==================== */
   function getEntityBanksForSubject(subjectId) {
     const exams = getAllExamsForSubject(subjectId).filter((e) => e.kind !== "mix");
@@ -586,7 +648,7 @@
       const concepts = (window.LLM_GUIDE && window.LLM_GUIDE.concepts) || [];
       let done = 0;
       concepts.forEach((c) => {
-        if (study.reviewed["concept:" + c.name]) done++;
+        if (isConceptReviewed(c.name)) done++;
       });
       const total = concepts.length || 100;
       return { done, total, pct: total ? Math.round((done / total) * 100) : 0, accuracy: null, mastered: 0, wrong: 0, flagged: 0 };
@@ -599,7 +661,7 @@
       const p721 = ExamAccount.loadProgress("llm-721-bank");
       let done = 0;
       concepts.forEach((c) => {
-        if (study.reviewed["concept:" + c.name]) done++;
+        if (isConceptReviewed(c.name)) done++;
       });
       essays.forEach((q) => {
         if (study.reviewed["essay:" + q.id] || ExamAccount.isAnswered(p721, q.id)) done++;
@@ -750,7 +812,7 @@
         const uid = "concept:" + c.name;
         if (!knowledgeUnits.has(uid)) {
           knowledgeUnits.add(uid);
-          if (study.reviewed[uid]) reviewedConcepts++;
+          if (isConceptReviewed(c.name)) reviewedConcepts++;
         }
       });
     }
@@ -1379,6 +1441,7 @@
     Study: {
       load: loadStudy,
       isReviewed: isUnitReviewed,
+      isConceptReviewed,
       setReviewed: setUnitReviewed,
       toggleReviewed: toggleUnitReviewed,
       batchSetReviewed,
