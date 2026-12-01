@@ -945,6 +945,8 @@
  *   作答与错题经 loadMixProgress/saveMixProgress 按 `<srcId>::<qid>` 路由回各自来源题库，graded 仅存内存。
  * - 抽题与完成页按钮不写在本页：SessionSpec 描述一组练习，SessionStrategy 按 mode 出题并给出下一组，
  *   QuizRunner 只渲染题目、记录作答、画出策略返回的按钮。点按钮时用 nextSpec 换组，地址栏 replace 不压历史。
+ * - 一组的最后一题在判分或看要点之后直接进入「本组完成」。底部「完成」只是同一状态下的手动捷径，
+ *   不再是进入完成页的必经点击；这一步不 pushState，返回键仍回到进入练习前的列表。
  * - 自动兼容自定义导入的新题库（StudyCore.Library.getAllExamsForSubject / resolveRawBank）。
  * - 精准原位返回：通过 StudyCore.Nav.getReturnContext() 识别来源考点/手册/错题集，
  *   页内返回、刷题完成结果页、做题交卷结果条与空状态均精准返回原页面与原考点位置。
@@ -1532,6 +1534,32 @@ function resetDrillQuestion() {
   drill.revealed = false;
 }
 
+// 与「答对自动下一题」同一拍。最后一题揭晓后再停一拍，是为了让对错或要点先画出来，
+// 然后才换成完成卡；停太久就又变成要用户自己点「完成」。
+const DRILL_ADVANCE_MS = 450;
+
+function drillRoundShouldFinish() {
+  return activeQueue.length > 0 && drill.idx >= activeQueue.length - 1 && drill.revealed && !drill.finished;
+}
+
+function queueDrillAdvance(questionId) {
+  clearTimeout(autoNextTimer);
+  autoNextTimer = setTimeout(() => {
+    const cur = currentDrillQ();
+    if (!cur || cur.id !== questionId || drill.finished) return;
+    drillGoNext();
+  }, DRILL_ADVANCE_MS);
+}
+
+// 判分、核对、看要点已经写入后调用。非最后一题只在答对且打开自动下一题时前进；
+// 最后一题不论对错、不论题型，揭晓后都进入本组完成，不再额外点一次「完成」。
+function settleDrillAnswer(q, opts) {
+  persist();
+  renderDrillView();
+  if (!q || drill.finished) return;
+  if (drillRoundShouldFinish() || (opts && opts.autoNext)) queueDrillAdvance(q.id);
+}
+
 function renderListTypeChips() {
   const wrap = document.getElementById("listTypeChips");
   const types = getAllTypesInBank(BANK);
@@ -2063,15 +2091,7 @@ function drillSelectOption(key) {
     delete progress.mastered[q.id];
     if (!drill.wrongIds.includes(q.id)) drill.wrongIds.push(q.id);
   }
-  persist();
-  renderDrillView();
-
-  if (ok && prefs.autoNext) {
-    const curId = q.id;
-    autoNextTimer = setTimeout(() => {
-      if (currentDrillQ() && currentDrillQ().id === curId) drillGoNext();
-    }, 450);
-  }
+  settleDrillAnswer(q, { autoNext: ok && prefs.autoNext });
 }
 
 function drillSubmitMulti() {
@@ -2090,8 +2110,7 @@ function drillSubmitMulti() {
     delete progress.mastered[q.id];
     if (!drill.wrongIds.includes(q.id)) drill.wrongIds.push(q.id);
   }
-  persist();
-  renderDrillView();
+  settleDrillAnswer(q, { autoNext: false });
 }
 
 function drillSubmitFill() {
@@ -2111,8 +2130,7 @@ function drillSubmitFill() {
     delete progress.mastered[q.id];
     if (!drill.wrongIds.includes(q.id)) drill.wrongIds.push(q.id);
   }
-  persist();
-  renderDrillView();
+  settleDrillAnswer(q, { autoNext: false });
 }
 
 function drillRevealEssay() {
@@ -2121,8 +2139,18 @@ function drillRevealEssay() {
   if (drill.textAnswer.trim()) progress.answers[q.id] = drill.textAnswer.trim();
   else if (!progress.answers[q.id]) progress.answers[q.id] = "已看要点";
   drill.revealed = true;
-  persist();
-  renderDrillView();
+  settleDrillAnswer(q, { autoNext: false });
+}
+
+function drillPeekAnswer() {
+  const q = currentDrillQ();
+  if (!q || drill.revealed || drill.finished) return;
+  if (!ExamAccount.isObjective(q)) {
+    drillRevealEssay();
+    return;
+  }
+  drill.revealed = true;
+  settleDrillAnswer(q, { autoNext: false });
 }
 
 function drillOverride(isRight) {
@@ -2147,6 +2175,8 @@ function drillOverride(isRight) {
   }
   persist();
   renderDrillView();
+  // 最后一题上改判也要自己进入完成页。重开这一拍，避免揭晓计时把「记错题」截掉。
+  if (q && drillRoundShouldFinish()) queueDrillAdvance(q.id);
 }
 
 function drillGoNext() {
@@ -2825,9 +2855,7 @@ document.getElementById("drillInner").addEventListener("keydown", (e) => {
 document.getElementById("drillPrev").addEventListener("click", drillGoPrev);
 document.getElementById("drillNext").addEventListener("click", drillGoNext);
 document.getElementById("drillReveal").addEventListener("click", () => {
-  const q = currentDrillQ();
-  if (q && !ExamAccount.isObjective(q)) drillRevealEssay();
-  else { drill.revealed = true; renderDrillView(); }
+  drillPeekAnswer();
 });
 document.getElementById("drillMistake").addEventListener("click", () => {
   const q = currentDrillQ();
@@ -2893,8 +2921,7 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "ArrowLeft" || k === "K") { e.preventDefault(); drillGoPrev(); return; }
   if (k === "R" && !drill.revealed) {
     e.preventDefault();
-    if (!ExamAccount.isObjective(q)) drillRevealEssay();
-    else { drill.revealed = true; renderDrillView(); }
+    drillPeekAnswer();
     return;
   }
   if (k === "C" && drill.revealed) { e.preventDefault(); drillOverride(true); return; }
