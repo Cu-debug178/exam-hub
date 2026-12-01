@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <meta name="color-scheme" content="light dark" />
 <title>个人学习图书馆 · Exam Hub</title>
-<link rel="stylesheet" href="assets/tokens.css?v=20261201d" />
-<script src="assets/eink.js?v=20261201d"></script>
-<script src="assets/modern-ui.js?v=20261201d"></script>
-<link rel="stylesheet" href="assets/library.css?v=20261201d" />
+<link rel="stylesheet" href="assets/tokens.css?v=20261201f" />
+<script src="assets/eink.js?v=20261201f"></script>
+<script src="assets/modern-ui.js?v=20261201f"></script>
+<link rel="stylesheet" href="assets/library.css?v=20261201f" />
 <link rel="expect" href="#main-content" blocking="render" />
 <script type="speculationrules">
 {
@@ -26,21 +26,26 @@
 </script>
 <style>
 @layer pages {
-  /* 首页专属：简洁书架头部、分组收纳、归档抽屉与管理弹窗 */
+  /* 首页专属：Apple 极简状态条、动态整理工具条与归档抽屉 */
   .sync-bar {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 10px;
     flex-wrap: wrap;
-    margin-block-end: 18px;
-    font-size: 0.78125rem;
+    margin-block-end: 20px;
+    font-size: 0.8125rem;
     color: var(--text-3);
   }
   .sync-status {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
+    gap: 8px;
+    padding: 5px 12px;
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-sm);
   }
   .sync-dot {
     inline-size: 7px;
@@ -48,19 +53,22 @@
     border-radius: 50%;
     background: var(--border-strong);
     display: inline-block;
+    transition: background-color 220ms var(--ease-out), box-shadow 220ms var(--ease-out);
   }
   .sync-status.logged .sync-dot {
     background: var(--green);
+    box-shadow: 0 0 0 3px var(--green-soft);
   }
   .sync-inline-btn {
     border: none;
     background: transparent;
-    color: var(--accent);
-    padding: 0;
+    color: var(--primary);
+    padding: 0 2px;
     font: inherit;
-    font-weight: 700;
+    font-weight: 650;
+    transition: opacity 150ms var(--ease-out);
   }
-  .sync-inline-btn:hover { text-decoration: underline; }
+  .sync-inline-btn:hover { text-decoration: underline; text-underline-offset: 2px; }
 
   .manage-banner {
     display: none;
@@ -68,14 +76,23 @@
     justify-content: space-between;
     gap: 10px;
     flex-wrap: wrap;
-    padding: 10px 14px;
-    margin-block-end: 18px;
+    padding: 12px 16px;
+    margin-block-end: 20px;
     background: var(--surface);
     border: 1px solid var(--amber-border);
     border-radius: var(--radius);
+    corner-shape: squircle;
+    box-shadow: var(--shadow-sm);
     font-size: 0.8125rem;
   }
-  .manage-banner.show { display: flex; }
+  .manage-banner.show {
+    display: flex;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    html:not([data-eink="on"]):not([data-motion="reduce"]) .manage-banner.show {
+      animation: eh-fade-up-soft 240ms var(--ease-out) both;
+    }
+  }
   .manage-banner-actions {
     display: flex;
     align-items: center;
@@ -84,8 +101,8 @@
   }
 
   .archive-section {
-    margin-block-start: 28px;
-    padding-block-start: 14px;
+    margin-block-start: 34px;
+    padding-block-start: 16px;
     border-block-start: 1px solid var(--border);
   }
   .archive-head {
@@ -94,17 +111,27 @@
     justify-content: space-between;
     gap: 10px;
     cursor: pointer;
-    padding: 4px 0;
-    font-size: 0.84375rem;
+    padding: 6px 2px;
+    font-size: 0.875rem;
     font-weight: 700;
     color: var(--text-2);
+    transition: color 160ms var(--ease-out);
   }
+  .archive-head:hover { color: var(--text); }
 
   .empty-shelf {
-    padding: 40px 16px;
+    padding: 48px 16px;
     text-align: center;
     color: var(--text-3);
-    font-size: 0.875rem;
+    font-size: 0.90625rem;
+  }
+}
+@layer overrides {
+  html[data-eink="on"] .sync-status {
+    padding: 0;
+    border: none;
+    background: transparent;
+    box-shadow: none;
   }
 }
 </style>
@@ -251,7 +278,7 @@
 <script src="data/llm-guide-data.js?v=20261201e"></script>
 <script src="data/sqt-401-bank.js?v=20261201e"></script>
 <script src="data/sqt-guide-data.js?v=20261201e"></script>
-<script src="assets/account.js?v=20261201e"></script>
+<script src="assets/account.js?v=20261201f"></script>
 <script src="assets/study-core.js?v=20261201e"></script>
 <script>
 /**

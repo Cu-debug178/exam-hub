@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <meta name="color-scheme" content="light dark" />
 <title>科目复习空间 · 个人学习图书馆</title>
-<link rel="stylesheet" href="assets/tokens.css?v=20261201d" />
-<script src="assets/eink.js?v=20261201d"></script>
-<script src="assets/modern-ui.js?v=20261201d"></script>
-<link rel="stylesheet" href="assets/library.css?v=20261201d" />
+<link rel="stylesheet" href="assets/tokens.css?v=20261201f" />
+<script src="assets/eink.js?v=20261201f"></script>
+<script src="assets/modern-ui.js?v=20261201f"></script>
+<link rel="stylesheet" href="assets/library.css?v=20261201f" />
 <link rel="expect" href="#main-content" blocking="render" />
 <script type="speculationrules">
 {
@@ -26,10 +26,10 @@
 </script>
 <style>
 @layer pages {
-  /* 科目内部独立复习空间：详细统计（进度/正确率/掌握度三项独立） + 实体书架 + 模块速达 */
+  /* 科目内部独立复习空间：Apple 大标题层级 + 独立统计 + 实体书架 + 动态模块速达 */
   .subject-hero {
-    padding-block-end: 16px;
-    margin-block-end: 18px;
+    padding-block-end: 18px;
+    margin-block-end: 22px;
     border-block-end: 1px solid var(--border);
   }
   .subject-hero-top {
@@ -38,13 +38,14 @@
     justify-content: space-between;
     gap: 12px;
     flex-wrap: wrap;
-    margin-block-end: 12px;
+    margin-block-end: 14px;
   }
   .subject-hero h1 {
     margin: 0;
-    font-size: 1.375rem;
-    font-weight: 800;
-    letter-spacing: -0.02em;
+    font-size: clamp(1.375rem, 1.15rem + 1vw, 1.75rem);
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1.25;
   }
   .subject-tools {
     display: flex;
@@ -53,11 +54,11 @@
     flex-wrap: wrap;
   }
 
-  /* 独立维度指标行（无套娃卡片，纯排版与细线） */
+  /* 独立维度指标行（无套娃卡片，纯排版与 Apple 细微留白） */
   .metrics-bar {
     display: flex;
     align-items: center;
-    gap: 18px;
+    gap: 20px;
     flex-wrap: wrap;
     font-size: 0.8125rem;
     color: var(--text-2);
@@ -66,32 +67,35 @@
   .metric-item {
     display: inline-flex;
     align-items: baseline;
-    gap: 5px;
+    gap: 6px;
     text-decoration: none;
     color: inherit;
+    transition: opacity 160ms var(--ease-out);
   }
+  a.metric-item:hover { opacity: 0.72; }
   .metric-item strong {
-    font-size: 1rem;
-    font-weight: 800;
+    font-size: 1.0625rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
     color: var(--text);
   }
-  .metric-item strong.accent { color: var(--accent); }
+  .metric-item strong.accent { color: var(--primary); }
   .metric-item strong.green { color: var(--green); }
   .metric-item strong.red { color: var(--red); }
 
   .subject-prog-row {
-    margin-block-start: 10px;
+    margin-block-start: 12px;
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
     font-size: 0.75rem;
     color: var(--text-3);
     font-variant-numeric: tabular-nums;
   }
   .subject-prog-row progress.eh-progress {
     flex: 1;
-    --prog-height: 5px;
-    --prog-fill: var(--accent);
+    --prog-height: 6px;
+    --prog-fill: var(--primary);
   }
 
   .manage-banner {
@@ -100,52 +104,73 @@
     justify-content: space-between;
     gap: 10px;
     flex-wrap: wrap;
-    padding: 10px 14px;
-    margin-block-end: 16px;
+    padding: 12px 16px;
+    margin-block-end: 18px;
     background: var(--surface);
     border: 1px solid var(--amber-border);
     border-radius: var(--radius);
+    corner-shape: squircle;
+    box-shadow: var(--shadow-sm);
     font-size: 0.8125rem;
   }
   .manage-banner.show { display: flex; }
 
   .module-quick-sec {
-    margin-block-start: 26px;
-    padding-block-start: 14px;
+    margin-block-start: 30px;
+    padding-block-start: 16px;
     border-block-start: 1px solid var(--border);
   }
   .mod-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-    gap: 8px;
-    margin-block-start: 12px;
+    grid-template-columns: repeat(auto-fill, minmax(228px, 1fr));
+    gap: 10px;
+    margin-block-start: 14px;
   }
   .mod-link {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 9px 12px;
+    padding: 11px 14px;
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: 13px;
+    corner-shape: squircle;
+    box-shadow: var(--shadow-sm);
     text-decoration: none;
     color: var(--text);
-    font-size: 0.8125rem;
+    font-size: 0.84375rem;
     font-weight: 600;
+    transition:
+      background-color 180ms var(--ease-out),
+      border-color 180ms var(--ease-out),
+      box-shadow 240ms var(--ease-out),
+      transform 340ms var(--spring-gentle),
+      scale 260ms var(--spring-snappy);
   }
   .mod-link:hover {
-    background: var(--surface-2);
-    border-color: var(--border-strong);
+    border-color: var(--primary-border);
+    box-shadow: var(--shadow-book);
+    transform: translateY(-2px);
+  }
+  .mod-link:active {
+    transform: translateY(0);
+    scale: 0.975;
+    transition-duration: var(--dur-tap);
   }
   .mod-link small {
     color: var(--text-3);
     font-weight: 600;
     flex-shrink: 0;
+    transition: translate 280ms var(--spring-snappy), color 180ms var(--ease-out);
+  }
+  .mod-link:hover small {
+    color: var(--primary);
+    translate: 2px 0;
   }
 
   .book-sub-caption {
-    margin-block-start: 3px;
+    margin-block-start: 4px;
     font-size: 0.71875rem;
     color: var(--text-3);
     font-variant-numeric: tabular-nums;
@@ -155,7 +180,7 @@
   }
 
   @media (max-width: 640px) {
-    .subject-hero h1 { font-size: 1.1875rem; }
+    .subject-hero h1 { font-size: 1.25rem; }
     .metrics-bar { gap: 12px 14px; font-size: 0.78125rem; }
     .metric-item strong { font-size: 0.9375rem; }
     .mod-grid { grid-template-columns: 1fr; }
@@ -258,7 +283,7 @@
 <script src="data/sqt-401-bank.js?v=20261201e"></script>
 <script src="data/sqt-guide-data.js?v=20261201e"></script>
 <script src="data/sqt-short-handbook.js?v=20261201e"></script>
-<script src="assets/account.js?v=20261201e"></script>
+<script src="assets/account.js?v=20261201f"></script>
 <script src="assets/study-core.js?v=20261201e"></script>
 <script>
 /**

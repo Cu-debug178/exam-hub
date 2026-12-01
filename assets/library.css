@@ -1,46 +1,55 @@
 /*
- * Exam Hub · 个人学习图书馆共享样式（书架、实体书本、多层级折叠、顶层弹窗与移动端适配）
- * 设计纪律：米白护眼底色、零蓝紫渐变、零卡片套娃、手机端优先防溢出、现代 CSS 级联层与容器查询。
+ * Exam Hub · 个人学习图书馆共享样式（Apple HIG & Liquid Glass 书架、实体书本、多层级折叠与响应式适配）
+ * 设计纪律：Apple 清透中性底色 + 磨砂导航材质、零蓝紫渐变、零卡片套娃、手机端优先防溢出、完整保留墨水屏。
  */
 @layer components {
   body {
     min-block-size: 100dvb;
   }
 
-  /* ==================== 统一顶部导航栏（支持 Scroll-State 吸顶感知） ==================== */
+  /* ==================== Apple Liquid Glass 顶部导航栏（支持 Scroll-State 与 IO 降级） ==================== */
   .topbar {
     position: sticky;
     inset-block-start: 0;
     z-index: 40;
-    background: var(--surface);
-    border-block-end: 1px solid var(--border);
+    background: var(--glass-bg);
+    -webkit-backdrop-filter: blur(22px) saturate(180%);
+    backdrop-filter: blur(22px) saturate(180%);
+    border-block-end: 1px solid var(--glass-hairline);
     container-type: scroll-state;
     container-name: topbar;
+    transition: background-color 220ms var(--ease-out), box-shadow 220ms var(--ease-out), border-color 220ms var(--ease-out);
   }
 
   .topbar-inner {
-    max-inline-size: 1040px;
+    max-inline-size: 1060px;
     margin-inline: auto;
-    min-block-size: 52px;
+    min-block-size: 54px;
     padding-block: 8px;
-    padding-inline: 16px;
+    padding-inline: 18px;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
-    transition: box-shadow 180ms ease;
+    gap: 10px;
+    transition: box-shadow 220ms var(--ease-out);
   }
 
+  /* 状态感知吸顶（原生 scroll-state 查询 + Safari/Firefox .is-stuck 降级） */
   @container topbar scroll-state(stuck: top) {
     .topbar-inner {
-      box-shadow: 0 4px 12px -6px rgb(30 35 32 / 0.16);
+      box-shadow: 0 12px 24px -18px rgb(0 0 0 / 0.28);
     }
+  }
+
+  .topbar.is-stuck {
+    background: var(--glass-bg-stuck);
+    box-shadow: var(--shadow-glass);
   }
 
   .brand-group {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 9px;
     min-inline-size: 0;
     flex: 1 1 auto;
   }
@@ -48,26 +57,41 @@
   .brand-title-link {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
+    gap: 9px;
     text-decoration: none;
     color: var(--text);
-    font-size: 0.96875rem;
-    font-weight: 800;
-    letter-spacing: -0.01em;
+    font-size: 1rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
     min-inline-size: 0;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    transition: opacity var(--dur-tap) var(--ease-out);
   }
 
+  .brand-title-link:hover {
+    opacity: 0.78;
+  }
+
+  /* Apple 精装书脊几何标识 */
   .brand-mark {
+    position: relative;
     display: inline-block;
-    inline-size: 9px;
-    block-size: 18px;
-    border-radius: 2px 3px 3px 2px;
+    inline-size: 15px;
+    block-size: 20px;
+    border-radius: 3px 5px 5px 3px;
     background: var(--accent);
-    box-shadow: inset 2px 0 0 rgb(255 255 255 / 0.25);
+    box-shadow:
+      inset 4px 0 0 rgb(0 0 0 / 0.18),
+      inset 5px 0 0 rgb(255 255 255 / 0.28),
+      0 1px 3px rgb(0 0 0 / 0.16);
     flex-shrink: 0;
+    transition: transform 320ms var(--spring-snappy);
+  }
+
+  .brand-title-link:hover .brand-mark {
+    transform: rotate(-4deg) scale(1.06);
   }
 
   .nav-actions {
@@ -77,17 +101,18 @@
     flex-shrink: 0;
   }
 
-  /* 统一按钮（min-block-size 保障缩放与触摸目标，不固定死高度） */
+  /* ==================== Apple 胶囊按钮体系（清晰 hover / active / focus 三态） ==================== */
   .btn {
     border: 1px solid var(--border);
     background: var(--surface);
     color: var(--text);
     padding-block: 6px;
-    padding-inline: 11px;
-    min-block-size: 32px;
-    border-radius: 8px;
+    padding-inline: 13px;
+    min-block-size: 34px;
+    border-radius: var(--radius-pill);
     font-size: 0.8125rem;
     font-weight: 600;
+    letter-spacing: -0.008em;
     text-decoration: none;
     display: inline-flex;
     align-items: center;
@@ -95,23 +120,47 @@
     gap: 5px;
     white-space: nowrap;
     line-height: 1.3;
-    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.03);
+    transition:
+      background-color var(--dur-fast) var(--ease-out),
+      border-color var(--dur-fast) var(--ease-out),
+      color var(--dur-fast) var(--ease-out),
+      box-shadow var(--dur-fast) var(--ease-out),
+      scale 320ms var(--spring-snappy);
   }
 
   .btn:hover:not(:disabled) {
     background: var(--surface-2);
     border-color: var(--border-strong);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .btn:active:not(:disabled) {
+    scale: 0.962;
+    transition-duration: var(--dur-tap);
   }
 
   .btn-primary {
     background: var(--primary);
-    border-color: var(--primary);
+    border-color: transparent;
     color: var(--on-primary);
+    box-shadow:
+      0 1px 0 rgb(255 255 255 / 0.2) inset,
+      0 2px 6px rgb(0 113 227 / 0.22);
   }
 
   .btn-primary:hover:not(:disabled) {
     background: var(--primary-hover);
-    border-color: var(--primary-hover);
+    border-color: transparent;
+    box-shadow:
+      0 1px 0 rgb(255 255 255 / 0.22) inset,
+      0 4px 12px rgb(0 113 227 / 0.28);
+  }
+
+  [data-theme="dark"] .btn-primary {
+    box-shadow:
+      0 1px 0 rgb(255 255 255 / 0.22) inset,
+      0 2px 10px rgb(77 163 255 / 0.24);
   }
 
   .btn-accent {
@@ -129,20 +178,21 @@
     border-color: transparent;
     background: transparent;
     color: var(--text-2);
+    box-shadow: none;
   }
 
   .btn-ghost:hover:not(:disabled) {
-    background: var(--surface-2);
+    background: var(--seg-track);
     border-color: transparent;
     color: var(--text);
+    box-shadow: none;
   }
 
   .btn-sm {
     padding-block: 4px;
-    padding-inline: 9px;
-    min-block-size: 28px;
+    padding-inline: 11px;
+    min-block-size: 30px;
     font-size: 0.75rem;
-    border-radius: 7px;
   }
 
   .btn-danger {
@@ -151,26 +201,32 @@
     background: var(--red-soft);
   }
 
+  .btn-danger:hover:not(:disabled) {
+    background: var(--red);
+    border-color: var(--red);
+    color: #ffffff;
+  }
+
   .btn-compact {
-    max-inline-size: 108px;
+    max-inline-size: 112px;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
   @media (pointer: coarse) {
     .btn {
-      min-block-size: 36px;
+      min-block-size: 38px;
     }
     .btn-sm {
-      min-block-size: 32px;
+      min-block-size: 34px;
     }
   }
 
   .pill-badge {
     background: var(--red-soft);
     color: var(--red);
-    padding-block: 0;
-    padding-inline: 6px;
+    padding-block: 1px;
+    padding-inline: 7px;
     border-radius: 999px;
     font-size: 0.6875rem;
     font-weight: 700;
@@ -178,54 +234,73 @@
   }
 
   .page-container {
-    max-inline-size: 1040px;
+    max-inline-size: 1060px;
     margin-inline: auto;
-    padding-block: 22px calc(68px + env(safe-area-inset-bottom));
-    padding-inline: 16px;
+    padding-block: 26px calc(76px + env(safe-area-inset-bottom));
+    padding-inline: 20px;
   }
 
-  /* ==================== 继续上次复习快捷条（单层轻量条） ==================== */
+  /* ==================== 继续上次复习快捷条（单层 Apple 轻卡片，零套娃） ==================== */
   .resume-strip {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    padding-block: 11px;
-    padding-inline: 14px;
-    margin-block-end: 22px;
+    gap: 14px;
+    padding-block: 14px;
+    padding-inline: 18px;
+    margin-block-end: 26px;
     background: var(--surface);
     border: 1px solid var(--border);
-    border-inline-start: 3.5px solid var(--accent);
-    border-radius: var(--radius);
+    border-inline-start: 4px solid var(--accent);
+    border-radius: 16px;
+    corner-shape: squircle;
     text-decoration: none;
     color: inherit;
     box-shadow: var(--shadow-sm);
-    transition: border-color 140ms ease, background-color 140ms ease;
+    transition:
+      border-color 200ms var(--ease-out),
+      box-shadow 260ms var(--ease-out),
+      transform 360ms var(--spring-gentle),
+      scale 280ms var(--spring-snappy);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    html:not([data-eink="on"]):not([data-motion="reduce"]) .resume-strip {
+      animation: eh-fade-up-soft 340ms var(--ease-out) both;
+    }
   }
 
   .resume-strip:hover {
     border-color: var(--border-strong);
     border-inline-start-color: var(--accent);
-    background: var(--surface-2);
+    box-shadow: var(--shadow-book);
+    transform: translateY(-2px);
+  }
+
+  .resume-strip:active {
+    transform: translateY(0);
+    scale: 0.988;
+    transition-duration: var(--dur-tap);
   }
 
   .resume-info {
     min-inline-size: 0;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 3px;
   }
 
   .resume-kicker {
     font-size: 0.71875rem;
     font-weight: 700;
     color: var(--accent);
-    letter-spacing: 0.02em;
+    letter-spacing: 0.03em;
   }
 
   .resume-title {
-    font-size: 0.875rem;
+    font-size: 0.9375rem;
     font-weight: 700;
+    letter-spacing: -0.012em;
     color: var(--text);
     white-space: nowrap;
     overflow: hidden;
@@ -233,22 +308,30 @@
   }
 
   .resume-cta {
-    font-size: 0.78125rem;
+    font-size: 0.8125rem;
     font-weight: 700;
-    color: var(--accent);
+    color: var(--primary);
     flex-shrink: 0;
     white-space: nowrap;
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: var(--primary-soft);
+    transition: translate 320ms var(--spring-snappy), background-color 180ms var(--ease-out);
   }
 
-  /* ==================== 实体书架与精装书本（容器查询自适应列数） ==================== */
+  .resume-strip:hover .resume-cta {
+    translate: 3px 0;
+  }
+
+  /* ==================== Apple Books 实体书架与精装书本（容器查询自适应列数） ==================== */
   .shelf-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 10px;
     flex-wrap: wrap;
-    margin-block-end: 18px;
-    padding-block-end: 12px;
+    margin-block-end: 20px;
+    padding-block-end: 14px;
     border-block-end: 1px solid var(--border);
   }
 
@@ -261,13 +344,13 @@
 
   .shelf-title {
     margin: 0;
-    font-size: 1.3125rem;
-    font-weight: 800;
-    letter-spacing: -0.02em;
+    font-size: 1.5rem;
+    font-weight: 700;
+    letter-spacing: -0.028em;
   }
 
   .shelf-sub {
-    font-size: 0.78125rem;
+    font-size: 0.8125rem;
     color: var(--text-3);
   }
 
@@ -278,9 +361,9 @@
     flex-wrap: wrap;
   }
 
-  /* 书架分区（无外层大框，仅以底部分隔木条承载书本） */
+  /* 书架分区（无外层大框，仅以简洁建筑托板承载书本） */
   .shelf-group {
-    margin-block-end: 28px;
+    margin-block-end: 34px;
     container: shelf / inline-size;
   }
 
@@ -293,17 +376,18 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    margin-block-end: 14px;
-    padding-block-end: 6px;
-    border-block-end: 1px dashed var(--border);
+    margin-block-end: 16px;
+    padding-block-end: 8px;
+    border-block-end: 1px solid var(--border);
   }
 
   .shelf-group-title {
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    font-size: 0.84375rem;
-    font-weight: 800;
+    font-size: 0.875rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
     color: var(--text-2);
     background: none;
     border: none;
@@ -321,24 +405,27 @@
   .bookshelf-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 18px 14px;
-    padding: 4px 2px 16px;
-    border-block-end: 5px solid var(--shelf-wood);
-    box-shadow: 0 5px 10px -8px var(--shelf-shadow);
+    gap: 22px 16px;
+    padding: 6px 4px 20px;
+    border-block-end: 6px solid var(--shelf-wood);
+    border-radius: 0 0 6px 6px;
+    box-shadow:
+      0 -1px 0 var(--shelf-highlight) inset,
+      0 10px 18px -14px var(--shelf-shadow);
   }
 
   @media (min-width: 561px) {
     .bookshelf-grid {
       grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 20px 16px;
-      padding: 6px 4px 18px;
+      gap: 24px 20px;
+      padding: 8px 6px 22px;
     }
   }
 
   @media (min-width: 961px) {
     .bookshelf-grid {
       grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 24px 20px;
+      gap: 28px 24px;
     }
   }
 
@@ -346,20 +433,20 @@
     @container shelf (inline-size >= 520px) {
       .bookshelf-grid {
         grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 20px 16px;
-        padding: 6px 4px 18px;
+        gap: 24px 20px;
+        padding: 8px 6px 22px;
       }
     }
 
     @container shelf (inline-size >= 780px) {
       .bookshelf-grid {
         grid-template-columns: repeat(4, minmax(0, 1fr));
-        gap: 24px 20px;
+        gap: 28px 24px;
       }
     }
   }
 
-  /* 单本书容器（无边框外框，书本本身即主体） */
+  /* 单本书容器 + 遵循 dynamic-sibling-animations 的错峰入场（上限 8 项防长列表迟滞） */
   .book-slot {
     display: flex;
     flex-direction: column;
@@ -367,7 +454,23 @@
     position: relative;
   }
 
-  /* 实体精装书本视觉：左侧书脊 + 封面 + 右侧纸页厚度 + 克制阴影 */
+  @media (prefers-reduced-motion: no-preference) {
+    html:not([data-eink="on"]):not([data-motion="reduce"]) :not(.is-sort-mode) > .shelf-group .bookshelf-grid > .book-slot,
+    html:not([data-eink="on"]):not([data-motion="reduce"]) #bookshelfWrap:not(.is-sort-mode) .bookshelf-grid > .book-slot {
+      animation: eh-stagger-in 420ms var(--ease-out) both;
+      animation-delay: calc(min(var(--eh-i, 1), 8) * 38ms);
+    }
+
+    /* 遵循 dynamic-sibling-animations：@supports 内使用字面量时间单位，避免 var() 恒真 */
+    @supports (animation-delay: calc(min(sibling-index(), 8) * 0.1s)) {
+      html:not([data-eink="on"]):not([data-motion="reduce"]) :not(.is-sort-mode) > .shelf-group .bookshelf-grid > .book-slot,
+      html:not([data-eink="on"]):not([data-motion="reduce"]) #bookshelfWrap:not(.is-sort-mode) .bookshelf-grid > .book-slot {
+        animation-delay: calc(min(sibling-index(), 8) * 38ms);
+      }
+    }
+  }
+
+  /* Apple Books 精装书本视觉：左侧书脊压痕 + 自然漫反射光感 + 鼠标微光掠过 + 物理弹簧悬浮 */
   .book-cover {
     position: relative;
     display: flex;
@@ -375,22 +478,72 @@
     justify-content: center;
     align-items: flex-start;
     aspect-ratio: 3 / 3.85;
-    min-block-size: 158px;
-    padding: 18px 14px 18px 26px;
-    border-radius: 3px 8px 8px 3px;
+    min-block-size: 162px;
+    padding: 20px 16px 20px 28px;
+    border-radius: 4px 12px 12px 4px;
+    corner-shape: squircle;
     text-decoration: none;
     background-color: var(--b-cover, var(--book-ochre-cover));
+    background-image: linear-gradient(
+      155deg var(--in-oklab),
+      rgb(255 255 255 / 0.34),
+      rgb(255 255 255 / 0) 48%,
+      rgb(0 0 0 / 0.05) 100%
+    );
     color: var(--b-ink, var(--book-ochre-ink));
-    border: 1px solid rgb(30 24 16 / 0.1);
+    border: 1px solid rgb(20 20 24 / 0.08);
     border-right: 4px solid var(--page-edge);
     box-shadow:
       inset 14px 0 0 var(--b-spine, var(--book-ochre-spine)),
       inset 16px 0 0 rgb(0 0 0 / 0.14),
-      inset 17px 0 0 rgb(255 255 255 / 0.22),
+      inset 17.5px 0 0 rgb(255 255 255 / 0.28),
+      inset 0 1px 0 rgb(255 255 255 / 0.4),
       inset -1px 0 0 var(--page-edge-line),
       var(--shadow-book);
-    transition: transform 180ms ease, box-shadow 180ms ease;
+    transition:
+      transform 420ms var(--spring-gentle),
+      box-shadow 260ms var(--ease-out);
     overflow: clip;
+  }
+
+  [data-theme="dark"] .book-cover {
+    background-image: linear-gradient(
+      155deg var(--in-oklab),
+      rgb(255 255 255 / 0.09),
+      rgb(255 255 255 / 0) 46%,
+      rgb(0 0 0 / 0.2) 100%
+    );
+    border-color: rgb(255 255 255 / 0.1);
+    box-shadow:
+      inset 14px 0 0 var(--b-spine, var(--book-ochre-spine)),
+      inset 16px 0 0 rgb(0 0 0 / 0.32),
+      inset 17.5px 0 0 rgb(255 255 255 / 0.12),
+      inset 0 1px 0 rgb(255 255 255 / 0.12),
+      inset -1px 0 0 var(--page-edge-line),
+      var(--shadow-book);
+  }
+
+  /* 桌面精准指针微光高光层（由 modern-ui.js 驱动 --mx / --my，仅作用于 opacity 保持合成层流畅） */
+  .book-cover::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(
+      circle 170px at var(--mx, 28%) var(--my, 22%),
+      rgb(255 255 255 / 0.34),
+      transparent 72%
+    );
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 260ms var(--ease-out);
+  }
+
+  [data-theme="dark"] .book-cover::before {
+    background: radial-gradient(
+      circle 170px at var(--mx, 28%) var(--my, 22%),
+      rgb(255 255 255 / 0.14),
+      transparent 72%
+    );
   }
 
   .book-cover::after {
@@ -405,18 +558,36 @@
     pointer-events: none;
   }
 
-  .book-cover:hover {
-    transform: translateY(-3px);
-    box-shadow:
-      inset 14px 0 0 var(--b-spine, var(--book-ochre-spine)),
-      inset 16px 0 0 rgb(0 0 0 / 0.14),
-      inset 17px 0 0 rgb(255 255 255 / 0.22),
-      inset -1px 0 0 var(--page-edge-line),
-      var(--shadow-book-hover);
+  @media (hover: hover) and (pointer: fine) {
+    .book-cover:hover {
+      transform: translateY(-6px) scale(1.016);
+      box-shadow:
+        inset 14px 0 0 var(--b-spine, var(--book-ochre-spine)),
+        inset 16px 0 0 rgb(0 0 0 / 0.14),
+        inset 17.5px 0 0 rgb(255 255 255 / 0.32),
+        inset 0 1px 0 rgb(255 255 255 / 0.48),
+        inset -1px 0 0 var(--page-edge-line),
+        var(--shadow-book-hover);
+    }
+
+    [data-theme="dark"] .book-cover:hover {
+      box-shadow:
+        inset 14px 0 0 var(--b-spine, var(--book-ochre-spine)),
+        inset 16px 0 0 rgb(0 0 0 / 0.32),
+        inset 17.5px 0 0 rgb(255 255 255 / 0.16),
+        inset 0 1px 0 rgb(255 255 255 / 0.16),
+        inset -1px 0 0 var(--page-edge-line),
+        var(--shadow-book-hover);
+    }
+
+    .book-cover:hover::before {
+      opacity: 1;
+    }
   }
 
   .book-cover:active {
-    transform: translateY(-1px);
+    transform: translateY(-1px) scale(0.982);
+    transition-duration: var(--dur-tap);
   }
 
   /* 8 色书本主题映射 */
@@ -430,11 +601,13 @@
   .book-c-plum       { --b-cover: var(--book-plum-cover);       --b-spine: var(--book-plum-spine);       --b-ink: var(--book-plum-ink); }
 
   .book-cover-title {
+    position: relative;
+    z-index: 1;
     font-family: var(--font-serif);
-    font-size: 1.03125rem;
+    font-size: 1.0625rem;
     font-weight: 800;
-    line-height: 1.45;
-    letter-spacing: 0.01em;
+    line-height: 1.44;
+    letter-spacing: -0.005em;
     color: inherit;
     word-break: normal;
     overflow-wrap: break-word;
@@ -449,21 +622,23 @@
 
   .book-ribbon {
     position: absolute;
+    z-index: 2;
     inset-block-start: 0;
-    inset-inline-end: 12px;
+    inset-inline-end: 13px;
     background: var(--b-spine, var(--accent));
-    color: #fffdf8;
+    color: #ffffff;
     font-size: 0.65625rem;
     font-weight: 700;
-    padding: 3px 6px 5px;
-    border-radius: 0 0 4px 4px;
+    padding: 4px 7px 6px;
+    border-radius: 0 0 6px 6px;
     letter-spacing: 0.04em;
     line-height: 1.1;
+    box-shadow: 0 2px 6px rgb(0 0 0 / 0.18);
   }
 
   /* 每本书下方的原生语义进度条与百分比 */
   .book-prog {
-    margin-block-start: 9px;
+    margin-block-start: 11px;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -471,7 +646,7 @@
 
   .book-prog progress.eh-progress {
     flex: 1;
-    --prog-fill: var(--b-spine, var(--accent));
+    --prog-fill: var(--b-spine, var(--primary));
   }
 
   .book-prog-pct {
@@ -479,14 +654,14 @@
     font-weight: 700;
     color: var(--text-2);
     font-variant-numeric: tabular-nums;
-    min-inline-size: 30px;
+    min-inline-size: 32px;
     text-align: end;
     flex-shrink: 0;
   }
 
   /* 科目内部书本下方的轻量模式入口 */
   .book-quick-modes {
-    margin-block-start: 6px;
+    margin-block-start: 7px;
     display: flex;
     align-items: center;
     gap: 5px;
@@ -500,25 +675,34 @@
     color: var(--text-2);
     text-decoration: none;
     padding-block: 3px;
-    padding-inline: 7px;
-    min-block-size: 24px;
+    padding-inline: 9px;
+    min-block-size: 26px;
     display: inline-flex;
     align-items: center;
-    border-radius: 5px;
+    border-radius: var(--radius-pill);
     background: var(--surface);
     border: 1px solid var(--border);
     white-space: nowrap;
+    transition:
+      background-color var(--dur-fast) var(--ease-out),
+      border-color var(--dur-fast) var(--ease-out),
+      color var(--dur-fast) var(--ease-out),
+      scale 280ms var(--spring-snappy);
   }
 
   .book-mode-link:hover {
-    border-color: var(--border-strong);
-    color: var(--text);
-    background: var(--surface-2);
+    border-color: var(--primary-border);
+    color: var(--primary);
+    background: var(--primary-soft);
+  }
+
+  .book-mode-link:active {
+    scale: 0.95;
   }
 
   /* 整理书架模式下的操控条 */
   .book-manage-bar {
-    margin-block-start: 7px;
+    margin-block-start: 8px;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -539,14 +723,15 @@
   }
 
   .book-slot.is-sort-dragging .book-cover {
-    outline: 3px solid var(--text);
+    outline: 3px solid var(--primary);
     outline-offset: 2px;
     cursor: grabbing;
+    transform: scale(1.03);
   }
 
   .book-slot.is-sort-target .book-cover {
-    outline: 3px dashed var(--text);
-    outline-offset: 2px;
+    outline: 2.5px dashed var(--primary);
+    outline-offset: 3px;
   }
 
   .book-manage-btn {
@@ -555,11 +740,12 @@
     color: var(--text-2);
     min-inline-size: 36px;
     min-block-size: 36px;
-    padding: 4px 8px;
-    border-radius: 6px;
+    padding: 4px 9px;
+    border-radius: var(--radius-sm);
     font-size: 0.8125rem;
     font-weight: 700;
     line-height: 1.2;
+    transition: background-color 160ms var(--ease-out), color 160ms var(--ease-out), scale 260ms var(--spring-snappy);
   }
 
   .book-manage-btn:hover:not(:disabled) {
@@ -567,12 +753,16 @@
     color: var(--text);
   }
 
+  .book-manage-btn:active:not(:disabled) {
+    scale: 0.94;
+  }
+
   /* 收纳后的书本 / 科目条 */
   .folded-shelf-list {
     display: flex;
     flex-direction: column;
     gap: 8px;
-    margin-block-start: 12px;
+    margin-block-start: 14px;
   }
 
   .folded-book-strip {
@@ -580,18 +770,21 @@
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    padding-block: 9px;
-    padding-inline: 12px;
+    padding-block: 11px;
+    padding-inline: 14px;
     background: var(--surface);
     border: 1px solid var(--border);
-    border-inline-start: 5px solid var(--b-spine, var(--accent));
-    border-radius: 8px;
+    border-inline-start: 4px solid var(--b-spine, var(--accent));
+    border-radius: 13px;
+    corner-shape: squircle;
     cursor: pointer;
-    transition: background-color 140ms ease;
+    box-shadow: var(--shadow-sm);
+    transition: background-color 180ms var(--ease-out), transform 320ms var(--spring-gentle), box-shadow 220ms var(--ease-out);
   }
 
   .folded-book-strip:hover {
     background: var(--surface-2);
+    transform: translateY(-1px);
   }
 
   .folded-strip-main {
@@ -629,26 +822,33 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* 色板选择器 */
+  /* 色板选择器（Apple 精细色环） */
   .swatch-row {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
     flex-wrap: wrap;
   }
 
   .swatch-dot {
-    inline-size: 28px;
-    block-size: 28px;
+    inline-size: 30px;
+    block-size: 30px;
     border-radius: 50%;
     border: 2px solid transparent;
     cursor: pointer;
     position: relative;
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.16), 0 0 0 1px rgb(255 255 255 / 0.25) inset;
+    transition: transform 300ms var(--spring-snappy), box-shadow 180ms var(--ease-out);
+  }
+
+  .swatch-dot:hover {
+    transform: scale(1.08);
   }
 
   .swatch-dot.active {
-    border-color: var(--text);
-    transform: scale(1.08);
+    border-color: var(--surface);
+    box-shadow: 0 0 0 2.5px var(--primary), 0 2px 6px rgb(0 0 0 / 0.16);
+    transform: scale(1.12);
   }
 
   /* ==================== 统一多层级折叠收纳组件 ==================== */
@@ -669,15 +869,15 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-inline-size: 24px;
-    min-block-size: 24px;
-    border-radius: 6px;
+    min-inline-size: 26px;
+    min-block-size: 26px;
+    border-radius: 8px;
     border: 1px solid var(--border);
     background: var(--surface);
     color: var(--text-2);
     font-size: 0.6875rem;
     flex-shrink: 0;
-    transition: transform var(--fold-dur) var(--fold-ease), background-color 140ms ease;
+    transition: transform var(--fold-dur) var(--spring-snappy), background-color 160ms var(--ease-out);
   }
 
   .eh-fold-toggle-btn:hover {
@@ -692,15 +892,15 @@
 
   .eh-fold-chevron {
     display: inline-block;
-    font-size: 0.6875rem;
+    font-size: 0.72rem;
     color: var(--text-3);
-    transition: transform var(--fold-dur) var(--fold-ease);
+    transition: transform var(--fold-dur) var(--spring-snappy);
     flex-shrink: 0;
   }
 
   .eh-fold-cue {
     display: none;
-    margin-block-start: 5px;
+    margin-block-start: 6px;
     font-size: 0.8125rem;
     color: var(--text-2);
     line-height: 1.55;
@@ -726,7 +926,7 @@
 
   .eh-kw-chip {
     display: inline-block;
-    padding: 1px 7px;
+    padding: 2px 8px;
     border-radius: 999px;
     font-size: 0.71875rem;
     font-weight: 600;
@@ -742,17 +942,18 @@
     padding: 4px 6px;
     min-inline-size: 28px;
     min-block-size: 28px;
-    border-radius: 5px;
+    border-radius: 8px;
     font-size: 0.75rem;
     line-height: 1;
+    transition: background-color 150ms var(--ease-out), color 150ms var(--ease-out);
   }
 
   .eh-edit-summary-btn:hover {
-    background: var(--surface-2);
+    background: var(--seg-track);
     color: var(--text);
   }
 
-  /* 零卡顿 Grid 折叠动画容器（smooth / book / folder / fade / none），并兼容 hidden="until-found" 站内搜索展开 */
+  /* 零卡顿 Grid 折叠动画容器（smooth / book / folder / fade / none），并兼容 hidden="until-found" */
   .eh-fold-body {
     display: grid;
     grid-template-rows: 1fr;
@@ -770,7 +971,7 @@
     min-block-size: 0;
   }
 
-  /* 遵循 search-hidden-content 指南：不对带 hidden="until-found" 的节点设 display:none，否则破坏 Ctrl+F 检索 */
+  /* 遵循 search-hidden-content 指南：不对带 hidden="until-found" 的节点设 display:none */
   .eh-fold.is-collapsed > .eh-fold-body {
     grid-template-rows: 0fr;
     opacity: 0;
@@ -796,12 +997,12 @@
     transform: none;
   }
 
-  /* ==================== 显式复习确认按钮（独立于折叠/掌握） ==================== */
+  /* ==================== 显式复习确认按钮 ==================== */
   .review-check-btn {
     border: 1px solid var(--border);
     background: var(--surface);
     color: var(--text-2);
-    padding: 3px 8px;
+    padding: 3px 10px;
     min-block-size: 28px;
     border-radius: 999px;
     font-size: 0.71875rem;
@@ -810,11 +1011,20 @@
     display: inline-flex;
     align-items: center;
     gap: 3px;
+    transition:
+      background-color 180ms var(--ease-out),
+      border-color 180ms var(--ease-out),
+      color 180ms var(--ease-out),
+      scale 280ms var(--spring-snappy);
   }
 
   .review-check-btn:hover {
     border-color: var(--border-strong);
     background: var(--surface-2);
+  }
+
+  .review-check-btn:active {
+    scale: 0.94;
   }
 
   .review-check-btn.done {
@@ -826,10 +1036,10 @@
   /* ==================== 原位返回高亮提示 ==================== */
   @keyframes ehReturnPulse {
     0% {
-      box-shadow: 0 0 0 2px var(--accent), 0 0 0 6px var(--accent-soft);
+      box-shadow: 0 0 0 2px var(--primary), 0 0 0 7px var(--primary-soft);
     }
     70% {
-      box-shadow: 0 0 0 2px var(--accent), 0 0 0 4px transparent;
+      box-shadow: 0 0 0 2px var(--primary), 0 0 0 4px transparent;
     }
     100% {
       box-shadow: none;
@@ -837,51 +1047,54 @@
   }
 
   .eh-return-highlight {
-    animation: ehReturnPulse 1.75s ease-out;
-    border-color: var(--accent);
+    animation: ehReturnPulse 1.75s var(--ease-out);
+    border-color: var(--primary);
   }
 
-  /* ==================== 通用弹窗内部排版（配合原生 <dialog class="eh-dialog">） ==================== */
+  /* ==================== 通用弹窗内部排版（配合 Apple <dialog class="eh-dialog">） ==================== */
   .eh-modal-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    margin-block-end: 14px;
+    margin-block-end: 16px;
   }
 
   .eh-modal-head :is(h1, h2, h3) {
     margin: 0;
-    font-size: 1rem;
-    font-weight: 800;
+    font-size: 1.0625rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
   }
 
   .eh-modal-field {
-    margin-block-end: 14px;
+    margin-block-end: 15px;
   }
 
   .eh-modal-field label {
     display: block;
     font-size: 0.78125rem;
-    font-weight: 700;
+    font-weight: 600;
     color: var(--text-2);
     margin-block-end: 6px;
   }
 
   .eh-input {
     inline-size: 100%;
-    min-block-size: 40px;
-    padding: 8px 11px;
-    border-radius: 9px;
-    border: 1.5px solid var(--border);
+    min-block-size: 42px;
+    padding: 9px 13px;
+    border-radius: 12px;
+    border: 1px solid var(--border-strong);
     background: var(--surface-2);
     color: var(--text);
     font-size: max(1rem, 0.9375em);
+    transition: border-color 160ms var(--ease-out), background-color 160ms var(--ease-out), box-shadow 160ms var(--ease-out);
   }
 
   .eh-input:focus {
     border-color: var(--primary);
     background: var(--surface);
+    box-shadow: 0 0 0 3.5px var(--primary-soft);
   }
 
   textarea.eh-input {
@@ -898,11 +1111,21 @@
     border: 1px solid var(--border);
     background: var(--surface-2);
     color: var(--text-2);
-    padding: 5px 10px;
-    min-block-size: 34px;
-    border-radius: 8px;
-    font-size: 0.78125rem;
+    padding: 6px 12px;
+    min-block-size: 36px;
+    border-radius: 10px;
+    font-size: 0.8125rem;
     font-weight: 600;
+    transition: background-color 160ms var(--ease-out), border-color 160ms var(--ease-out), color 160ms var(--ease-out), scale 260ms var(--spring-snappy);
+  }
+
+  .eh-seg-btn:hover {
+    background: var(--surface-hover);
+    color: var(--text);
+  }
+
+  .eh-seg-btn:active {
+    scale: 0.96;
   }
 
   .eh-seg-btn.active,
@@ -917,7 +1140,7 @@
     align-items: center;
     justify-content: flex-end;
     gap: 8px;
-    margin-block-start: 10px;
+    margin-block-start: 14px;
   }
 
   .sort-hint {
@@ -945,21 +1168,24 @@
       }
 
       html:not([data-eink="on"]) :is(select.eh-input, select.hb-select, .field select)::picker(select) {
-        background: var(--surface);
+        background: var(--glass-surface);
+        -webkit-backdrop-filter: blur(24px) saturate(180%);
+        backdrop-filter: blur(24px) saturate(180%);
         color: var(--text);
-        border: 1px solid var(--border-strong);
-        border-radius: 10px;
-        padding: 4px;
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 5px;
         box-shadow: var(--shadow-md);
       }
 
       html:not([data-eink="on"]) :is(select.eh-input, select.hb-select, .field select) option {
-        padding: 6px 10px;
-        border-radius: 7px;
+        padding: 7px 11px;
+        border-radius: 9px;
       }
 
       html:not([data-eink="on"]) :is(select.eh-input, select.hb-select, .field select) option:hover {
-        background: var(--surface-2);
+        background: var(--primary-soft);
+        color: var(--primary);
       }
     }
   }
@@ -972,30 +1198,35 @@
       gap: 6px;
     }
     .brand-title-link {
-      font-size: 0.90625rem;
+      font-size: 0.9375rem;
     }
     .btn {
       padding-block: 5px;
-      padding-inline: 8px;
+      padding-inline: 10px;
       font-size: 0.75rem;
     }
     .btn-compact {
-      max-inline-size: 82px;
+      max-inline-size: 84px;
     }
     .page-container {
-      padding-block: 16px calc(60px + env(safe-area-inset-bottom));
-      padding-inline: 12px;
+      padding-block: 18px calc(64px + env(safe-area-inset-bottom));
+      padding-inline: 14px;
     }
     .shelf-title {
-      font-size: 1.15625rem;
+      font-size: 1.25rem;
+    }
+    .resume-strip {
+      padding-block: 12px;
+      padding-inline: 14px;
     }
     .book-cover {
-      min-block-size: 144px;
-      padding: 14px 11px 14px 22px;
+      min-block-size: 146px;
+      padding: 15px 12px 15px 23px;
       box-shadow:
         inset 11px 0 0 var(--b-spine, var(--book-ochre-spine)),
         inset 13px 0 0 rgb(0 0 0 / 0.14),
-        inset 14px 0 0 rgb(255 255 255 / 0.22),
+        inset 14.5px 0 0 rgb(255 255 255 / 0.28),
+        inset 0 1px 0 rgb(255 255 255 / 0.36),
         inset -1px 0 0 var(--page-edge-line),
         var(--shadow-book);
     }
@@ -1008,6 +1239,29 @@
     }
     .hide-xs {
       display: none;
+    }
+  }
+
+  @media (max-width: 480px) {
+    .topbar-inner {
+      padding-inline: 10px;
+      gap: 5px;
+    }
+    .brand-title-link {
+      font-size: 0.84375rem;
+      gap: 6px;
+    }
+    .brand-mark {
+      inline-size: 12px;
+      block-size: 16px;
+    }
+    .nav-actions {
+      gap: 4px;
+    }
+    .topbar .btn {
+      padding-block: 4px;
+      padding-inline: 7.5px;
+      font-size: 0.71875rem;
     }
   }
 }

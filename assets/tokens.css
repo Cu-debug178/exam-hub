@@ -1,13 +1,15 @@
 /*
- * Exam Hub · 共享设计令牌与现代 CSS 层级架构（零外部字体/CDN 依赖）
+ * Exam Hub · Apple HIG & Liquid Glass 共享设计令牌与现代 CSS 层级架构（零外部字体/CDN 依赖）
  *
- * 架构说明：
- * 1. 声明显式级联层顺序 `@layer reset, tokens, base, components, pages, overrides;`：
- *    各页面内联样式放入 `@layer pages`，墨水屏与减少动效覆盖放入 `@layer overrides`，
- *    因此无需堆砌 `!important` 即可保证覆盖优先级稳定可预测。
- * 2. 根元素通过 `color-scheme`、系统高对比度 (`forced-colors`)、`accent-color`、
- *    `scrollbar-color` 与 `::selection` 统一驱动浏览器原生控件着色。
- * 3. 开启 `interpolate-size: allow-keywords` 与跨文档 `@view-transition`（遵守减弱动态效果与墨水屏约束）。
+ * 架构与设计说明：
+ * 1. 保留显式级联层顺序 `@layer reset, tokens, base, components, pages, overrides;`：
+ *    各页面样式置于 `@layer pages`，高对比/减动效/墨水屏覆盖置于 `@layer overrides`，避免 `!important` 失控。
+ * 2. 视觉语言融合 UI/UX Pro Max「Apple Liquid Glass + Minimalism」与 Apple Books 书架工艺：
+ *    - 导航栏、抽屉、浮层采用自适应磨砂玻璃（backdrop-filter）并尊重 `prefers-reduced-transparency`。
+ *    - 全部明/护眼/暗色文字与交互对比度经 WCAG AA (≥4.5:1 / 非文本 ≥3:1) 校验；零蓝紫渐变、零卡片套娃。
+ *    - 弹性动效使用物理弹簧 `linear()`（仅作用于 transform/translate/scale，不作用于 opacity 防闪烁），
+ *      经 `@supports` 渐进增强，降级为 `cubic-bezier(0.22, 1, 0.36, 1)`。
+ * 3. 墨水屏模式 (`html[data-eink="on"]`) 在 `@layer overrides` 中完整保持原样：纯黑白、零模糊、零动效、粗线型。
  */
 @layer reset, tokens, base, components, pages, overrides;
 
@@ -24,6 +26,11 @@
 
   :where(button) {
     cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  :where(a) {
+    touch-action: manipulation;
   }
 
   :where(button:disabled) {
@@ -36,134 +43,236 @@
     color-scheme: light;
     interpolate-size: allow-keywords;
 
-    --bg: #f4f1ea;
-    --surface: #fffdf8;
-    --surface-2: #ede8dc;
-    --shelf-wood: #dfd6c5;
-    --shelf-shadow: rgb(54 42 26 / 0.09);
-    --border: #e1d9c9;
-    --border-strong: #cabfa9;
-    --text: #1e2320;
-    --text-2: #4b514c;
-    --text-3: #6c7068;
-    --primary: #2d3230;
-    --primary-hover: #1d211f;
-    --primary-soft: #eae5da;
-    --primary-border: #c6beae;
-    --on-primary: #fffdf8;
-    --accent: #b86a1b;
-    --accent-soft: #f6ead9;
-    --green: #2f7a49;
-    --green-soft: #e7f2ea;
-    --green-border: #b6d6bf;
-    --red: #b23a2e;
-    --red-soft: #f8e8e5;
-    --red-border: #e5bbb4;
-    --amber: #b86a1b;
-    --amber-soft: #f6ead9;
-    --amber-border: #e4c69e;
-    --backdrop-bg: rgb(28 26 22 / 0.48);
-    --scrollbar-thumb: #9e9686;
-    --scrollbar-track: #ebe5d8;
-    --shadow-sm: 0 1px 2px rgb(38 31 22 / 0.06);
-    --shadow-book: 0 4px 10px rgb(42 33 21 / 0.08), 0 1px 2px rgb(42 33 21 / 0.06);
-    --shadow-book-hover: 0 8px 18px rgb(42 33 21 / 0.13), 0 2px 5px rgb(42 33 21 / 0.07);
-    --shadow-md: 0 10px 28px rgb(30 35 32 / 0.14);
-    --page-edge: #faf6ec;
-    --page-edge-line: #e4dccb;
-    --radius: 10px;
+    /* 渐变插值色彩空间渐进增强令牌（遵循 visual-effects 指南，避免旧浏览器语法报错） */
+    --in-oklab: ;
+
+    /* Apple Daylight 亮色画布与层级材质 */
+    --bg: #f5f5f7;
+    --surface: #ffffff;
+    --surface-2: #efeff4;
+    --surface-hover: #e5e5ea;
+    --glass-bg: rgb(255 255 255 / 0.74);
+    --glass-bg-stuck: rgb(255 255 255 / 0.86);
+    --glass-surface: rgb(255 255 255 / 0.88);
+    --glass-border: rgb(255 255 255 / 0.75);
+    --glass-hairline: rgb(0 0 0 / 0.08);
+    --seg-track: rgb(118 118 128 / 0.12);
+    --seg-thumb: #ffffff;
+    --seg-thumb-shadow: 0 3px 8px rgb(0 0 0 / 0.12), 0 1px 2px rgb(0 0 0 / 0.06);
+
+    /* 书架建筑感浅色托板 */
+    --shelf-wood: #e2e2e7;
+    --shelf-highlight: rgb(255 255 255 / 0.85);
+    --shelf-shadow: rgb(0 0 0 / 0.09);
+
+    --border: rgb(0 0 0 / 0.09);
+    --border-strong: #c7c7cc;
+    --text: #1d1d1f;
+    --text-2: #424245;
+    --text-3: #636366;
+
+    /* Apple System Blue 主操作色（与白字对比度 4.70:1，hover 5.93:1） */
+    --primary: #0071e3;
+    --primary-hover: #0062c4;
+    --primary-soft: #e8f2fc;
+    --primary-border: #a8d0fa;
+    --on-primary: #ffffff;
+
+    /* Apple Books 书签暖琥珀强调色（与白底对比度 5.20:1） */
+    --accent: #b25000;
+    --accent-soft: #fdf1e5;
+
+    /* Apple 语义色（全部 ≥ 5.3:1 对比度） */
+    --green: #1e7a38;
+    --green-soft: #e9f6ed;
+    --green-border: #a6dbb5;
+    --switch-on: #248a3d;
+    --red: #c92a2a;
+    --red-soft: #fdecec;
+    --red-border: #f3b5b5;
+    --amber: #b25000;
+    --amber-soft: #fdf1e5;
+    --amber-border: #f0c99e;
+    --focus-ring: #0062c4;
+
+    --backdrop-bg: rgb(15 15 20 / 0.34);
+    --scrollbar-thumb: rgb(60 60 67 / 0.28);
+    --scrollbar-track: transparent;
+
+    /* 多层柔和物理阴影（遵循 visual-effects 指南） */
+    --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.04), 0 2px 8px -2px rgb(0 0 0 / 0.05);
+    --shadow-book:
+      0 2px 4px rgb(0 0 0 / 0.05),
+      0 10px 22px -6px rgb(0 0 0 / 0.12),
+      0 1px 1px rgb(0 0 0 / 0.04);
+    --shadow-book-hover:
+      0 6px 14px rgb(0 0 0 / 0.07),
+      0 22px 38px -10px rgb(0 0 0 / 0.18),
+      0 2px 4px rgb(0 0 0 / 0.04);
+    --shadow-md: 0 6px 16px rgb(0 0 0 / 0.08), 0 20px 48px -12px rgb(0 0 0 / 0.18);
+    --shadow-glass: 0 1px 0 var(--glass-border) inset, 0 8px 24px -12px rgb(0 0 0 / 0.14);
+
+    --page-edge: #f8f8fa;
+    --page-edge-line: #dcdce2;
+    --radius: 14px;
+    --radius-sm: 10px;
+    --radius-pill: 999px;
     --header-height: 56px;
-    --font-ui: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
-    --font-serif: "Songti SC", "Noto Serif SC", "STSong", "SimSun", Georgia, serif;
+
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+    --font-serif: "New York", "Songti SC", "Noto Serif SC", "STSong", "SimSun", Georgia, serif;
     --font-size-base: 0.9375rem;
-    --fold-dur: 240ms;
+
+    /* Apple 统一动效节拍：进场略柔、退场更快（~65%），弹簧仅用于几何属性 */
+    --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    --ease-in: cubic-bezier(0.4, 0, 1, 1);
+    --spring-gentle: cubic-bezier(0.22, 1, 0.36, 1);
+    --spring-snappy: cubic-bezier(0.22, 1, 0.36, 1);
+    --dur-tap: 120ms;
+    --dur-fast: 180ms;
+    --dur-enter: 320ms;
+    --dur-exit: 160ms;
+    --dur-spring: 420ms;
+    --fold-dur: 260ms;
     --fold-ease: cubic-bezier(0.22, 1, 0.36, 1);
 
-    /* 8 款低饱和度布面精装书配色（严禁蓝紫霓虹渐变） */
-    --book-ochre-cover: #efe2d0;      --book-ochre-spine: #9b5c29;      --book-ochre-ink: #462910;
-    --book-sage-cover: #dde7df;       --book-sage-spine: #3f5c4a;       --book-sage-ink: #1d3225;
-    --book-slate-cover: #dde4e8;      --book-slate-spine: #3c505e;      --book-slate-ink: #1e2d37;
-    --book-terracotta-cover: #ecdcd6; --book-terracotta-spine: #804236; --book-terracotta-ink: #441f18;
-    --book-teal-cover: #d9e6e6;       --book-teal-spine: #325658;       --book-teal-ink: #183234;
-    --book-olive-cover: #e6e6d5;      --book-olive-spine: #595a38;      --book-olive-ink: #2c2d19;
-    --book-walnut-cover: #e6ddd3;     --book-walnut-spine: #5c4837;     --book-walnut-ink: #312317;
-    --book-plum-cover: #e8dce0;       --book-plum-spine: #5e424b;       --book-plum-ink: #351f27;
+    /* 8 款精装书本布面配色（适配 Apple 浅灰画布，克制温润，严禁蓝紫霓虹） */
+    --book-ochre-cover: #f4e8d8;      --book-ochre-spine: #a65f24;      --book-ochre-ink: #47280d;
+    --book-sage-cover: #e2ede5;       --book-sage-spine: #39624a;       --book-sage-ink: #193223;
+    --book-slate-cover: #e2eaf0;      --book-slate-spine: #365269;      --book-slate-ink: #1a2c3b;
+    --book-terracotta-cover: #f2e1db; --book-terracotta-spine: #8f4335; --book-terracotta-ink: #471d15;
+    --book-teal-cover: #dcebeb;       --book-teal-spine: #2b5f63;       --book-teal-ink: #143234;
+    --book-olive-cover: #ececd9;      --book-olive-spine: #5c5e34;      --book-olive-ink: #2b2c15;
+    --book-walnut-cover: #ebe2d8;     --book-walnut-spine: #634b37;     --book-walnut-ink: #312215;
+    --book-plum-cover: #eee1e6;       --book-plum-spine: #6b4351;       --book-plum-ink: #381d27;
 
     accent-color: var(--primary);
-    /* 遵循 dark-mode 指南：不给 scrollbar-color 加过渡，规避 WebKit 闪烁缺陷 */
+    /* 遵循 dark-mode 指南：不对 scrollbar-color 设过渡，避免 WebKit 闪烁 */
     scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
   }
 
-  [data-theme="eyecare"] {
-    color-scheme: light;
-    --bg: #e9eedf;
-    --surface: #f4f7ec;
-    --surface-2: #e1e8d4;
-    --shelf-wood: #d1dac0;
-    --border: #d0d9bf;
-    --border-strong: #b4c19f;
-    --text: #222b1e;
-    --text-2: #485442;
-    --text-3: #5d6a56;
-    --primary: #2f3b2a;
-    --primary-hover: #212a1d;
-    --primary-soft: #dde5cf;
-    --primary-border: #b4c19f;
-    --on-primary: #f4f7ec;
-    --page-edge: #f1f5e7;
-    --page-edge-line: #d4dec2;
-    --scrollbar-thumb: #889675;
-    --scrollbar-track: #dfe7d0;
+  /* 渐进增强：支持 oklab 渐变插值空间与物理弹簧 linear() 时升级令牌 */
+  @supports (background: linear-gradient(in oklab, white, black)) {
+    :root {
+      --in-oklab: in oklab;
+    }
   }
 
+  @supports (animation-timing-function: linear(0, 1)) {
+    :root {
+      /* zeta=0.73, omega=17.5：约 3.5% 柔和回弹（用于抽屉/弹窗/卡片/滑块） */
+      --spring-gentle: linear(
+        0, 0.106 6.7%, 0.324 13.3%, 0.552 20%, 0.742 26.7%, 0.879 33.3%,
+        0.966 40%, 1.012 46.7%, 1.032 53.3%, 1.035 60%, 1.03 66.7%,
+        1.022 73.3%, 1.014 80%, 1.008 86.7%, 1.003 93.3%, 1
+      );
+      /* zeta=0.76, omega=22.0：约 2.5% 利落回弹（用于按压释放/徽标弹跳） */
+      --spring-snappy: linear(
+        0, 0.129 7.7%, 0.377 15.4%, 0.618 23.1%, 0.802 30.8%, 0.921 38.5%,
+        0.987 46.2%, 1.017 53.8%, 1.025 61.5%, 1.023 69.2%, 1.017 76.9%,
+        1.011 84.6%, 1.006 92.3%, 1
+      );
+    }
+  }
+
+  /* Apple Books 柔和护眼纸感主题 */
+  [data-theme="eyecare"] {
+    color-scheme: light;
+    --bg: #edf1e6;
+    --surface: #f7f9f2;
+    --surface-2: #e2e9d6;
+    --surface-hover: #d8e1ca;
+    --glass-bg: rgb(247 249 242 / 0.78);
+    --glass-bg-stuck: rgb(247 249 242 / 0.9);
+    --glass-surface: rgb(247 249 242 / 0.92);
+    --glass-border: rgb(255 255 255 / 0.72);
+    --glass-hairline: rgb(30 48 26 / 0.1);
+    --seg-track: rgb(44 94 59 / 0.1);
+    --seg-thumb: #fbfcf8;
+    --shelf-wood: #d2dcc1;
+    --shelf-highlight: rgb(255 255 255 / 0.65);
+    --border: rgb(35 55 30 / 0.12);
+    --border-strong: #aebc9b;
+    --text: #1d271c;
+    --text-2: #425040;
+    --text-3: #576554;
+    --primary: #2c5e3b;
+    --primary-hover: #21492d;
+    --primary-soft: #dde9db;
+    --primary-border: #a7c5aa;
+    --on-primary: #ffffff;
+    --accent: #9c4e0e;
+    --accent-soft: #f5ead8;
+    --focus-ring: #2c5e3b;
+    --page-edge: #f3f6ea;
+    --page-edge-line: #d4dec2;
+    --scrollbar-thumb: rgb(72 92 64 / 0.36);
+    --scrollbar-track: transparent;
+  }
+
+  /* Apple True Dark 深色模式（所有前景与底色对比度 ≥ 5.8:1） */
   [data-theme="dark"] {
     color-scheme: dark;
-    --bg: #151614;
-    --surface: #1d1f1c;
-    --surface-2: #252723;
-    --shelf-wood: #2f312b;
-    --shelf-shadow: rgb(0 0 0 / 0.36);
-    --border: #33362f;
-    --border-strong: #4d5148;
-    --text: #ebe7de;
-    --text-2: #c2bdb2;
-    --text-3: #99958c;
-    --primary: #ebe7de;
-    --primary-hover: #ffffff;
-    --primary-soft: rgb(235 231 222 / 0.09);
-    --primary-border: rgb(235 231 222 / 0.3);
-    --on-primary: #151614;
-    --accent: #e0a050;
-    --accent-soft: rgb(224 160 80 / 0.14);
-    --green: #6cc08a;
-    --green-soft: rgb(108 192 138 / 0.14);
-    --green-border: rgb(108 192 138 / 0.38);
-    --red: #ef8a7e;
-    --red-soft: rgb(239 138 126 / 0.14);
-    --red-border: rgb(239 138 126 / 0.38);
-    --amber: #e0a050;
-    --amber-soft: rgb(224 160 80 / 0.14);
-    --amber-border: rgb(224 160 80 / 0.38);
-    --backdrop-bg: rgb(0 0 0 / 0.64);
-    --scrollbar-thumb: #7b7e74;
-    --scrollbar-track: #222420;
-    --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.28);
-    --shadow-book: 0 4px 12px rgb(0 0 0 / 0.4);
-    --shadow-book-hover: 0 8px 20px rgb(0 0 0 / 0.55);
-    --shadow-md: 0 12px 30px rgb(0 0 0 / 0.48);
-    --page-edge: #2b2d27;
-    --page-edge-line: #3d4038;
+    --bg: #0d0d0f;
+    --surface: #1c1c1e;
+    --surface-2: #2c2c2e;
+    --surface-hover: #3a3a3c;
+    --glass-bg: rgb(28 28 30 / 0.72);
+    --glass-bg-stuck: rgb(28 28 30 / 0.86);
+    --glass-surface: rgb(32 32 35 / 0.88);
+    --glass-border: rgb(255 255 255 / 0.12);
+    --glass-hairline: rgb(255 255 255 / 0.1);
+    --seg-track: rgb(118 118 128 / 0.28);
+    --seg-thumb: #3a3a3c;
+    --seg-thumb-shadow: 0 3px 10px rgb(0 0 0 / 0.38), 0 0.5px 0 rgb(255 255 255 / 0.14) inset;
+    --shelf-wood: #2a2a2d;
+    --shelf-highlight: rgb(255 255 255 / 0.08);
+    --shelf-shadow: rgb(0 0 0 / 0.52);
+    --border: rgb(255 255 255 / 0.11);
+    --border-strong: rgb(255 255 255 / 0.24);
+    --text: #f5f5f7;
+    --text-2: #c7c7cc;
+    --text-3: #9a9aa0;
+    /* 亮蓝主色同时满足：在暗底作文字 6.48:1，配深墨文字作按钮底 7.22:1 */
+    --primary: #4da3ff;
+    --primary-hover: #6cb4ff;
+    --primary-soft: rgb(77 163 255 / 0.15);
+    --primary-border: rgb(77 163 255 / 0.38);
+    --on-primary: #061322;
+    --accent: #ff9f0a;
+    --accent-soft: rgb(255 159 10 / 0.16);
+    --green: #30d158;
+    --green-soft: rgb(48 209 88 / 0.15);
+    --green-border: rgb(48 209 88 / 0.38);
+    --switch-on: #30d158;
+    --red: #ff6961;
+    --red-soft: rgb(255 105 97 / 0.16);
+    --red-border: rgb(255 105 97 / 0.38);
+    --amber: #ff9f0a;
+    --amber-soft: rgb(255 159 10 / 0.16);
+    --amber-border: rgb(255 159 10 / 0.38);
+    --focus-ring: #4da3ff;
+    --backdrop-bg: rgb(0 0 0 / 0.56);
+    --scrollbar-thumb: rgb(235 235 245 / 0.26);
+    --scrollbar-track: transparent;
+    --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.34), 0 4px 12px rgb(0 0 0 / 0.24);
+    --shadow-book: 0 4px 10px rgb(0 0 0 / 0.44), 0 14px 28px -6px rgb(0 0 0 / 0.56);
+    --shadow-book-hover: 0 8px 18px rgb(0 0 0 / 0.5), 0 26px 46px -8px rgb(0 0 0 / 0.68);
+    --shadow-md: 0 10px 30px rgb(0 0 0 / 0.54), 0 24px 56px -12px rgb(0 0 0 / 0.66);
+    --shadow-glass: 0 1px 0 rgb(255 255 255 / 0.08) inset, 0 10px 28px -12px rgb(0 0 0 / 0.58);
+    --page-edge: #2c2c30;
+    --page-edge-line: #3f3f45;
 
-    --book-ochre-cover: #33271d;      --book-ochre-spine: #965d2d;      --book-ochre-ink: #f0dfd0;
-    --book-sage-cover: #212c25;       --book-sage-spine: #486b56;       --book-sage-ink: #dce9e0;
-    --book-slate-cover: #222a30;      --book-slate-spine: #486173;      --book-slate-ink: #dce4ea;
-    --book-terracotta-cover: #312220; --book-terracotta-spine: #8d4b3e; --book-terracotta-ink: #f0dcd8;
-    --book-teal-cover: #1e2c2d;       --book-teal-spine: #3b676a;       --book-teal-ink: #d8e9ea;
-    --book-olive-cover: #292a1e;      --book-olive-spine: #676841;      --book-olive-ink: #e8e8d6;
-    --book-walnut-cover: #2c241e;     --book-walnut-spine: #6b5441;     --book-walnut-ink: #ebe0d6;
-    --book-plum-cover: #2c2226;       --book-plum-spine: #6e4e58;       --book-plum-ink: #ecdde2;
+    --book-ochre-cover: #31251b;      --book-ochre-spine: #a8662d;      --book-ochre-ink: #f3e2d2;
+    --book-sage-cover: #1e2a23;       --book-sage-spine: #46735a;       --book-sage-ink: #deece2;
+    --book-slate-cover: #1f2830;      --book-slate-spine: #486882;      --book-slate-ink: #dde7f0;
+    --book-terracotta-cover: #31211f; --book-terracotta-spine: #9c4e40; --book-terracotta-ink: #f4dfdb;
+    --book-teal-cover: #1c2b2c;       --book-teal-spine: #396d70;       --book-teal-ink: #d9ecee;
+    --book-olive-cover: #27291d;      --book-olive-spine: #6e7040;      --book-olive-ink: #ececd9;
+    --book-walnut-cover: #2b231d;     --book-walnut-spine: #735943;     --book-walnut-ink: #efe3d8;
+    --book-plum-cover: #2c2126;       --book-plum-spine: #7a4f5e;       --book-plum-ink: #f1e1e7;
 
-    accent-color: var(--accent);
+    accent-color: var(--primary);
   }
 
   [data-font="large"] {
@@ -174,27 +283,40 @@
     --font-size-base: 1.21875rem;
   }
 
-  [data-collapse-speed="fast"] { --fold-dur: 140ms; }
-  [data-collapse-speed="normal"] { --fold-dur: 250ms; }
-  [data-collapse-speed="slow"] { --fold-dur: 400ms; }
+  [data-collapse-speed="fast"] { --fold-dur: 150ms; }
+  [data-collapse-speed="normal"] { --fold-dur: 260ms; }
+  [data-collapse-speed="slow"] { --fold-dur: 420ms; }
   [data-collapse-anim="none"] { --fold-dur: 0ms; }
+
+  /* Apple Liquid Glass 透明降级：尊重系统减弱透明度偏好 */
+  @media (prefers-reduced-transparency: reduce) {
+    :root:not([data-eink="on"]) {
+      --glass-bg: var(--surface);
+      --glass-bg-stuck: var(--surface);
+      --glass-surface: var(--surface);
+    }
+  }
 
   @media (prefers-contrast: more) {
     :root:not([data-eink="on"]) {
-      --border: #a59b87;
-      --border-strong: #6d6558;
-      --text-3: #4b514c;
+      --border: #8e8e93;
+      --border-strong: #48484a;
+      --text-3: #3a3a3c;
+      --glass-bg: var(--surface);
+      --glass-bg-stuck: var(--surface);
     }
     [data-theme="dark"]:not([data-eink="on"]) {
-      --border: #5c6055;
-      --border-strong: #878b7f;
-      --text-3: #c2bdb2;
+      --border: #636366;
+      --border-strong: #aeaeb2;
+      --text-3: #d1d1d6;
+      --glass-bg: var(--surface);
+      --glass-bg-stuck: var(--surface);
     }
   }
 }
 
 @layer base {
-  /* 跨文档视图过渡：仅在用户未要求减少动效时启用；墨水屏/本机降动效在 pagereveal 中跳过 */
+  /* 跨文档视图过渡：Apple 空间连续性推入/返回；墨水屏与降动效在 pagereveal/pageswap 中 skipTransition() */
   @media (prefers-reduced-motion: no-preference) {
     @view-transition {
       navigation: auto;
@@ -202,19 +324,19 @@
 
     :active-view-transition-type(forward) {
       &::view-transition-old(root) {
-        animation: 170ms cubic-bezier(0.22, 1, 0.36, 1) both eh-vt-fade-out;
+        animation: 190ms var(--ease-out) both eh-vt-push-out;
       }
       &::view-transition-new(root) {
-        animation: 210ms cubic-bezier(0.22, 1, 0.36, 1) both eh-vt-slide-in-forward;
+        animation: 260ms var(--ease-out) both eh-vt-push-in;
       }
     }
 
     :active-view-transition-type(back) {
       &::view-transition-old(root) {
-        animation: 170ms cubic-bezier(0.22, 1, 0.36, 1) both eh-vt-fade-out;
+        animation: 180ms var(--ease-out) both eh-vt-pop-out;
       }
       &::view-transition-new(root) {
-        animation: 210ms cubic-bezier(0.22, 1, 0.36, 1) both eh-vt-slide-in-back;
+        animation: 250ms var(--ease-out) both eh-vt-pop-in;
       }
     }
   }
@@ -225,19 +347,22 @@
     }
   }
 
-  @keyframes eh-vt-fade-out {
-    to { opacity: 0; }
+  @keyframes eh-vt-push-out {
+    to { opacity: 0; translate: -16px 0; scale: 0.992; }
   }
-  @keyframes eh-vt-slide-in-forward {
-    from { opacity: 0; translate: 14px 0; }
+  @keyframes eh-vt-push-in {
+    from { opacity: 0; translate: 22px 0; }
   }
-  @keyframes eh-vt-slide-in-back {
-    from { opacity: 0; translate: -14px 0; }
+  @keyframes eh-vt-pop-out {
+    to { opacity: 0; translate: 18px 0; }
+  }
+  @keyframes eh-vt-pop-in {
+    from { opacity: 0; translate: -16px 0; scale: 0.992; }
   }
 
   html {
     overflow-x: clip;
-    scroll-padding-block-start: calc(var(--header-height) + 16px);
+    scroll-padding-block-start: calc(var(--header-height) + 18px);
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
   }
@@ -248,20 +373,22 @@
     background: var(--bg);
     color: var(--text);
     font-size: var(--font-size-base);
-    line-height: 1.65;
+    line-height: 1.62;
     text-align: start;
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
 
   ::selection {
-    background: var(--accent-soft);
+    background: var(--primary-soft);
     color: var(--text);
   }
 
-  /* 统一键盘焦点指示器：严禁裸 outline: none，始终保留 >= 3:1 高对比度焦点环 */
+  /* 统一高对比度 Apple 键盘焦点环（≥ 3:1，严禁裸 outline: none） */
   :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
-    outline: 2.5px solid var(--accent);
-    outline-offset: 2px;
+    outline: 2.5px solid var(--focus-ring);
+    outline-offset: 2.5px;
   }
 
   /* 仅对短标题与表头启用平衡换行，避免全局使用造成布局开销 */
@@ -284,11 +411,11 @@
 
   .skip-link {
     position: fixed;
-    inset-block-start: 8px;
-    inset-inline-start: 8px;
+    inset-block-start: 10px;
+    inset-inline-start: 10px;
     z-index: 200;
-    padding: 8px 14px;
-    border-radius: 8px;
+    padding: 8px 16px;
+    border-radius: var(--radius-pill);
     background: var(--primary);
     color: var(--on-primary);
     font-size: 0.875rem;
@@ -311,47 +438,52 @@
     ::-webkit-scrollbar-thumb {
       background: var(--scrollbar-thumb);
       border-radius: 999px;
+      border: 2px solid transparent;
+      background-clip: padding-box;
     }
     ::-webkit-scrollbar-track {
-      background: var(--scrollbar-track);
+      background: transparent;
     }
   }
 }
 
 @layer components {
-  /* ==================== 原生 <dialog> 顶层弹窗与底部抽屉体系 ==================== */
+  /* ==================== 原生 <dialog> Apple 磨砂浮层与底部抽屉体系 ==================== */
   /*
-   * 遵循 dialog / prevent-page-scroll-under-modal-dialog / animate-to-from-top-layer 规范：
-   * 1. 不在 dialog 上无条件设置 display（仅在 dialog[open] 覆盖布局模式）。
-   * 2. dialog:modal 与 dialog::backdrop（必须配 overflow: hidden 成为滚动容器）共同使用
-   *    overscroll-behavior: contain，替代会引发布局抖动的 html overflow: hidden 锁滚方案。
-   * 3. transition-behavior: allow-discrete 单独声明在 transition-property 之后，
-   *    兼容不支持简写扩展的旧浏览器；配合 :where(:not([data-closing])) 支持 Firefox/Safari 退场动效。
+   * 遵循 dialog / animate-to-from-top-layer / physics-based-easing 规范：
+   * 1. transform 使用物理弹簧（进场 300ms / 退场更快 150ms），opacity 严格使用 ease-out 防过冲闪烁。
+   * 2. transition-behavior: allow-discrete 单独声明在 transition 之后，兼容旧浏览器并配合 data-closing 退场。
+   * 3. progressive enhancement: `corner-shape: squircle` 塑造 Apple 连续曲率圆角。
    */
   dialog.eh-dialog {
     margin: auto;
     padding: 0;
-    inline-size: min(440px, calc(100dvw - 28px));
+    inline-size: min(448px, calc(100dvw - 28px));
     max-inline-size: calc(100dvw - 28px);
     max-block-size: min(86dvh, 840px);
     border: 1px solid var(--border);
-    border-radius: 14px;
-    background: var(--surface);
+    border-radius: 20px;
+    corner-shape: squircle;
+    background: var(--glass-surface);
+    -webkit-backdrop-filter: blur(28px) saturate(180%);
+    backdrop-filter: blur(28px) saturate(180%);
     color: var(--text);
-    box-shadow: var(--shadow-md);
+    box-shadow: var(--shadow-md), 0 0.5px 0 var(--glass-border) inset;
     overflow: auto;
     opacity: 0;
-    transition-property: opacity, transform, display, overlay;
-    transition-duration: 180ms;
-    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    transition:
+      opacity 150ms var(--ease-in),
+      transform 160ms var(--ease-in),
+      display 160ms,
+      overlay 160ms;
     transition-behavior: allow-discrete;
 
     @media (prefers-reduced-motion: no-preference) {
-      transform: translateY(8px) scale(0.97);
+      transform: translateY(10px) scale(0.955);
     }
 
     @media (prefers-reduced-motion: reduce) {
-      transition-duration: 80ms;
+      transition-duration: 90ms;
     }
   }
 
@@ -366,15 +498,25 @@
   dialog.eh-dialog::backdrop {
     overflow: hidden;
     overscroll-behavior: contain;
-    background-color: rgb(28 26 22 / 0);
-    transition-property: background-color, display, overlay;
-    transition-duration: 180ms;
-    transition-timing-function: ease-out;
+    background-color: rgb(15 15 20 / 0);
+    -webkit-backdrop-filter: blur(0px);
+    backdrop-filter: blur(0px);
+    transition:
+      background-color 160ms ease-out,
+      backdrop-filter 160ms ease-out,
+      display 160ms,
+      overlay 160ms;
     transition-behavior: allow-discrete;
   }
 
   dialog.eh-dialog[open]:where(:not([data-closing])) {
     opacity: 1;
+    transition:
+      opacity 190ms var(--ease-out),
+      transform 340ms var(--spring-gentle),
+      display 340ms,
+      overlay 340ms;
+    transition-behavior: allow-discrete;
 
     @starting-style {
       opacity: 0;
@@ -384,36 +526,55 @@
       transform: none;
 
       @starting-style {
-        transform: translateY(8px) scale(0.97);
+        transform: translateY(12px) scale(0.95);
       }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      transition-duration: 90ms;
     }
 
     &::backdrop {
       background-color: var(--backdrop-bg);
+      -webkit-backdrop-filter: blur(8px);
+      backdrop-filter: blur(8px);
 
       @starting-style {
-        background-color: rgb(28 26 22 / 0);
+        background-color: rgb(15 15 20 / 0);
+        -webkit-backdrop-filter: blur(0px);
+        backdrop-filter: blur(0px);
       }
     }
   }
 
   .eh-dialog-inner {
-    padding: 18px 20px;
+    padding: 22px 24px;
   }
 
-  /* 筛选/详情底部抽屉变体：移动端贴底上滑，桌面端居中卡片 */
+  /* 筛选/详情底部抽屉变体：iOS Sheet 贴底弹簧上滑，桌面端居中 */
   dialog.eh-dialog.eh-dialog-sheet {
     margin: auto 0 0 0;
     inline-size: 100%;
     max-inline-size: 100%;
     max-block-size: 86dvh;
-    border-radius: 16px 16px 0 0;
+    border-radius: 22px 22px 0 0;
     border-inline: none;
     border-block-end: none;
 
     @media (prefers-reduced-motion: no-preference) {
-      transform: translateY(24px);
+      transform: translateY(32px);
     }
+  }
+
+  dialog.eh-dialog.eh-dialog-sheet::before {
+    content: "";
+    display: block;
+    inline-size: 38px;
+    block-size: 4.5px;
+    margin: 9px auto -4px;
+    border-radius: 999px;
+    background: var(--border-strong);
+    opacity: 0.72;
   }
 
   dialog.eh-dialog.eh-dialog-sheet[open]:where(:not([data-closing])) {
@@ -421,7 +582,7 @@
       transform: none;
 
       @starting-style {
-        transform: translateY(24px);
+        transform: translateY(32px);
       }
     }
   }
@@ -429,14 +590,18 @@
   @media (min-width: 720px) {
     dialog.eh-dialog.eh-dialog-sheet {
       margin: auto;
-      inline-size: min(460px, calc(100dvw - 32px));
-      max-inline-size: 460px;
-      border-radius: 14px;
+      inline-size: min(468px, calc(100dvw - 32px));
+      max-inline-size: 468px;
+      border-radius: 20px;
       border: 1px solid var(--border);
 
       @media (prefers-reduced-motion: no-preference) {
-        transform: translateY(8px) scale(0.97);
+        transform: translateY(10px) scale(0.955);
       }
+    }
+
+    dialog.eh-dialog.eh-dialog-sheet::before {
+      display: none;
     }
 
     dialog.eh-dialog.eh-dialog-sheet[open]:where(:not([data-closing])) {
@@ -444,13 +609,13 @@
         transform: none;
 
         @starting-style {
-          transform: translateY(8px) scale(0.97);
+          transform: translateY(12px) scale(0.95);
         }
       }
     }
   }
 
-  /* ==================== 原生 Top-Layer Toast（popover="manual" + 降级） ==================== */
+  /* ==================== 原生 Top-Layer Toast（Apple 灵动胶囊风格） ==================== */
   .eh-toast-region {
     position: fixed;
     inset-block-end: calc(24px + env(safe-area-inset-bottom));
@@ -465,36 +630,62 @@
     position: fixed;
     inset: auto auto calc(24px + env(safe-area-inset-bottom)) 50%;
     margin: 0;
-    border: 1px solid transparent;
-    background: var(--primary);
-    color: var(--on-primary);
-    padding: 8px 16px;
+    border: 1px solid rgb(255 255 255 / 0.14);
+    background: rgb(29 29 31 / 0.88);
+    -webkit-backdrop-filter: blur(18px) saturate(180%);
+    backdrop-filter: blur(18px) saturate(180%);
+    color: #f5f5f7;
+    padding: 9px 18px;
     border-radius: 999px;
     font-size: 0.8125rem;
     font-weight: 600;
+    letter-spacing: -0.005em;
     line-height: 1.4;
     max-inline-size: min(92dvw, 420px);
-    box-shadow: var(--shadow-md);
-    translate: -50% 10px;
+    box-shadow: 0 8px 28px rgb(0 0 0 / 0.24), 0 1px 0 rgb(255 255 255 / 0.12) inset;
+    translate: -50% 14px;
+    scale: 0.94;
     opacity: 0;
-    transition-property: opacity, translate, display, overlay;
-    transition-duration: 180ms;
-    transition-timing-function: ease-out;
+    transition:
+      opacity 150ms var(--ease-in),
+      translate 180ms var(--ease-in),
+      scale 180ms var(--ease-in),
+      display 180ms,
+      overlay 180ms;
     transition-behavior: allow-discrete;
 
     @media (prefers-reduced-motion: reduce) {
       translate: -50% 0;
+      scale: 1;
       transition-duration: 80ms;
     }
+  }
+
+  [data-theme="dark"] .eh-toast[popover] {
+    background: rgb(44 44 46 / 0.92);
+    border-color: rgb(255 255 255 / 0.18);
   }
 
   .eh-toast[popover]:is(:popover-open, .\:popover-open):where(:not([data-closing])) {
     opacity: 1;
     translate: -50% 0;
+    scale: 1;
+    transition:
+      opacity 180ms var(--ease-out),
+      translate 340ms var(--spring-gentle),
+      scale 340ms var(--spring-gentle),
+      display 340ms,
+      overlay 340ms;
+    transition-behavior: allow-discrete;
 
     @starting-style {
       opacity: 0;
-      translate: -50% 10px;
+      translate: -50% 14px;
+      scale: 0.94;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      transition-duration: 80ms;
     }
   }
 
@@ -508,11 +699,11 @@
     }
   }
 
-  /* ==================== 原生语义 <progress> 进度条 ==================== */
+  /* ==================== 原生语义 <progress> 胶囊进度条 ==================== */
   progress.eh-progress {
-    --prog-track: var(--surface-2);
-    --prog-fill: var(--accent);
-    --prog-height: 4px;
+    --prog-track: var(--seg-track);
+    --prog-fill: var(--primary);
+    --prog-height: 5px;
     --prog-radius: 999px;
 
     appearance: none;
@@ -534,24 +725,23 @@
   progress.eh-progress::-webkit-progress-value {
     background: var(--prog-fill);
     border-radius: var(--prog-radius);
-    transition: inline-size 240ms ease;
+    transition: inline-size 360ms var(--ease-out);
   }
 
   progress.eh-progress::-moz-progress-bar {
     background: var(--prog-fill);
     border-radius: var(--prog-radius);
-    transition: inline-size 240ms ease;
+    transition: inline-size 360ms var(--ease-out);
   }
 
-  /* ==================== 原生 <input type="checkbox" switch> 控件 ==================== */
+  /* ==================== 原生 <input type="checkbox" switch>（iOS 弹性开关风格） ==================== */
   input.eh-native-switch[type="checkbox"] {
-    accent-color: var(--primary);
+    accent-color: var(--switch-on);
     cursor: pointer;
     margin: 0;
     flex: 0 0 auto;
   }
 
-  /* 对尚不支持原生 HTML switch 属性的浏览器，保留原生复选框语义并渲染清晰开关外观 */
   @supports not (selector(:checked)) {
     input.eh-native-switch[type="checkbox"] {
       inline-size: 20px;
@@ -563,12 +753,12 @@
     appearance: none;
     -webkit-appearance: none;
     position: relative;
-    inline-size: 48px;
-    block-size: 28px;
-    border: 1.5px solid var(--border-strong);
+    inline-size: 50px;
+    block-size: 30px;
+    border: 1px solid var(--border-strong);
     border-radius: 999px;
-    background: var(--surface-2);
-    transition: background-color 150ms ease, border-color 150ms ease;
+    background: var(--seg-track);
+    transition: background-color 200ms var(--ease-out), border-color 200ms var(--ease-out);
   }
 
   input.eh-native-switch[type="checkbox"]:not(.eh-has-native-switch)::before {
@@ -576,22 +766,59 @@
     position: absolute;
     inset-block-start: 2px;
     inset-inline-start: 2px;
-    inline-size: 21px;
-    block-size: 21px;
+    inline-size: 24px;
+    block-size: 24px;
     border-radius: 50%;
-    background: var(--surface);
-    box-shadow: 0 1px 2px rgb(38 31 22 / 0.22);
-    transition: translate 150ms ease;
+    background: #ffffff;
+    box-shadow: 0 2px 5px rgb(0 0 0 / 0.2), 0 0.5px 1px rgb(0 0 0 / 0.12);
+    transition: translate 320ms var(--spring-snappy), scale 160ms var(--ease-out);
+  }
+
+  input.eh-native-switch[type="checkbox"]:not(.eh-has-native-switch):active::before {
+    scale: 1.08 0.96;
   }
 
   input.eh-native-switch[type="checkbox"]:not(.eh-has-native-switch):checked {
-    background: var(--primary);
-    border-color: var(--primary);
+    background: var(--switch-on);
+    border-color: var(--switch-on);
   }
 
   input.eh-native-switch[type="checkbox"]:not(.eh-has-native-switch):checked::before {
     translate: 20px 0;
-    background: var(--on-primary);
+    background: #ffffff;
+  }
+
+  /* ==================== Apple 滑动分段控制器胶囊（由 modern-ui.js 渐进增强驱动） ==================== */
+  .eh-seg-sliding {
+    position: relative;
+    isolation: isolate;
+  }
+
+  .eh-seg-thumb {
+    position: absolute;
+    inset-block: 3px;
+    inset-inline-start: 0;
+    inline-size: var(--seg-w, 0px);
+    translate: var(--seg-x, 0px) 0;
+    border-radius: var(--seg-r, 999px);
+    background: var(--seg-thumb);
+    box-shadow: var(--seg-thumb-shadow);
+    pointer-events: none;
+    z-index: 0;
+    opacity: 0;
+    transition:
+      translate 340ms var(--spring-gentle),
+      inline-size 340ms var(--spring-gentle),
+      opacity 160ms var(--ease-out);
+  }
+
+  .eh-seg-sliding.is-ready > .eh-seg-thumb {
+    opacity: 1;
+  }
+
+  .eh-seg-sliding > :not(.eh-seg-thumb) {
+    position: relative;
+    z-index: 1;
   }
 
   /* ==================== 横向滚动渐隐提示（Scroll-Driven Animation + IO 降级） ==================== */
@@ -653,10 +880,59 @@
   @keyframes eh-hide-fade-end {
     from { --fade-end: var(--fade-size); }
   }
+
+  /* ==================== 顶部阅读进度微线（纯装饰性 Scroll-Driven 渐进增强，仅可滚页面且滚离顶部后显现） ==================== */
+  @media (prefers-reduced-motion: no-preference) {
+    @supports (animation-timeline: scroll()) {
+      @keyframes eh-scroll-progress {
+        0% { transform: scaleX(0); opacity: 0; }
+        3% { opacity: 0.72; }
+        100% { transform: scaleX(1); opacity: 0.72; }
+      }
+
+      html.eh-has-scroll:not([data-eink="on"]):not([data-motion="reduce"]) .topbar::after {
+        content: "";
+        position: absolute;
+        inset-inline: 0;
+        inset-block-end: -1px;
+        block-size: 2px;
+        background: var(--primary);
+        transform-origin: 0 50%;
+        pointer-events: none;
+        animation: eh-scroll-progress auto linear both;
+        animation-timeline: scroll(root block);
+      }
+    }
+  }
+
+  /* ==================== 公共细腻入场与微交互关键帧 ==================== */
+  @keyframes eh-stagger-in {
+    from {
+      opacity: 0;
+      translate: 0 14px;
+      scale: 0.97;
+    }
+    to {
+      opacity: 1;
+      translate: 0 0;
+      scale: 1;
+    }
+  }
+
+  @keyframes eh-fade-up-soft {
+    from {
+      opacity: 0;
+      translate: 0 8px;
+    }
+    to {
+      opacity: 1;
+      translate: 0 0;
+    }
+  }
 }
 
 @layer overrides {
-  /* Windows 高对比度 / Forced Colors Mode 适配：不依赖背景色或阴影表达状态 */
+  /* Windows 高对比度 / Forced Colors Mode 适配：不依赖背景色、玻璃模糊或阴影表达状态 */
   @media (forced-colors: active) {
     .book-cover,
     .btn,
@@ -665,9 +941,15 @@
     .concept-card,
     .short-card,
     .m-card,
+    .resume-strip,
+    .panel,
+    .sidebar,
     dialog.eh-dialog,
     .eh-toast[popover] {
       border: 1px solid CanvasText;
+    }
+    .eh-seg-thumb {
+      display: none;
     }
     .swatch-dot {
       forced-color-adjust: none;
@@ -678,24 +960,43 @@
     }
   }
 
+  /* 减少透明偏好：移除全部 backdrop-filter 改为高对比实色表面 */
+  @media (prefers-reduced-transparency: reduce) {
+    :where(.topbar, .mod-strip, .drill-bottombar, .bottom-cta, dialog.eh-dialog, dialog.eh-dialog::backdrop, .eh-toast[popover]) {
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+    }
+  }
+
   /* 减少动效偏好（含系统级 prefers-reduced-motion 与本机开关）：保留色态反馈，移除位移动画 */
   @media (prefers-reduced-motion: reduce) {
     :root {
       --fold-dur: 0ms;
+      --dur-spring: 0ms;
     }
     .book-cover:hover,
-    .book-cover:active {
+    .book-cover:active,
+    .btn:active,
+    .opt-item:active,
+    .mod-link:hover,
+    .resume-strip:hover {
       transform: none;
+      scale: none;
+      translate: none;
     }
     .eh-fold-body,
     .eh-fold-toggle-btn,
     .eh-fold-chevron,
+    .eh-seg-thumb,
     progress.eh-progress::-webkit-progress-value,
     progress.eh-progress::-moz-progress-bar {
       transition: none;
     }
     .eh-return-highlight,
-    .q-item.jump-flash {
+    .q-item.jump-flash,
+    .bookshelf-grid > .book-slot,
+    .eh-drill-anim,
+    .ans-box.show {
       animation: none;
     }
   }
@@ -708,10 +1009,14 @@
   html[data-motion="reduce"] .eh-fold-body,
   html[data-motion="reduce"] .eh-fold-toggle-btn,
   html[data-motion="reduce"] .eh-fold-chevron,
+  html[data-motion="reduce"] .eh-seg-thumb,
   html[data-motion="reduce"] dialog.eh-dialog,
   html[data-motion="reduce"] dialog.eh-dialog::backdrop,
   html[data-motion="reduce"] .eh-toast[popover],
   html[data-motion="reduce"] .book-cover,
+  html[data-motion="reduce"] .bookshelf-grid > .book-slot,
+  html[data-motion="reduce"] .eh-drill-anim,
+  html[data-motion="reduce"] .ans-box.show,
   html[data-motion="reduce"] input.eh-native-switch::before {
     animation: none;
     transition: none;
@@ -719,14 +1024,24 @@
 
   /*
    * 墨水屏（html[data-eink="on"]，由 assets/eink.js 在 head 同步设置）。
-   * 放在最高优先级 overrides 层：Carta 只有约 16 级灰，统一改用纯黑白、粗边框与线型表达状态。
+   * 放在最高优先级 overrides 层：完整保持原样——Carta 约 16 级灰，纯黑白、零动效、零透明模糊、粗边框与线型表达状态。
    */
   html[data-eink="on"] {
     color-scheme: light;
     --bg: #fff;
     --surface: #fff;
     --surface-2: #fff;
+    --surface-hover: #fff;
+    --glass-bg: #fff;
+    --glass-bg-stuck: #fff;
+    --glass-surface: #fff;
+    --glass-border: #000;
+    --glass-hairline: #000;
+    --seg-track: #fff;
+    --seg-thumb: #000;
+    --seg-thumb-shadow: none;
     --shelf-wood: #fff;
+    --shelf-highlight: transparent;
     --shelf-shadow: transparent;
     --border: #000;
     --border-strong: #000;
@@ -743,12 +1058,14 @@
     --green: #000;
     --green-soft: #fff;
     --green-border: #000;
+    --switch-on: #000;
     --red: #000;
     --red-soft: #fff;
     --red-border: #000;
     --amber: #000;
     --amber-soft: #fff;
     --amber-border: #000;
+    --focus-ring: #000;
     --backdrop-bg: #fff;
     --scrollbar-thumb: #000;
     --scrollbar-track: #fff;
@@ -756,11 +1073,14 @@
     --shadow-book: 0 0 0 transparent;
     --shadow-book-hover: 0 0 0 transparent;
     --shadow-md: 0 0 0 transparent;
+    --shadow-glass: 0 0 0 transparent;
     --page-edge: #fff;
     --page-edge-line: #000;
     --font-size-base: 1.125rem;
     --fold-dur: 0ms;
     --radius: 4px;
+    --radius-sm: 4px;
+    --radius-pill: 4px;
 
     --book-ochre-cover: #fff;      --book-ochre-spine: #000;      --book-ochre-ink: #000;
     --book-sage-cover: #fff;       --book-sage-spine: #000;       --book-sage-ink: #000;
@@ -795,6 +1115,13 @@
     -webkit-backdrop-filter: none;
   }
 
+  html[data-eink="on"] .topbar::after,
+  html[data-eink="on"] .eh-seg-thumb,
+  html[data-eink="on"] .book-cover::before,
+  html[data-eink="on"] dialog.eh-dialog.eh-dialog-sheet::before {
+    display: none;
+  }
+
   html[data-eink="on"] .eh-scroll-x {
     mask: none;
     animation: none;
@@ -803,6 +1130,15 @@
   html[data-eink="on"] :is(.btn, .mode-btn, .chip-btn, .choice-pill, .text-btn, .sync-inline-btn, #btnEink) {
     min-block-size: 44px;
     font-weight: 700;
+    border-radius: 4px;
+    box-shadow: none;
+  }
+
+  html[data-eink="on"] :is(.btn, .mode-btn, .chip-btn, .opt-item, .mod-link, .resume-strip):is(:hover, :active) {
+    transform: none;
+    scale: none;
+    translate: none;
+    box-shadow: none;
   }
 
   html[data-eink="on"] #btnEink[aria-pressed="true"] {
@@ -823,26 +1159,49 @@
     color: #000;
     background: #fff;
     border-color: #000;
+    border-radius: 4px;
   }
 
-  html[data-eink="on"] :is(.chip-btn.active, .choice-pill.active, .mode-btn.active, .btn-primary) {
+  html[data-eink="on"] :is(.chip-btn.active, .choice-pill.active, .mode-btn.active, .book-btn.active, .btn-primary) {
     background: #000;
     color: #fff;
     border-color: #000;
+    box-shadow: none;
+  }
+
+  html[data-eink="on"] :is(.mode-switch, .book-switch) {
+    background: #fff;
+    border: 2px solid #000;
+    border-radius: 4px;
   }
 
   html[data-eink="on"] .book-cover {
     background: #fff;
+    background-image: none;
     color: #000;
     border: 2px solid #000;
+    border-radius: 4px;
+    box-shadow:
+      inset 14px 0 0 #000,
+      inset -1px 0 0 #000;
   }
 
   html[data-eink="on"] .book-cover:is(:hover, :active) {
     transform: none;
+    scale: none;
+  }
+
+  html[data-eink="on"] .resume-strip {
+    background: #fff;
+    border: 2px solid #000;
+    border-inline-start: 6px solid #000;
+    border-radius: 4px;
+    box-shadow: none;
   }
 
   /* 墨水屏弹窗遮罩使用实色白，避免半透明灰残影 */
   html[data-eink="on"] dialog.eh-dialog {
+    background: #fff;
     box-shadow: none;
     border: 2px solid #000;
     border-radius: 4px;
@@ -898,6 +1257,7 @@
   html[data-eink="on"] :is(.sidebar, .mobile-fab) {
     box-shadow: none;
     border-color: #000;
+    border-radius: 4px;
   }
 
   html[data-eink="on"] .mobile-fab {
@@ -913,6 +1273,7 @@
     background: #fff;
     color: #000;
     border: 2px solid #000;
+    border-radius: 4px;
     font-weight: 800;
   }
   html[data-eink="on"] .sheet-num.done {
@@ -948,7 +1309,9 @@
     background: #fff;
     color: #000;
     border: 2px solid #000;
+    border-radius: 4px;
     min-block-size: 48px;
+    box-shadow: none;
   }
   html[data-eink="on"] .opt-item.opt-dim { opacity: 1; }
   html[data-eink="on"] .opt-item:is(.selected, .opt-wrong) {
@@ -992,6 +1355,7 @@
     color: #000;
     background: #fff;
     border: 2px solid #000;
+    border-radius: 4px;
     font-weight: 800;
   }
   html[data-eink="on"] .book-slot:is(.is-sort-dragging, .is-sort-target) .book-cover {

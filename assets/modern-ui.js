@@ -1,19 +1,17 @@
 /**
- * Exam Hub · 现代 Web 平台能力协调层（零外部 CDN，纯本地自托管）
+ * Exam Hub · 现代 Web 平台能力与 Apple 动态交互协调层（零外部 CDN，纯本地自托管）
  *
  * 统一封装以下原生能力与严格遵循规范的降级策略：
- * 1. 原生 `<dialog>` 顶层弹窗：
- *    - `closedby="any"` 轻触外部关闭（Safari 等缺失环境用 pointerdown+pointerup 边界框检测兜底，防止拖选文本误关）
- *    - 顶层退场动效：针对 Firefox 129+ 能解析 `transition-behavior: allow-discrete` 却不真正过渡 `display` 的缺陷，
- *      使用运行时实时探针 `canTransitionDisplay()` 与 `CSS.supports('overlay', 'auto')` 双重检测，缺失时走 `data-closing` + `getAnimations()` 退场。
- *    - 每次关闭后重置 `dialog.returnValue = ""`，防止旧值泄漏。
- * 2. 原生 Invoker Commands (`command` / `commandfor`) 的本地零依赖事件委托兜底。
- * 3. 原生顶层 `[popover="manual"]` Toast + `document.ariaNotify()` / `aria-live="polite"` 双通道播报，
- *    并在存在打开的模态 `<dialog>` 时延后显示，避免被 inert 遮蔽。
+ * 1. 原生 `<dialog>` 顶层弹窗（`closedby="any"` 轻触关闭 + Firefox 离散退场探针 + returnValue 重置）。
+ * 2. 原生 Invoker Commands (`command` / `commandfor`) 零依赖事件委托兜底。
+ * 3. 原生顶层 `[popover="manual"]` Toast + `document.ariaNotify()` / `aria-live="polite"` 双通道播报。
  * 4. 跨文档视图过渡 (`@view-transition`) 方向标记与墨水屏/降动效 `skipTransition()` 守卫。
- * 5. 多层级折叠 `.eh-fold` 无障碍状态同步（`aria-expanded`、`inert` 与 `hidden="until-found"` + `beforematch` 站内搜索自动展开）。
+ * 5. 多层级折叠 `.eh-fold` 无障碍状态同步（`aria-expanded`、`inert`、`hidden="until-found"`、`beforematch`）。
  * 6. 横向滚动渐隐提示 `.eh-scroll-x` 的 `IntersectionObserver` 降级。
- * 7. 老旧 WebView（如部分墨水屏浏览器）的 `Object.groupBy` 轻量规范兜底。
+ * 7. 状态感知吸顶导航栏（`scroll-state(stuck: top)` 缺失时的滚动状态降级 `.is-stuck`）。
+ * 8. Apple 滑动分段控制器胶囊（`.mode-switch` / `.book-switch` / `.eh-auth-tabs` / `.eh-tabs`）。
+ * 9. 书架错峰入场索引兜底（仅在 `!CSS.supports('animation-delay: calc(min(sibling-index(), 8) * 0.1s)')` 时运行）。
+ * 10. Apple Books 封面微光跟踪（仅精准指针 + 允许动效 + 非墨水屏，单事件委托 + rAF 节流）。
  */
 (function () {
   "use strict";
@@ -125,6 +123,7 @@
   const hasNativeCommand = typeof HTMLButtonElement !== "undefined" && ("commandForElement" in HTMLButtonElement.prototype);
   const hasNativeSwitch = typeof HTMLInputElement !== "undefined" && ("switch" in HTMLInputElement.prototype);
   const hasBeforeMatch = typeof HTMLElement !== "undefined" && ("onbeforematch" in HTMLElement.prototype);
+  const hasNativeSiblingIndex = !!(window.CSS && typeof CSS.supports === "function" && CSS.supports("animation-delay: calc(min(sibling-index(), 8) * 0.1s)"));
 
   function pointerOutsideRect(e, dialog) {
     const r = dialog.getBoundingClientRect();
@@ -182,6 +181,8 @@
     } else {
       dialog.setAttribute("open", "");
     }
+    // 弹窗展开后立即刷新内部 Apple 分段滑块位置
+    requestAnimationFrame(() => initSegmentedControls(dialog));
   }
 
   async function closeDialog(dialog, returnValue) {
@@ -235,7 +236,6 @@
       }
     });
   } else {
-    // 原生支持 Invoker Commands 时，仍需确保目标 <dialog> 挂载了 light-dismiss/退场兜底
     document.addEventListener("click", (e) => {
       const btn = e.target && e.target.closest ? e.target.closest("button[commandfor]") : null;
       if (!btn) return;
@@ -325,7 +325,6 @@
 
   function showToast(msg, durationMs) {
     if (!msg) return;
-    // 遵循 persistent-toast-notifications：存在打开的模态框时不在后台弹 Toast，延后至关闭后展示
     if (document.querySelector("dialog[open]")) {
       deferredToastMsg = String(msg);
       announcePolite(String(msg));
@@ -345,7 +344,7 @@
     }
     announcePolite(String(msg));
     clearTimeout(toastTimer);
-    const delay = typeof durationMs === "number" ? durationMs : 1800;
+    const delay = typeof durationMs === "number" ? durationMs : 2000;
     toastTimer = setTimeout(() => {
       if (el.matches(":focus-within") || el.matches(":hover")) {
         toastTimer = setTimeout(hideToastNow, 1200);
@@ -446,11 +445,227 @@
     });
   }
 
+  /* 9. 状态感知吸顶导航栏 + 可滚动检测（避免无滚动条的短页面显示 100% 进度线） */
+  let stickyWired = false;
+  function initStickyHeaders() {
+    if (stickyWired) return;
+    stickyWired = true;
+    const topbar = document.querySelector("header.topbar");
+
+    const updateScrollability = () => {
+      const root = document.documentElement;
+      const canScroll = root.scrollHeight > window.innerHeight + 60;
+      root.classList.toggle("eh-has-scroll", canScroll);
+    };
+
+    const updateStuck = () => {
+      if (!topbar) return;
+      if (document.documentElement.getAttribute("data-eink") === "on") {
+        topbar.classList.remove("is-stuck");
+        return;
+      }
+      topbar.classList.toggle("is-stuck", window.scrollY > 4);
+    };
+
+    window.addEventListener("scroll", updateStuck, { passive: true });
+    window.addEventListener("resize", updateScrollability, { passive: true });
+    if (typeof ResizeObserver === "function" && document.body) {
+      const ro = new ResizeObserver(updateScrollability);
+      ro.observe(document.body);
+    }
+    updateScrollability();
+    updateStuck();
+  }
+
+  /* 10. Apple 滑动分段控制器胶囊（渐进增强：自动感知切换与缩放，墨水屏下零开销关闭） */
+  const wiredSegments = new WeakSet();
+  const segmentUpdaters = new Set();
+  const SEG_SELECTOR = ".mode-switch, .book-switch, .eh-auth-tabs";
+
+  function updateSegmentThumb(container) {
+    if (!container || !container.isConnected) return;
+    if (document.documentElement.getAttribute("data-eink") === "on") {
+      // 仅在存在时才移除 class，避免 DOMTokenList.remove 无条件触发 MutationObserver 微任务死循环
+      if (container.classList.contains("is-ready")) {
+        container.classList.remove("is-ready");
+      }
+      return;
+    }
+    const active = container.querySelector(":scope > .active, :scope > [aria-selected='true'], :scope > [aria-pressed='true']");
+    const thumb = container.querySelector(":scope > .eh-seg-thumb");
+    if (!active || !thumb) return;
+
+    const width = active.offsetWidth;
+    if (!width) return;
+
+    const radius = getComputedStyle(active).borderRadius || "999px";
+    thumb.style.setProperty("--seg-x", active.offsetLeft + "px");
+    thumb.style.setProperty("--seg-w", width + "px");
+    thumb.style.setProperty("--seg-r", radius);
+    if (!container.classList.contains("is-ready")) {
+      requestAnimationFrame(() => {
+        if (document.documentElement.getAttribute("data-eink") !== "on") {
+          container.classList.add("is-ready");
+        }
+      });
+    }
+  }
+
+  function wireSegmentControl(container) {
+    if (!container || wiredSegments.has(container)) {
+      if (container) updateSegmentThumb(container);
+      return;
+    }
+    wiredSegments.add(container);
+    container.classList.add("eh-seg-sliding");
+
+    let thumb = container.querySelector(":scope > .eh-seg-thumb");
+    if (!thumb) {
+      thumb = document.createElement("span");
+      thumb.className = "eh-seg-thumb";
+      thumb.setAttribute("aria-hidden", "true");
+      container.prepend(thumb);
+    }
+
+    let rafPending = false;
+    const sync = () => {
+      if (rafPending) return;
+      rafPending = true;
+      requestAnimationFrame(() => {
+        rafPending = false;
+        updateSegmentThumb(container);
+      });
+    };
+    segmentUpdaters.add(sync);
+
+    if (typeof MutationObserver === "function") {
+      const mo = new MutationObserver((records) => {
+        // 忽略容器自身 class 变更，只响应子按钮状态变化，彻底杜绝观察者自激
+        for (const r of records) {
+          if (r.target !== container) {
+            sync();
+            break;
+          }
+        }
+      });
+      mo.observe(container, {
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["class", "aria-selected", "aria-pressed"],
+      });
+    }
+    if (typeof ResizeObserver === "function") {
+      const ro = new ResizeObserver(sync);
+      ro.observe(container);
+    }
+    sync();
+  }
+
+  function initSegmentedControls(root) {
+    const scope = root || document;
+    if (scope.matches && scope.matches(SEG_SELECTOR)) wireSegmentControl(scope);
+    scope.querySelectorAll(SEG_SELECTOR).forEach(wireSegmentControl);
+  }
+
+  /* 11. 错峰入场索引降级（仅在浏览器不支持 CSS sibling-index() 时注入 --eh-i，避免无谓 DOM 写入） */
+  function initStaggerIndices(root) {
+    if (hasNativeSiblingIndex) return;
+    (root || document).querySelectorAll(".bookshelf-grid, .mod-grid").forEach((grid) => {
+      const kids = grid.children;
+      for (let i = 0; i < kids.length; i++) {
+        kids[i].style.setProperty("--eh-i", String(Math.min(i + 1, 8)));
+      }
+    });
+  }
+
+  /* 12. Apple Books 封面微光跟踪（仅精准指针 + 允许动效 + 非墨水屏，单事件委托零内存泄漏） */
+  let sheenWired = false;
+  function initBookSheen() {
+    if (sheenWired) return;
+    sheenWired = true;
+    try {
+      if (!window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+    } catch (e) {
+      return;
+    }
+
+    let rafId = 0;
+    let pendingTarget = null;
+    let pendingX = 0;
+    let pendingY = 0;
+
+    document.addEventListener("pointermove", (e) => {
+      if (e.pointerType && e.pointerType !== "mouse" && e.pointerType !== "pen") return;
+      if (motionSuppressed()) return;
+      const cover = e.target && e.target.closest ? e.target.closest(".book-cover") : null;
+      if (!cover) return;
+      pendingTarget = cover;
+      pendingX = e.clientX;
+      pendingY = e.clientY;
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        if (!pendingTarget || !pendingTarget.isConnected) return;
+        const r = pendingTarget.getBoundingClientRect();
+        if (!r.width || !r.height) return;
+        const px = Math.max(0, Math.min(100, ((pendingX - r.left) / r.width) * 100));
+        const py = Math.max(0, Math.min(100, ((pendingY - r.top) / r.height) * 100));
+        pendingTarget.style.setProperty("--mx", px.toFixed(1) + "%");
+        pendingTarget.style.setProperty("--my", py.toFixed(1) + "%");
+      });
+    }, { passive: true });
+  }
+
+  /* 监听动态渲染区域（如异步加载的书架 / 设置弹窗）自动同步降级索引与分段滑块 */
+  function observeDynamicUI() {
+    if (typeof MutationObserver !== "function" || !document.body) return;
+    const mo = new MutationObserver((records) => {
+      let needStagger = false;
+      let needSeg = false;
+      for (const rec of records) {
+        if (!rec.addedNodes || !rec.addedNodes.length) continue;
+        for (const node of rec.addedNodes) {
+          if (node.nodeType !== 1) continue;
+          if (!hasNativeSiblingIndex && (node.matches(".bookshelf-grid, .mod-grid, .shelf-group") || node.querySelector(".bookshelf-grid, .mod-grid"))) {
+            needStagger = true;
+          }
+          if (node.matches(SEG_SELECTOR) || node.querySelector(SEG_SELECTOR)) {
+            needSeg = true;
+          }
+        }
+      }
+      if (needStagger) initStaggerIndices(document);
+      if (needSeg) initSegmentedControls(document);
+    });
+    mo.observe(document.body, { childList: true, subtree: true });
+  }
+
+  function refreshAllSegments() {
+    segmentUpdaters.forEach((fn) => {
+      try { fn(); } catch (e) {}
+    });
+  }
+
   function boot() {
     wireAllDialogs(document);
     syncFolds(document);
     initScrollFades(document);
     markNativeSwitches(document);
+    initStickyHeaders();
+    initSegmentedControls(document);
+    initStaggerIndices(document);
+    initBookSheen();
+    observeDynamicUI();
+
+    if (window.ExamEink && typeof window.ExamEink.onChange === "function") {
+      window.ExamEink.onChange(() => {
+        refreshAllSegments();
+        const topbar = document.querySelector("header.topbar");
+        if (topbar && document.documentElement.getAttribute("data-eink") === "on") {
+          topbar.classList.remove("is-stuck");
+        }
+      });
+    }
   }
 
   if (document.readyState === "loading") {
@@ -469,6 +684,8 @@
     syncFolds,
     initScrollFades,
     markNativeSwitches,
+    initSegmentedControls,
+    initStaggerIndices,
     hasNativeSwitch,
     hasNativePopover,
     hasNativeClosedBy,

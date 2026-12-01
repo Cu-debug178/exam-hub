@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <meta name="color-scheme" content="light dark" />
 <title>简答题专题复习手册 · 大模型技术与应用</title>
-<link rel="stylesheet" href="assets/tokens.css?v=20261201d" />
-<script src="assets/eink.js?v=20261201d"></script>
-<script src="assets/modern-ui.js?v=20261201d"></script>
-<link rel="stylesheet" href="assets/library.css?v=20261201d" />
+<link rel="stylesheet" href="assets/tokens.css?v=20261201f" />
+<script src="assets/eink.js?v=20261201f"></script>
+<script src="assets/modern-ui.js?v=20261201f"></script>
+<link rel="stylesheet" href="assets/library.css?v=20261201f" />
 <link rel="expect" href="#main-content" blocking="render" />
 <script type="speculationrules">
 {
@@ -23,14 +23,15 @@
 </script>
 <style>
 @layer pages {
-  body { padding-bottom: 68px; }
+  body { padding-bottom: 74px; }
 
+  /* Apple 滑动分段控制器 */
   .mode-switch {
     display: inline-flex;
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-    border-radius: 9px;
-    padding: 2px;
+    background: var(--seg-track);
+    border: none;
+    border-radius: 999px;
+    padding: 3px;
     gap: 2px;
     flex-shrink: 0;
   }
@@ -38,24 +39,33 @@
     border: none;
     background: transparent;
     color: var(--text-2);
-    padding: 4px 10px;
-    border-radius: 7px;
+    padding: 5px 12px;
+    border-radius: 999px;
     font-size: 12.5px;
-    font-weight: 700;
+    font-weight: 600;
     white-space: nowrap;
+    transition: color 180ms var(--ease-out), background-color 180ms var(--ease-out), scale 260ms var(--spring-snappy);
   }
+  .mode-btn:hover:not(.active) { color: var(--text); }
+  .mode-btn:active { scale: 0.96; }
   .mode-btn.active {
-    background: var(--primary);
-    color: var(--on-primary);
+    background: var(--seg-thumb);
+    color: var(--text);
+    font-weight: 700;
+    box-shadow: var(--seg-thumb-shadow);
+  }
+  .mode-switch.eh-seg-sliding.is-ready .mode-btn.active {
+    background: transparent;
+    box-shadow: none;
   }
 
   .hb-hero {
-    padding-bottom: 14px;
-    margin-bottom: 16px;
+    padding-bottom: 16px;
+    margin-bottom: 18px;
     border-bottom: 1px solid var(--border);
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 11px;
   }
   .hb-hero-top {
     display: flex;
@@ -64,7 +74,7 @@
     gap: 10px;
     flex-wrap: wrap;
   }
-  .hb-hero h1 { margin: 0; font-size: 20px; font-weight: 800; letter-spacing: -0.02em; }
+  .hb-hero h1 { margin: 0; font-size: clamp(1.25rem, 1.05rem + 0.8vw, 1.5625rem); font-weight: 700; letter-spacing: -0.028em; }
   .hb-meta { font-size: 12.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
 
   .prog-row {
@@ -75,15 +85,15 @@
     color: var(--text-2);
     font-variant-numeric: tabular-nums;
   }
-  .hb-prog { flex: 1; --prog-height: 4px; --prog-track: var(--surface-2); --prog-fill: var(--green); }
+  .hb-prog { flex: 1; --prog-height: 5px; --prog-track: var(--seg-track); --prog-fill: var(--green); }
 
   /* 多维筛选栏（模块 / 题型 / 考点 / 状态 / 搜索） */
   .filter-bar {
     display: flex;
     flex-direction: column;
-    gap: 9px;
-    padding-bottom: 14px;
-    margin-bottom: 18px;
+    gap: 10px;
+    padding-bottom: 16px;
+    margin-bottom: 20px;
     border-bottom: 1px solid var(--border);
   }
   .pill-scroll {
@@ -100,13 +110,15 @@
     border: 1px solid var(--border);
     background: var(--surface);
     color: var(--text-2);
-    padding: 4px 10px;
+    padding: 5px 12px;
     border-radius: 999px;
     font-size: 12px;
     font-weight: 600;
     white-space: nowrap;
+    transition: background-color 160ms var(--ease-out), border-color 160ms var(--ease-out), color 160ms var(--ease-out), scale 260ms var(--spring-snappy);
   }
-  .f-pill:hover { background: var(--surface-2); }
+  .f-pill:hover:not(.active) { background: var(--surface-2); color: var(--text); }
+  .f-pill:active { scale: 0.95; }
   .f-pill.active {
     background: var(--primary);
     border-color: var(--primary);
@@ -127,42 +139,53 @@
     flex-wrap: wrap;
   }
   .hb-search, .hb-select {
-    padding: 6px 10px;
-    border: 1.5px solid var(--border);
-    border-radius: 8px;
+    padding: 7px 12px;
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
     background: var(--surface);
     color: var(--text);
     font-size: 13px;
+    transition: border-color 160ms var(--ease-out), box-shadow 160ms var(--ease-out);
   }
-  .hb-search { width: 200px; max-width: 100%; }
-  .hb-select { max-width: 190px; }
-  .hb-search:focus, .hb-select:focus { border-color: var(--primary); }
+  .hb-search { width: 210px; max-width: 100%; }
+  .hb-select { max-width: 196px; }
+  .hb-search:focus, .hb-select:focus {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3.5px var(--primary-soft);
+  }
 
   /* 模块 & 章节分组 */
-  .mod-group { margin-bottom: 24px; }
+  .mod-group { margin-bottom: 26px; }
   .mod-group-head {
     padding: 8px 0;
     border-bottom: 1.5px solid var(--border-strong);
-    margin-bottom: 12px;
+    margin-bottom: 14px;
   }
-  .mod-group-title { margin: 0; font-size: 16px; font-weight: 800; }
+  .mod-group-title { margin: 0; font-size: 16.5px; font-weight: 700; letter-spacing: -0.02em; }
 
   .ch-group {
-    margin: 10px 0 16px;
-    padding-left: 10px;
+    margin: 12px 0 18px;
+    padding-left: 12px;
     border-left: 2.5px solid var(--border-strong);
   }
   .ch-group-head { padding: 4px 0 8px; }
-  .ch-group-title { margin: 0; font-size: 14px; font-weight: 800; color: var(--text-2); }
+  .ch-group-title { margin: 0; font-size: 14px; font-weight: 700; color: var(--text-2); }
 
-  /* 单道简答题卡片（单层容器，内部仅细线与左竖线，零嵌套卡片） */
-  .short-list { display: flex; flex-direction: column; gap: 12px; }
+  /* 单道简答题卡片（单层 Apple 卡片，零嵌套） */
+  .short-list { display: flex; flex-direction: column; gap: 13px; }
   .short-card {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 14px 16px;
+    border-radius: 16px;
+    corner-shape: squircle;
+    padding: 16px 18px;
+    box-shadow: var(--shadow-sm);
     scroll-margin-top: 86px;
+    transition: border-color 180ms var(--ease-out), box-shadow 240ms var(--ease-out);
+  }
+  .short-card:hover {
+    border-color: var(--border-strong);
+    box-shadow: var(--shadow-book);
   }
   .short-card:nth-child(n + 5) {
     content-visibility: auto;
@@ -340,9 +363,11 @@
     position: fixed;
     left: 0; right: 0; bottom: 0;
     z-index: 40;
-    background: var(--surface);
-    border-top: 1px solid var(--border);
-    padding: 8px 14px calc(8px + env(safe-area-inset-bottom));
+    background: var(--glass-bg);
+    -webkit-backdrop-filter: blur(22px) saturate(180%);
+    backdrop-filter: blur(22px) saturate(180%);
+    border-top: 1px solid var(--glass-hairline);
+    padding: 9px 16px calc(9px + env(safe-area-inset-bottom));
   }
   .bottom-cta-inner {
     max-width: 1040px;
@@ -451,7 +476,7 @@
 <script src="data/sqt-401-bank.js?v=20261201e"></script>
 <script src="data/sqt-guide-data.js?v=20261201e"></script>
 <script src="data/sqt-short-handbook.js?v=20261201e"></script>
-<script src="assets/account.js?v=20261201e"></script>
+<script src="assets/account.js?v=20261201f"></script>
 <script src="assets/study-core.js?v=20261201e"></script>
 <script>
 /**

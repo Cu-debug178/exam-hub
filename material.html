@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <meta name="color-scheme" content="light dark" />
 <title>学习资料阅读 · 个人学习图书馆</title>
-<link rel="stylesheet" href="assets/tokens.css?v=20261201d" />
-<script src="assets/eink.js?v=20261201d"></script>
-<script src="assets/modern-ui.js?v=20261201d"></script>
-<link rel="stylesheet" href="assets/library.css?v=20261201d" />
+<link rel="stylesheet" href="assets/tokens.css?v=20261201f" />
+<script src="assets/eink.js?v=20261201f"></script>
+<script src="assets/modern-ui.js?v=20261201f"></script>
+<link rel="stylesheet" href="assets/library.css?v=20261201f" />
 <link rel="expect" href="#matRoot" blocking="render" />
 <script type="speculationrules">
 {
@@ -24,12 +24,12 @@
 <style>
 @layer pages {
   .reader-head {
-    padding-bottom: 14px;
-    margin-bottom: 18px;
+    padding-bottom: 16px;
+    margin-bottom: 20px;
     border-bottom: 1px solid var(--border);
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 11px;
   }
   .reader-head-row {
     display: flex;
@@ -38,7 +38,7 @@
     gap: 10px;
     flex-wrap: wrap;
   }
-  .reader-head h1 { margin: 0; font-size: 20px; font-weight: 800; }
+  .reader-head h1 { margin: 0; font-size: clamp(1.25rem, 1.05rem + 0.8vw, 1.5rem); font-weight: 700; letter-spacing: -0.026em; }
   .reader-meta { font-size: 12.5px; color: var(--text-3); }
   .prog-row {
     display: flex;
@@ -48,28 +48,32 @@
     color: var(--text-2);
     font-variant-numeric: tabular-nums;
   }
-  .mat-prog { flex: 1; --prog-height: 4px; --prog-track: var(--surface-2); --prog-fill: var(--green); }
+  .mat-prog { flex: 1; --prog-height: 5px; --prog-track: var(--seg-track); --prog-fill: var(--green); }
 
-  .mod-block { margin-bottom: 22px; }
-  .mod-head { padding: 8px 0; border-bottom: 1.5px solid var(--border-strong); margin-bottom: 10px; }
-  .mod-title { margin: 0; font-size: 16px; font-weight: 800; }
+  .mod-block { margin-bottom: 24px; }
+  .mod-head { padding: 8px 0; border-bottom: 1.5px solid var(--border-strong); margin-bottom: 12px; }
+  .mod-title { margin: 0; font-size: 16.5px; font-weight: 700; letter-spacing: -0.02em; }
 
   .ch-block {
-    margin: 10px 0 16px;
-    padding-left: 10px;
+    margin: 12px 0 16px;
+    padding-left: 12px;
     border-left: 2.5px solid var(--border-strong);
   }
   .ch-head { padding: 4px 0 8px; }
-  .ch-title { margin: 0; font-size: 14px; font-weight: 800; color: var(--text-2); }
+  .ch-title { margin: 0; font-size: 14px; font-weight: 700; color: var(--text-2); }
 
-  .pt-list { display: flex; flex-direction: column; gap: 10px; }
+  .pt-list { display: flex; flex-direction: column; gap: 11px; }
   .pt-card {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 12px 15px;
+    border-radius: 15px;
+    corner-shape: squircle;
+    padding: 14px 18px;
+    box-shadow: var(--shadow-sm);
     scroll-margin-top: 86px;
+    transition: border-color 180ms var(--ease-out), box-shadow 220ms var(--ease-out);
   }
+  .pt-card:hover { border-color: var(--border-strong); box-shadow: var(--shadow-book); }
   .pt-card:nth-child(n + 6) {
     content-visibility: auto;
     contain-intrinsic-block-size: auto 12rem;
@@ -143,7 +147,7 @@
 <script src="data/catalog.js?v=20261201e"></script>
 <script src="data/llm-guide-data.js?v=20261201e"></script>
 <script src="data/sqt-guide-data.js?v=20261201e"></script>
-<script src="assets/account.js?v=20261201e"></script>
+<script src="assets/account.js?v=20261201f"></script>
 <script src="assets/study-core.js?v=20261201e"></script>
 <script>
 /**

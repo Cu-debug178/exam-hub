@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <meta name="color-scheme" content="light dark" />
 <title>错题集与收藏标记 · 个人学习图书馆</title>
-<link rel="stylesheet" href="assets/tokens.css?v=20261201d" />
-<script src="assets/eink.js?v=20261201d"></script>
-<script src="assets/modern-ui.js?v=20261201d"></script>
-<link rel="stylesheet" href="assets/library.css?v=20261201d" />
+<link rel="stylesheet" href="assets/tokens.css?v=20261201f" />
+<script src="assets/eink.js?v=20261201f"></script>
+<script src="assets/modern-ui.js?v=20261201f"></script>
+<link rel="stylesheet" href="assets/library.css?v=20261201f" />
 <link rel="expect" href="#main-content" blocking="render" />
 <script type="speculationrules">
 {
@@ -24,12 +24,12 @@
 <style>
 @layer pages {
   .toolbar {
-    padding-bottom: 14px;
-    margin-bottom: 8px;
+    padding-bottom: 16px;
+    margin-bottom: 10px;
     border-bottom: 1px solid var(--border);
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 11px;
   }
   .toolbar-row {
     display: flex;
@@ -43,12 +43,15 @@
     border: 1px solid var(--border);
     background: var(--surface);
     color: var(--text-2);
-    padding: 4px 11px;
+    padding: 5px 12px;
     border-radius: 999px;
     font-size: 12.5px;
     font-weight: 600;
     white-space: nowrap;
+    transition: background-color 160ms var(--ease-out), border-color 160ms var(--ease-out), color 160ms var(--ease-out), scale 280ms var(--spring-snappy);
   }
+  .pill:hover:not(.active) { background: var(--surface-2); color: var(--text); }
+  .pill:active { scale: 0.95; }
   .pill.active {
     background: var(--primary);
     border-color: var(--primary);
@@ -65,15 +68,21 @@
   }
   .toggle-ans input { accent-color: var(--primary); }
 
-  /* 错题条目：单层白底卡片，支持单题与答案解析独立折叠 */
+  /* 错题条目：单层 Apple 圆角卡片，支持单题与答案解析独立折叠 */
   .m-card {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 15px 18px;
+    border-radius: 16px;
+    corner-shape: squircle;
+    padding: 16px 20px;
     margin-top: 12px;
     box-shadow: var(--shadow-sm);
     scroll-margin-top: 86px;
+    transition: border-color 180ms var(--ease-out), box-shadow 240ms var(--ease-out);
+  }
+  .m-card:hover {
+    border-color: var(--border-strong);
+    box-shadow: var(--shadow-book);
   }
   .m-card:nth-child(n + 6) {
     content-visibility: auto;
@@ -209,7 +218,7 @@
 <script src="data/llm-guide-data.js?v=20261201e"></script>
 <script src="data/sqt-401-bank.js?v=20261201e"></script>
 <script src="data/sqt-guide-data.js?v=20261201e"></script>
-<script src="assets/account.js?v=20261201e"></script>
+<script src="assets/account.js?v=20261201f"></script>
 <script src="assets/study-core.js?v=20261201e"></script>
 <script>
 /**

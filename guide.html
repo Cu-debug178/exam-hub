@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <meta name="color-scheme" content="light dark" />
 <title>知识导图与考点手册 · 大模型技术与应用</title>
-<link rel="stylesheet" href="assets/tokens.css?v=20261201d" />
-<script src="assets/eink.js?v=20261201d"></script>
-<script src="assets/modern-ui.js?v=20261201d"></script>
-<link rel="stylesheet" href="assets/library.css?v=20261201d" />
+<link rel="stylesheet" href="assets/tokens.css?v=20261201f" />
+<script src="assets/eink.js?v=20261201f"></script>
+<script src="assets/modern-ui.js?v=20261201f"></script>
+<link rel="stylesheet" href="assets/library.css?v=20261201f" />
 <link rel="expect" href="#mainContainer" blocking="render" />
 <script type="speculationrules">
 {
@@ -23,14 +23,15 @@
 </script>
 <style>
 @layer pages {
-  body { padding-bottom: 74px; }
+  body { padding-bottom: 76px; }
 
+  /* Apple 滑动分段控制器 */
   .book-switch {
     display: inline-flex;
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-    border-radius: 9px;
-    padding: 2px;
+    background: var(--seg-track);
+    border: none;
+    border-radius: 999px;
+    padding: 3px;
     gap: 2px;
     flex-shrink: 0;
   }
@@ -38,28 +39,39 @@
     border: none;
     background: transparent;
     color: var(--text-2);
-    padding: 4px 10px;
-    border-radius: 7px;
+    padding: 5px 12px;
+    border-radius: 999px;
     font-size: 12.5px;
-    font-weight: 700;
+    font-weight: 600;
     white-space: nowrap;
+    transition: color 180ms var(--ease-out), background-color 180ms var(--ease-out), scale 260ms var(--spring-snappy);
   }
+  .book-btn:hover:not(.active) { color: var(--text); }
+  .book-btn:active { scale: 0.96; }
   .book-btn.active {
-    background: var(--primary);
-    color: var(--on-primary);
+    background: var(--seg-thumb);
+    color: var(--text);
+    font-weight: 700;
+    box-shadow: var(--seg-thumb-shadow);
+  }
+  .book-switch.eh-seg-sliding.is-ready .book-btn.active {
+    background: transparent;
+    box-shadow: none;
   }
 
   .mod-strip {
     position: sticky;
-    top: 52px;
+    top: 54px;
     z-index: 35;
-    background: var(--surface);
-    border-bottom: 1px solid var(--border);
+    background: var(--glass-bg);
+    -webkit-backdrop-filter: blur(18px) saturate(180%);
+    backdrop-filter: blur(18px) saturate(180%);
+    border-bottom: 1px solid var(--glass-hairline);
   }
   .mod-strip-inner {
-    max-width: 1040px;
+    max-width: 1060px;
     margin: 0 auto;
-    padding: 7px 16px;
+    padding: 8px 18px;
     display: flex;
     gap: 6px;
     overflow-x: auto;
@@ -72,13 +84,15 @@
     border: 1px solid transparent;
     background: transparent;
     color: var(--text-2);
-    padding: 4px 11px;
+    padding: 5px 12px;
     border-radius: 999px;
     font-size: 12.5px;
     font-weight: 600;
     white-space: nowrap;
+    transition: background-color 160ms var(--ease-out), border-color 160ms var(--ease-out), color 160ms var(--ease-out), scale 260ms var(--spring-snappy);
   }
-  .mod-pill:hover { background: var(--surface-2); }
+  .mod-pill:hover { background: var(--seg-track); color: var(--text); }
+  .mod-pill:active { scale: 0.95; }
   .mod-pill.active {
     background: var(--primary-soft);
     border-color: var(--primary-border);
@@ -87,12 +101,12 @@
   }
 
   .reader-head {
-    padding-bottom: 14px;
-    margin-bottom: 18px;
+    padding-bottom: 16px;
+    margin-bottom: 20px;
     border-bottom: 1px solid var(--border);
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 11px;
   }
   .reader-head-row {
     display: flex;
@@ -103,9 +117,9 @@
   }
   .reader-head h1 {
     margin: 0;
-    font-size: 20px;
-    font-weight: 800;
-    letter-spacing: -0.02em;
+    font-size: clamp(1.25rem, 1.05rem + 0.8vw, 1.5625rem);
+    font-weight: 700;
+    letter-spacing: -0.028em;
   }
   .reader-meta {
     font-size: 12.5px;
@@ -122,8 +136,8 @@
   }
   .reader-prog {
     flex: 1;
-    --prog-height: 4px;
-    --prog-track: var(--surface-2);
+    --prog-height: 5px;
+    --prog-track: var(--seg-track);
     --prog-fill: var(--green);
   }
 
@@ -141,16 +155,20 @@
     flex-wrap: wrap;
   }
   .search-input {
-    width: 220px;
+    width: 228px;
     max-width: 100%;
-    padding: 6px 11px;
-    border: 1.5px solid var(--border);
-    border-radius: 8px;
+    padding: 7px 13px;
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
     background: var(--surface);
     color: var(--text);
     font-size: 13.5px;
+    transition: border-color 160ms var(--ease-out), box-shadow 160ms var(--ease-out);
   }
-  .search-input:focus { border-color: var(--primary); }
+  .search-input:focus {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3.5px var(--primary-soft);
+  }
 
   /* 资料分区层级（无外层大框，仅细线与标题分隔，支持整区收纳成一句话） */
   .doc-section {
@@ -224,8 +242,10 @@
     max-height: 68vh;
     overflow: auto;
     border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: #fffdf8;
+    border-radius: 16px;
+    corner-shape: squircle;
+    background: #ffffff;
+    box-shadow: var(--shadow-sm);
     -webkit-overflow-scrolling: touch;
   }
   .svg-stage { transform-origin: top left; display: inline-block; min-width: 100%; }
@@ -236,7 +256,9 @@
     max-inline-size: 100%;
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: var(--radius);
+    border-radius: 16px;
+    corner-shape: squircle;
+    box-shadow: var(--shadow-sm);
     container-type: inline-size;
     container-name: modtable;
   }
@@ -352,16 +374,24 @@
   .concept-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-    gap: 10px;
+    gap: 12px;
   }
   .concept-card {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 12px 14px;
+    border-radius: 16px;
+    corner-shape: squircle;
+    padding: 14px 16px;
     display: flex;
     flex-direction: column;
+    box-shadow: var(--shadow-sm);
     scroll-margin-top: 96px;
+    transition: border-color 180ms var(--ease-out), box-shadow 240ms var(--ease-out), transform 320ms var(--spring-gentle);
+  }
+  .concept-card:hover {
+    border-color: var(--border-strong);
+    box-shadow: var(--shadow-book);
+    transform: translateY(-2px);
   }
   .concept-card:nth-child(n + 7) {
     content-visibility: auto;
@@ -439,11 +469,15 @@
   .trap-row {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-left: 3px solid var(--red);
-    border-radius: 8px;
-    padding: 11px 14px;
+    border-left: 3.5px solid var(--red);
+    border-radius: 14px;
+    corner-shape: squircle;
+    padding: 13px 16px;
+    box-shadow: var(--shadow-sm);
     scroll-margin-top: 96px;
+    transition: border-color 180ms var(--ease-out), box-shadow 220ms var(--ease-out);
   }
+  .trap-row:hover { box-shadow: var(--shadow-book); }
   .trap-row:nth-child(n + 6) {
     content-visibility: auto;
     contain-intrinsic-block-size: auto 9rem;
@@ -463,10 +497,14 @@
   .essay-row {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 12px 14px;
+    border-radius: 14px;
+    corner-shape: squircle;
+    padding: 14px 16px;
+    box-shadow: var(--shadow-sm);
     scroll-margin-top: 96px;
+    transition: border-color 180ms var(--ease-out), box-shadow 220ms var(--ease-out);
   }
+  .essay-row:hover { box-shadow: var(--shadow-book); }
   .essay-row:nth-child(n + 6) {
     content-visibility: auto;
     contain-intrinsic-block-size: auto 10rem;
@@ -485,14 +523,16 @@
     text-wrap: pretty;
   }
 
-  /* 底部固定快捷条 */
+  /* 底部固定快捷条（Apple Liquid Glass 磨砂底栏） */
   .bottom-cta {
     position: fixed;
     left: 0; right: 0; bottom: 0;
     z-index: 40;
-    background: var(--surface);
-    border-top: 1px solid var(--border);
-    padding: 8px 14px calc(8px + env(safe-area-inset-bottom));
+    background: var(--glass-bg);
+    -webkit-backdrop-filter: blur(22px) saturate(180%);
+    backdrop-filter: blur(22px) saturate(180%);
+    border-top: 1px solid var(--glass-hairline);
+    padding: 9px 16px calc(9px + env(safe-area-inset-bottom));
   }
   .bottom-cta-inner {
     max-width: 1040px;
@@ -567,7 +607,7 @@
 <script src="data/llm-short-109.js?v=20261201e"></script>
 <script src="data/sqt-401-bank.js?v=20261201e"></script>
 <script src="data/sqt-guide-data.js?v=20261201e"></script>
-<script src="assets/account.js?v=20261201e"></script>
+<script src="assets/account.js?v=20261201f"></script>
 <script src="assets/study-core.js?v=20261201e"></script>
 <script>
 /**
