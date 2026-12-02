@@ -400,6 +400,30 @@
     return null;
   }
 
+  /**
+   * 自动组卷插在最后一本内置「模拟试卷」后面。
+   * 没有内置模拟卷时，插在首选练习书后面；再没有，就放在书架开头。
+   * 权威模拟卷本身是内置书且 category 为模拟试卷，所以它始终留在新卷之前。
+   */
+  function placeGeneratedPapers(list) {
+    const gen = [];
+    const rest = [];
+    list.forEach((b) => {
+      if (b && b.generated) gen.push(b);
+      else rest.push(b);
+    });
+    if (!gen.length) return list;
+    let anchor = -1;
+    rest.forEach((b, i) => {
+      if (b && b.builtin && b.category === "模拟试卷") anchor = i;
+    });
+    if (anchor < 0) {
+      anchor = rest.findIndex((b) => b && b.builtin && b.featured && b.bookKind === "exam");
+    }
+    rest.splice(anchor + 1, 0, ...gen);
+    return rest;
+  }
+
   function getBooksForSubject(subjectId) {
     const lib = loadLibrary();
     const builtin = ((window.EXAM_CATALOG && window.EXAM_CATALOG.books) || [])
@@ -415,10 +439,19 @@
       if (m.unitCount > 0 || !isPureBank) {
         quickModes.push({ label: "阅读", url: `material.html?id=${encodeURIComponent(m.id)}` });
       }
+      const generated = m.sourceFileName === "paper-gen";
       if (m.questionCount > 0 && m.examId) {
-        quickModes.push({ label: "刷题", url: `exam.html?id=${encodeURIComponent(m.examId)}&mode=drill` });
-        quickModes.push({ label: "做题", url: `exam.html?id=${encodeURIComponent(m.examId)}&mode=do` });
-        quickModes.push({ label: "背题", url: `exam.html?id=${encodeURIComponent(m.examId)}&mode=study` });
+        const examUrl = (mode) => `exam.html?id=${encodeURIComponent(m.examId)}&mode=${mode}`;
+        // 自动组卷和权威模拟卷用同一组入口顺序：做题、背题、刷题。
+        if (generated) {
+          quickModes.push({ label: "做题", url: examUrl("do") });
+          quickModes.push({ label: "背题", url: examUrl("study") });
+          quickModes.push({ label: "刷题", url: examUrl("drill") });
+        } else {
+          quickModes.push({ label: "刷题", url: examUrl("drill") });
+          quickModes.push({ label: "做题", url: examUrl("do") });
+          quickModes.push({ label: "背题", url: examUrl("study") });
+        }
       }
       return {
         id: "book-mat-" + m.id,
@@ -429,6 +462,7 @@
         bookKind: isPureBank ? "exam" : "custom-material",
         materialType: m.materialType,
         examId: m.examId || "",
+        generated,
         color: m.color || "sage",
         url: primaryUrl,
         summary: m.summary || `${m.unitCount || 0} 知识单元 · ${m.questionCount || 0} 题`,
@@ -439,7 +473,7 @@
     });
 
     // For custom subjects with no built-in mistake book, provide a dedicated subject mistake book automatically
-    const all = [...builtin, ...customMats];
+    let all = [...builtin, ...customMats];
     if (!builtin.length) {
       const hasBank = customMats.some((m) => m.examId);
       if (hasBank) {
@@ -467,6 +501,10 @@
         const ib = map[b.id] !== undefined ? map[b.id] : 9999;
         return ia - ib;
       });
+    } else {
+      // 默认顺序下新模拟卷紧跟权威模拟卷，且不能排到它前面。
+      // 用户已经排过书架时不走这里，新卷留在末尾，避免打乱已保存的顺序。
+      all = placeGeneratedPapers(all);
     }
 
     return all.map((b, idx) =>
