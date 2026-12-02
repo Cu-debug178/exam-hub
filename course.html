@@ -325,7 +325,7 @@
 <script src="data/sqt-guide-data.js?v=20261201e"></script>
 <script src="data/sqt-short-handbook.js?v=20261201e"></script>
 <script src="assets/account.js?v=20261201f"></script>
-<script src="assets/study-core.js?v=20261202a"></script>
+<script src="assets/study-core.js?v=20261202b"></script>
 <script src="assets/paper-gen.js?v=20261202a"></script>
 <script>
 /**
@@ -339,6 +339,15 @@ const params = new URLSearchParams(location.search);
 const subjectId = params.get("subject") || "llm";
 let manageMode = false;
 let editingBookId = null;
+// 生成模拟卷必须写进 init 之后的命名空间。点得太快时 currentUser 还是 null，卷会进游客库，做题页登录后再也找不到。
+let accountReadySettled = false;
+let markAccountReady = () => {};
+const accountReady = new Promise((resolve) => { markAccountReady = resolve; });
+function settleAccountReady() {
+  if (accountReadySettled) return;
+  accountReadySettled = true;
+  markAccountReady();
+}
 
 function showToast(msg) {
   ExamUI.showToast(msg);
@@ -644,7 +653,7 @@ function openGenPaperDialog() {
   ExamUI.openDialog(document.getElementById("genPaperModal"));
 }
 
-function confirmGenPaper() {
+async function confirmGenPaper() {
   const plan = paperPlan(subjectId);
   if (!plan.ok) {
     showToast(plan.reason || "题库不足以组成整卷");
@@ -653,6 +662,14 @@ function confirmGenPaper() {
   const confirmBtn = document.getElementById("btnConfirmGenPaper");
   confirmBtn.disabled = true;
   confirmBtn.textContent = "正在生成";
+  try { await accountReady; } catch (err) { console.error(err); }
+  const planNow = paperPlan(subjectId);
+  if (!planNow.ok) {
+    confirmBtn.disabled = false;
+    confirmBtn.textContent = "生成并做题";
+    showToast(planNow.reason || "题库不足以组成整卷");
+    return;
+  }
   let result = null;
   try {
     result = PaperGen.generate(subjectId, { extraRaws: extraBankRaws(subjectId) });
@@ -864,7 +881,10 @@ function sortHintEnabled() {
 }
 ExamAccount.onChange(({ kind }) => {
   ExamAccount.updateAccountButton(btnAccount);
-  if (kind !== "status") renderPage();
+  if (kind !== "status") {
+    settleAccountReady();
+    renderPage();
+  }
 });
 window.addEventListener("eh-prefs", (ev) => {
   const key = ev.detail && ev.detail.key;

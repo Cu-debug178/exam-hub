@@ -1036,7 +1036,7 @@
 <script src="data/llm-short-109.js?v=20261201e"></script>
 <script src="data/sqt-401-bank.js?v=20261201e"></script>
 <script src="assets/account.js?v=20261201f"></script>
-<script src="assets/study-core.js?v=20261202a"></script>
+<script src="assets/study-core.js?v=20261202b"></script>
 <script src="assets/session.js?v=20261201e"></script>
 <script>
 /**
@@ -1046,27 +1046,29 @@
  * - 抽题与完成页按钮不写在本页：SessionSpec 描述一组练习，SessionStrategy 按 mode 出题并给出下一组，
  *   QuizRunner 只渲染题目、记录作答、画出策略返回的按钮。点按钮时用 nextSpec 换组，地址栏 replace 不压历史。
  * - 自动兼容自定义导入的新题库（StudyCore.Library.getAllExamsForSubject / resolveRawBank）。
+ * - 自定义卷（mat_）写在登录后的命名空间里。本脚本一开始 currentUser 还是 null，
+ *   不能把地址栏 id 解析失败当成权威模拟卷；等 ExamAccount.init 的 data 事件后再绑一次。
  * - 精准原位返回：通过 StudyCore.Nav.getReturnContext() 识别来源考点/手册/错题集，
  *   页内返回、刷题完成结果页、做题交卷结果条与空状态均精准返回原页面与原考点位置。
  * - ExamAccount.onChange 仅在 `kind === "data"` 时重载并重绘，且通过 rerenderPreservingFocus 保留输入焦点与光标；
  *   `kind === "status"`（本地输入保存与后台云推状态）只更新账号按钮，避免打断填空/中文输入法。
+ *   data 事件同时按地址栏 id 重绑题库，避免首屏游客命名空间把新卷画成权威模拟卷。
  */
 const params = new URLSearchParams(location.search);
-const examId = params.get("id") || "llm-mock-01";
+const requestedId = (params.get("id") || "").trim();
+const examId = requestedId || "llm-mock-01";
 // 书架或自定义资料索引损坏时，仍要用目录把页面建起来，否则后面的按钮都绑不上。
 let ALL_SUBJECTS = [];
 let SUBJECT_EXAMS = [];
-try {
-  ALL_SUBJECTS = StudyCore.Library.getAllSubjects();
-  SUBJECT_EXAMS = ALL_SUBJECTS.flatMap(s => StudyCore.Library.getAllExamsForSubject(s.id));
-} catch (err) {
-  console.error(err);
-  SUBJECT_EXAMS = ((window.EXAM_CATALOG && EXAM_CATALOG.exams) || []).slice();
-}
-const examMeta = SUBJECT_EXAMS.find(e => e.id === examId) || (EXAM_CATALOG.exams || [])[0];
-const SAME_SUBJECT_EXAMS = SUBJECT_EXAMS.filter(e => e.subjectId === examMeta.subjectId);
-const MIX_EXAM = SAME_SUBJECT_EXAMS.find(e => e.kind === "mix") || null;
-const IS_MIX = examMeta.kind === "mix";
+let examMeta = null;
+let SAME_SUBJECT_EXAMS = [];
+let MIX_EXAM = null;
+let IS_MIX = false;
+let BANK = null;
+let fallbackCourseUrl = "course.html?subject=llm";
+let examLoadState = "pending"; // ready | pending | missing
+let authSettled = false;
+let bootedQueue = false;
 
 const returnCtx = StudyCore.Nav.getReturnContext();
 const rootReturnCtx = StudyCore.Nav.getRootOriginContext(returnCtx);
@@ -1077,30 +1079,110 @@ function buildBankForMeta(meta) {
   return ExamAccount.normalizeBank(meta, StudyCore.Library.resolveRawBank(meta.id));
 }
 
-let BANK = null;
-try {
-  BANK = buildBankForMeta(examMeta);
-} catch (err) {
-  console.error(err);
+function refreshExamLibrary() {
+  try {
+    ALL_SUBJECTS = StudyCore.Library.getAllSubjects();
+    SUBJECT_EXAMS = ALL_SUBJECTS.flatMap(s => StudyCore.Library.getAllExamsForSubject(s.id));
+  } catch (err) {
+    console.error(err);
+    ALL_SUBJECTS = [];
+    SUBJECT_EXAMS = ((window.EXAM_CATALOG && EXAM_CATALOG.exams) || []).slice();
+  }
 }
-if (!BANK) {
-  BANK = {
-    id: (examMeta && examMeta.id) || examId,
-    title: (examMeta && examMeta.title) || "题库",
-    kind: (examMeta && examMeta.kind) || "bank",
-    sources: (examMeta && examMeta.sources) || [],
+
+function blankExamBank(title) {
+  return {
+    id: examId,
+    title: title || "题库",
+    kind: "paper",
+    sources: [],
     totalScore: null,
     sections: [],
     modules: [],
     questions: [],
   };
 }
-document.title = `${BANK.title} · 个人学习图书馆`;
-document.getElementById("brandTitle").textContent = BANK.title;
-const pageHeadingEl = document.getElementById("pageHeading");
-if (pageHeadingEl) pageHeadingEl.textContent = BANK.title;
 
-const fallbackCourseUrl = `course.html?subject=${encodeURIComponent(examMeta.subjectId || "llm")}`;
+function paintExamChrome() {
+  const title = examLoadState === "pending"
+    ? "正在读取"
+    : examLoadState === "missing"
+      ? "未找到试卷"
+      : ((BANK && BANK.title) || "题库");
+  document.title = `${title} · 个人学习图书馆`;
+  const brand = document.getElementById("brandTitle");
+  if (brand) brand.textContent = title;
+  const heading = document.getElementById("pageHeading");
+  if (heading) heading.textContent = title;
+}
+
+function examSignature() {
+  const questions = (BANK && BANK.questions) || [];
+  return [
+    examLoadState,
+    (BANK && BANK.id) || "",
+    (BANK && BANK.title) || "",
+    questions.map((q) => (q && q.id ? q.id : "") + "\0" + (q && q.stem ? q.stem : "")).join("\n"),
+  ].join("\n");
+}
+
+function bindPlaceholder(state, title) {
+  examLoadState = state;
+  examMeta = {
+    id: examId,
+    subjectId: "llm",
+    title,
+    kind: "paper",
+    sources: [],
+    defaultDrawCount: 999,
+    questionCount: 0,
+  };
+  SAME_SUBJECT_EXAMS = SUBJECT_EXAMS.filter((e) => e.subjectId === "llm");
+  MIX_EXAM = SAME_SUBJECT_EXAMS.find((e) => e.kind === "mix") || null;
+  IS_MIX = false;
+  BANK = blankExamBank(title);
+  if (state === "missing") fallbackCourseUrl = "course.html?subject=llm";
+  paintExamChrome();
+}
+
+/**
+ * 按地址栏 id 绑定当前卷。自定义卷在 init 完成前保持 pending，
+ * 完成后仍然找不到就 missing。两种情况都不改绑 llm-mock-01。
+ */
+function bindExamRequest() {
+  refreshExamLibrary();
+  const resolved = StudyCore.Library.resolveExamRequest(examId, { exams: SUBJECT_EXAMS });
+  const decision = StudyCore.Library.decideExamLoad(examId, resolved, authSettled);
+  if (decision.action === "pending") {
+    bindPlaceholder("pending", "正在读取");
+    return decision.action;
+  }
+  if (decision.action !== "show" || !resolved.meta || resolved.meta.id !== examId) {
+    bindPlaceholder("missing", "未找到试卷");
+    return "missing";
+  }
+  examMeta = resolved.meta;
+  SAME_SUBJECT_EXAMS = SUBJECT_EXAMS.filter((e) => e.subjectId === examMeta.subjectId);
+  MIX_EXAM = SAME_SUBJECT_EXAMS.find((e) => e.kind === "mix") || null;
+  IS_MIX = examMeta.kind === "mix";
+  fallbackCourseUrl = `course.html?subject=${encodeURIComponent(examMeta.subjectId || "llm")}`;
+  let next = null;
+  try {
+    next = buildBankForMeta(examMeta);
+  } catch (err) {
+    console.error(err);
+  }
+  if (!next || (examMeta.kind !== "mix" && !(next.questions && next.questions.length))) {
+    bindPlaceholder("missing", "未找到试卷");
+    return "missing";
+  }
+  BANK = next;
+  examLoadState = "ready";
+  paintExamChrome();
+  return "ready";
+}
+
+bindExamRequest();
 const backLinkEl = document.querySelector(".back-link");
 if (returnCtx) {
   backLinkEl.classList.add("has-origin");
@@ -1210,6 +1292,21 @@ let autoNextTouched = false;
 let modeTouched = false;
 let drawTouched = false;
 let entryDefaultsApplied = false;
+function bootQueueFromUrl() {
+  if (examLoadState !== "ready") return false;
+  const targetQid = params.get("qid") || params.get("q");
+  if (targetQid && mode === "drill" && BANK.questions.some(q => q.id === String(targetQid))) {
+    rebuildQueue([String(targetQid)]);
+  } else {
+    rebuildQueue();
+    const resumeIdx = Number(params.get("idx"));
+    if (mode === "drill" && Number.isInteger(resumeIdx) && resumeIdx > 0 && resumeIdx < activeQueue.length) {
+      drill.idx = resumeIdx;
+    }
+  }
+  bootedQueue = true;
+  return true;
+}
 const urlPinnedMode = params.get("mode") === "study" || params.get("mode") === "drill" || params.get("mode") === "do";
 const urlPinnedDraw = !!(params.get("count") || params.get("concept") || params.get("keyword") || params.get("onlyMistakes") || params.get("qid") || params.get("q") || params.get("mode") === "study");
 
@@ -1691,7 +1788,7 @@ function syncHeaderControls() {
     b.setAttribute("aria-selected", active ? "true" : "false");
     b.tabIndex = active ? 0 : -1;
   });
-  document.getElementById("btnSubmitPaper").style.display = mode === "do" ? "" : "none";
+  document.getElementById("btnSubmitPaper").style.display = (mode === "do" && examLoadState === "ready") ? "" : "none";
   document.getElementById("listLayout").classList.toggle("hidden", mode === "drill");
   document.getElementById("drillLayout").classList.toggle("hidden", mode !== "drill");
   renderListTypeChips();
@@ -2126,7 +2223,31 @@ function patchCardBadge(q) {
   }
 }
 
+function unresolvedExamHtml() {
+  if (examLoadState === "pending") {
+    return `<div class="empty-state"><p>正在读取这套试卷</p></div>`;
+  }
+  return `<div class="empty-state"><p>没有找到这套试卷</p><a class="btn btn-primary" href="${escapeHtml(fallbackCourseUrl)}">返回科目书架</a></div>`;
+}
+
+function renderUnresolvedExam() {
+  const html = unresolvedExamHtml();
+  const container = document.getElementById("paperContainer");
+  if (container) container.innerHTML = html;
+  const sheet = document.getElementById("sheetBody");
+  if (sheet) sheet.innerHTML = "";
+  const inner = document.getElementById("drillInner");
+  if (inner) inner.innerHTML = html;
+  const bottom = document.getElementById("drillBottombar");
+  if (bottom) bottom.style.display = "none";
+  try { updateProgressChrome(); } catch (err) { console.error(err); }
+}
+
 function renderListView() {
+  if (examLoadState !== "ready") {
+    renderUnresolvedExam();
+    return;
+  }
   const qs = activeQueue;
   const container = document.getElementById("paperContainer");
   const groups = buildListGroups(qs);
@@ -2326,6 +2447,15 @@ function renderDrillView() {
   const bottom = document.getElementById("drillBottombar");
   const fill = document.getElementById("drillProgressFill");
 
+  if (examLoadState !== "ready") {
+    renderUnresolvedExam();
+    if (fill) {
+      fill.max = 100;
+      fill.value = 0;
+    }
+    return;
+  }
+
   if (drill.finished) {
     fill.max = Math.max(1, activeQueue.length);
     fill.value = fill.max;
@@ -2491,8 +2621,10 @@ function renderAll() {
     console.error(err);
   }
   try {
-    saveExamLiveState();
-    syncUrl();
+    if (examLoadState === "ready") {
+      saveExamLiveState();
+      syncUrl();
+    }
   } catch (err) {
     console.error(err);
   }
@@ -2919,6 +3051,7 @@ document.getElementById("listSearchInput").addEventListener("input", (e) => {
 });
 
 document.getElementById("btnSubmitPaper").addEventListener("click", () => {
+  if (examLoadState !== "ready") return;
   progress.graded = true;
   activeQueue.forEach(q => {
     // 仅将已作答且答错的客观题自动收录错题，未做题目不塞入错题本
@@ -3274,8 +3407,17 @@ const btnAccount = document.getElementById("btnAccount");
 btnAccount.addEventListener("click", () => ExamAccount.openAuthModal());
 ExamAccount.onChange(({ kind }) => {
   ExamAccount.updateAccountButton(btnAccount);
-  // 仅当数据真正变化（登录/拉取/退出）时才重绘，status 事件不重绘以保住输入框焦点
+  // 仅当数据真正变化（登录/拉取/退出）时才重绘，status 事件不重绘以保住输入框焦点。
+  // 账号命名空间在这次事件里才稳定，自定义卷要在这里从地址栏 id 重新绑定，不能沿用首屏的空卷或权威卷。
   if (kind === "data") {
+    authSettled = true;
+    const beforeSig = examSignature();
+    bindExamRequest();
+    if (!returnCtx) {
+      const link = document.querySelector(".back-link");
+      if (link) link.href = fallbackCourseUrl;
+    }
+    const switched = examSignature() !== beforeSig;
     progress = loadAllProgress();
     let resort = false;
     if (!entryDefaultsApplied) {
@@ -3296,7 +3438,15 @@ ExamAccount.onChange(({ kind }) => {
       if (!autoNextTouched) prefs.autoNext = p.defaultAutoNext !== false;
       sheetCollapsed = p.desktopSheet === "closed";
     }
-    if (resort || (prefs.onlyMistakes && activeQueue.length === 0)) rebuildQueue();
+    if (switched) {
+      peeks = {};
+      studyHidden = {};
+      drill.idx = 0;
+      drill.finished = false;
+      resetDrillQuestion();
+    }
+    if (examLoadState === "ready" && !bootedQueue) bootQueueFromUrl();
+    else if (switched || resort || (prefs.onlyMistakes && activeQueue.length === 0)) rebuildQueue();
     syncKbdHelp();
     rerenderPreservingFocus();
   }
@@ -3333,15 +3483,8 @@ const targetQid = params.get("qid") || params.get("q");
 if (targetQid && mode !== "drill") {
   prefs.count = 999;
 }
-if (targetQid && mode === "drill" && BANK.questions.some(q => q.id === String(targetQid))) {
-  rebuildQueue([String(targetQid)]);
-} else {
-  rebuildQueue();
-  const resumeIdx = Number(params.get("idx"));
-  if (mode === "drill" && Number.isInteger(resumeIdx) && resumeIdx > 0 && resumeIdx < activeQueue.length) {
-    drill.idx = resumeIdx;
-  }
-}
+// 自定义卷此时多半还在游客命名空间里，先别按空题库出题，也不要改写地址栏 id。
+bootQueueFromUrl();
 renderAll();
 syncKbdHelp();
 
