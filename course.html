@@ -53,6 +53,30 @@
     gap: 6px;
     flex-wrap: wrap;
   }
+  .gen-paper-lead,
+  .gen-paper-meta {
+    margin: 0 0 12px;
+    font-size: 0.8125rem;
+    line-height: 1.55;
+    color: var(--text-2);
+  }
+  .gen-paper-form {
+    margin: 0 0 14px;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0 18px;
+    font-size: 0.875rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .gen-paper-form li {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding-block: 6px;
+    border-bottom: 1px solid var(--border);
+  }
 
   /* 独立维度指标行（无套娃卡片，纯排版与 Apple 细微留白） */
   .metrics-bar {
@@ -213,6 +237,7 @@
       <h1 id="heroSubjectTitle">加载中</h1>
       <div class="subject-tools">
         <button class="btn btn-ghost btn-sm" id="btnCollapsePrefs" type="button">动效与收纳</button>
+        <button class="btn btn-sm" id="btnGenPaper" type="button" hidden>生成模拟卷</button>
         <a class="btn btn-sm" id="btnHeroMistakes" href="mistakes.html">
           错题与收藏 <span class="pill-badge" id="heroMistakeBadge">0</span>
         </a>
@@ -270,6 +295,22 @@
   </div>
 </dialog>
 
+<dialog class="eh-dialog" id="genPaperModal" closedby="any" aria-labelledby="genPaperTitle">
+  <div class="eh-dialog-inner">
+    <div class="eh-modal-head">
+      <h1 id="genPaperTitle">生成模拟卷</h1>
+      <button class="btn btn-sm" id="closeGenPaper" type="button" command="close" commandfor="genPaperModal">关闭</button>
+    </div>
+    <p class="gen-paper-lead" id="genPaperLead"></p>
+    <ul class="gen-paper-form" id="genPaperForm"></ul>
+    <p class="gen-paper-meta" id="genPaperMeta"></p>
+    <div class="eh-modal-foot">
+      <button class="btn" id="btnCancelGenPaper" type="button" command="close" commandfor="genPaperModal">取消</button>
+      <button class="btn btn-primary" id="btnConfirmGenPaper" type="button">生成并做题</button>
+    </div>
+  </div>
+</dialog>
+
 <div class="eh-toast-region" role="region" aria-label="状态提示">
   <div class="eh-toast" id="ehToast" popover="manual"></div>
 </div>
@@ -284,11 +325,12 @@
 <script src="data/sqt-guide-data.js?v=20261201e"></script>
 <script src="data/sqt-short-handbook.js?v=20261201e"></script>
 <script src="assets/account.js?v=20261201f"></script>
-<script src="assets/study-core.js?v=20261201e"></script>
+<script src="assets/study-core.js?v=20261202a"></script>
+<script src="assets/paper-gen.js?v=20261202a"></script>
 <script>
 /**
  * 科目独立复习空间（书架式布局）：
- * - 权威模拟卷默认始终排在首位；
+ * - 权威模拟卷默认始终排在首位；自动组卷紧跟其后，走同一套 exam.html。
  * - 科目内所有资料统一以实体精装书本呈现，每本书拥有独立动态进度条；
  * - 详细统计（总进度 / 客观正确率 / 掌握数 / 错题 / 标记）独立呈现，互不混淆；
  * - 提供「继续上次复习」一键恢复上次学习现场，所有练习入口自动携带原位返回上下文。
@@ -470,6 +512,8 @@ function renderPage() {
   document.getElementById("heroSubjectTitle").textContent = subj.name;
   document.getElementById("navImportLink").href = `import.html?subject=${encodeURIComponent(subj.id)}`;
   document.getElementById("btnHeroMistakes").href = `mistakes.html?subject=${encodeURIComponent(subj.id)}`;
+  const genBtn = document.getElementById("btnGenPaper");
+  if (genBtn) genBtn.hidden = !paperPlan(subj.id).ok;
 
   const sp = StudyCore.Progress.computeSubject(subj.id);
   document.getElementById("heroMistakeBadge").textContent = sp.wrong + sp.flagged;
@@ -545,8 +589,101 @@ function openBookEditModal(bookId) {
   document.getElementById("btnBookFoldToggle").textContent = book.folded ? "展开此书" : "收纳此书";
   const delBtn = document.getElementById("btnBookDeleteCustom");
   delBtn.hidden = !book.matId;
+  delBtn.textContent = book.generated ? "删除这套模拟卷" : "删除导入资料";
   delBtn.dataset.matId = book.matId || "";
   ExamUI.openDialog(document.getElementById("bookEditModal"));
+}
+
+function extraBankRaws(sid) {
+  const out = [];
+  StudyCore.Library.getCustomMaterials(sid).forEach((m) => {
+    if (!m || m.sourceFileName === PaperGen.SOURCE_MARK) return;
+    if (m.materialType !== "bank" && m.materialType !== "short") return;
+    const full = StudyCore.Library.getCustomMaterial(m.id);
+    if (full && full.bankData && Array.isArray(full.bankData.questions)) out.push(full.bankData);
+  });
+  return out;
+}
+
+function paperPlan(sid) {
+  if (!window.PaperGen) return { ok: false };
+  try {
+    return PaperGen.plan(sid, { extraRaws: extraBankRaws(sid) }) || { ok: false };
+  } catch (err) {
+    console.error(err);
+    return { ok: false };
+  }
+}
+
+function nextPaperSerial(sid) {
+  let max = 0;
+  StudyCore.Library.getCustomMaterials(sid).forEach((m) => {
+    if (!m || m.sourceFileName !== PaperGen.SOURCE_MARK) return;
+    const hit = String(m.title || "").match(/第\s*(\d+)\s*套/);
+    if (hit) max = Math.max(max, Number(hit[1]) || 0);
+  });
+  return max + 1;
+}
+
+function openGenPaperDialog() {
+  const plan = paperPlan(subjectId);
+  if (!plan.ok) {
+    showToast(plan.reason || "题库不足以组成整卷");
+    return;
+  }
+  const esc = StudyCore.escHtml;
+  document.getElementById("genPaperLead").textContent = `按「${plan.templateTitle}」的题型、题量和分值，从题库另抽一套。`;
+  document.getElementById("genPaperForm").innerHTML = plan.form.map((sec) => {
+    const name = String(sec.type || "").replace(/题$/, "");
+    return `<li><span>${esc(name)}</span><span>${sec.count} 题 × ${esc(PaperGen.formatScore(sec.scoreEach))} 分</span></li>`;
+  }).join("");
+  document.getElementById("genPaperMeta").textContent = `${plan.questionCount} 题 · ${PaperGen.formatScore(plan.totalScore)} 分。生成后留在书架上，可以再打开继续做。`;
+  const confirmBtn = document.getElementById("btnConfirmGenPaper");
+  confirmBtn.disabled = false;
+  confirmBtn.textContent = "生成并做题";
+  ExamUI.openDialog(document.getElementById("genPaperModal"));
+}
+
+function confirmGenPaper() {
+  const plan = paperPlan(subjectId);
+  if (!plan.ok) {
+    showToast(plan.reason || "题库不足以组成整卷");
+    return;
+  }
+  const confirmBtn = document.getElementById("btnConfirmGenPaper");
+  confirmBtn.disabled = true;
+  confirmBtn.textContent = "正在生成";
+  let result = null;
+  try {
+    result = PaperGen.generate(subjectId, { extraRaws: extraBankRaws(subjectId) });
+  } catch (err) {
+    console.error(err);
+  }
+  if (!result || !result.ok || !result.bankData) {
+    confirmBtn.disabled = false;
+    confirmBtn.textContent = "生成并做题";
+    showToast((result && result.reason) || "没能组成整卷");
+    return;
+  }
+  const subj = StudyCore.Library.getSubjectById(subjectId);
+  const mat = PaperGen.toMaterial(result, {
+    subjectId,
+    serial: nextPaperSerial(subjectId),
+    color: (subj && subj.defaultColor) || "ochre",
+  });
+  const saved = StudyCore.Library.saveCustomMaterial(mat);
+  if (!saved || !saved.examId) {
+    confirmBtn.disabled = false;
+    confirmBtn.textContent = "生成并做题";
+    showToast("没能保存这套模拟卷");
+    return;
+  }
+  ExamUI.closeDialog(document.getElementById("genPaperModal"));
+  openPracticeFromCourse(
+    `exam.html?id=${encodeURIComponent(saved.examId)}&mode=do`,
+    mat.title,
+    "book-mat-" + mat.id
+  );
 }
 
 function openPracticeFromCourse(url, title, anchorId) {
@@ -573,6 +710,8 @@ document.getElementById("btnDoneManage").addEventListener("click", () => {
   manageMode = false;
   renderPage();
 });
+document.getElementById("btnGenPaper").addEventListener("click", () => openGenPaperDialog());
+document.getElementById("btnConfirmGenPaper").addEventListener("click", () => confirmGenPaper());
 document.getElementById("btnCollapsePrefs").addEventListener("click", () => {
   if (window.ExamAccount && typeof ExamAccount.openSettings === "function") ExamAccount.openSettings("shelf");
   else StudyCore.Collapse.openSettingsModal(() => renderPage());
