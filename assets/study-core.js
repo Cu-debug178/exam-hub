@@ -266,6 +266,9 @@
 
     // 1. Save full content in its own sync row (_eh_mat_<id>)
     ExamAccount.saveState("_eh_mat_" + fullMat.id, fullMat, { delay: 300 });
+    // setItem 配额失败时 saveState 会吞掉异常并仍返回副本。读不回来就不能告诉调用方保存成功，
+    // 否则课程页会打开一个地址栏 id，做题页再退回权威模拟卷。
+    if (!customMaterialPersisted(fullMat)) return null;
 
     // 2. Register metadata summary in _eh_materials_idx
     const idx = loadMaterialsIndex();
@@ -288,7 +291,17 @@
     const rest = (idx.items || []).filter((it) => it.id !== fullMat.id);
     rest.push(meta);
     ExamAccount.saveState("_eh_materials_idx", { items: rest, updatedAt: now }, { delay: 300 });
+    const savedIdx = loadMaterialsIndex();
+    if (!(savedIdx.items || []).some((it) => it && it.id === fullMat.id)) return null;
     return meta;
+  }
+
+  function customMaterialPersisted(fullMat) {
+    const stored = getCustomMaterial(fullMat.id);
+    if (!stored || stored.id !== fullMat.id) return false;
+    const questions = stored.bankData && Array.isArray(stored.bankData.questions) ? stored.bankData.questions : null;
+    if (Number(fullMat.questionCount) > 0 && (!questions || questions.length < Number(fullMat.questionCount))) return false;
+    return true;
   }
 
   function deleteCustomMaterial(matId) {
@@ -398,6 +411,95 @@
       if (mat && mat.bankData) return mat.bankData;
     }
     return null;
+  }
+
+  function listExamsForResolve() {
+    const seen = new Set();
+    const out = [];
+    const push = (exam) => {
+      if (!exam || !exam.id || seen.has(exam.id)) return;
+      seen.add(exam.id);
+      out.push(exam);
+    };
+    getAllSubjects().forEach((subject) => {
+      getAllExamsForSubject(subject.id).forEach(push);
+    });
+    const catalog = (window.EXAM_CATALOG && window.EXAM_CATALOG.exams) || [];
+    catalog.forEach(push);
+    return out;
+  }
+
+  function metaFromCustomBody(examId, mat, questions) {
+    const paper = mat.materialType === "paper";
+    return {
+      id: examId,
+      kind: paper ? "paper" : "bank",
+      subjectId: mat.subjectId || "llm",
+      title: mat.title || "自定义试卷",
+      shortLabel: String(mat.title || "").slice(0, 6),
+      subtitle: mat.summary || `${questions.length} 题`,
+      questionCount: questions.length,
+      totalScore: paper ? (Number(mat.totalScore) || 100) : null,
+      defaultDrawCount: paper ? questions.length : 20,
+      url: `exam.html?id=${encodeURIComponent(examId)}&mode=${paper ? "do" : "drill"}`,
+      customMatId: mat.id,
+      updatedAt: mat.updatedAt,
+    };
+  }
+
+  /**
+   * 按地址栏 id 解析要打开的卷，只认当前账号命名空间里的资料。
+   * 登录前 currentUser 仍是 null，自定义卷写在 `u:username` 下时这里会 missing。
+   * 调用方必须等 ExamAccount.init 后再解析一次，并且不能在 missing 时改去打开目录第一套。
+   */
+  function resolveExamRequest(requestedId, opt) {
+    const options = opt || {};
+    const id = String(requestedId == null ? "" : requestedId).trim();
+    const catalog = options.catalog || ((window.EXAM_CATALOG && window.EXAM_CATALOG.exams) || []);
+    if (!id) {
+      const meta = catalog[0] || null;
+      if (!meta) return { status: "missing", id: "", meta: null, custom: false, reason: "no-default" };
+      return { status: "ready", id: meta.id, meta, custom: false, reason: "" };
+    }
+    const pool = Array.isArray(options.exams) ? options.exams : listExamsForResolve();
+    let meta = pool.find((exam) => exam && exam.id === id) || null;
+    const custom = id.startsWith("mat_");
+    if (!meta && custom) {
+      const mat = getCustomMaterial(id.slice(4));
+      const questions = mat && mat.bankData && Array.isArray(mat.bankData.questions) ? mat.bankData.questions : [];
+      if (mat && questions.length) meta = metaFromCustomBody(id, mat, questions);
+    }
+    if (!meta || meta.id !== id) {
+      return { status: "missing", id, meta: null, custom, reason: "not-found" };
+    }
+    if (meta.kind !== "mix") {
+      const raw = resolveRawBank(meta.id);
+      const questions = raw && Array.isArray(raw.questions) ? raw.questions : [];
+      if (!questions.length) {
+        return { status: "missing", id, meta: null, custom: custom || !!meta.customMatId, reason: "empty-bank" };
+      }
+    }
+    return { status: "ready", id, meta, custom: custom || !!meta.customMatId, reason: "" };
+  }
+
+  /**
+   * 做题页是否可以画出这套卷。
+   * 自定义 id 在账号初始化完成前一律 pending：游客库里就算有同名资料，也不能当成已登录用户的卷。
+   * 初始化之后仍然对不上地址栏 id 时返回 missing，绝不改成权威模拟卷。
+   */
+  function decideExamLoad(requestedId, resolved, authSettled) {
+    const id = String(requestedId == null ? "" : requestedId).trim();
+    if (!id) {
+      const fallback = resolved && resolved.meta && resolved.meta.id ? resolved.meta.id : "";
+      return { action: fallback ? "show" : "missing", id: fallback, reason: "default" };
+    }
+    if (id.startsWith("mat_") && !authSettled) {
+      return { action: "pending", id, reason: "wait-auth" };
+    }
+    if (resolved && resolved.status === "ready" && resolved.meta && resolved.meta.id === id) {
+      return { action: "show", id, reason: "" };
+    }
+    return { action: "missing", id, reason: (resolved && resolved.reason) || "not-found" };
   }
 
   /**
@@ -1546,6 +1648,8 @@
       createSubject,
       getAllExamsForSubject,
       resolveRawBank,
+      resolveExamRequest,
+      decideExamLoad,
       getGuideForSubject,
       getShortHandbookForSubject,
       getBooksForSubject,
