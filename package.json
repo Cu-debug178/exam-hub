@@ -1,0 +1,30 @@
+{
+  "name": "exam-hub",
+  "private": true,
+  "version": "2.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "dev:worker": "wrangler dev",
+    "build": "vite build",
+    "check": "svelte-check --tsconfig ./tsconfig.json && tsc -p tsconfig.worker.json --noEmit",
+    "cf-typegen": "wrangler types",
+    "db:migrate:local": "wrangler d1 migrations apply exam-hub-db --local"
+  },
+  "dependencies": {
+    "drizzle-orm": "^0.45.4",
+    "hono": "^4.13.23"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@tailwindcss/vite": "^4.3.5",
+    "drizzle-kit": "^0.31.11",
+    "svelte": "^5.60.0",
+    "svelte-check": "^4.7.9",
+    "tailwindcss": "^4.3.5",
+    "tslib": "^2.9.1",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.1",
+    "wrangler": "^4.170.0"
+  }
+}

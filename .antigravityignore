@@ -1,0 +1,14 @@
+# 屏蔽依赖、构建产物与大体积题库，防止 Antigravity 反复索引浪费 Token
+node_modules/
+dist/
+.wrangler/
+.svelte-kit/
+old-data/
+public/banks/*.json
+!public/banks/mock-sample.json
+*.png
+*.jpg
+*.pdf
+*.zip
+package-lock.json
+pnpm-lock.yaml

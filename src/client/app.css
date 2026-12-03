@@ -1,0 +1,20 @@
+@import "tailwindcss";
+
+/*
+ * Global base styles: system font stack only (zero external CDN dependencies
+ * for reliable direct access in Mainland China per AGENTS.md).
+ */
+@layer base {
+  html {
+    font-family:
+      system-ui,
+      -apple-system,
+      BlinkMacSystemFont,
+      "PingFang SC",
+      "Hiragino Sans GB",
+      "Microsoft YaHei",
+      "Segoe UI",
+      sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+}

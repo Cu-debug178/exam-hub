@@ -1,0 +1,25 @@
+{
+  "version": 2,
+  "subjects": [
+    {
+      "id": "sqt",
+      "name": "软件质量测试",
+      "shortName": "软测",
+      "description": "401题去重归类全题型题库（单选139 / 多选74 / 判断96 / 简答92）",
+      "banks": [
+        {
+          "id": "sqt-401",
+          "title": "软件质量测试 · 全题型精选题库（401题）",
+          "file": "/banks/sqt-401.json",
+          "questionCount": 401,
+          "typeCounts": {
+            "single": 139,
+            "multi": 74,
+            "judge": 96,
+            "short": 92
+          }
+        }
+      ]
+    }
+  ]
+}
