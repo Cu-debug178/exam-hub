@@ -148,20 +148,22 @@
   }
 </script>
 
-{#if mode !== 'recite' && mode !== 'mock' && showPeekToggle}
-  <div class="mt-4 flex flex-wrap items-center gap-2">
-    <button
-      type="button"
-      class="btn btn-sm"
-      class:btn-accent={visible}
-      aria-pressed={visible}
-      title={`查看或隐藏答案 (${formatShortcutKey(shortcuts.toggleAnswer)})`}
-      onclick={() => quizStore.toggleAnswerVisibility()}
-    >
-      {visible ? '隐藏答案' : '查看答案'}
-    </button>
+{#if mode !== 'recite' && mode !== 'mock' && (showPeekToggle || (quizStore.hasPeeked && !hasAnswered))}
+  <div class="mt-3 flex flex-wrap items-center gap-2">
+    {#if showPeekToggle}
+      <button
+        type="button"
+        class="btn btn-sm"
+        class:btn-accent={visible}
+        aria-pressed={visible}
+        title={`查看或隐藏答案 (${formatShortcutKey(shortcuts.toggleAnswer)})`}
+        onclick={() => quizStore.toggleAnswerVisibility()}
+      >
+        {visible ? '隐藏答案' : '查看答案'}
+      </button>
+    {/if}
     {#if quizStore.hasPeeked && !hasAnswered}
-      <span class="text-xs" style="color: var(--amber);">
+      <span class="peek-mistake-hint" role="note">
         未作答查看，切题后记入错题
       </span>
     {/if}

@@ -135,6 +135,34 @@ export async function closeDialog(
   }
 }
 
+export async function closePopoverAnimated(el: HTMLElement | null): Promise<void> {
+  if (!el || !hasNativePopover) return;
+  try {
+    if (!el.matches(':popover-open')) return;
+  } catch {
+    return;
+  }
+  if (!supportsTopLayerExit() && !isMotionSuppressed()) {
+    el.setAttribute('data-closing', '');
+    const anims = typeof el.getAnimations === 'function' ? el.getAnimations({ subtree: true }) : [];
+    if (anims.length > 0) {
+      await Promise.race([
+        Promise.allSettled(anims.map((a) => a.finished)),
+        new Promise((r) => setTimeout(r, 260)),
+      ]);
+    }
+    if (!el.hasAttribute('data-closing')) return;
+    el.removeAttribute('data-closing');
+  }
+  try {
+    if (el.matches(':popover-open')) {
+      el.hidePopover();
+    }
+  } catch {
+    // Ignore if already dismissed.
+  }
+}
+
 /* ==================== Top-Layer Popover Toast + Screen Reader Announcement ==================== */
 let toastEl: HTMLElement | null = null;
 let liveAnnouncer: HTMLElement | null = null;
@@ -470,6 +498,82 @@ export async function runDirectionalViewTransition(
   } catch {
     // Fallback for browsers supporting `startViewTransition(cb)` without options-object `types`.
     await update();
+  }
+}
+
+let stageTransitionSeq = 0;
+
+function playStageFallbackEnter(
+  targetEl: HTMLElement | null,
+  direction: 'forward' | 'backward'
+): void {
+  if (!targetEl || !targetEl.isConnected || isMotionSuppressed() || isEinkActive()) return;
+  const cls = direction === 'forward' ? 'eh-stage-enter-forward' : 'eh-stage-enter-backward';
+  targetEl.classList.remove('eh-stage-enter-forward', 'eh-stage-enter-backward');
+  // Force reflow so rapid consecutive advances restart the enter transition cleanly.
+  void targetEl.offsetWidth;
+  targetEl.classList.add(cls);
+  const cleanup = () => {
+    targetEl.classList.remove(cls);
+  };
+  targetEl.addEventListener('animationend', cleanup, { once: true });
+  setTimeout(cleanup, 320);
+}
+
+/**
+ * Runs a directional transition scoped strictly to a question stage container (`targetEl`)
+ * so sticky topbar and bottom bar remain stationary during practice auto-advance.
+ * Reuses the existing `eh-vt-*` directional keyframes and degrades to an instant hard cut
+ * under `prefers-reduced-motion: reduce` or `data-eink="on"`.
+ */
+export async function runScopedDirectionalTransition(
+  targetEl: HTMLElement | null,
+  direction: 'forward' | 'backward',
+  update: () => Promise<void> | void
+): Promise<void> {
+  if (typeof document === 'undefined' || isMotionSuppressed() || isEinkActive()) {
+    await update();
+    return;
+  }
+
+  const doc = document as Document & {
+    startViewTransition?: (
+      arg:
+        | (() => Promise<void> | void)
+        | { update: () => Promise<void> | void; types?: string[] }
+    ) => { finished: Promise<void> };
+  };
+
+  if (!targetEl || typeof doc.startViewTransition !== 'function') {
+    await update();
+    playStageFallbackEnter(targetEl, direction);
+    return;
+  }
+
+  const seq = ++stageTransitionSeq;
+  const vtType = direction === 'forward' ? 'stage-forward' : 'stage-backward';
+  targetEl.style.viewTransitionName = 'eh-stage';
+
+  let updated = false;
+  try {
+    const transition = doc.startViewTransition({
+      update: async () => {
+        updated = true;
+        await update();
+      },
+      types: [vtType],
+    });
+    await transition.finished.catch(() => {});
+  } catch {
+    if (!updated) {
+      await update();
+    }
+    playStageFallbackEnter(targetEl, direction);
+  } finally {
+    // Only the latest transition clears `viewTransitionName` so rapid interrupts never race.
+    if (stageTransitionSeq === seq && targetEl.isConnected) {
+      targetEl.style.viewTransitionName = '';
+    }
   }
 }
 

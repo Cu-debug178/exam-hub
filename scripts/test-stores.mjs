@@ -993,16 +993,18 @@ async function runTests() {
       assert.equal(quiz.toggleMastered('demo-3'), true);
       assert.equal(sync.isMastered('mock-sample', 'demo-3'), true);
 
-      // resetFilter() must preserve masteryThreshold, batchSize, crossDeviceResume, cursorGlow
+      // resetFilter() must preserve masteryThreshold, batchSize, crossDeviceResume, autoNextOnCorrect, cursorGlow
+      assert.equal(sync.autoNextOnCorrect, true);
       quiz.setMasteryThreshold(3);
       quiz.setBatchSize(20);
-      sync.updateFilter({ crossDeviceResume: false, cursorGlow: false });
+      sync.updateFilter({ crossDeviceResume: false, autoNextOnCorrect: false, cursorGlow: false });
       quiz.toggleIncludeType('single');
       quiz.resetFilter();
       assert.deepEqual(quiz.filter.includeTypes, []);
       assert.equal(quiz.masteryThreshold, 3);
       assert.equal(quiz.batchSize, 20);
       assert.equal(sync.crossDeviceResumeEnabled, false);
+      assert.equal(sync.autoNextOnCorrect, false);
       assert.equal(sync.cursorGlowEnabled, false);
 
       sync.destroy();

@@ -127,6 +127,7 @@ export function createDefaultFilter(): FilterConfig {
     masteryThreshold: DEFAULT_MASTERY_THRESHOLD,
     batchSize: DEFAULT_BATCH_SIZE,
     crossDeviceResume: true,
+    autoNextOnCorrect: true,
     cursorGlow: true,
   };
 }
@@ -173,6 +174,7 @@ function cloneFilter(filter: FilterConfig): FilterConfig {
     masteryThreshold: sanitizeMasteryThreshold(filter.masteryThreshold),
     batchSize: sanitizeBatchSize(filter.batchSize),
     crossDeviceResume: filter.crossDeviceResume !== false,
+    autoNextOnCorrect: filter.autoNextOnCorrect !== false,
     cursorGlow: filter.cursorGlow !== false,
     ...(Object.keys(shortcuts).length > 0 ? { shortcuts } : {}),
   };
@@ -259,6 +261,7 @@ function sanitizeFilter(raw: unknown): FilterConfig {
     masteryThreshold: sanitizeMasteryThreshold(raw.masteryThreshold),
     batchSize: sanitizeBatchSize(raw.batchSize),
     crossDeviceResume: raw.crossDeviceResume !== false,
+    autoNextOnCorrect: raw.autoNextOnCorrect !== false,
     cursorGlow: raw.cursorGlow !== false,
     ...(Object.keys(shortcuts).length > 0 ? { shortcuts } : {}),
   };
@@ -388,6 +391,7 @@ export class SyncStore {
   );
   preferredBatchSize = $derived<number>(sanitizeBatchSize(this.settings.filter.batchSize));
   crossDeviceResumeEnabled = $derived<boolean>(this.settings.filter.crossDeviceResume !== false);
+  autoNextOnCorrect = $derived<boolean>(this.settings.filter.autoNextOnCorrect !== false);
   cursorGlowEnabled = $derived<boolean>(this.settings.filter.cursorGlow !== false);
   shortcuts = $derived<ShortcutMap>(resolveShortcutMap(this.settings.filter.shortcuts));
 

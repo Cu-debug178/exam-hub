@@ -394,6 +394,42 @@
     animation: 240ms var(--ease-out) both eh-vt-in-left;
   }
 
+  /* Scoped question-stage directional transitions (keeps sticky topbar & bottom bar stationary) */
+  ::view-transition-group(eh-stage) {
+    animation-duration: 220ms;
+    animation-timing-function: var(--ease-out);
+  }
+
+  html:active-view-transition-type(stage-forward)::view-transition-old(root),
+  html:active-view-transition-type(stage-forward)::view-transition-new(root),
+  html:active-view-transition-type(stage-backward)::view-transition-old(root),
+  html:active-view-transition-type(stage-backward)::view-transition-new(root) {
+    animation: none;
+  }
+
+  html:active-view-transition-type(stage-forward)::view-transition-old(eh-stage) {
+    animation: 160ms var(--ease-out) both eh-vt-out-left;
+  }
+  html:active-view-transition-type(stage-forward)::view-transition-new(eh-stage) {
+    animation: 220ms var(--ease-out) both eh-vt-in-right;
+  }
+
+  html:active-view-transition-type(stage-backward)::view-transition-old(eh-stage) {
+    animation: 160ms var(--ease-out) both eh-vt-out-right;
+  }
+  html:active-view-transition-type(stage-backward)::view-transition-new(eh-stage) {
+    animation: 220ms var(--ease-out) both eh-vt-in-left;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .eh-stage-enter-forward {
+      animation: 220ms var(--ease-out) both eh-vt-in-right;
+    }
+    .eh-stage-enter-backward {
+      animation: 220ms var(--ease-out) both eh-vt-in-left;
+    }
+  }
+
   @supports not (scrollbar-color: auto) {
     ::-webkit-scrollbar {
       width: 10px;
@@ -586,6 +622,18 @@
   [data-theme="dark"] .eh-toast[popover] {
     background: rgb(44 44 46 / 0.94);
     border-color: rgb(255 255 255 / 0.18);
+  }
+
+  /* Float toast cleanly above the sticky drill bottom bar so thumb buttons stay unobstructed */
+  body:has(.drill-bottombar) .eh-toast[popover] {
+    inset-block-end: calc(78px + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* When a mobile bottom-sheet popover is open, dock toast neatly below the topbar instead of covering sheet buttons */
+  @media (max-width: 600px) {
+    body:has(.eh-popover-panel:is(:popover-open, .eh-popover-open, .\:popover-open)) .eh-toast[popover] {
+      inset: calc(58px + env(safe-area-inset-top, 0px)) auto auto 50%;
+    }
   }
 
   .eh-toast[popover]:is(:popover-open, .\:popover-open):where(:not([data-closing])) {
@@ -1976,6 +2024,13 @@
   }
 
   /* Answer analysis: typographic left hairline without card-in-card nesting */
+  .peek-mistake-hint {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--amber);
+    line-height: 1.4;
+  }
+
   .ans-box {
     margin-block-start: 18px;
     padding: 4px 0 4px 15px;
@@ -2496,21 +2551,30 @@
     dialog.eh-dialog.eh-settings-dialog {
       block-size: auto;
       max-block-size: 88dvh;
+      max-inline-size: calc(100dvw - 24px);
+      overflow: hidden;
     }
 
+    /* 1fr's implied min is min-content; the tab row would
+       otherwise stretch the whole dialog (~600px) past the phone width. */
     .settings-shell {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
       grid-template-rows: auto minmax(0, 1fr);
+      min-inline-size: 0;
+      max-inline-size: 100%;
     }
 
     .settings-nav-pane {
       border-inline-end: none;
       border-block-end: 1px solid var(--border);
       padding: 14px 14px 10px;
+      min-inline-size: 0;
+      max-inline-size: 100%;
     }
 
     .settings-nav-head {
       padding: 0 2px 10px;
+      min-inline-size: 0;
     }
 
     .settings-close-mobile {
@@ -2526,9 +2590,16 @@
     .settings-nav-list {
       flex-direction: row;
       overflow-x: auto;
+      overscroll-behavior-x: contain;
       scroll-snap-type: x proximity;
       gap: 6px;
       scrollbar-width: none;
+      min-inline-size: 0;
+      max-inline-size: 100%;
+    }
+
+    .settings-nav-list::-webkit-scrollbar {
+      display: none;
     }
 
     .settings-nav-item {
@@ -2541,12 +2612,23 @@
       white-space: nowrap;
     }
 
+    .settings-main-pane,
+    .settings-main-scroll {
+      min-inline-size: 0;
+      max-inline-size: 100%;
+    }
+
     .settings-main-scroll {
       padding: 14px 14px 18px;
     }
 
     .settings-row {
       padding: 12px 14px;
+      min-inline-size: 0;
+    }
+
+    .settings-label {
+      min-inline-size: 0;
     }
   }
 
@@ -2754,6 +2836,10 @@
     anchor-name: --eh-sheet-trigger;
   }
 
+  .eh-anchor-more {
+    anchor-name: --eh-more-trigger;
+  }
+
   .eh-popover-panel[popover] {
     padding: 0;
     inline-size: min(460px, calc(100dvw - 24px));
@@ -2790,7 +2876,7 @@
     inline-size: min(430px, calc(100dvw - 24px));
   }
 
-  .eh-popover-panel[popover]:is(:popover-open, .eh-popover-open, .\:popover-open) {
+  .eh-popover-panel[popover]:is(:popover-open, .eh-popover-open, .\:popover-open):where(:not([data-closing])) {
     display: flex;
     flex-direction: column;
     opacity: 1;
@@ -2814,6 +2900,12 @@
     }
   }
 
+  /* Ensure fallback exit animation keeps flex layout visible until `hidePopover()` completes */
+  .eh-popover-panel[popover][data-closing] {
+    display: flex;
+    flex-direction: column;
+  }
+
   /* Gate inset/margin reset strictly behind @supports (viewport-aware-dropdowns). */
   @supports (position-area: block-end) {
     .eh-popover-filter[popover] {
@@ -2833,6 +2925,15 @@
       position-area: block-end span-inline-start;
       position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
     }
+
+    .eh-popover-more[popover] {
+      position-anchor: --eh-more-trigger;
+      inset: auto;
+      margin: 0;
+      margin-block-end: 8px;
+      position-area: block-start span-inline-end;
+      position-try-fallbacks: flip-inline, flip-block;
+    }
   }
 
   @supports not (position-area: block-end) {
@@ -2845,6 +2946,12 @@
       margin: 0;
       z-index: 120;
     }
+
+    .eh-popover-panel[popover].eh-popover-more {
+      inset-block-start: auto;
+      inset-block-end: calc(74px + env(safe-area-inset-bottom, 0px));
+      inset-inline: max(12px, env(safe-area-inset-left, 0px)) max(12px, env(safe-area-inset-right, 0px));
+    }
   }
 
   /* Mobile bottom sheet with symmetric bottom entry/exit using iOS drawer easing */
@@ -2855,10 +2962,24 @@
       position: fixed;
       position-anchor: auto;
       position-area: none;
-      inset: auto 10px calc(10px + env(safe-area-inset-bottom, 0px)) 10px;
+      inset: auto max(10px, env(safe-area-inset-right, 0px)) calc(10px + env(safe-area-inset-bottom, 0px)) max(10px, env(safe-area-inset-left, 0px));
       inline-size: auto;
       max-inline-size: calc(100dvw - 20px);
       max-block-size: 76dvh;
+      margin: 0;
+      z-index: 120;
+      transform-origin: bottom center;
+    }
+
+    /* Float the mobile「更多」action tray right above the sticky thumb bar so the trigger stays tappable */
+    .eh-popover-panel[popover].eh-popover-more {
+      position: fixed;
+      position-anchor: auto;
+      position-area: none;
+      inset: auto max(12px, env(safe-area-inset-right, 0px)) calc(74px + env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px));
+      inline-size: auto;
+      max-inline-size: calc(100dvw - 24px);
+      max-block-size: 62dvh;
       margin: 0;
       z-index: 120;
       transform-origin: bottom center;
@@ -2868,7 +2989,10 @@
       .eh-popover-panel[popover] {
         transform: translateY(20px) scale(0.98);
       }
-      .eh-popover-panel[popover]:is(:popover-open, .eh-popover-open, .\:popover-open) {
+      .eh-popover-panel[popover].eh-popover-more {
+        transform: translateY(14px) scale(0.97);
+      }
+      .eh-popover-panel[popover]:is(:popover-open, .eh-popover-open, .\:popover-open):where(:not([data-closing])) {
         transform: none;
         transition:
           opacity 200ms var(--ease-out),
@@ -2882,7 +3006,88 @@
           transform: translateY(24px) scale(0.98);
         }
       }
+      .eh-popover-panel[popover].eh-popover-more:is(:popover-open, .eh-popover-open, .\:popover-open):where(:not([data-closing])) {
+        transform: none;
+        transition:
+          opacity 180ms var(--ease-out),
+          transform 260ms var(--spring-gentle),
+          display 260ms,
+          overlay 260ms;
+        transition-behavior: allow-discrete;
+
+        @starting-style {
+          opacity: 0;
+          transform: translateY(14px) scale(0.97);
+        }
+      }
     }
+  }
+
+  /* Single-layer mobile overflow action tray content (zero card-in-card nesting) */
+  .more-sheet-inner {
+    padding: 12px 14px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .more-sheet-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .more-sheet-title {
+    font-size: 0.84375rem;
+    font-weight: 740;
+    letter-spacing: -0.012em;
+    color: var(--text-2);
+  }
+
+  .more-sheet-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .more-sheet-toggle {
+    width: 100%;
+    min-block-size: 44px;
+    padding-inline: 12px;
+    border-radius: 12px;
+    font-size: 0.84375rem;
+    gap: 6px;
+  }
+
+  .more-sheet-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-block-start: 11px;
+    border-block-start: 1px solid var(--border);
+  }
+
+  .more-sheet-switch-label {
+    font-size: 0.84375rem;
+    font-weight: 600;
+    color: var(--text);
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .more-sheet-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-block-start: 11px;
+    border-block-start: 1px solid var(--border);
+  }
+
+  .more-sheet-actions .btn {
+    min-block-size: 40px;
   }
 
   @supports not selector(:popover-open) {
@@ -3370,7 +3575,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
   }
 
   .quiz-topbar-left {
@@ -3385,11 +3590,16 @@
     max-inline-size: 168px;
   }
 
+  .quiz-topbar-icon {
+    display: none;
+    flex-shrink: 0;
+  }
+
   .quiz-topbar-right {
     display: flex;
     align-items: center;
     gap: 6px;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     flex-shrink: 0;
   }
 
@@ -3438,10 +3648,149 @@
     }
   }
 
+  /* Compact tablet range (601px-779px): stay single-row without wrapping tools onto a second line */
+  @media (min-width: 601px) and (max-width: 779px) {
+    .quiz-topbar-inner {
+      gap: 6px;
+    }
+
+    .quiz-back-btn {
+      max-inline-size: 104px;
+      padding-inline: 10px;
+    }
+
+    .quiz-topbar-right {
+      gap: 4px;
+    }
+
+    .quiz-tool-btn {
+      padding-inline: 9px;
+    }
+  }
+
+  /* Mobile single-row topbar (<=600px): icon pills keep 模式切换 + 筛选/答题卡/搜索/设置 in one ~50px row */
   @media (max-width: 600px) {
-    .quiz-topbar-inner:has(.mode-switch) .quiz-topbar-right {
-      flex: 1 0 100%;
-      justify-content: space-between;
+    .quiz-topbar-inner {
+      min-block-size: 50px;
+      padding-block: 6px;
+      padding-inline: max(12px, env(safe-area-inset-left, 0px)) max(12px, env(safe-area-inset-right, 0px));
+      gap: 6px;
+    }
+
+    .quiz-topbar-right {
+      gap: 4px;
+    }
+
+    .quiz-topbar-inner:has(.mode-switch) .quiz-back-btn {
+      min-inline-size: 36px;
+      min-block-size: 36px;
+      padding: 0;
+      border-radius: 50%;
+    }
+
+    .quiz-topbar-inner:has(.mode-switch) .quiz-back-icon {
+      display: block;
+    }
+
+    .quiz-topbar-inner:has(.mode-switch) .quiz-back-arrow,
+    .quiz-topbar-inner:has(.mode-switch) .quiz-back-label {
+      display: none;
+    }
+
+    .quiz-topbar-inner .mode-switch {
+      min-block-size: 36px;
+      padding: 3px;
+    }
+
+    .quiz-topbar-inner .mode-switch > .eh-seg-thumb {
+      inset-block: 3px;
+    }
+
+    .quiz-topbar-inner .mode-btn {
+      min-block-size: 30px;
+      padding: 0 9.5px;
+      font-size: 13px;
+    }
+
+    .quiz-topbar-inner:has(.mode-switch) .quiz-tool-iconable {
+      position: relative;
+      min-inline-size: 36px;
+      min-block-size: 36px;
+      padding: 0;
+      border-radius: 50%;
+    }
+
+    .quiz-topbar-inner:has(.mode-switch) .quiz-tool-iconable .quiz-topbar-icon {
+      display: block;
+    }
+
+    .quiz-topbar-inner:has(.mode-switch) .quiz-tool-iconable .quiz-tool-label,
+    .quiz-topbar-inner:has(.mode-switch) .quiz-tool-iconable .tool-progress {
+      display: none;
+    }
+
+    .quiz-topbar-inner:has(.mode-switch) .quiz-tool-iconable .tool-badge {
+      position: absolute;
+      inset-block-start: -3px;
+      inset-inline-end: -3px;
+      min-inline-size: 16px;
+      block-size: 16px;
+      padding: 0 4px;
+      font-size: 0.625rem;
+      border: 1.5px solid var(--surface);
+    }
+
+    /* Mock mode has no mode-switch, so keep back label + sheet progress visible alongside icon tools */
+    .quiz-topbar-inner:not(:has(.mode-switch)) .quiz-tool-iconable:not(.eh-anchor-sheet) {
+      min-inline-size: 36px;
+      min-block-size: 36px;
+      padding: 0;
+      border-radius: 50%;
+    }
+
+    .quiz-topbar-inner:not(:has(.mode-switch)) .quiz-tool-iconable:not(.eh-anchor-sheet) .quiz-topbar-icon {
+      display: block;
+    }
+
+    .quiz-topbar-inner:not(:has(.mode-switch)) .quiz-tool-iconable:not(.eh-anchor-sheet) .quiz-tool-label {
+      display: none;
+    }
+
+    .quiz-topbar-inner:not(:has(.mode-switch)) .eh-anchor-sheet {
+      min-block-size: 36px;
+      padding-inline: 10px;
+    }
+
+    .quiz-topbar-inner:not(:has(.mode-switch)) .eh-anchor-sheet .quiz-topbar-icon {
+      display: block;
+    }
+
+    .quiz-topbar-inner:not(:has(.mode-switch)) .eh-anchor-sheet .quiz-tool-label {
+      display: none;
+    }
+
+    .quiz-topbar-inner:not(:has(.mode-switch)) .quiz-back-btn {
+      min-block-size: 36px;
+      max-inline-size: 140px;
+      padding-inline: 10px;
+    }
+  }
+
+  @media (max-width: 379px) {
+    .quiz-topbar-inner {
+      padding-inline: max(10px, env(safe-area-inset-left, 0px)) max(10px, env(safe-area-inset-right, 0px));
+      gap: 4px;
+    }
+
+    .quiz-topbar-inner:has(.mode-switch) .quiz-back-btn,
+    .quiz-topbar-inner:has(.mode-switch) .quiz-tool-iconable {
+      min-inline-size: 34px;
+      min-block-size: 34px;
+    }
+
+    .quiz-topbar-inner .mode-btn {
+      padding: 0 8px;
+      font-size: 12.5px;
     }
   }
 
@@ -3922,6 +4271,43 @@
     flex-wrap: wrap;
   }
 
+  .drill-mobile-icon,
+  .drill-more-btn {
+    display: none;
+  }
+
+  .drill-next-btn {
+    min-inline-size: 96px;
+  }
+
+  .drill-more-btn.is-open {
+    background: var(--primary-soft);
+    border-color: var(--primary-border);
+    color: var(--primary);
+  }
+
+  .drill-more-dots {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    margin-inline-start: 1px;
+  }
+
+  .drill-more-dot {
+    inline-size: 6px;
+    block-size: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .drill-more-dot.is-mistake {
+    background: var(--red);
+  }
+
+  .drill-more-dot.is-mastered {
+    background: var(--green);
+  }
+
   /* Recite list matches the 740px inner drill measure so toggling 刷题/背题 never shifts the edge */
   .recite-container {
     max-inline-size: calc(var(--reading-max) + var(--gutter-inline) * 2);
@@ -4052,6 +4438,125 @@
       max-inline-size: 124px;
     }
   }
+
+  /* Mobile quiz reading rhythm & single-row thumb-zone bottom bar (<=600px) */
+  @media (max-width: 600px) {
+    .drill-stage {
+      padding-block: 14px 22px;
+    }
+
+    .drill-subbar {
+      margin-block-end: 12px;
+      gap: 6px;
+    }
+
+    .drill-stem {
+      margin-block-end: 16px;
+      font-size: 1.0625rem;
+      line-height: 1.66;
+    }
+
+    .opt-list {
+      gap: 9px;
+    }
+
+    .opt-item {
+      padding: 12px 14px;
+      gap: 11px;
+    }
+
+    .drill-bottombar {
+      padding-block: 9px calc(9px + env(safe-area-inset-bottom, 0px));
+    }
+
+    .drill-bottombar-inner {
+      flex-wrap: nowrap;
+      gap: 8px;
+    }
+
+    .drill-bottombar .drill-group {
+      flex-wrap: nowrap;
+      gap: 7px;
+    }
+
+    .drill-bottombar .drill-group-left {
+      flex-shrink: 0;
+    }
+
+    .drill-bottombar .drill-group-right {
+      flex: 1 1 auto;
+      min-inline-size: 0;
+      justify-content: flex-end;
+    }
+
+    .drill-desktop-secondary,
+    .drill-prev-label {
+      display: none;
+    }
+
+    .drill-mobile-icon {
+      display: block;
+    }
+
+    .drill-bottombar .drill-prev-btn {
+      min-inline-size: 44px;
+      min-block-size: 44px;
+      padding: 0;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .drill-bottombar .drill-answer-btn {
+      min-block-size: 44px;
+      padding: 0 13px;
+      font-size: 13px;
+      flex-shrink: 0;
+    }
+
+    .drill-bottombar .drill-more-btn {
+      display: inline-flex;
+      min-block-size: 44px;
+      padding: 0 11px;
+      font-size: 13px;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .drill-bottombar .drill-next-btn {
+      width: 100%;
+      min-inline-size: 0;
+      min-block-size: 44px;
+      padding: 0 14px;
+      font-size: 14px;
+    }
+
+    .drill-bottombar-inner.is-mock .btn {
+      min-block-size: 44px;
+    }
+  }
+
+  @media (max-width: 379px) {
+    .drill-bottombar-inner {
+      gap: 6px;
+    }
+
+    .drill-bottombar .drill-group {
+      gap: 5px;
+    }
+
+    .drill-bottombar .drill-prev-btn {
+      min-inline-size: 42px;
+      min-block-size: 42px;
+    }
+
+    .drill-bottombar .drill-answer-btn,
+    .drill-bottombar .drill-more-btn,
+    .drill-bottombar .drill-next-btn {
+      min-block-size: 42px;
+      padding: 0 10px;
+      font-size: 12.5px;
+    }
+  }
 }
 
 @layer overrides {
@@ -4088,6 +4593,9 @@
     .eh-seg-thumb {
       display: none;
     }
+    .drill-more-dot {
+      border: 1px solid CanvasText;
+    }
     :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
       outline: 3px solid Highlight;
     }
@@ -4106,7 +4614,12 @@
     }
     ::view-transition-group(root),
     ::view-transition-old(root),
-    ::view-transition-new(root) {
+    ::view-transition-new(root),
+    ::view-transition-group(eh-stage),
+    ::view-transition-old(eh-stage),
+    ::view-transition-new(eh-stage),
+    .eh-stage-enter-forward,
+    .eh-stage-enter-backward {
       animation: none !important;
     }
     .book-stagger {
@@ -4367,12 +4880,35 @@
   }
 
   html[data-eink="on"] .quiz-tool-btn.is-filtered,
+  html[data-eink="on"] .drill-more-btn.is-open,
   html[data-eink="on"] .batch-chip[aria-pressed="true"],
   html[data-eink="on"] .kbd-record-btn.is-recording {
     background: #000;
     color: #fff;
     border-color: #000;
     box-shadow: none;
+  }
+
+  html[data-eink="on"] .drill-more-dot.is-mistake {
+    background: #fff;
+    border: 1.5px solid #000;
+  }
+
+  html[data-eink="on"] .drill-more-dot.is-mastered {
+    background: #000;
+  }
+
+  html[data-eink="on"] .drill-more-btn.is-open .drill-more-dot.is-mastered {
+    background: #fff;
+  }
+
+  html[data-eink="on"] .peek-mistake-hint {
+    color: #000;
+    font-weight: 700;
+  }
+
+  html[data-eink="on"] .quiz-tool-iconable .tool-badge {
+    border-color: #fff;
   }
 
   html[data-eink="on"] .batch-chip,

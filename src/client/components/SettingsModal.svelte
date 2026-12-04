@@ -702,6 +702,18 @@
               />
             </div>
 
+            <div class="settings-row">
+              <label class="settings-label" for="ehSettingsAutoNext">刷题做对自动下一题</label>
+              <input
+                id="ehSettingsAutoNext"
+                type="checkbox"
+                {...({ switch: '' } as Record<string, string>)}
+                class="eh-native-switch"
+                checked={syncStore.autoNextOnCorrect}
+                onchange={(e) => syncStore.updateFilter({ autoNextOnCorrect: e.currentTarget.checked })}
+              />
+            </div>
+
             <div class="settings-row settings-row-wrap">
               <span class="settings-label" id="ehShortFormatLabel">简答 / 应用默认形式</span>
               <div class="eh-seg-pill" role="group" aria-labelledby="ehShortFormatLabel">

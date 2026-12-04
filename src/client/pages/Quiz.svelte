@@ -10,8 +10,15 @@
   import SearchModal from '../components/SearchModal.svelte';
   import type { SettingsSection } from '../components/SettingsModal.svelte';
   import { QUESTION_TYPE_FULL_LABELS, STUDY_MODE_LABELS } from '../lib/banks';
-  import { isMotionSuppressed } from '../lib/eink';
-  import { hasNativePopover, refreshSegmentedControls, showToast } from '../lib/modern-ui';
+  import { isEinkActive, isMotionSuppressed } from '../lib/eink';
+  import {
+    closePopoverAnimated,
+    hasNativePopover,
+    markNativeSwitches,
+    refreshSegmentedControls,
+    runScopedDirectionalTransition,
+    showToast,
+  } from '../lib/modern-ui';
   import {
     formatShortcutKey,
     normalizeKeyEvent,
@@ -51,15 +58,32 @@
   let kbdOpen = $state(false);
   let flashQid = $state<string | null>(null);
   let stageEl = $state<HTMLElement | null>(null);
+  let drillInnerEl = $state<HTMLElement | null>(null);
   let modeSwitchEl = $state<HTMLElement | null>(null);
 
   // Native top-layer popover refs + open flags so heavy popover subtrees (e.g. 406 sheet buttons)
   // mount lazily on open instead of blocking mode switches.
   let filterPopoverEl = $state<HTMLElement | null>(null);
   let sheetPopoverEl = $state<HTMLElement | null>(null);
+  let morePopoverEl = $state<HTMLElement | null>(null);
   let filterPopoverOpen = $state(false);
   let sheetPopoverOpen = $state(false);
-  let fallbackOpenPanel = $state<'filter' | 'sheet' | null>(null);
+  let morePopoverOpen = $state(false);
+  let fallbackOpenPanel = $state<'filter' | 'sheet' | 'more' | null>(null);
+
+  // Brief confirmation pause after a correct objective answer in Practice mode so the green
+  // state registers before advancing; shorter in reduced-motion / e-ink for an instant hard cut.
+  const AUTO_NEXT_DELAY_MS = 400;
+  const AUTO_NEXT_REDUCED_DELAY_MS = 240;
+  let autoNextTimer: ReturnType<typeof setTimeout> | null = null;
+  let autoNextPending = $state(false);
+
+  let morePanelVisible = $derived(
+    morePopoverOpen || (!hasNativePopover && fallbackOpenPanel === 'more')
+  );
+  // Suppress transient AnswerBox mount during the brief auto-next beat to avoid layout flash;
+  // canceling auto-next or returning via "上一题" reveals the saved answer immediately.
+  let answerDisplayVisible = $derived(quizStore.isAnswerVisible && !autoNextPending);
 
   // Progressive rendering in Recite mode: mount 15 items initially and expand on scroll via
   // IntersectionObserver instead of dumping all 406 cards into the DOM at once.
@@ -117,13 +141,46 @@
     void _mode;
   });
 
-  // Scroll drill/mock stage back to top on question switch.
+  // Scroll drill/mock stage back to top on question switch, and clear stale timers / mobile tray.
   $effect(() => {
+    const _bankId = quizStore.bank?.id;
+    const _mode = quizStore.mode;
     const _qid = quizStore.currentQuestion?.id;
-    if (quizStore.mode !== 'recite' && stageEl) {
+    cancelAutoNext();
+    hidePopover(morePopoverEl);
+    if (_mode !== 'recite' && stageEl) {
       stageEl.scrollTop = 0;
     }
+    void _bankId;
     void _qid;
+    return () => {
+      cancelAutoNext();
+    };
+  });
+
+  $effect(() => {
+    if (!syncStore.autoNextOnCorrect) {
+      cancelAutoNext();
+    }
+  });
+
+  $effect(() => {
+    if (morePanelVisible && morePopoverEl) {
+      queueMicrotask(() => {
+        if (morePopoverEl) markNativeSwitches(morePopoverEl);
+      });
+    }
+  });
+
+  // Dismiss the mobile-only overflow tray cleanly if viewport widens to desktop layout.
+  $effect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mql = window.matchMedia('(min-width: 601px)');
+    const onChange = (e: MediaQueryListEvent) => {
+      if (e.matches) hidePopover(morePopoverEl);
+    };
+    mql.addEventListener('change', onChange);
+    return () => mql.removeEventListener('change', onChange);
   });
 
   // Fallback click-outside & Esc dismiss when native Popover API is missing.
@@ -132,7 +189,13 @@
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as Node | null;
       if (!target) return;
-      if (filterPopoverEl?.contains(target) || sheetPopoverEl?.contains(target)) return;
+      if (
+        filterPopoverEl?.contains(target) ||
+        sheetPopoverEl?.contains(target) ||
+        morePopoverEl?.contains(target)
+      ) {
+        return;
+      }
       if ((target as HTMLElement).closest?.('[data-popover-trigger]')) return;
       fallbackOpenPanel = null;
     };
@@ -147,22 +210,97 @@
     };
   });
 
+  function cancelAutoNext() {
+    if (autoNextTimer !== null) {
+      clearTimeout(autoNextTimer);
+      autoNextTimer = null;
+    }
+    autoNextPending = false;
+  }
+
+  function isAnyOverlayOpen(): boolean {
+    if (typeof document !== 'undefined' && document.querySelector('dialog[open]')) {
+      return true;
+    }
+    if (hasNativePopover) {
+      return Boolean(
+        filterPopoverEl?.matches(':popover-open') ||
+          sheetPopoverEl?.matches(':popover-open') ||
+          morePopoverEl?.matches(':popover-open')
+      );
+    }
+    return fallbackOpenPanel !== null;
+  }
+
+  async function advanceQuestionAnimated(direction: 'forward' | 'backward') {
+    cancelAutoNext();
+    hidePopover(morePopoverEl);
+    await runScopedDirectionalTransition(drillInnerEl, direction, async () => {
+      if (direction === 'forward') {
+        quizStore.nextQuestion();
+      } else {
+        quizStore.prevQuestion();
+      }
+      await tick();
+    });
+  }
+
+  /**
+   * Schedules automatic forward advance strictly for Practice-mode objective questions
+   * answered correctly on a non-final, non-completed item.
+   */
+  function scheduleAutoNext(expectedQid: string) {
+    cancelAutoNext();
+    if (quizStore.mode !== 'practice') return;
+    if (!syncStore.autoNextOnCorrect) return;
+    if (!quizStore.canGoNext) return;
+    if (quizStore.setProgressSummary.completed) return;
+
+    const expectedBankId = quizStore.bank?.id ?? null;
+    const expectedIndex = quizStore.currentIndex;
+    const delay =
+      isMotionSuppressed() || isEinkActive() ? AUTO_NEXT_REDUCED_DELAY_MS : AUTO_NEXT_DELAY_MS;
+
+    autoNextPending = true;
+    autoNextTimer = setTimeout(() => {
+      autoNextTimer = null;
+      autoNextPending = false;
+
+      if (quizStore.mode !== 'practice') return;
+      if (!syncStore.autoNextOnCorrect) return;
+      if (quizStore.bank?.id !== expectedBankId) return;
+      if (quizStore.currentQuestion?.id !== expectedQid) return;
+      if (quizStore.currentIndex !== expectedIndex) return;
+      if (quizStore.isNextLocked || !quizStore.canGoNext) return;
+      if (quizStore.setProgressSummary.completed) return;
+      if (isAnyOverlayOpen()) return;
+
+      void advanceQuestionAnimated('forward');
+    }, delay);
+  }
+
   function hidePopover(el: HTMLElement | null) {
     if (hasNativePopover && el) {
-      try {
-        if (el.matches(':popover-open')) {
-          el.hidePopover();
-        }
-      } catch {
-        // Ignore if already hidden.
-      }
+      void closePopoverAnimated(el);
     }
     fallbackOpenPanel = null;
   }
 
-  function handleFallbackToggle(panel: 'filter' | 'sheet') {
+  function handleFallbackToggle(panel: 'filter' | 'sheet' | 'more') {
+    cancelAutoNext();
     if (hasNativePopover) return;
     fallbackOpenPanel = fallbackOpenPanel === panel ? null : panel;
+  }
+
+  function handlePopoverToggle(panel: 'filter' | 'sheet' | 'more', e: ToggleEvent) {
+    const isOpen = e.newState === 'open';
+    if (isOpen) {
+      cancelAutoNext();
+      (e.currentTarget as HTMLElement | null)?.removeAttribute('data-closing');
+    }
+    if (panel === 'filter') filterPopoverOpen = isOpen;
+    else if (panel === 'sheet') sheetPopoverOpen = isOpen;
+    else morePopoverOpen = isOpen;
   }
 
   function notifyGradeOutcome(res?: {
@@ -181,8 +319,10 @@
   }
 
   function handleModeSwitch(nextMode: StudyMode) {
+    cancelAutoNext();
     hidePopover(filterPopoverEl);
     hidePopover(sheetPopoverEl);
+    hidePopover(morePopoverEl);
     if (quizStore.isNextLocked && nextMode !== quizStore.mode) {
       showToast('已记入错题并切换模式');
     }
@@ -322,16 +462,36 @@
   }
 
   function handleOptionClick(optKey: string) {
+    const q = quizStore.currentQuestion;
+    if (!q) return;
+    const wasAnswered = quizStore.hasAnswered;
+    const wasAnswerVisible = quizStore.isAnswerVisible;
     const res = quizStore.selectOption(optKey);
     notifyGradeOutcome(res);
+    // Auto-advance strictly in Practice mode when an unseen objective item is answered right.
+    if (!wasAnswered && !wasAnswerVisible && res?.ok && quizStore.mode === 'practice') {
+      scheduleAutoNext(q.id);
+    }
   }
 
   function handleSubmitMulti() {
+    const q = quizStore.currentQuestion;
+    if (!q) return;
+    const wasAnswered = quizStore.hasAnswered;
+    const wasAnswerVisible = quizStore.isAnswerVisible;
     const res = quizStore.submitMultiAnswer();
     notifyGradeOutcome(res);
+    if (!wasAnswered && !wasAnswerVisible && res.ok && quizStore.mode === 'practice') {
+      scheduleAutoNext(q.id);
+    }
   }
 
   function handleSubmitBlank() {
+    const q = quizStore.currentQuestion;
+    if (!q) return;
+    const wasCleanPass =
+      quizStore.hasAnswered && !quizStore.isNextLocked && quizStore.lastSubmissionCorrect === true;
+    const wasAnswerVisible = quizStore.isAnswerVisible;
     const res = quizStore.submitBlankAnswer();
     if (!res.ok) {
       showToast('存在错误空位，已记入错题并锁定下一题');
@@ -339,10 +499,15 @@
       showToast('订正通过，已解锁下一题');
     } else {
       notifyGradeOutcome(res);
+      if (!wasCleanPass && !wasAnswerVisible && quizStore.mode === 'practice') {
+        scheduleAutoNext(q.id);
+      }
     }
   }
 
   function handleNextAction() {
+    cancelAutoNext();
+    hidePopover(morePopoverEl);
     if (quizStore.mode === 'mock') {
       if (quizStore.canGoNext) {
         quizStore.nextQuestion();
@@ -365,15 +530,32 @@
   }
 
   function handlePrevAction() {
+    cancelAutoNext();
+    hidePopover(morePopoverEl);
     quizStore.prevQuestion();
   }
 
+  function handleToggleAnswer() {
+    if (autoNextPending) {
+      // Interrupting auto-next via "看答案" keeps the user on the current card with the answer open.
+      cancelAutoNext();
+      return;
+    }
+    quizStore.toggleAnswerVisibility();
+  }
+
   function handleToggleMistake(qid?: string) {
+    if (!qid || qid === quizStore.currentQuestion?.id) {
+      cancelAutoNext();
+    }
     const next = quizStore.toggleMistake(qid);
     showToast(next ? '已加入错题' : '已移出错题');
   }
 
   function handleToggleMastered(qid?: string) {
+    if (!qid || qid === quizStore.currentQuestion?.id) {
+      cancelAutoNext();
+    }
     const next = quizStore.toggleMastered(qid);
     showToast(next ? '已标为掌握' : '已取消掌握');
   }
@@ -452,10 +634,12 @@
     if (openDialog) return;
     if (isTyping || e.ctrlKey || e.metaKey || e.altKey) return;
 
-    // Avoid firing quiz shortcuts while a topbar popover is open.
+    // Avoid firing quiz shortcuts while any top-layer popover is open.
     const hasOpenPopover = hasNativePopover
       ? Boolean(
-          filterPopoverEl?.matches(':popover-open') || sheetPopoverEl?.matches(':popover-open')
+          filterPopoverEl?.matches(':popover-open') ||
+            sheetPopoverEl?.matches(':popover-open') ||
+            morePopoverEl?.matches(':popover-open')
         )
       : fallbackOpenPanel !== null;
     if (hasOpenPopover) return;
@@ -531,7 +715,7 @@
 
     if (normKey === shortcuts.toggleAnswer) {
       e.preventDefault();
-      quizStore.toggleAnswerVisibility();
+      handleToggleAnswer();
       return;
     }
 
@@ -596,8 +780,35 @@
 <header class="topbar quiz-topbar">
   <div class="topbar-inner quiz-topbar-inner">
     <div class="quiz-topbar-left">
-      <button type="button" class="btn btn-sm quiz-back-btn" onclick={onBackHome}>
-        ← <span class="truncate">{backLabel}</span>
+      <button
+        type="button"
+        class="btn btn-sm quiz-back-btn"
+        aria-label={`返回${backLabel}`}
+        title={`返回${backLabel}`}
+        onclick={() => {
+          cancelAutoNext();
+          hidePopover(morePopoverEl);
+          onBackHome();
+        }}
+      >
+        <svg
+          class="quiz-topbar-icon quiz-back-icon"
+          viewBox="0 0 24 24"
+          width="17"
+          height="17"
+          aria-hidden="true"
+        >
+          <path
+            d="M15 6l-6 6 6 6"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
+        <span class="quiz-back-arrow" aria-hidden="true">←</span>
+        <span class="quiz-back-label truncate">{backLabel}</span>
       </button>
     </div>
 
@@ -629,14 +840,33 @@
       {#if quizStore.mode !== 'mock'}
         <button
           type="button"
-          class="btn btn-sm quiz-tool-btn eh-anchor-filter"
+          class="btn btn-sm quiz-tool-btn quiz-tool-iconable eh-anchor-filter"
           class:is-filtered={quizStore.activeFilterCount > 0}
           popovertarget="ehFilterPopover"
           data-popover-trigger="filter"
+          aria-label={quizStore.activeFilterCount > 0
+            ? `筛选（已启用 ${quizStore.activeFilterCount} 项）`
+            : '筛选'}
+          title="筛选"
           disabled={!quizStore.bank}
           onclick={() => handleFallbackToggle('filter')}
         >
-          <span>筛选</span>
+          <svg
+            class="quiz-topbar-icon"
+            viewBox="0 0 24 24"
+            width="16"
+            height="16"
+            aria-hidden="true"
+          >
+            <path
+              d="M4 6h16M7 12h10M10 18h4"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+            />
+          </svg>
+          <span class="quiz-tool-label">筛选</span>
           {#if quizStore.activeFilterCount > 0}
             <span class="tool-badge">{quizStore.activeFilterCount}</span>
           {/if}
@@ -645,13 +875,67 @@
 
       <button
         type="button"
-        class="btn btn-sm quiz-tool-btn eh-anchor-sheet"
+        class="btn btn-sm quiz-tool-btn quiz-tool-iconable eh-anchor-sheet"
         popovertarget="ehSheetPopover"
         data-popover-trigger="sheet"
+        aria-label={quizStore.bank && quizStore.currentSet.length > 0
+          ? `答题卡 (${sheetProgressText})`
+          : '答题卡'}
+        title={quizStore.bank && quizStore.currentSet.length > 0
+          ? `答题卡 ${sheetProgressText}`
+          : '答题卡'}
         disabled={!quizStore.bank}
         onclick={() => handleFallbackToggle('sheet')}
       >
-        <span>答题卡</span>
+        <svg
+          class="quiz-topbar-icon"
+          viewBox="0 0 24 24"
+          width="16"
+          height="16"
+          aria-hidden="true"
+        >
+          <rect
+            x="4"
+            y="4"
+            width="6.5"
+            height="6.5"
+            rx="1.5"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.9"
+          />
+          <rect
+            x="13.5"
+            y="4"
+            width="6.5"
+            height="6.5"
+            rx="1.5"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.9"
+          />
+          <rect
+            x="4"
+            y="13.5"
+            width="6.5"
+            height="6.5"
+            rx="1.5"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.9"
+          />
+          <rect
+            x="13.5"
+            y="13.5"
+            width="6.5"
+            height="6.5"
+            rx="1.5"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.9"
+          />
+        </svg>
+        <span class="quiz-tool-label">答题卡</span>
         {#if quizStore.bank && quizStore.currentSet.length > 0}
           <span class="tool-progress">{sheetProgressText}</span>
         {/if}
@@ -659,20 +943,64 @@
 
       <button
         type="button"
-        class="btn btn-sm quiz-tool-btn"
+        class="btn btn-sm quiz-tool-btn quiz-tool-iconable"
+        aria-label="搜索"
         title={`搜索 (${formatShortcutKey(shortcuts.search)})`}
         disabled={!quizStore.bank}
-        onclick={() => (searchOpen = true)}
+        onclick={() => {
+          cancelAutoNext();
+          hidePopover(morePopoverEl);
+          searchOpen = true;
+        }}
       >
-        搜索
+        <svg
+          class="quiz-topbar-icon"
+          viewBox="0 0 24 24"
+          width="16"
+          height="16"
+          aria-hidden="true"
+        >
+          <circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2" />
+          <path
+            d="M16 16l4 4"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+          />
+        </svg>
+        <span class="quiz-tool-label">搜索</span>
       </button>
 
       <button
         type="button"
-        class="btn btn-sm quiz-tool-btn"
-        onclick={() => onOpenSettings('practice')}
+        class="btn btn-sm quiz-tool-btn quiz-tool-iconable"
+        aria-label="设置"
+        title="设置"
+        onclick={() => {
+          cancelAutoNext();
+          hidePopover(morePopoverEl);
+          onOpenSettings('practice');
+        }}
       >
-        设置
+        <svg
+          class="quiz-topbar-icon"
+          viewBox="0 0 24 24"
+          width="16"
+          height="16"
+          aria-hidden="true"
+        >
+          <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.9" />
+          <path
+            d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 .92-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51.92H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
+        <span class="quiz-tool-label">设置</span>
       </button>
     </div>
   </div>
@@ -689,7 +1017,7 @@
   popover="auto"
   class="eh-popover-panel eh-popover-filter"
   class:eh-popover-open={!hasNativePopover && fallbackOpenPanel === 'filter'}
-  ontoggle={(e) => (filterPopoverOpen = e.newState === 'open')}
+  ontoggle={(e) => handlePopoverToggle('filter', e)}
 >
   {#if quizStore.bank && (filterPopoverOpen || (!hasNativePopover && fallbackOpenPanel === 'filter'))}
     <FilterBar onClose={() => hidePopover(filterPopoverEl)} />
@@ -702,7 +1030,7 @@
   popover="auto"
   class="eh-popover-panel eh-popover-sheet"
   class:eh-popover-open={!hasNativePopover && fallbackOpenPanel === 'sheet'}
-  ontoggle={(e) => (sheetPopoverOpen = e.newState === 'open')}
+  ontoggle={(e) => handlePopoverToggle('sheet', e)}
 >
   {#if quizStore.bank && (sheetPopoverOpen || (!hasNativePopover && fallbackOpenPanel === 'sheet'))}
     <AnswerSheetPopover
@@ -711,6 +1039,126 @@
       onSubmitMock={handleSubmitMock}
       onRedrawMock={handleRedrawMock}
     />
+  {/if}
+</div>
+
+<!-- 移动端底部「更多」收纳浮层（原生 Top-Layer Popover，复用 Apple drawer 动效与轻触外部收起） -->
+<div
+  bind:this={morePopoverEl}
+  id="ehMorePopover"
+  popover="auto"
+  class="eh-popover-panel eh-popover-more"
+  class:eh-popover-open={!hasNativePopover && fallbackOpenPanel === 'more'}
+  aria-label="更多操作"
+  ontoggle={(e) => handlePopoverToggle('more', e)}
+>
+  {#if quizStore.bank && quizStore.currentQuestion && quizStore.mode !== 'mock' && quizStore.mode !== 'recite' && morePanelVisible}
+    <div class="more-sheet-inner">
+      <div class="more-sheet-head">
+        <span class="more-sheet-title">本题操作</span>
+        <button
+          type="button"
+          class="eh-icon-close"
+          aria-label="收起更多操作"
+          onclick={() => hidePopover(morePopoverEl)}
+        >
+          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+            <path
+              d="M6 6l12 12M18 6L6 18"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+            />
+          </svg>
+        </button>
+      </div>
+
+      <div class="more-sheet-grid" role="group" aria-label="题目标记">
+        <button
+          type="button"
+          class="btn more-sheet-toggle"
+          class:btn-active-mistake={quizStore.currentIsMistake}
+          aria-pressed={quizStore.currentIsMistake}
+          onclick={() => handleToggleMistake()}
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+            <path
+              d="M6 4h11a1 1 0 0 1 1 1v15l-6-3.5L6 20V5a1 1 0 0 1 1-1z"
+              fill={quizStore.currentIsMistake ? 'currentColor' : 'none'}
+              stroke="currentColor"
+              stroke-width="1.9"
+              stroke-linejoin="round"
+            />
+          </svg>
+          <span>{quizStore.currentIsMistake ? '已加错题' : '加入错题'}</span>
+        </button>
+
+        <button
+          type="button"
+          class="btn more-sheet-toggle"
+          class:btn-active-mastered={quizStore.currentIsMastered}
+          aria-pressed={quizStore.currentIsMastered}
+          onclick={() => handleToggleMastered()}
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+            <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.9" />
+            <path
+              d="M8.5 12.3l2.3 2.3 4.8-5"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+          <span>{quizStore.currentIsMastered ? '已掌握' : '标为掌握'}</span>
+        </button>
+      </div>
+
+      {#if quizStore.mode === 'practice'}
+        <div class="more-sheet-row">
+          <label class="more-sheet-switch-label" for="ehMoreAutoNext">
+            <span>做对自动下一题</span>
+          </label>
+          <input
+            id="ehMoreAutoNext"
+            type="checkbox"
+            {...({ switch: '' } as Record<string, string>)}
+            class="eh-native-switch"
+            checked={syncStore.autoNextOnCorrect}
+            onchange={(e) => syncStore.updateFilter({ autoNextOnCorrect: e.currentTarget.checked })}
+          />
+        </div>
+      {/if}
+
+      <div class="more-sheet-actions">
+        <button
+          type="button"
+          class="btn btn-sm flex-1"
+          disabled={!quizStore.hasSetDrafts}
+          onclick={() => {
+            hidePopover(morePopoverEl);
+            quizStore.clearSetDrafts();
+            showToast('已清空本组临时草稿');
+          }}
+        >
+          清空本组草稿
+        </button>
+        <button
+          type="button"
+          class="btn btn-sm flex-1"
+          disabled={quizStore.isNextLocked || quizStore.eligibleQuestions.length === 0}
+          onclick={() => {
+            hidePopover(morePopoverEl);
+            const res = quizStore.nextSet();
+            if (res.notice) showToast(res.notice, 2600);
+          }}
+        >
+          换一组 →
+        </button>
+      </div>
+    </div>
   {/if}
 </div>
 
@@ -903,7 +1351,7 @@
       ></progress>
 
       <div class="drill-stage" bind:this={stageEl}>
-        <div class="drill-inner">
+        <div class="drill-inner" bind:this={drillInnerEl}>
           {#if quizStore.mode === 'mock' && quizStore.examBlueprint}
             <div class="mock-header-strip">
               <div class="min-w-0">
@@ -1105,12 +1553,14 @@
             {/if}
 
             {#if quizStore.mode !== 'mock'}
+              <!-- 刷题/错题模式统一由底栏「看答案 / 隐藏答案」控制显隐，避免题面与底栏两处重复 -->
               <AnswerBox
                 question={q}
                 mode={quizStore.mode}
-                visible={quizStore.isAnswerVisible}
+                visible={answerDisplayVisible}
                 hasAnswered={quizStore.hasAnswered}
                 lastSubmissionCorrect={quizStore.lastSubmissionCorrect}
+                showPeekToggle={false}
               />
 
               {#if summary.completed}
@@ -1161,18 +1611,35 @@
         </div>
       </div>
 
-      <!-- 桌面与移动端共用的底部触控操作栏 -->
+      <!-- 桌面与移动端共用的底部触控操作栏（移动端单行拇指区 + 次要按钮收进「更多」） -->
       <footer class="drill-bottombar" aria-label={quizStore.mode === 'mock' ? '模拟卷操作栏' : '刷题操作栏'}>
-        <div class="drill-bottombar-inner">
-          <div class="drill-group">
+        <div class="drill-bottombar-inner" class:is-mock={quizStore.mode === 'mock'}>
+          <div class="drill-group drill-group-left">
             <button
               type="button"
-              class="btn"
+              class="btn drill-prev-btn"
+              aria-label="上一题"
               title={`上一题 (${formatShortcutKey(shortcuts.prev)})`}
               disabled={!quizStore.canGoPrev}
               onclick={handlePrevAction}
             >
-              上一题
+              <svg
+                class="drill-mobile-icon"
+                viewBox="0 0 24 24"
+                width="18"
+                height="18"
+                aria-hidden="true"
+              >
+                <path
+                  d="M15 6l-6 6 6 6"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+              <span class="drill-prev-label">上一题</span>
             </button>
             {#if quizStore.mode === 'mock'}
               <button
@@ -1185,23 +1652,53 @@
             {:else}
               <button
                 type="button"
-                class="btn"
-                class:btn-accent={quizStore.isAnswerVisible}
-                aria-pressed={quizStore.isAnswerVisible}
+                class="btn drill-answer-btn"
+                class:btn-accent={answerDisplayVisible}
+                aria-pressed={answerDisplayVisible}
                 title={`看答案 (${formatShortcutKey(shortcuts.toggleAnswer)})`}
                 disabled={!quizStore.currentQuestion}
-                onclick={() => quizStore.toggleAnswerVisibility()}
+                onclick={handleToggleAnswer}
               >
-                {quizStore.isAnswerVisible ? '隐藏答案' : '看答案'}
+                {answerDisplayVisible ? '隐藏答案' : '看答案'}
+              </button>
+
+              <button
+                type="button"
+                class="btn drill-more-btn eh-anchor-more"
+                class:is-open={morePanelVisible}
+                popovertarget="ehMorePopover"
+                data-popover-trigger="more"
+                aria-expanded={morePanelVisible}
+                aria-controls="ehMorePopover"
+                aria-label="更多操作"
+                disabled={!quizStore.currentQuestion}
+                onclick={() => handleFallbackToggle('more')}
+              >
+                <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+                  <circle cx="5.5" cy="12" r="1.75" fill="currentColor" />
+                  <circle cx="12" cy="12" r="1.75" fill="currentColor" />
+                  <circle cx="18.5" cy="12" r="1.75" fill="currentColor" />
+                </svg>
+                <span>更多</span>
+                {#if quizStore.currentIsMistake || quizStore.currentIsMastered}
+                  <span class="drill-more-dots" aria-hidden="true">
+                    {#if quizStore.currentIsMistake}
+                      <span class="drill-more-dot is-mistake"></span>
+                    {/if}
+                    {#if quizStore.currentIsMastered}
+                      <span class="drill-more-dot is-mastered"></span>
+                    {/if}
+                  </span>
+                {/if}
               </button>
             {/if}
           </div>
 
-          <div class="drill-group">
+          <div class="drill-group drill-group-right">
             {#if quizStore.mode !== 'mock'}
               <button
                 type="button"
-                class="btn"
+                class="btn drill-desktop-secondary"
                 class:btn-active-mistake={quizStore.currentIsMistake}
                 aria-pressed={quizStore.currentIsMistake}
                 title={`错题 (${formatShortcutKey(shortcuts.toggleMistake)})`}
@@ -1212,7 +1709,7 @@
               </button>
               <button
                 type="button"
-                class="btn"
+                class="btn drill-desktop-secondary"
                 class:btn-active-mastered={quizStore.currentIsMastered}
                 aria-pressed={quizStore.currentIsMastered}
                 title={`掌握 (${formatShortcutKey(shortcuts.toggleMastered)})`}
@@ -1225,8 +1722,7 @@
 
             <button
               type="button"
-              class="btn btn-primary"
-              style="min-inline-size: 96px;"
+              class="btn btn-primary drill-next-btn"
               disabled={!quizStore.currentQuestion || quizStore.isNextLocked}
               onclick={handleNextAction}
             >
