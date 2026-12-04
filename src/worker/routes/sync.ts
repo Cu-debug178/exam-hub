@@ -8,6 +8,7 @@ import type {
   FilterConfig,
   IncrementalSyncRequest,
   IncrementalSyncResponse,
+  MasteryThreshold,
   QuestionResult,
   QuestionStateRecord,
   QuestionType,
@@ -23,6 +24,9 @@ const VALID_ANSWER_FORMATS = new Set<AnswerFormat>(['points', 'brief', 'detail']
 const VALID_THEMES = new Set<UserSettingsRecord['theme']>(['light', 'dark', 'eink']);
 const VALID_STUDY_MODES = new Set<StudyMode>(['practice', 'recite', 'wrong']);
 const VALID_RESULTS = new Set<QuestionResult>(['correct', 'other']);
+const VALID_MASTERY_THRESHOLDS = new Set<MasteryThreshold>([0, 1, 2, 3]);
+const DEFAULT_MASTERY_THRESHOLD: MasteryThreshold = 2;
+const DEFAULT_BATCH_SIZE = 10;
 
 const MAX_CHANGES_PER_SYNC = 2000;
 const MAX_ID_LENGTH = 128;
@@ -56,6 +60,10 @@ function defaultFilter(): FilterConfig {
     excludeTypes: [],
     topics: [],
     skipMastered: false,
+    masteryThreshold: DEFAULT_MASTERY_THRESHOLD,
+    batchSize: DEFAULT_BATCH_SIZE,
+    crossDeviceResume: true,
+    cursorGlow: true,
   };
 }
 
@@ -132,6 +140,47 @@ function validateFilterConfig(
     return { ok: false, error: 'settings.filter.skipMastered 必须为布尔值' };
   }
 
+  // Optional preferences stored inside user_settings.filter_json (no D1 schema migration required).
+  let masteryThreshold: MasteryThreshold = DEFAULT_MASTERY_THRESHOLD;
+  if (value.masteryThreshold !== undefined) {
+    if (
+      typeof value.masteryThreshold !== 'number' ||
+      !VALID_MASTERY_THRESHOLDS.has(value.masteryThreshold as MasteryThreshold)
+    ) {
+      return { ok: false, error: 'settings.filter.masteryThreshold 必须为 0、1、2 或 3' };
+    }
+    masteryThreshold = value.masteryThreshold as MasteryThreshold;
+  }
+
+  let batchSize = DEFAULT_BATCH_SIZE;
+  if (value.batchSize !== undefined) {
+    if (
+      typeof value.batchSize !== 'number' ||
+      !Number.isFinite(value.batchSize) ||
+      value.batchSize < 1 ||
+      value.batchSize > 200
+    ) {
+      return { ok: false, error: 'settings.filter.batchSize 必须为 1–200 之间的数字' };
+    }
+    batchSize = Math.floor(value.batchSize);
+  }
+
+  let crossDeviceResume = true;
+  if (value.crossDeviceResume !== undefined) {
+    if (typeof value.crossDeviceResume !== 'boolean') {
+      return { ok: false, error: 'settings.filter.crossDeviceResume 必须为布尔值' };
+    }
+    crossDeviceResume = value.crossDeviceResume;
+  }
+
+  let cursorGlow = true;
+  if (value.cursorGlow !== undefined) {
+    if (typeof value.cursorGlow !== 'boolean') {
+      return { ok: false, error: 'settings.filter.cursorGlow 必须为布尔值' };
+    }
+    cursorGlow = value.cursorGlow;
+  }
+
   return {
     ok: true,
     value: {
@@ -139,6 +188,10 @@ function validateFilterConfig(
       excludeTypes: excludeCheck.value,
       topics: [...topics],
       skipMastered: value.skipMastered,
+      masteryThreshold,
+      batchSize,
+      crossDeviceResume,
+      cursorGlow,
     },
   };
 }

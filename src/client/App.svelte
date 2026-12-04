@@ -1,101 +1,297 @@
 <script lang="ts">
-  /**
-   * Phase 0 bootstrap shell: verifies Svelte 5 Runes + Tailwind CSS v4 rendering
-   * and live connectivity to the Worker `/api/health` endpoint.
-   */
-  interface HealthPayload {
-    ok: boolean;
-    service: string;
-    version: number;
-    db: 'ok' | 'unavailable';
-    serverTime: number;
-  }
+  import type { StudyMode, UserSettingsRecord } from '../shared/types';
+  import GuideModal, { shouldAutoShowGuide } from './components/GuideModal.svelte';
+  import SettingsModal, { type SettingsSection } from './components/SettingsModal.svelte';
+  import {
+    loadCatalog,
+    loadExamBankById,
+    resolveBankTitleFromCatalog,
+    STUDY_MODE_LABELS,
+    type BankCatalog,
+  } from './lib/banks';
+  import { applyCursorGlowToDom, applyThemeToDom, detectEinkDevice } from './lib/eink';
+  import { attachCursorGlow, attachStickyTopbar, showToast } from './lib/modern-ui';
+  import Home from './pages/Home.svelte';
+  import Quiz from './pages/Quiz.svelte';
+  import { quizStore } from './stores/quiz.svelte';
+  import { syncStore, type RemoteResumeAnchor } from './stores/sync.svelte';
 
-  type CheckState =
-    | { status: 'loading' }
-    | { status: 'ok'; data: HealthPayload }
-    | { status: 'error'; message: string };
+  type ActiveView = 'home' | 'quiz';
 
-  let health = $state<CheckState>({ status: 'loading' });
+  let view = $state<ActiveView>('home');
+  let activeExamId = $state<string | null>(null);
 
-  async function fetchHealth(signal?: AbortSignal) {
-    health = { status: 'loading' };
+  let catalog = $state<BankCatalog | null>(null);
+  let catalogLoading = $state(false);
+  let catalogError = $state<string | null>(null);
+
+  let bankLoading = $state(false);
+  let bankLoadError = $state<string | null>(null);
+
+  let settingsOpen = $state(false);
+  let settingsSection = $state<SettingsSection>('account');
+  let guideOpen = $state(false);
+
+  const THEME_CYCLE: UserSettingsRecord['theme'][] = ['light', 'dark', 'eink'];
+  const THEME_LABEL_MAP: Record<UserSettingsRecord['theme'], string> = {
+    light: '浅色',
+    dark: '深色',
+    eink: '水墨屏',
+  };
+
+  // Detect e-ink hardware once so untouched default settings respect dedicated e-ink readers.
+  const initialDeviceEink = detectEinkDevice();
+
+  // Keep DOM attributes synchronized reactively with `syncStore.settings.theme` and `cursorGlow`.
+  $effect(() => {
+    const t = syncStore.settings.theme;
+    const effective =
+      syncStore.settings.updatedAt === 0 && initialDeviceEink && t === 'light' ? 'eink' : t;
+    applyThemeToDom(effective);
+    applyCursorGlowToDom(syncStore.cursorGlowEnabled, effective === 'eink');
+  });
+
+  async function fetchCatalog() {
+    catalogLoading = true;
+    catalogError = null;
     try {
-      const res = await fetch('/api/health', {
-        headers: { Accept: 'application/json' },
-        signal,
-      });
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
-      }
-      const data = (await res.json()) as HealthPayload;
-      health = { status: 'ok', data };
+      catalog = await loadCatalog();
     } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return;
-      health = {
-        status: 'error',
-        message: err instanceof Error ? err.message : 'Request failed',
-      };
+      catalogError = err instanceof Error ? err.message : '加载目录失败';
+    } finally {
+      catalogLoading = false;
     }
   }
 
+  async function openBank(
+    examId: string,
+    mode: StudyMode = 'practice',
+    startQid: string | null = null
+  ) {
+    view = 'quiz';
+    activeExamId = examId;
+    bankLoading = true;
+    bankLoadError = null;
+    syncUrl(examId, mode);
+
+    try {
+      const bank = await loadExamBankById(examId);
+      // Guard against stale async completion if user returned to Home mid-fetch.
+      if (view !== 'quiz' || activeExamId !== examId) return;
+      quizStore.loadBank(bank, {
+        mode,
+        ...(startQid ? { startQid } : {}),
+      });
+    } catch (err) {
+      bankLoadError = err instanceof Error ? err.message : '加载题库失败';
+    } finally {
+      bankLoading = false;
+    }
+  }
+
+  function backToHome() {
+    view = 'home';
+    activeExamId = null;
+    syncUrl(null, null);
+  }
+
+  function syncUrl(examId: string | null, mode: StudyMode | null) {
+    if (typeof window === 'undefined') return;
+    try {
+      const url = new URL(window.location.href);
+      if (examId) {
+        url.searchParams.set('exam', examId);
+        if (mode) url.searchParams.set('mode', mode);
+      } else {
+        url.searchParams.delete('exam');
+        url.searchParams.delete('mode');
+      }
+      window.history.replaceState(null, '', url.pathname + url.search);
+    } catch {
+      // Ignore history errors in restricted frames.
+    }
+  }
+
+  function cycleTheme() {
+    const cur = syncStore.settings.theme;
+    const idx = THEME_CYCLE.indexOf(cur);
+    const next = THEME_CYCLE[(idx + 1) % THEME_CYCLE.length];
+    syncStore.updateSettings({ theme: next });
+    showToast(`已切换为${THEME_LABEL_MAP[next]}`);
+  }
+
+  function openSettings(section: SettingsSection = 'account') {
+    settingsSection = section;
+    settingsOpen = true;
+  }
+
+  async function handleAcceptRemoteResume() {
+    const anchor = quizStore.applyRemoteResumeAndJump();
+    if (!anchor) return;
+    await navigateToAnchor(anchor);
+  }
+
+  async function navigateToAnchor(anchor: RemoteResumeAnchor) {
+    if (!anchor.lastExamId) return;
+    const targetMode = anchor.lastMode ?? 'practice';
+    if (view === 'quiz' && quizStore.bank?.id === anchor.lastExamId) {
+      if (quizStore.mode !== targetMode) {
+        quizStore.setMode(targetMode);
+      }
+      if (anchor.lastQid) {
+        quizStore.goToQuestion(anchor.lastQid);
+      }
+      showToast('已跳转到最新进度');
+      return;
+    }
+    await openBank(anchor.lastExamId, targetMode, anchor.lastQid);
+    showToast('已跳转到最新进度');
+  }
+
   $effect(() => {
-    const controller = new AbortController();
-    void fetchHealth(controller.signal);
-    return () => controller.abort();
+    const stopGlow = attachCursorGlow();
+    const stopSticky = attachStickyTopbar();
+    const stopResume = syncStore.onApplyRemoteResume((anchor) => {
+      void navigateToAnchor(anchor);
+    });
+
+    void syncStore.checkSession();
+    void fetchCatalog();
+
+    // First-visit onboarding dialog (remembered via localStorage once closed).
+    if (shouldAutoShowGuide()) {
+      guideOpen = true;
+    }
+
+    // Restore deep-linked bank from URL query if present (`?exam=...&mode=...`).
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const urlExam = params.get('exam');
+      const rawMode = params.get('mode');
+      const urlMode: StudyMode =
+        rawMode === 'recite' || rawMode === 'wrong' || rawMode === 'practice'
+          ? rawMode
+          : 'practice';
+      if (urlExam) {
+        void openBank(urlExam, urlMode);
+      }
+    }
+
+    return () => {
+      stopGlow();
+      stopSticky();
+      stopResume();
+    };
+  });
+
+  let pendingResume = $derived(
+    syncStore.crossDeviceResumeEnabled ? syncStore.pendingRemoteResume : null
+  );
+  let pendingResumeDesc = $derived.by(() => {
+    if (!pendingResume) return '';
+    const title = resolveBankTitleFromCatalog(pendingResume.lastExamId, catalog);
+    const modeTxt = pendingResume.lastMode
+      ? STUDY_MODE_LABELS[pendingResume.lastMode]
+      : '刷题';
+    const qidTxt = pendingResume.lastQid ? ` · ${pendingResume.lastQid}` : '';
+    return `${title} · ${modeTxt}${qidTxt}`;
+  });
+
+  let accountBtnLabel = $derived.by(() => {
+    if (syncStore.isAuthenticated && syncStore.user) {
+      return syncStore.user.displayName;
+    }
+    return '设置';
   });
 </script>
 
-<main class="min-h-screen bg-stone-50 text-stone-900">
-  <div class="mx-auto max-w-xl px-6 py-16">
-    <header class="border-b border-stone-200 pb-6">
-      <p class="text-xs font-medium tracking-widest text-stone-500 uppercase">
-        Exam Hub v2
-      </p>
-      <h1 class="mt-2 text-2xl font-semibold tracking-tight text-stone-900">
-        Exam Hub
-      </h1>
-    </header>
+<a class="skip-link visually-hidden" href="#main-content">跳到主内容</a>
 
-    <section class="mt-8" aria-live="polite">
-      <div class="flex items-center justify-between">
-        <span class="font-mono text-sm text-stone-600">GET /api/health</span>
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand-group">
+      <button type="button" class="brand-title-link" onclick={backToHome}>
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>个人学习图书馆</span>
+      </button>
+    </div>
+
+    <nav class="nav-actions" aria-label="主导航">
+      <button
+        type="button"
+        class="btn btn-sm"
+        title="切换主题"
+        onclick={cycleTheme}
+      >
+        {THEME_LABEL_MAP[syncStore.settings.theme]}
+      </button>
+      <button
+        type="button"
+        class="btn btn-primary btn-sm btn-compact"
+        onclick={() => openSettings(syncStore.isAuthenticated ? 'practice' : 'account')}
+      >
+        {accountBtnLabel}
+      </button>
+    </nav>
+  </div>
+</header>
+
+{#if pendingResume}
+  <aside class="remote-resume-banner" role="status" aria-live="polite">
+    <div class="remote-resume-inner">
+      <div class="remote-resume-copy">
+        <span class="remote-resume-dot" aria-hidden="true"></span>
+        <span class="truncate">
+          其他设备有新进度：<strong>{pendingResumeDesc}</strong>
+        </span>
+      </div>
+      <div class="remote-resume-actions">
         <button
           type="button"
-          onclick={() => void fetchHealth()}
-          class="cursor-pointer rounded border border-stone-300 bg-white px-3 py-1 text-xs font-medium text-stone-700 transition-colors hover:border-stone-400 hover:bg-stone-100"
+          class="btn btn-primary btn-sm"
+          onclick={() => void handleAcceptRemoteResume()}
         >
-          刷新
+          跳转
+        </button>
+        <button
+          type="button"
+          class="btn btn-ghost btn-sm"
+          onclick={() => syncStore.dismissRemoteResume()}
+        >
+          忽略
         </button>
       </div>
+    </div>
+  </aside>
+{/if}
 
-      <dl class="mt-4 divide-y divide-stone-200 border-y border-stone-200 text-sm">
-        <div class="flex items-center justify-between py-3">
-          <dt class="text-stone-500">服务状态</dt>
-          <dd class="font-medium">
-            {#if health.status === 'loading'}
-              <span class="text-stone-500">检测中…</span>
-            {:else if health.status === 'ok'}
-              <span class="text-emerald-700">正常</span>
-            {:else}
-              <span class="text-red-700">异常（{health.message}）</span>
-            {/if}
-          </dd>
-        </div>
+{#if view === 'home'}
+  <Home
+    {catalog}
+    {catalogLoading}
+    {catalogError}
+    onRetryCatalog={() => void fetchCatalog()}
+    onOpenBank={(examId, mode, startQid) => void openBank(examId, mode, startQid)}
+    onOpenSettings={(section) => openSettings(section)}
+  />
+{:else}
+  <Quiz
+    loading={bankLoading}
+    loadError={bankLoadError}
+    onBackHome={backToHome}
+    onRetryLoad={() => activeExamId && void openBank(activeExamId, quizStore.mode)}
+  />
+{/if}
 
-        {#if health.status === 'ok'}
-          <div class="flex items-center justify-between py-3">
-            <dt class="text-stone-500">D1 数据库</dt>
-            <dd class="font-mono text-stone-800">{health.data.db}</dd>
-          </div>
-          <div class="flex items-center justify-between py-3">
-            <dt class="text-stone-500">服务端时间</dt>
-            <dd class="font-mono text-stone-800">
-              {new Date(health.data.serverTime).toLocaleString('zh-CN')}
-            </dd>
-          </div>
-        {/if}
-      </dl>
-    </section>
-  </div>
-</main>
+<SettingsModal
+  open={settingsOpen}
+  initialSection={settingsSection}
+  onClose={() => (settingsOpen = false)}
+  onOpenGuide={() => (guideOpen = true)}
+/>
+
+<GuideModal open={guideOpen} onClose={() => (guideOpen = false)} />
+
+<div class="eh-toast-region" role="region" aria-label="状态提示">
+  <div class="eh-toast" id="ehToast" popover="manual"></div>
+</div>

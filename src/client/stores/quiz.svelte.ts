@@ -1,13 +1,15 @@
 import type {
   ExamBank,
   FilterConfig,
+  MasteryThreshold,
   Question,
   QuestionStateRecord,
   QuestionType,
   StudyMode,
 } from '../../shared/types';
 import {
-  createDefaultFilter,
+  DEFAULT_BATCH_SIZE,
+  makeQuestionStateKey,
   syncStore,
   type RemoteResumeAnchor,
   type SyncStore,
@@ -22,6 +24,33 @@ export const STANDARD_QUESTION_TYPES = [
 ] as const satisfies readonly QuestionType[];
 
 export type TypeFilterState = 'neutral' | 'include' | 'exclude';
+export type SetQuestionOutcome = 'unanswered' | 'correct' | 'other';
+
+export interface QuestionDraft {
+  isAnswerVisible: boolean;
+  hasPeeked: boolean;
+  hasAnswered: boolean;
+  lastSubmissionCorrect: boolean | null;
+  selectedOptions: string[];
+  blankInputs: string[];
+  wrongBlankIndices: number[];
+  shortDraft: string;
+  isNextLocked: boolean;
+  blankFailedOnce: boolean;
+  markedMasteredOnVisit: boolean;
+  /** Streak captured before the first graded submission in this set to prevent double-counting. */
+  streakBase: number | null;
+  setOutcome: SetQuestionOutcome;
+}
+
+export interface SetProgressSummary {
+  total: number;
+  answered: number;
+  correct: number;
+  other: number;
+  unanswered: number;
+  completed: boolean;
+}
 
 export interface NextSetResult {
   drawn: Question[];
@@ -34,10 +63,12 @@ export interface BlankSubmitResult {
   ok: boolean;
   wrongIndices: number[];
   locked: boolean;
+  autoMastered?: boolean;
 }
 
 export interface ObjectiveSubmitResult {
   ok: boolean;
+  autoMastered?: boolean;
 }
 
 export interface LoadBankOptions {
@@ -51,13 +82,15 @@ export interface LoadBankOptions {
 export interface QuizStoreOptions {
   /** SyncStore backing state persistence and cloud sync (defaults to global `syncStore`). */
   sync?: SyncStore;
-  /** Default number of questions drawn per "再来一组" batch (default 10). */
+  /** Default number of questions drawn per "再来一组" batch (overrides persisted preference when set). */
   defaultBatchSize?: number;
   /** Injectable PRNG for deterministic unit testing (defaults to `Math.random`). */
   rng?: () => number;
+  /** Custom Storage for `correctStreak` persistence (defaults to `window.localStorage` when available). */
+  storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null;
 }
 
-const DEFAULT_BATCH_SIZE = 10;
+const STREAK_STORAGE_KEY = 'exam_hub_v2_correct_streaks';
 const VALID_TYPE_SET = new Set<string>(STANDARD_QUESTION_TYPES);
 
 /**
@@ -94,6 +127,15 @@ function shuffleItems<T>(items: readonly T[], rng: () => number): T[] {
   return arr;
 }
 
+function getDefaultStorage(): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
 function buildNormalizedFilter(filter: FilterConfig): FilterConfig {
   const includeTypes = Array.from(new Set(filter.includeTypes));
   const includeSet = new Set(includeTypes);
@@ -101,6 +143,7 @@ function buildNormalizedFilter(filter: FilterConfig): FilterConfig {
   const excludeTypes = Array.from(new Set(filter.excludeTypes)).filter((t) => !includeSet.has(t));
   const topics = Array.from(new Set(filter.topics.map((t) => t.trim()).filter(Boolean)));
   return {
+    ...filter,
     includeTypes,
     excludeTypes,
     topics,
@@ -116,17 +159,21 @@ function buildNormalizedFilter(filter: FilterConfig): FilterConfig {
  *   with simultaneous multi-include and one-click exclude support; Tier-2 filters by `topic`.
  * - Non-repeating "再来一组" pool tracks `seenInCycle` across draws and only resets (with notice)
  *   after every eligible question in the current cycle has been drawn.
+ * - Auto-mastery tracks per-question `correctStreak` in localStorage only (no D1 schema change):
+ *   answering correctly increments streak and auto-marks `isMastered = true` once reaching
+ *   `masteryThreshold` (>0); any wrong answer resets streak to 0 and clears `isMastered = false`.
  * - Peeking at an answer (`hasPeeked = true`) without answering auto-marks `isMistake = true, result = 'other'`
- *   upon leaving the question; clicking "已掌握" auto-reveals the answer for verification without counting as a peek.
- * - Failing any blank immediately marks `isMistake = true, result = 'other'`, records `wrongBlankIndices`,
- *   and locks forward navigation until every blank is corrected — while preserving `isMistake = true`.
- * - All per-question input drafts live only in transient memory and are wiped on every question switch;
- *   only `{ examId, qid, result, isMistake, isMastered, updatedAt }` ever reaches `SyncStore`.
+ *   upon leaving the question; clicking "掌握" auto-reveals the answer for verification without counting as a peek.
+ * - Failing any blank immediately marks `isMistake = true, result = 'other'`, clears `isMastered`,
+ *   records `wrongBlankIndices`, and locks forward navigation until every blank is corrected — while preserving `isMistake = true`.
+ * - Per-question drafts are preserved in memory across navigation within the active set so learners can
+ *   jump back and review via the answer sheet, and cleared on `nextSet()`, mode/bank switch, or `clearSetDrafts()`.
+ *   Drafts never leave memory: only `{ examId, qid, result, isMistake, isMastered, updatedAt }` reaches `SyncStore`.
  */
 export class QuizStore {
   bank = $state<ExamBank | null>(null);
   mode = $state<StudyMode>('practice');
-  batchSize = $state(DEFAULT_BATCH_SIZE);
+  #explicitBatchSize = $state<number | null>(null);
 
   /** Active drawn set of question IDs (snapshot so marking mastered does not yank the current card mid-view). */
   currentSetIds = $state<string[]>([]);
@@ -138,7 +185,14 @@ export class QuizStore {
   cycleJustReset = $state(false);
   cycleResetNotice = $state<string | null>(null);
 
-  /** Transient per-question UI/draft state — wiped on every question transition, never persisted or synced. */
+  /** In-memory per-set drafts keyed by `qid` — retained while working through the active set, never persisted/synced. */
+  #setDrafts = $state<Record<string, QuestionDraft>>({});
+  #currentSetOutcome = $state<SetQuestionOutcome>('unanswered');
+
+  /** LocalStorage-backed per-question consecutive-correct streak counter (`examId\u001fqid` -> count). */
+  #correctStreaks = $state<Record<string, number>>({});
+
+  /** Active question transient UI/draft state (mirrored to `#setDrafts[qid]` on interaction). */
   isAnswerVisible = $state(false);
   hasPeeked = $state(false);
   hasAnswered = $state(false);
@@ -156,10 +210,18 @@ export class QuizStore {
 
   #sync: SyncStore = syncStore;
   #rng: () => number = () => Math.random();
+  #storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null = null;
   #markedMasteredOnCurrent = false;
+  #currentStreakBase: number | null = null;
 
   /** Reactive view of the persisted/synced filter configuration. */
   filter = $derived<FilterConfig>(this.#sync.settings.filter);
+
+  /** Auto-mastery threshold (`0 | 1 | 2 | 3`, synced via `user_settings.filter_json`). */
+  masteryThreshold = $derived<MasteryThreshold>(this.#sync.masteryThreshold);
+
+  /** Effective batch size (honors synced preference unless explicitly overridden by test/caller). */
+  batchSize = $derived<number>(this.#explicitBatchSize ?? this.#sync.preferredBatchSize);
 
   /** Quick O(1) lookup map for questions in the currently loaded bank. */
   #questionMap = $derived.by(() => {
@@ -271,6 +333,12 @@ export class QuizStore {
   currentIsMistake = $derived(Boolean(this.currentQuestionState?.isMistake));
   currentIsMastered = $derived(Boolean(this.currentQuestionState?.isMastered));
 
+  currentCorrectStreak = $derived(
+    this.bank && this.currentQuestion
+      ? this.getCorrectStreak(this.bank.id, this.currentQuestion.id)
+      : 0
+  );
+
   expectedBlankCount = $derived(
     this.currentQuestion?.type === 'blank' ? getExpectedBlanks(this.currentQuestion).length : 0
   );
@@ -278,21 +346,98 @@ export class QuizStore {
   canGoPrev = $derived(this.currentIndex > 0);
   canGoNext = $derived(!this.isNextLocked && this.currentIndex < this.currentSet.length - 1);
 
+  /** Aggregate progress across the active set for the drill answer sheet & completion bar. */
+  setProgressSummary = $derived.by<SetProgressSummary>(() => {
+    const total = this.currentSet.length;
+    let correct = 0;
+    let other = 0;
+
+    for (const q of this.currentSet) {
+      const outcome = this.getSetQuestionOutcome(q.id);
+      if (outcome === 'correct') correct += 1;
+      else if (outcome === 'other') other += 1;
+    }
+
+    const answered = correct + other;
+    const unanswered = Math.max(0, total - answered);
+    return {
+      total,
+      answered,
+      correct,
+      other,
+      unanswered,
+      completed: total > 0 && unanswered === 0 && !this.isNextLocked,
+    };
+  });
+
+  /** True whenever the active set holds any in-memory temporary draft data. */
+  hasSetDrafts = $derived(
+    Object.keys(this.#setDrafts).length > 0 ||
+      this.hasAnswered ||
+      this.hasPeeked ||
+      this.isAnswerVisible ||
+      this.selectedOptions.length > 0 ||
+      this.shortDraft.length > 0 ||
+      this.blankInputs.some((v) => v.length > 0)
+  );
+
   constructor(options: QuizStoreOptions = {}) {
     if (options.sync) {
       this.#sync = options.sync;
     }
-    this.batchSize = Math.max(1, Math.floor(options.defaultBatchSize ?? DEFAULT_BATCH_SIZE));
+    if (options.defaultBatchSize !== undefined) {
+      this.#explicitBatchSize = Math.max(1, Math.floor(options.defaultBatchSize));
+    }
     if (options.rng) {
       this.#rng = options.rng;
     }
+    this.#storage = options.storage !== undefined ? options.storage : getDefaultStorage();
+    this.#hydrateStreaksFromStorage();
   }
+
+  // ---------------------------------------------------------------------------
+  // Auto-Mastery Streak Tracking (localStorage-only, no D1 schema changes)
+  // ---------------------------------------------------------------------------
+
+  getCorrectStreak(examId: string, qid: string): number {
+    return this.#correctStreaks[makeQuestionStateKey(examId, qid)] ?? 0;
+  }
+
+  setMasteryThreshold(threshold: MasteryThreshold): void {
+    this.#sync.updateFilter({ masteryThreshold: threshold });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Set Draft Inspection & Clearing
+  // ---------------------------------------------------------------------------
+
+  getSetQuestionOutcome(qid: string): SetQuestionOutcome {
+    if (this.currentQuestion?.id === qid) {
+      return this.#currentSetOutcome;
+    }
+    return this.#setDrafts[qid]?.setOutcome ?? 'unanswered';
+  }
+
+  /**
+   * Clears all in-memory temporary drafts for the active set and resets the current card.
+   * Cloud-synced question states (`result`, `isMistake`, `isMastered`) are untouched.
+   */
+  clearSetDrafts(): void {
+    this.#setDrafts = {};
+    this.#clearDraft();
+    this.#initDraftForCurrent();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Bank & Mode Lifecycle
+  // ---------------------------------------------------------------------------
 
   /**
    * Loads a bank and initializes the session set for the selected mode.
    */
   loadBank(bank: ExamBank, options: LoadBankOptions = {}): void {
     const switchingBank = this.bank !== null && this.bank.id !== bank.id;
+    this.#setDrafts = {};
     this.#clearDraft();
 
     if (switchingBank) {
@@ -303,14 +448,9 @@ export class QuizStore {
       this.reciteRevealOverrides = {};
 
       // Topics are bank-specific; clear stale topics when switching banks while preserving
-      // cross-bank type filters and skipMastered preference.
+      // cross-bank type filters, skipMastered, and masteryThreshold preferences.
       if (this.filter.topics.length > 0) {
-        this.#sync.updateSettings({
-          filter: {
-            ...this.filter,
-            topics: [],
-          },
-        });
+        this.#sync.updateFilter({ topics: [] });
       }
     }
 
@@ -319,7 +459,7 @@ export class QuizStore {
       this.mode = options.mode;
     }
     if (options.batchSize !== undefined) {
-      this.batchSize = Math.max(1, Math.floor(options.batchSize));
+      this.#explicitBatchSize = Math.max(1, Math.floor(options.batchSize));
     }
 
     const useOrdered = options.ordered ?? this.mode === 'recite';
@@ -346,6 +486,7 @@ export class QuizStore {
       this.isNextLocked = false;
     }
     this.#finalizeCurrentQuestionBeforeLeave();
+    this.#setDrafts = {};
     this.#clearDraft();
 
     this.mode = nextMode;
@@ -363,7 +504,9 @@ export class QuizStore {
   }
 
   setBatchSize(size: number): void {
-    this.batchSize = Math.max(1, Math.floor(size));
+    const normalized = Math.max(1, Math.min(200, Math.floor(size)));
+    this.#explicitBatchSize = null;
+    this.#sync.updateFilter({ batchSize: normalized });
   }
 
   // ---------------------------------------------------------------------------
@@ -446,6 +589,8 @@ export class QuizStore {
 
   setFilter(patch: Partial<FilterConfig>): void {
     const merged: FilterConfig = {
+      ...this.filter,
+      ...patch,
       includeTypes: patch.includeTypes ?? this.filter.includeTypes,
       excludeTypes: patch.excludeTypes ?? this.filter.excludeTypes,
       topics: patch.topics ?? this.filter.topics,
@@ -454,8 +599,18 @@ export class QuizStore {
     this.#applyFilter(merged);
   }
 
+  /**
+   * Resets only active question-bank filters while preserving user preferences
+   * (`masteryThreshold`, `batchSize`, `crossDeviceResume`, `cursorGlow`) stored in `filter_json`.
+   */
   resetFilter(): void {
-    this.#applyFilter(createDefaultFilter());
+    this.#applyFilter({
+      ...this.filter,
+      includeTypes: [],
+      excludeTypes: [],
+      topics: [],
+      skipMastered: false,
+    });
   }
 
   #applyFilter(rawFilter: FilterConfig): void {
@@ -487,7 +642,8 @@ export class QuizStore {
   }
 
   /**
-   * Draws the next non-repeating batch of questions from `eligibleQuestions - seenInCycle`.
+   * Draws the next non-repeating batch of questions from `eligibleQuestions - seenInCycle`
+   * and clears temporary drafts from the finished set.
    * Only when every eligible question has been drawn (`unseen.length === 0`) does the store
    * reset `seenInCycle`, increment `cycleCount`, and populate `cycleResetNotice`.
    */
@@ -502,6 +658,7 @@ export class QuizStore {
     }
 
     this.#finalizeCurrentQuestionBeforeLeave();
+    this.#setDrafts = {};
     this.#clearDraft();
 
     const eligible = this.eligibleQuestions;
@@ -518,7 +675,7 @@ export class QuizStore {
       };
     }
 
-    const size = Math.max(1, Math.floor(options.batchSize ?? this.batchSize));
+    const size = Math.max(1, Math.floor(options.batchSize ?? this.batchSize ?? DEFAULT_BATCH_SIZE));
     const seenSet = new Set(this.#seenInCycleIds);
     const unseen = eligible.filter((q) => !seenSet.has(q.id));
 
@@ -537,7 +694,7 @@ export class QuizStore {
       // Every eligible question has been seen in the current round: reset pool and notify user.
       cycleReset = true;
       this.cycleCount += 1;
-      notice = `本轮 ${eligible.length} 道合格题已全部刷完，已重置抽题池并开启第 ${this.cycleCount} 轮`;
+      notice = `本轮 ${eligible.length} 题已全部刷完，已开启第 ${this.cycleCount} 轮`;
 
       const shuffled = shuffleItems(eligible, this.#rng);
       drawn = shuffled.slice(0, Math.min(size, shuffled.length));
@@ -573,10 +730,12 @@ export class QuizStore {
     if (this.mode !== 'recite' && !this.hasAnswered) {
       this.hasPeeked = true;
     }
+    this.#saveCurrentDraftToSet();
   }
 
   hideAnswer(): void {
     this.isAnswerVisible = false;
+    this.#saveCurrentDraftToSet();
   }
 
   toggleAnswerVisibility(): boolean {
@@ -591,11 +750,13 @@ export class QuizStore {
   /**
    * Selects an option for `single`, `judge`, or `multi` questions.
    * `single` and `judge` evaluate immediately; `multi` toggles selection until `submitMultiAnswer()`.
+   * Once answered in the active set, objective selections lock so revisiting via the answer sheet
+   * lets the user review what they picked without accidentally mutating the record or double-counting streaks.
    */
   selectOption(key: string): ObjectiveSubmitResult | null {
     const bank = this.bank;
     const question = this.currentQuestion;
-    if (!bank || !question) return null;
+    if (!bank || !question || this.hasAnswered) return null;
 
     const normalizedKey = normalizeOptionKey(key);
     const qType = normalizeQuestionType(question.type);
@@ -606,6 +767,7 @@ export class QuizStore {
       } else {
         this.selectedOptions = [...this.selectedOptions, normalizedKey];
       }
+      this.#saveCurrentDraftToSet();
       return null;
     }
 
@@ -624,14 +786,12 @@ export class QuizStore {
     this.hasAnswered = true;
     this.lastSubmissionCorrect = isCorrect;
     this.isAnswerVisible = true;
+    this.#currentSetOutcome = isCorrect ? 'correct' : 'other';
 
-    this.#sync.updateQuestionState(
-      bank.id,
-      question.id,
-      isCorrect ? { result: 'correct' } : { result: 'other', isMistake: true }
-    );
+    const { autoMastered } = this.#applyGradedOutcome(bank.id, question.id, isCorrect);
+    this.#saveCurrentDraftToSet();
 
-    return { ok: isCorrect };
+    return { ok: isCorrect, autoMastered };
   }
 
   submitMultiAnswer(keys?: string[]): ObjectiveSubmitResult {
@@ -639,6 +799,9 @@ export class QuizStore {
     const question = this.currentQuestion;
     if (!bank || !question || normalizeQuestionType(question.type) !== 'multi') {
       return { ok: false };
+    }
+    if (this.hasAnswered) {
+      return { ok: Boolean(this.lastSubmissionCorrect), autoMastered: false };
     }
 
     if (keys !== undefined) {
@@ -659,14 +822,12 @@ export class QuizStore {
     this.hasAnswered = true;
     this.lastSubmissionCorrect = isCorrect;
     this.isAnswerVisible = true;
+    this.#currentSetOutcome = isCorrect ? 'correct' : 'other';
 
-    this.#sync.updateQuestionState(
-      bank.id,
-      question.id,
-      isCorrect ? { result: 'correct' } : { result: 'other', isMistake: true }
-    );
+    const { autoMastered } = this.#applyGradedOutcome(bank.id, question.id, isCorrect);
+    this.#saveCurrentDraftToSet();
 
-    return { ok: isCorrect };
+    return { ok: isCorrect, autoMastered };
   }
 
   setBlankInput(index: number, value: string): void {
@@ -677,6 +838,7 @@ export class QuizStore {
     }
     next[index] = value;
     this.blankInputs = next;
+    this.#saveCurrentDraftToSet();
   }
 
   setBlankInputs(values: string[]): void {
@@ -686,14 +848,15 @@ export class QuizStore {
       next.push(values[i] ?? '');
     }
     this.blankInputs = next;
+    this.#saveCurrentDraftToSet();
   }
 
   /**
    * Validates all blank inputs against `question.correctAnswer`.
-   * - Any wrong blank immediately persists `{ result: 'other', isMistake: true }`, records
-   *   `wrongBlankIndices`, and locks forward navigation (`isNextLocked = true`).
+   * - Any wrong blank immediately persists `{ result: 'other', isMistake: true, isMastered: false }`,
+   *   resets `correctStreak` to 0, records `wrongBlankIndices`, and locks forward navigation (`isNextLocked = true`).
    * - Re-submitting with all blanks corrected unlocks forward navigation while preserving
-   *   `isMistake = true` when a mistake occurred earlier on this question.
+   *   `isMistake = true` (and `setOutcome = 'other'`) when a mistake occurred earlier on this question.
    */
   submitBlankAnswer(inputs?: string[]): BlankSubmitResult {
     const bank = this.bank;
@@ -704,6 +867,11 @@ export class QuizStore {
 
     if (inputs !== undefined) {
       this.setBlankInputs(inputs);
+    }
+
+    // Already passed cleanly in this set: avoid re-scoring/double-counting streak on Enter re-press.
+    if (this.hasAnswered && !this.isNextLocked && this.lastSubmissionCorrect === true) {
+      return { ok: true, wrongIndices: [], locked: false, autoMastered: false };
     }
 
     const expected = getExpectedBlanks(question);
@@ -724,34 +892,39 @@ export class QuizStore {
       this.blankFailedOnce = true;
       this.isNextLocked = true;
       this.lastSubmissionCorrect = false;
-      this.#sync.updateQuestionState(bank.id, question.id, {
-        result: 'other',
-        isMistake: true,
-      });
-      return { ok: false, wrongIndices, locked: true };
+      this.#currentSetOutcome = 'other';
+      this.#applyGradedOutcome(bank.id, question.id, false);
+      this.#saveCurrentDraftToSet();
+      return { ok: false, wrongIndices, locked: true, autoMastered: false };
     }
 
     this.isNextLocked = false;
     this.lastSubmissionCorrect = true;
 
     if (this.blankFailedOnce) {
-      // Preserve the mistake-book status after forced correction so the question stays tracked
-      // for spaced review while unlocking "下一题".
+      // Preserve the mistake-book status and zero streak after forced correction so the
+      // question stays tracked for spaced review while unlocking "下一题".
+      this.#currentSetOutcome = 'other';
+      this.#setCorrectStreak(bank.id, question.id, 0);
       this.#sync.updateQuestionState(bank.id, question.id, {
         result: 'other',
         isMistake: true,
+        isMastered: false,
       });
-    } else {
-      this.#sync.updateQuestionState(bank.id, question.id, {
-        result: 'correct',
-      });
+      this.#saveCurrentDraftToSet();
+      return { ok: true, wrongIndices: [], locked: false, autoMastered: false };
     }
 
-    return { ok: true, wrongIndices: [], locked: false };
+    this.#currentSetOutcome = 'correct';
+    const { autoMastered } = this.#applyGradedOutcome(bank.id, question.id, true);
+    this.#saveCurrentDraftToSet();
+
+    return { ok: true, wrongIndices: [], locked: false, autoMastered };
   }
 
   setShortDraft(text: string): void {
     this.shortDraft = text;
+    this.#saveCurrentDraftToSet();
   }
 
   selfGradeShort(isCorrect: boolean): ObjectiveSubmitResult {
@@ -762,14 +935,42 @@ export class QuizStore {
     this.hasAnswered = true;
     this.lastSubmissionCorrect = isCorrect;
     this.isAnswerVisible = true;
+    this.#currentSetOutcome = isCorrect ? 'correct' : 'other';
 
-    this.#sync.updateQuestionState(
-      bank.id,
-      question.id,
-      isCorrect ? { result: 'correct' } : { result: 'other', isMistake: true }
-    );
+    const { autoMastered } = this.#applyGradedOutcome(bank.id, question.id, isCorrect);
+    this.#saveCurrentDraftToSet();
 
-    return { ok: isCorrect };
+    return { ok: isCorrect, autoMastered };
+  }
+
+  /**
+   * Grades the current question via keyboard shortcuts (`C` / `X`) while preserving
+   * `correctStreak`, auto-mastery thresholds, and active-set answer-sheet status.
+   */
+  gradeCurrentResult(isCorrect: boolean): ObjectiveSubmitResult | null {
+    const bank = this.bank;
+    const question = this.currentQuestion;
+    if (!bank || !question) return null;
+
+    const qType = normalizeQuestionType(question.type);
+    if (qType === 'short') {
+      return this.selfGradeShort(isCorrect);
+    }
+    if (isCorrect && this.isNextLocked) {
+      return null;
+    }
+
+    this.hasAnswered = true;
+    this.lastSubmissionCorrect = isCorrect;
+    this.isAnswerVisible = true;
+    this.#currentSetOutcome = isCorrect ? 'correct' : 'other';
+
+    const { autoMastered } = this.#applyGradedOutcome(bank.id, question.id, isCorrect, {
+      clearMistakeOnCorrect: true,
+    });
+    this.#saveCurrentDraftToSet();
+
+    return { ok: isCorrect, autoMastered };
   }
 
   /**
@@ -786,8 +987,9 @@ export class QuizStore {
 
   /**
    * Toggles `isMastered` for the target question (defaults to current).
-   * When marking mastered, automatically reveals the answer area first so the learner
-   * can double-check without triggering the peek-without-answer mistake penalty.
+   * Always allows manual override on top of automatic mastery:
+   * - Marking mastered reveals the answer first without counting as a peek-mistake.
+   * - Manually un-mastering resets `correctStreak` to 0 so auto-mastery requires fresh consecutive wins.
    */
   toggleMastered(qid?: string): boolean {
     const bank = this.bank;
@@ -819,7 +1021,12 @@ export class QuizStore {
       if (isCurrent) {
         this.#markedMasteredOnCurrent = false;
       }
+      this.#setCorrectStreak(bank.id, targetQid, 0);
       this.#sync.updateQuestionState(bank.id, targetQid, { isMastered: false });
+    }
+
+    if (isCurrent) {
+      this.#saveCurrentDraftToSet();
     }
 
     return nextMastered;
@@ -901,8 +1108,8 @@ export class QuizStore {
 
     if (!options.skipFinalize) {
       this.#finalizeCurrentQuestionBeforeLeave();
+      this.#saveCurrentDraftToSet();
     }
-    this.#clearDraft();
 
     let idx = this.currentSetIds.indexOf(qid);
     if (idx === -1) {
@@ -911,7 +1118,7 @@ export class QuizStore {
     }
 
     this.currentIndex = idx;
-    this.#initDraftForCurrent();
+    this.#restoreOrInitDraftForCurrent();
     this.#sync.recordResumeAnchor(this.bank.id, this.mode, qid);
     return true;
   }
@@ -935,12 +1142,98 @@ export class QuizStore {
     return anchor;
   }
 
+  // ---------------------------------------------------------------------------
+  // Internal Draft & Streak Helpers
+  // ---------------------------------------------------------------------------
+
+  #applyGradedOutcome(
+    bankId: string,
+    qid: string,
+    isCorrect: boolean,
+    opts?: { clearMistakeOnCorrect?: boolean }
+  ): { autoMastered: boolean } {
+    if (this.#currentStreakBase === null) {
+      this.#currentStreakBase = this.getCorrectStreak(bankId, qid);
+    }
+
+    if (isCorrect) {
+      const nextStreak = this.#currentStreakBase + 1;
+      this.#setCorrectStreak(bankId, qid, nextStreak);
+
+      const threshold = this.masteryThreshold;
+      const existing = this.#sync.getQuestionState(bankId, qid);
+      const meetsThreshold = threshold > 0 && nextStreak >= threshold;
+      const autoMastered = meetsThreshold && !Boolean(existing?.isMastered);
+
+      this.#sync.updateQuestionState(bankId, qid, {
+        result: 'correct',
+        ...(opts?.clearMistakeOnCorrect ? { isMistake: false } : {}),
+        ...(meetsThreshold ? { isMastered: true } : {}),
+      });
+      return { autoMastered };
+    }
+
+    this.#setCorrectStreak(bankId, qid, 0);
+    this.#sync.updateQuestionState(bankId, qid, {
+      result: 'other',
+      isMistake: true,
+      isMastered: false,
+    });
+    return { autoMastered: false };
+  }
+
+  #setCorrectStreak(examId: string, qid: string, value: number): void {
+    const key = makeQuestionStateKey(examId, qid);
+    const normalized = Math.max(0, Math.floor(value));
+    if (normalized === 0) {
+      if (key in this.#correctStreaks) {
+        const next = { ...this.#correctStreaks };
+        delete next[key];
+        this.#correctStreaks = next;
+        this.#persistStreaksToStorage();
+      }
+      return;
+    }
+    if (this.#correctStreaks[key] === normalized) return;
+    this.#correctStreaks = { ...this.#correctStreaks, [key]: normalized };
+    this.#persistStreaksToStorage();
+  }
+
+  #hydrateStreaksFromStorage(): void {
+    if (!this.#storage) return;
+    try {
+      const raw = this.#storage.getItem(STREAK_STORAGE_KEY);
+      if (!raw) return;
+      const parsed: unknown = JSON.parse(raw);
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return;
+
+      const cleaned: Record<string, number> = {};
+      for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+        if (typeof v === 'number' && Number.isFinite(v) && v >= 1) {
+          cleaned[k] = Math.floor(v);
+        }
+      }
+      this.#correctStreaks = cleaned;
+    } catch {
+      // Ignore malformed localStorage streak maps.
+    }
+  }
+
+  #persistStreaksToStorage(): void {
+    if (!this.#storage) return;
+    try {
+      this.#storage.setItem(STREAK_STORAGE_KEY, JSON.stringify(this.#correctStreaks));
+    } catch {
+      // Swallow storage quota/private-mode errors cleanly.
+    }
+  }
+
   #moveToIndex(targetIndex: number): boolean {
     this.#finalizeCurrentQuestionBeforeLeave();
-    this.#clearDraft();
+    this.#saveCurrentDraftToSet();
 
     this.currentIndex = targetIndex;
-    this.#initDraftForCurrent();
+    this.#restoreOrInitDraftForCurrent();
 
     if (this.bank && this.currentQuestion) {
       this.#sync.recordResumeAnchor(this.bank.id, this.mode, this.currentQuestion.id);
@@ -956,13 +1249,82 @@ export class QuizStore {
     }
 
     // If the learner peeked at the answer and skipped without answering (and without explicitly
-    // marking Mastered on this visit), auto-record it as a mistake to prevent false confidence.
+    // marking Mastered on this visit), auto-record it as a mistake and reset streak.
     if (this.hasPeeked && !this.hasAnswered && !this.#markedMasteredOnCurrent) {
+      this.#currentSetOutcome = 'other';
+      this.#setCorrectStreak(bank.id, question.id, 0);
       this.#sync.updateQuestionState(bank.id, question.id, {
         result: 'other',
         isMistake: true,
+        isMastered: false,
       });
     }
+  }
+
+  #saveCurrentDraftToSet(): void {
+    const question = this.currentQuestion;
+    if (!question || this.mode === 'recite') return;
+
+    const hasActivity =
+      this.isAnswerVisible ||
+      this.hasPeeked ||
+      this.hasAnswered ||
+      this.selectedOptions.length > 0 ||
+      this.shortDraft.length > 0 ||
+      this.blankInputs.some((v) => v.length > 0) ||
+      this.wrongBlankIndices.length > 0 ||
+      this.isNextLocked ||
+      this.blankFailedOnce ||
+      this.#markedMasteredOnCurrent ||
+      this.#currentSetOutcome !== 'unanswered';
+
+    if (!hasActivity && !(question.id in this.#setDrafts)) {
+      return;
+    }
+
+    this.#setDrafts = {
+      ...this.#setDrafts,
+      [question.id]: {
+        isAnswerVisible: this.isAnswerVisible,
+        hasPeeked: this.hasPeeked,
+        hasAnswered: this.hasAnswered,
+        lastSubmissionCorrect: this.lastSubmissionCorrect,
+        selectedOptions: [...this.selectedOptions],
+        blankInputs: [...this.blankInputs],
+        wrongBlankIndices: [...this.wrongBlankIndices],
+        shortDraft: this.shortDraft,
+        isNextLocked: this.isNextLocked,
+        blankFailedOnce: this.blankFailedOnce,
+        markedMasteredOnVisit: this.#markedMasteredOnCurrent,
+        streakBase: this.#currentStreakBase,
+        setOutcome: this.#currentSetOutcome,
+      },
+    };
+  }
+
+  #restoreOrInitDraftForCurrent(): void {
+    const question = this.currentQuestion;
+    const saved = question && this.mode !== 'recite' ? this.#setDrafts[question.id] : undefined;
+
+    if (saved) {
+      this.isAnswerVisible = saved.isAnswerVisible;
+      this.hasPeeked = saved.hasPeeked;
+      this.hasAnswered = saved.hasAnswered;
+      this.lastSubmissionCorrect = saved.lastSubmissionCorrect;
+      this.selectedOptions = [...saved.selectedOptions];
+      this.blankInputs = [...saved.blankInputs];
+      this.wrongBlankIndices = [...saved.wrongBlankIndices];
+      this.shortDraft = saved.shortDraft;
+      this.isNextLocked = saved.isNextLocked;
+      this.blankFailedOnce = saved.blankFailedOnce;
+      this.#markedMasteredOnCurrent = saved.markedMasteredOnVisit;
+      this.#currentStreakBase = saved.streakBase;
+      this.#currentSetOutcome = saved.setOutcome;
+      return;
+    }
+
+    this.#clearDraft();
+    this.#initDraftForCurrent();
   }
 
   #clearDraft(): void {
@@ -977,6 +1339,8 @@ export class QuizStore {
     this.isNextLocked = false;
     this.blankFailedOnce = false;
     this.#markedMasteredOnCurrent = false;
+    this.#currentStreakBase = null;
+    this.#currentSetOutcome = 'unanswered';
   }
 
   #initDraftForCurrent(): void {

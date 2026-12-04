@@ -4,6 +4,7 @@ export type QuestionType = 'single' | 'multi' | 'judge' | 'blank' | 'short';
 export type AnswerFormat = 'points' | 'brief' | 'detail';
 export type StudyMode = 'practice' | 'recite' | 'wrong';
 export type QuestionResult = 'correct' | 'other';
+export type MasteryThreshold = 0 | 1 | 2 | 3;
 
 export interface AnswerFormats {
   /** 分点答案（默认展示，彻底告别整段糊成一团） */
@@ -54,6 +55,14 @@ export interface FilterConfig {
   topics: string[];
   /** 遍复习时跳过已掌握 */
   skipMastered: boolean;
+  /** 自动掌握阈值：0=仅手动，1=对1次，2=连对2次（默认），3=连对3次；随 user_settings.filter_json 同步 */
+  masteryThreshold?: MasteryThreshold;
+  /** 刷题每组题量（10/20/30/50，默认 10）；随 user_settings.filter_json 同步 */
+  batchSize?: number;
+  /** 跨端进度提醒开关（默认 true）；随 user_settings.filter_json 同步 */
+  crossDeviceResume?: boolean;
+  /** 鼠标跟随微光开关（默认 true）；随 user_settings.filter_json 同步 */
+  cursorGlow?: boolean;
 }
 
 export interface UserSettingsRecord {

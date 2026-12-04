@@ -693,7 +693,164 @@ async function runTests() {
       console.log('✓ Test 8 passed: In-flight race safety, 401 fallback, wrong mode & multi-select');
     }
 
-    console.log('\nAll 8 store verification suites passed (Svelte 5 client signal mode)!');
+    // -------------------------------------------------------------------------
+    // Test 9: Auto-mastery threshold (0/1/2/3), localStorage correctStreak & manual override
+    // -------------------------------------------------------------------------
+    {
+      const syncStorage = new MemoryStorage();
+      const streakStorage = new MemoryStorage();
+      const sync = createSyncStore({
+        storage: syncStorage,
+        documentTarget: null,
+        windowTarget: null,
+        autoAttachListeners: false,
+      });
+      const quiz = createQuizStore({ sync, storage: streakStorage });
+      quiz.loadBank(mockBank, { mode: 'practice', ordered: true });
+
+      // Default masteryThreshold is 2 (连对 2 次)
+      assert.equal(quiz.masteryThreshold, 2);
+
+      // 1st correct on demo-1 -> streak=1, not mastered yet
+      const firstRight = quiz.selectOption('B');
+      assert.equal(firstRight?.ok, true);
+      assert.equal(firstRight?.autoMastered, false);
+      assert.equal(quiz.getCorrectStreak('mock-sample', 'demo-1'), 1);
+      assert.equal(sync.isMastered('mock-sample', 'demo-1'), false);
+
+      // Repeated click on already-answered card in same set must NOT double-count streak
+      assert.equal(quiz.selectOption('B'), null);
+      assert.equal(quiz.getCorrectStreak('mock-sample', 'demo-1'), 1);
+
+      // Start new set so demo-1 can be answered a 2nd consecutive time -> auto-mastered!
+      quiz.clearSetDrafts();
+      const secondRight = quiz.selectOption('B');
+      assert.equal(secondRight?.ok, true);
+      assert.equal(secondRight?.autoMastered, true);
+      assert.equal(quiz.getCorrectStreak('mock-sample', 'demo-1'), 2);
+      assert.equal(sync.isMastered('mock-sample', 'demo-1'), true);
+
+      // Verify streak persists across fresh QuizStore hydration from same localStorage
+      const hydratedQuiz = createQuizStore({ sync, storage: streakStorage });
+      assert.equal(hydratedQuiz.getCorrectStreak('mock-sample', 'demo-1'), 2);
+
+      // Wrong answer immediately clears streak to 0 AND auto-cancels isMastered
+      quiz.clearSetDrafts();
+      const wrongAns = quiz.selectOption('A');
+      assert.equal(wrongAns?.ok, false);
+      assert.equal(quiz.getCorrectStreak('mock-sample', 'demo-1'), 0);
+      assert.equal(sync.isMastered('mock-sample', 'demo-1'), false);
+      assert.equal(sync.isMistake('mock-sample', 'demo-1'), true);
+
+      // Threshold 0 (仅手动) never auto-masters even after consecutive right answers
+      quiz.setMasteryThreshold(0);
+      assert.equal(quiz.masteryThreshold, 0);
+      quiz.clearSetDrafts();
+      quiz.selectOption('B');
+      assert.equal(quiz.getCorrectStreak('mock-sample', 'demo-1'), 1);
+      assert.equal(sync.isMastered('mock-sample', 'demo-1'), false);
+
+      // Threshold 1 (对 1 次) auto-masters immediately on next right answer
+      quiz.setMasteryThreshold(1);
+      quiz.goToQuestion('demo-3');
+      const judgeRight = quiz.selectOption('T');
+      assert.equal(judgeRight?.ok, true);
+      assert.equal(judgeRight?.autoMastered, true);
+      assert.equal(sync.isMastered('mock-sample', 'demo-3'), true);
+
+      // Manual toggleMastered can override at any time and resets streak on un-master
+      assert.equal(quiz.toggleMastered('demo-3'), false);
+      assert.equal(sync.isMastered('mock-sample', 'demo-3'), false);
+      assert.equal(quiz.getCorrectStreak('mock-sample', 'demo-3'), 0);
+      assert.equal(quiz.toggleMastered('demo-3'), true);
+      assert.equal(sync.isMastered('mock-sample', 'demo-3'), true);
+
+      // resetFilter() must preserve masteryThreshold, batchSize, crossDeviceResume, cursorGlow
+      quiz.setMasteryThreshold(3);
+      quiz.setBatchSize(20);
+      sync.updateFilter({ crossDeviceResume: false, cursorGlow: false });
+      quiz.toggleIncludeType('single');
+      quiz.resetFilter();
+      assert.deepEqual(quiz.filter.includeTypes, []);
+      assert.equal(quiz.masteryThreshold, 3);
+      assert.equal(quiz.batchSize, 20);
+      assert.equal(sync.crossDeviceResumeEnabled, false);
+      assert.equal(sync.cursorGlowEnabled, false);
+
+      sync.destroy();
+      console.log('✓ Test 9 passed: Auto-mastery threshold, correctStreak persistence & filter pref preservation');
+    }
+
+    // -------------------------------------------------------------------------
+    // Test 10: In-set draft retention, answer sheet status & cleanup on nextSet/clearSetDrafts
+    // -------------------------------------------------------------------------
+    {
+      const syncStorage = new MemoryStorage();
+      const streakStorage = new MemoryStorage();
+      const sync = createSyncStore({
+        storage: syncStorage,
+        documentTarget: null,
+        windowTarget: null,
+        autoAttachListeners: false,
+      });
+      const quiz = createQuizStore({ sync, storage: streakStorage });
+      quiz.loadBank(mockBank, { mode: 'practice', ordered: true });
+
+      // Q1 (demo-1): answer right
+      quiz.selectOption('B');
+      assert.equal(quiz.getSetQuestionOutcome('demo-1'), 'correct');
+
+      // Q2 (demo-2): partial selection without submit, move to Q5 (demo-5) and type draft
+      quiz.nextQuestion();
+      quiz.selectOption('A');
+      quiz.selectOption('D');
+      quiz.goToIndex(4); // demo-5 (short)
+      quiz.setShortDraft('本组内保留的简答草稿');
+      quiz.selfGradeShort(false);
+      assert.equal(quiz.getSetQuestionOutcome('demo-5'), 'other');
+
+      // Jump back to Q1 & Q2 via answer sheet: drafts MUST still be intact in memory!
+      quiz.goToIndex(0);
+      assert.equal(quiz.hasAnswered, true);
+      assert.equal(quiz.lastSubmissionCorrect, true);
+      assert.deepEqual(quiz.selectedOptions, ['B']);
+
+      quiz.goToIndex(1);
+      assert.equal(quiz.hasAnswered, false);
+      assert.deepEqual(quiz.selectedOptions, ['A', 'D']);
+
+      quiz.goToIndex(4);
+      assert.equal(quiz.shortDraft, '本组内保留的简答草稿');
+      assert.equal(quiz.lastSubmissionCorrect, false);
+
+      // Summary reflects active set answer sheet accurately
+      assert.equal(quiz.setProgressSummary.total, 5);
+      assert.equal(quiz.setProgressSummary.correct, 1);
+      assert.equal(quiz.setProgressSummary.other, 1);
+      assert.equal(quiz.setProgressSummary.unanswered, 3);
+      assert.equal(quiz.setProgressSummary.completed, false);
+
+      // Drafts must NEVER leak into localStorage or pending sync payloads
+      assert.equal(JSON.stringify(syncStorage.dump()).includes('本组内保留的简答草稿'), false);
+      assert.equal(JSON.stringify(streakStorage.dump()).includes('本组内保留的简答草稿'), false);
+      for (const item of sync.getPendingChanges()) {
+        assert.deepEqual(
+          Object.keys(item).sort(),
+          ['examId', 'isMastered', 'isMistake', 'qid', 'result', 'updatedAt']
+        );
+      }
+
+      // nextSet() clears all temporary drafts from the completed/previous set
+      quiz.nextSet();
+      assert.equal(quiz.hasSetDrafts, false);
+      assert.equal(quiz.setProgressSummary.answered, 0);
+      assert.equal(quiz.shortDraft, '');
+
+      sync.destroy();
+      console.log('✓ Test 10 passed: In-set draft retention, answer sheet summary & nextSet draft cleanup');
+    }
+
+    console.log('\nAll 10 store verification suites passed (Svelte 5 client signal mode)!');
   } finally {
     await server.close();
   }

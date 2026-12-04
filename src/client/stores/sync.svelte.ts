@@ -4,6 +4,7 @@ import type {
   FilterConfig,
   IncrementalSyncRequest,
   IncrementalSyncResponse,
+  MasteryThreshold,
   QuestionResult,
   QuestionStateRecord,
   QuestionType,
@@ -83,6 +84,9 @@ const VALID_ANSWER_FORMATS = new Set<AnswerFormat>(['points', 'brief', 'detail']
 const VALID_THEMES = new Set<UserSettingsRecord['theme']>(['light', 'dark', 'eink']);
 const VALID_STUDY_MODES = new Set<StudyMode>(['practice', 'recite', 'wrong']);
 const VALID_RESULTS = new Set<QuestionResult>(['correct', 'other']);
+const VALID_MASTERY_THRESHOLDS = new Set<MasteryThreshold>([0, 1, 2, 3]);
+export const DEFAULT_MASTERY_THRESHOLD: MasteryThreshold = 2;
+export const DEFAULT_BATCH_SIZE = 10;
 
 interface PersistedSyncSnapshot {
   version: number;
@@ -101,6 +105,10 @@ export function createDefaultFilter(): FilterConfig {
     excludeTypes: [],
     topics: [],
     skipMastered: false,
+    masteryThreshold: DEFAULT_MASTERY_THRESHOLD,
+    batchSize: DEFAULT_BATCH_SIZE,
+    crossDeviceResume: true,
+    cursorGlow: true,
   };
 }
 
@@ -120,12 +128,30 @@ export function makeQuestionStateKey(examId: string, qid: string): string {
   return `${examId}${STATE_KEY_SEPARATOR}${qid}`;
 }
 
+function sanitizeMasteryThreshold(raw: unknown): MasteryThreshold {
+  if (typeof raw === 'number' && VALID_MASTERY_THRESHOLDS.has(raw as MasteryThreshold)) {
+    return raw as MasteryThreshold;
+  }
+  return DEFAULT_MASTERY_THRESHOLD;
+}
+
+function sanitizeBatchSize(raw: unknown): number {
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 1 && raw <= 200) {
+    return Math.floor(raw);
+  }
+  return DEFAULT_BATCH_SIZE;
+}
+
 function cloneFilter(filter: FilterConfig): FilterConfig {
   return {
     includeTypes: [...filter.includeTypes],
     excludeTypes: [...filter.excludeTypes],
     topics: [...filter.topics],
     skipMastered: Boolean(filter.skipMastered),
+    masteryThreshold: sanitizeMasteryThreshold(filter.masteryThreshold),
+    batchSize: sanitizeBatchSize(filter.batchSize),
+    crossDeviceResume: filter.crossDeviceResume !== false,
+    cursorGlow: filter.cursorGlow !== false,
   };
 }
 
@@ -192,6 +218,10 @@ function sanitizeFilter(raw: unknown): FilterConfig {
     excludeTypes,
     topics,
     skipMastered: Boolean(raw.skipMastered),
+    masteryThreshold: sanitizeMasteryThreshold(raw.masteryThreshold),
+    batchSize: sanitizeBatchSize(raw.batchSize),
+    crossDeviceResume: raw.crossDeviceResume !== false,
+    cursorGlow: raw.cursorGlow !== false,
   };
 }
 
@@ -312,6 +342,12 @@ export class SyncStore {
       this.user.role === 'admin' &&
       this.user.username.toLowerCase() === ADMIN_USERNAME
   );
+  masteryThreshold = $derived<MasteryThreshold>(
+    sanitizeMasteryThreshold(this.settings.filter.masteryThreshold)
+  );
+  preferredBatchSize = $derived<number>(sanitizeBatchSize(this.settings.filter.batchSize));
+  crossDeviceResumeEnabled = $derived<boolean>(this.settings.filter.crossDeviceResume !== false);
+  cursorGlowEnabled = $derived<boolean>(this.settings.filter.cursorGlow !== false);
 
   readonly #api;
   readonly #storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null;
@@ -476,6 +512,10 @@ export class SyncStore {
     this.settings = next;
     this.#settingsDirty = true;
 
+    if (next.filter.crossDeviceResume === false && this.pendingRemoteResume) {
+      this.pendingRemoteResume = null;
+    }
+
     // If the user already navigated manually to the same target advertised by the banner, dismiss it.
     if (
       this.pendingRemoteResume &&
@@ -492,6 +532,19 @@ export class SyncStore {
     this.#persistToStorage();
     this.#scheduleDebouncedSync();
     return next;
+  }
+
+  /**
+   * Partially merges preference or filter fields inside `user_settings.filter_json`
+   * without clobbering sibling fields (e.g. `masteryThreshold`, `batchSize`, `cursorGlow`).
+   */
+  updateFilter(patch: Partial<FilterConfig>): UserSettingsRecord {
+    return this.updateSettings({
+      filter: {
+        ...this.settings.filter,
+        ...patch,
+      },
+    });
   }
 
   /**
@@ -808,13 +861,13 @@ export class SyncStore {
         // Session expired: fall back smoothly to local-only mode without discarding pending work.
         this.user = null;
         this.syncStatus = 'idle';
-        this.lastError = '登录已过期，当前已切换为本地模式';
+        this.lastError = '登录已过期';
         return false;
       }
 
       if (!res.ok) {
         this.syncStatus = 'error';
-        this.lastError = await extractErrorMessage(res, `同步失败 (HTTP ${res.status})`);
+        this.lastError = await extractErrorMessage(res, '同步失败');
         return false;
       }
 
@@ -856,7 +909,7 @@ export class SyncStore {
       return true;
     } catch {
       this.syncStatus = 'error';
-      this.lastError = '网络异常，变更已保存在本地';
+      this.lastError = '网络异常，稍后重试';
       return false;
     }
   }
@@ -909,7 +962,7 @@ export class SyncStore {
         updatedAt: remote.updatedAt,
       };
 
-      if (remote.updatedAt > this.#dismissedResumeUpdatedAt) {
+      if (remote.filter.crossDeviceResume !== false && remote.updatedAt > this.#dismissedResumeUpdatedAt) {
         this.pendingRemoteResume = {
           lastExamId: remote.lastExamId,
           lastMode: remote.lastMode,

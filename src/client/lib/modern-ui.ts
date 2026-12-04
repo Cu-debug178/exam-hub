@@ -1,0 +1,464 @@
+import { isEinkActive, isMotionSuppressed } from './eink';
+
+/**
+ * Exam Hub · Modern Web Platform & Apple-style interaction layer (zero external CDN).
+ * Ported 1:1 from `_legacy/assets/modern-ui.js` with TypeScript safety and Svelte 5 lifecycle cleanup.
+ */
+
+let supportsDisplayTransition: boolean | undefined;
+
+function canTransitionDisplay(): boolean {
+  if (supportsDisplayTransition !== undefined) return supportsDisplayTransition;
+  if (
+    typeof window === 'undefined' ||
+    !window.CSS ||
+    typeof CSS.supports !== 'function' ||
+    !CSS.supports('transition-behavior', 'allow-discrete') ||
+    !document.body
+  ) {
+    return false;
+  }
+  // Probe computed `display` after toggling to `none`: Firefox 129+ reports support via
+  // CSS.supports without actually holding `display` visible during discrete transitions.
+  const probe = document.createElement('div');
+  probe.style.cssText = 'transition: display 1s allow-discrete !important; display: block;';
+  document.body.appendChild(probe);
+  getComputedStyle(probe).display;
+  probe.style.display = 'none';
+  supportsDisplayTransition = getComputedStyle(probe).display === 'block';
+  probe.remove();
+  return supportsDisplayTransition;
+}
+
+function supportsTopLayerExit(): boolean {
+  return Boolean(
+    typeof window !== 'undefined' &&
+      window.CSS &&
+      typeof CSS.supports === 'function' &&
+      CSS.supports('overlay', 'auto') &&
+      canTransitionDisplay()
+  );
+}
+
+export const hasNativeClosedBy =
+  typeof HTMLDialogElement !== 'undefined' && 'closedBy' in HTMLDialogElement.prototype;
+export const hasNativePopover =
+  typeof HTMLElement !== 'undefined' && Object.hasOwn(HTMLElement.prototype, 'popover');
+export const hasNativeSwitch =
+  typeof HTMLInputElement !== 'undefined' && 'switch' in HTMLInputElement.prototype;
+
+const wiredDialogs = new WeakSet<HTMLDialogElement>();
+
+function pointerOutsideRect(e: PointerEvent, dialog: HTMLDialogElement): boolean {
+  const r = dialog.getBoundingClientRect();
+  return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+}
+
+export function wireDialog(dialog: HTMLDialogElement | null): HTMLDialogElement | null {
+  if (!dialog || wiredDialogs.has(dialog)) return dialog;
+  wiredDialogs.add(dialog);
+
+  // Reset `returnValue` after close so Esc/backdrop dismissals never leak a previous value.
+  dialog.addEventListener('close', () => {
+    dialog.removeAttribute('data-closing');
+    queueMicrotask(() => {
+      if (!dialog.open) dialog.returnValue = '';
+    });
+    flushDeferredToast();
+  });
+
+  // Intercept `cancel` (Esc / closedby) to play discrete exit animation when native overlay exit is absent.
+  dialog.addEventListener('cancel', (event) => {
+    if (dialog.getAttribute('closedby') === 'none') return;
+    if (!supportsTopLayerExit() && !isMotionSuppressed() && event.cancelable) {
+      event.preventDefault();
+      void closeDialog(dialog);
+    }
+  });
+
+  // Safari/older browser light-dismiss fallback: require both pointerdown & pointerup outside
+  // the dialog box so text-selection drags that end on the backdrop do not dismiss accidentally.
+  if (!hasNativeClosedBy && dialog.getAttribute('closedby') === 'any') {
+    let pressedOutside = false;
+    dialog.addEventListener('pointerdown', (e) => {
+      pressedOutside = e.target === dialog && pointerOutsideRect(e, dialog);
+    });
+    dialog.addEventListener('pointerup', (e) => {
+      if (pressedOutside && e.target === dialog && pointerOutsideRect(e, dialog)) {
+        pressedOutside = false;
+        void closeDialog(dialog);
+      } else {
+        pressedOutside = false;
+      }
+    });
+  }
+
+  return dialog;
+}
+
+export function openDialog(dialog: HTMLDialogElement | null): void {
+  if (!dialog) return;
+  wireDialog(dialog);
+  dialog.removeAttribute('data-closing');
+  if (dialog.open) return;
+  if (typeof dialog.showModal === 'function') {
+    dialog.showModal();
+  } else {
+    dialog.setAttribute('open', '');
+  }
+  requestAnimationFrame(() => refreshSegmentedControls(dialog));
+}
+
+export async function closeDialog(
+  dialog: HTMLDialogElement | null,
+  returnValue?: string
+): Promise<void> {
+  if (!dialog || !dialog.open) return;
+  if (!supportsTopLayerExit() && !isMotionSuppressed()) {
+    dialog.setAttribute('data-closing', '');
+    const anims =
+      typeof dialog.getAnimations === 'function' ? dialog.getAnimations({ subtree: true }) : [];
+    if (anims.length > 0) {
+      await Promise.race([
+        Promise.allSettled(anims.map((a) => a.finished)),
+        new Promise((r) => setTimeout(r, 320)),
+      ]);
+    }
+    if (!dialog.hasAttribute('data-closing')) return;
+    dialog.removeAttribute('data-closing');
+  }
+  if (typeof dialog.close === 'function') {
+    if (returnValue !== undefined) dialog.close(returnValue);
+    else dialog.close();
+  } else {
+    dialog.removeAttribute('open');
+  }
+}
+
+/* ==================== Top-Layer Popover Toast + Screen Reader Announcement ==================== */
+let toastEl: HTMLElement | null = null;
+let liveAnnouncer: HTMLElement | null = null;
+let toastTimer: ReturnType<typeof setTimeout> | null = null;
+let deferredToastMsg = '';
+
+function ensureToastInfra(): HTMLElement | null {
+  if (typeof document === 'undefined') return null;
+  if (!toastEl) {
+    toastEl = document.getElementById('ehToast');
+  }
+  if (!toastEl) {
+    let region = document.querySelector('.eh-toast-region');
+    if (!region) {
+      region = document.createElement('div');
+      region.className = 'eh-toast-region';
+      region.setAttribute('role', 'region');
+      region.setAttribute('aria-label', '状态提示');
+      document.body.appendChild(region);
+    }
+    toastEl = document.createElement('div');
+    toastEl.id = 'ehToast';
+    toastEl.className = 'eh-toast';
+    toastEl.setAttribute('popover', 'manual');
+    region.appendChild(toastEl);
+  }
+  if (!liveAnnouncer) {
+    liveAnnouncer = document.createElement('div');
+    liveAnnouncer.className = 'visually-hidden';
+    liveAnnouncer.setAttribute('aria-live', 'polite');
+    liveAnnouncer.setAttribute('aria-atomic', 'true');
+    document.body.appendChild(liveAnnouncer);
+  }
+  return toastEl;
+}
+
+function announcePolite(msg: string): void {
+  const docWithNotify = document as Document & {
+    ariaNotify?: (text: string, opts?: { priority?: 'normal' | 'high' }) => void;
+  };
+  if (typeof docWithNotify.ariaNotify === 'function') {
+    try {
+      docWithNotify.ariaNotify(msg, { priority: 'normal' });
+      return;
+    } catch {
+      // Fall back to aria-live region.
+    }
+  }
+  if (liveAnnouncer) {
+    liveAnnouncer.textContent = '';
+    requestAnimationFrame(() => {
+      if (liveAnnouncer) liveAnnouncer.textContent = msg;
+    });
+  }
+}
+
+async function hideToastNow(): Promise<void> {
+  if (!toastEl) return;
+  if (hasNativePopover) {
+    if (!toastEl.matches(':popover-open')) return;
+    if (!supportsTopLayerExit() && !isMotionSuppressed()) {
+      toastEl.setAttribute('data-closing', '');
+      const anims = typeof toastEl.getAnimations === 'function' ? toastEl.getAnimations() : [];
+      if (anims.length > 0) {
+        await Promise.race([
+          Promise.allSettled(anims.map((a) => a.finished)),
+          new Promise((r) => setTimeout(r, 260)),
+        ]);
+      }
+      if (!toastEl.hasAttribute('data-closing')) return;
+      toastEl.removeAttribute('data-closing');
+    }
+    try {
+      toastEl.hidePopover();
+    } catch {
+      // Ignore if already dismissed.
+    }
+  } else {
+    toastEl.classList.remove(':popover-open', 'show');
+  }
+}
+
+export function showToast(msg: string, durationMs = 2000): void {
+  if (!msg || typeof document === 'undefined') return;
+  // Never surface background toasts while a modal dialog makes the rest of the page inert.
+  if (document.querySelector('dialog[open]')) {
+    deferredToastMsg = msg;
+    announcePolite(msg);
+    return;
+  }
+
+  const el = ensureToastInfra();
+  if (!el) return;
+  el.removeAttribute('data-closing');
+  el.textContent = msg;
+
+  if (hasNativePopover) {
+    try {
+      if (!el.matches(':popover-open')) el.showPopover();
+    } catch {
+      el.classList.add(':popover-open');
+    }
+  } else {
+    el.classList.add(':popover-open', 'show');
+  }
+
+  announcePolite(msg);
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    if (el.matches(':focus-within') || el.matches(':hover')) {
+      toastTimer = setTimeout(() => void hideToastNow(), 1200);
+    } else {
+      void hideToastNow();
+    }
+  }, durationMs);
+}
+
+function flushDeferredToast(): void {
+  if (!deferredToastMsg || document.querySelector('dialog[open]')) return;
+  const msg = deferredToastMsg;
+  deferredToastMsg = '';
+  setTimeout(() => showToast(msg), 60);
+}
+
+/* ==================== Apple Sliding Segmented Controls ==================== */
+const wiredSegments = new WeakSet<HTMLElement>();
+const SEG_SELECTOR = '.mode-switch, .eh-tabs, .eh-auth-tabs, .eh-seg-pill';
+
+export function updateSegmentThumb(container: HTMLElement | null): void {
+  if (!container || !container.isConnected) return;
+  if (isEinkActive()) {
+    if (container.classList.contains('is-ready')) {
+      container.classList.remove('is-ready');
+    }
+    return;
+  }
+  const active = container.querySelector<HTMLElement>(
+    ":scope > .active, :scope > [aria-selected='true'], :scope > [aria-pressed='true']"
+  );
+  const thumb = container.querySelector<HTMLElement>(':scope > .eh-seg-thumb');
+  if (!active || !thumb) return;
+
+  const width = active.offsetWidth;
+  if (!width) return;
+
+  const radius = getComputedStyle(active).borderRadius || '999px';
+  thumb.style.setProperty('--seg-x', `${active.offsetLeft}px`);
+  thumb.style.setProperty('--seg-w', `${width}px`);
+  thumb.style.setProperty('--seg-r', radius);
+  if (!container.classList.contains('is-ready')) {
+    requestAnimationFrame(() => {
+      if (!isEinkActive()) {
+        container.classList.add('is-ready');
+      }
+    });
+  }
+}
+
+export function wireSegmentControl(container: HTMLElement): () => void {
+  if (wiredSegments.has(container)) {
+    updateSegmentThumb(container);
+    return () => {};
+  }
+  wiredSegments.add(container);
+  container.classList.add('eh-seg-sliding');
+
+  let thumb = container.querySelector<HTMLElement>(':scope > .eh-seg-thumb');
+  if (!thumb) {
+    thumb = document.createElement('span');
+    thumb.className = 'eh-seg-thumb';
+    thumb.setAttribute('aria-hidden', 'true');
+    container.prepend(thumb);
+  }
+
+  let rafPending = false;
+  const sync = () => {
+    if (rafPending) return;
+    rafPending = true;
+    requestAnimationFrame(() => {
+      rafPending = false;
+      updateSegmentThumb(container);
+    });
+  };
+
+  let mo: MutationObserver | null = null;
+  if (typeof MutationObserver === 'function') {
+    mo = new MutationObserver((records) => {
+      for (const r of records) {
+        if (r.target !== container) {
+          sync();
+          break;
+        }
+      }
+    });
+    mo.observe(container, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['class', 'aria-selected', 'aria-pressed'],
+    });
+  }
+
+  let ro: ResizeObserver | null = null;
+  if (typeof ResizeObserver === 'function') {
+    ro = new ResizeObserver(sync);
+    ro.observe(container);
+  }
+
+  sync();
+
+  return () => {
+    mo?.disconnect();
+    ro?.disconnect();
+  };
+}
+
+export function refreshSegmentedControls(root?: ParentNode): void {
+  if (typeof document === 'undefined') return;
+  const scope = root ?? document;
+  if (scope instanceof HTMLElement && scope.matches(SEG_SELECTOR)) {
+    wireSegmentControl(scope);
+  }
+  scope.querySelectorAll<HTMLElement>(SEG_SELECTOR).forEach((el) => {
+    wireSegmentControl(el);
+  });
+}
+
+/* ==================== Native Switch Tagging ==================== */
+export function markNativeSwitches(root?: ParentNode): void {
+  if (!hasNativeSwitch || typeof document === 'undefined') return;
+  (root ?? document)
+    .querySelectorAll<HTMLInputElement>('input.eh-native-switch[type="checkbox"][switch]')
+    .forEach((el) => {
+      el.classList.add('eh-has-native-switch');
+    });
+}
+
+/* ==================== Cursor Glow / Specular Sheen Tracking ==================== */
+/**
+ * Tracks fine pointer movement over `.book-cover` and `.eh-glow-surface` cards,
+ * driving `--mx` / `--my` radial-gradient highlights in `light` & `dark` themes
+ * while automatically stopping in `data-eink="on"` and `prefers-reduced-motion`.
+ */
+export function attachCursorGlow(): () => void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return () => {};
+  try {
+    if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return () => {};
+  } catch {
+    return () => {};
+  }
+
+  let rafId = 0;
+  let pendingTarget: HTMLElement | null = null;
+  let pendingX = 0;
+  let pendingY = 0;
+
+  const onPointerMove = (e: PointerEvent) => {
+    if (e.pointerType && e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
+    if (isMotionSuppressed() || document.documentElement.getAttribute('data-cursor-glow') === 'off') {
+      return;
+    }
+    const rawTarget = e.target;
+    if (!(rawTarget instanceof Element)) return;
+    const surface = rawTarget.closest<HTMLElement>('.book-cover, .eh-glow-surface');
+    if (!surface) return;
+
+    pendingTarget = surface;
+    pendingX = e.clientX;
+    pendingY = e.clientY;
+    if (rafId) return;
+
+    rafId = requestAnimationFrame(() => {
+      rafId = 0;
+      if (
+        !pendingTarget ||
+        !pendingTarget.isConnected ||
+        isMotionSuppressed() ||
+        document.documentElement.getAttribute('data-cursor-glow') === 'off'
+      ) {
+        return;
+      }
+      const r = pendingTarget.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      const px = Math.max(0, Math.min(100, ((pendingX - r.left) / r.width) * 100));
+      const py = Math.max(0, Math.min(100, ((pendingY - r.top) / r.height) * 100));
+      pendingTarget.style.setProperty('--mx', `${px.toFixed(1)}%`);
+      pendingTarget.style.setProperty('--my', `${py.toFixed(1)}%`);
+    });
+  };
+
+  document.addEventListener('pointermove', onPointerMove, { passive: true });
+  return () => {
+    document.removeEventListener('pointermove', onPointerMove);
+    if (rafId) cancelAnimationFrame(rafId);
+  };
+}
+
+/* ==================== Sticky Topbar Observer ==================== */
+export function attachStickyTopbar(): () => void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return () => {};
+
+  const update = () => {
+    const topbar = document.querySelector<HTMLElement>('header.topbar');
+    const root = document.documentElement;
+    root.classList.toggle('eh-has-scroll', root.scrollHeight > window.innerHeight + 60);
+    if (!topbar) return;
+    if (isEinkActive()) {
+      topbar.classList.remove('is-stuck');
+      return;
+    }
+    topbar.classList.toggle('is-stuck', window.scrollY > 4);
+  };
+
+  window.addEventListener('scroll', update, { passive: true });
+  window.addEventListener('resize', update, { passive: true });
+  let ro: ResizeObserver | null = null;
+  if (typeof ResizeObserver === 'function' && document.body) {
+    ro = new ResizeObserver(update);
+    ro.observe(document.body);
+  }
+  update();
+
+  return () => {
+    window.removeEventListener('scroll', update);
+    window.removeEventListener('resize', update);
+    ro?.disconnect();
+  };
+}

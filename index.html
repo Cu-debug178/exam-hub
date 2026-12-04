@@ -2,8 +2,67 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Exam Hub</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <title>个人学习图书馆 · Exam Hub</title>
+    <script>
+      /* Pre-paint theme & e-ink detection to prevent light-flash on dark screens or Carta e-ink panels. */
+      (function () {
+        var root = document.documentElement;
+        var theme = null;
+        var hasExplicit = false;
+        var cursorGlowOff = false;
+        try {
+          var raw = localStorage.getItem('exam_hub_v2_sync_store');
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            var t = parsed && parsed.settings && parsed.settings.theme;
+            var updatedAt = parsed && parsed.settings && parsed.settings.updatedAt;
+            if ((t === 'light' || t === 'dark' || t === 'eink') && updatedAt > 0) {
+              theme = t;
+              hasExplicit = true;
+            }
+            if (parsed && parsed.settings && parsed.settings.filter && parsed.settings.filter.cursorGlow === false) {
+              cursorGlowOff = true;
+            }
+          }
+        } catch (e) {}
+
+        if (!hasExplicit) {
+          var ua = navigator.userAgent || '';
+          var isEinkUa = /eink|e-ink|e_ink|hanvon|boox|onyx|hisense|bigme|dasung|remarkable|supernote|kobo|pocketbook/i.test(ua);
+          var isMono = false;
+          var isViaTablet = false;
+          try {
+            isMono =
+              window.matchMedia('(monochrome)').matches ||
+              window.matchMedia('(update: slow)').matches ||
+              window.matchMedia('(update: none)').matches;
+            isViaTablet =
+              /android/i.test(ua) &&
+              /via\//i.test(ua) &&
+              window.matchMedia('(min-width: 600px) and (min-height: 600px)').matches;
+          } catch (e) {}
+          if (isEinkUa || isMono || isViaTablet) {
+            theme = 'eink';
+          }
+        }
+
+        if (theme === 'eink') {
+          root.setAttribute('data-eink', 'on');
+          root.setAttribute('data-cursor-glow', 'off');
+          root.removeAttribute('data-theme');
+        } else if (theme === 'dark') {
+          root.setAttribute('data-theme', 'dark');
+          root.removeAttribute('data-eink');
+          if (cursorGlowOff) root.setAttribute('data-cursor-glow', 'off');
+        } else {
+          root.removeAttribute('data-theme');
+          root.removeAttribute('data-eink');
+          if (cursorGlowOff) root.setAttribute('data-cursor-glow', 'off');
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="app"></div>

@@ -1,0 +1,257 @@
+<script lang="ts">
+  import type { ExamBank, Question } from '../../shared/types';
+  import { QUESTION_TYPE_LABELS } from '../lib/banks';
+  import { closeDialog, openDialog, wireDialog } from '../lib/modern-ui';
+  import { normalizeQuestionType } from '../stores/quiz.svelte';
+  import { syncStore } from '../stores/sync.svelte';
+
+  interface Props {
+    open: boolean;
+    bank: ExamBank | null;
+    onClose: () => void;
+    onSelectQuestion: (qid: string) => void;
+  }
+
+  interface SearchHit {
+    question: Question;
+    matchedFields: string[];
+    snippet: string;
+  }
+
+  interface TextSegment {
+    text: string;
+    match: boolean;
+  }
+
+  let { open, bank, onClose, onSelectQuestion }: Props = $props();
+
+  let dialogEl = $state<HTMLDialogElement | null>(null);
+  let inputEl = $state<HTMLInputElement | null>(null);
+  let rawQuery = $state('');
+  let debouncedQuery = $state('');
+
+  // 150ms debounced full-text filtering across memory-resident bank questions.
+  $effect(() => {
+    const current = rawQuery;
+    if (!current.trim()) {
+      debouncedQuery = '';
+      return;
+    }
+    const timer = setTimeout(() => {
+      debouncedQuery = current.trim();
+    }, 150);
+    return () => clearTimeout(timer);
+  });
+
+  // Synchronize native `<dialog>` top-layer state with `open` prop.
+  $effect(() => {
+    const dlg = dialogEl;
+    if (!dlg) return;
+    wireDialog(dlg);
+    if (open && !dlg.open) {
+      openDialog(dlg);
+      queueMicrotask(() => inputEl?.focus());
+    } else if (!open && dlg.open) {
+      void closeDialog(dlg);
+    }
+  });
+
+  function handleDialogClose() {
+    if (open) onClose();
+  }
+
+  function requestClose() {
+    if (dialogEl?.open) {
+      void closeDialog(dialogEl);
+    } else {
+      onClose();
+    }
+  }
+
+  function buildSnippet(text: string, needleLower: string): string {
+    const clean = text.replace(/\s+/g, ' ').trim();
+    if (!clean) return '';
+    const idx = clean.toLowerCase().indexOf(needleLower);
+    if (idx < 0) return clean.slice(0, 90);
+    const start = Math.max(0, idx - 26);
+    const end = Math.min(clean.length, idx + needleLower.length + 54);
+    return (start > 0 ? '…' : '') + clean.slice(start, end) + (end < clean.length ? '…' : '');
+  }
+
+  function splitHighlightSegments(text: string, keyword: string): TextSegment[] {
+    if (!keyword) return [{ text, match: false }];
+    const needle = keyword.toLowerCase();
+    const lower = text.toLowerCase();
+    const out: TextSegment[] = [];
+    let cursor = 0;
+
+    while (cursor < text.length) {
+      const idx = lower.indexOf(needle, cursor);
+      if (idx === -1) {
+        out.push({ text: text.slice(cursor), match: false });
+        break;
+      }
+      if (idx > cursor) {
+        out.push({ text: text.slice(cursor, idx), match: false });
+      }
+      out.push({ text: text.slice(idx, idx + needle.length), match: true });
+      cursor = idx + needle.length;
+    }
+
+    return out.length ? out : [{ text, match: false }];
+  }
+
+  let searchResults = $derived.by<SearchHit[]>(() => {
+    if (!bank || !debouncedQuery) return [];
+    const kw = debouncedQuery.toLowerCase();
+    const hits: SearchHit[] = [];
+
+    for (const q of bank.questions) {
+      const matchedFields: string[] = [];
+      let firstSnippet = '';
+
+      if (q.stem.toLowerCase().includes(kw)) {
+        matchedFields.push('题干');
+        firstSnippet = buildSnippet(q.stem, kw);
+      }
+
+      const optsText = (q.options ?? []).map((o) => `${o.key}. ${o.text}`).join(' / ');
+      if (optsText && optsText.toLowerCase().includes(kw)) {
+        matchedFields.push('选项');
+        if (!firstSnippet) firstSnippet = buildSnippet(optsText, kw);
+      }
+
+      const pointsText = (q.answerFormats?.points ?? []).join(' ');
+      if (pointsText && pointsText.toLowerCase().includes(kw)) {
+        matchedFields.push('分点答案');
+        if (!firstSnippet) firstSnippet = buildSnippet(pointsText, kw);
+      }
+
+      const detailParts = [
+        q.answerFormats?.brief ?? '',
+        q.answerFormats?.detail ?? '',
+        Array.isArray(q.correctAnswer) ? q.correctAnswer.join(' ') : String(q.correctAnswer ?? ''),
+      ]
+        .filter(Boolean)
+        .join(' ');
+      if (detailParts.toLowerCase().includes(kw)) {
+        matchedFields.push('解析');
+        if (!firstSnippet) firstSnippet = buildSnippet(detailParts, kw);
+      }
+
+      if (q.topic && q.topic.toLowerCase().includes(kw)) {
+        matchedFields.push('专题');
+        if (!firstSnippet) firstSnippet = `专题：${q.topic}`;
+      }
+
+      if (matchedFields.length > 0) {
+        hits.push({
+          question: q,
+          matchedFields,
+          snippet: firstSnippet || buildSnippet(q.stem, kw),
+        });
+      }
+      if (hits.length >= 60) break;
+    }
+
+    return hits;
+  });
+
+  function pickQuestion(qid: string) {
+    onSelectQuestion(qid);
+    requestClose();
+  }
+</script>
+
+<dialog
+  bind:this={dialogEl}
+  class="eh-dialog eh-dialog-wide"
+  closedby="any"
+  aria-labelledby="searchModalHeading"
+  onclose={handleDialogClose}
+>
+  <div class="eh-dialog-inner">
+    <div class="flex items-center justify-between gap-3" style="margin-block-end: 14px;">
+      <h1 id="searchModalHeading" style="margin: 0; font-size: 1.0625rem; font-weight: 750;">
+        全文检索 · {bank?.title ?? '题库'}
+      </h1>
+      <button type="button" class="btn btn-sm" onclick={requestClose}>关闭</button>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <input
+        bind:this={inputEl}
+        bind:value={rawQuery}
+        type="search"
+        class="eh-input"
+        placeholder="搜索题干、选项、答案或专题…"
+        aria-label="搜索题库全文"
+      />
+      {#if rawQuery}
+        <button type="button" class="btn btn-sm" onclick={() => (rawQuery = '')}>清空</button>
+      {/if}
+    </div>
+
+    <div class="mt-2 flex items-center justify-between text-xs" style="color: var(--text-3);">
+      {#if !debouncedQuery}
+        <span>共 {bank?.questions.length ?? 0} 题可供检索</span>
+      {:else}
+        <span>命中 {searchResults.length}{searchResults.length >= 60 ? '+' : ''} 条结果</span>
+      {/if}
+    </div>
+
+    {#if debouncedQuery}
+      <div class="search-results-list" role="listbox" aria-label="搜索结果">
+        {#if searchResults.length === 0}
+          <p class="py-8 text-center text-sm" style="color: var(--text-3);">
+            未找到包含「{debouncedQuery}」的题目
+          </p>
+        {:else}
+          {#each searchResults as hit (hit.question.id)}
+            {@const q = hit.question}
+            {@const qType = normalizeQuestionType(q.type)}
+            {@const isMistake = bank ? syncStore.isMistake(bank.id, q.id) : false}
+            {@const isMastered = bank ? syncStore.isMastered(bank.id, q.id) : false}
+            <button
+              type="button"
+              class="search-hit"
+              onclick={() => pickQuestion(q.id)}
+            >
+              <div class="flex flex-wrap items-center gap-2 text-xs" style="color: var(--text-3);">
+                <span class="q-type-pill">{QUESTION_TYPE_LABELS[qType]}</span>
+                {#if q.topic}
+                  <span class="q-topic-tag">
+                    {#each splitHighlightSegments(q.topic, debouncedQuery) as seg}
+                      {#if seg.match}<mark class="eh-search-mark">{seg.text}</mark>{:else}{seg.text}{/if}
+                    {/each}
+                  </span>
+                {/if}
+                <span>命中：{hit.matchedFields.join('、')}</span>
+                {#if isMistake}
+                  <span style="color: var(--red); font-weight: 700;">错题</span>
+                {/if}
+                {#if isMastered}
+                  <span style="color: var(--green); font-weight: 700;">已掌握</span>
+                {/if}
+              </div>
+
+              <div class="text-sm font-semibold leading-relaxed" style="color: var(--text);">
+                {#each splitHighlightSegments(q.stem, debouncedQuery) as seg}
+                  {#if seg.match}<mark class="eh-search-mark">{seg.text}</mark>{:else}{seg.text}{/if}
+                {/each}
+              </div>
+
+              {#if !hit.matchedFields.includes('题干') && hit.snippet}
+                <div class="text-xs leading-relaxed" style="color: var(--text-2);">
+                  {#each splitHighlightSegments(hit.snippet, debouncedQuery) as seg}
+                    {#if seg.match}<mark class="eh-search-mark">{seg.text}</mark>{:else}{seg.text}{/if}
+                  {/each}
+                </div>
+              {/if}
+            </button>
+          {/each}
+        {/if}
+      </div>
+    {/if}
+  </div>
+</dialog>
