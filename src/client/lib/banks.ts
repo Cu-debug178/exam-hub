@@ -1,4 +1,10 @@
-import type { ExamBank, Question, QuestionType, StudyMode } from '../../shared/types';
+import type {
+  ExamBank,
+  Question,
+  QuestionStateRecord,
+  QuestionType,
+  StudyMode,
+} from '../../shared/types';
 import { normalizeQuestionType } from '../stores/quiz.svelte';
 
 export interface CatalogBankEntry {
@@ -62,9 +68,121 @@ const BOOK_COLOR_ROTATION = [
   'terracotta',
 ] as const;
 
+export const QUESTION_TYPE_BOOK_COLORS: Record<QuestionType, string> = {
+  single: 'slate',
+  multi: 'teal',
+  judge: 'olive',
+  blank: 'ochre',
+  short: 'walnut',
+  application: 'terracotta',
+};
+
+export const QUESTION_TYPE_BOOK_ORDER: readonly QuestionType[] = [
+  'single',
+  'multi',
+  'judge',
+  'blank',
+  'short',
+  'application',
+];
+
 export function pickBookColor(index: number, explicit?: string): string {
   if (explicit) return explicit;
   return BOOK_COLOR_ROTATION[index % BOOK_COLOR_ROTATION.length];
+}
+
+export interface ProgressStats {
+  total: number;
+  answered: number;
+  correct: number;
+  mistakes: number;
+  mastered: number;
+  pct: number;
+}
+
+export function computeSubjectStats(
+  subject: CatalogSubject,
+  getExamStats: (examId: string) => {
+    answered: number;
+    correct: number;
+    mistakes: number;
+    mastered: number;
+  }
+): ProgressStats {
+  let total = 0;
+  let answered = 0;
+  let correct = 0;
+  let mistakes = 0;
+  let mastered = 0;
+
+  for (const bank of subject.banks) {
+    total += bank.questionCount;
+    const s = getExamStats(bank.id);
+    answered += Math.min(bank.questionCount, s.answered);
+    correct += s.correct;
+    mistakes += s.mistakes;
+    mastered += s.mastered;
+  }
+
+  const pct = total > 0 ? Math.min(100, Math.round((answered / total) * 100)) : 0;
+  return { total, answered, correct, mistakes, mastered, pct };
+}
+
+export function computeBankTypeStats(
+  bank: ExamBank,
+  getQuestionState: (examId: string, qid: string) => QuestionStateRecord | undefined
+): Record<QuestionType, ProgressStats> {
+  const empty = (): ProgressStats => ({
+    total: 0,
+    answered: 0,
+    correct: 0,
+    mistakes: 0,
+    mastered: 0,
+    pct: 0,
+  });
+  const out: Record<QuestionType, ProgressStats> = {
+    single: empty(),
+    multi: empty(),
+    judge: empty(),
+    blank: empty(),
+    short: empty(),
+    application: empty(),
+  };
+
+  for (const q of bank.questions) {
+    const qType = normalizeQuestionType(q.type);
+    const bucket = out[qType];
+    bucket.total += 1;
+    const st = getQuestionState(bank.id, q.id);
+    if (st) {
+      bucket.answered += 1;
+      if (st.result === 'correct') bucket.correct += 1;
+      if (st.isMistake) bucket.mistakes += 1;
+      if (st.isMastered) bucket.mastered += 1;
+    }
+  }
+
+  for (const qType of QUESTION_TYPE_BOOK_ORDER) {
+    const b = out[qType];
+    b.pct = b.total > 0 ? Math.min(100, Math.round((b.answered / b.total) * 100)) : 0;
+  }
+  return out;
+}
+
+export function findSubjectById(
+  subjectId: string | null,
+  catalog: BankCatalog | null
+): CatalogSubject | null {
+  if (!subjectId || !catalog) return null;
+  return catalog.subjects.find((s) => s.id === subjectId) ?? null;
+}
+
+export function findSubjectForBank(
+  examId: string | null,
+  catalog: BankCatalog | null
+): CatalogSubject | null {
+  if (!examId || !catalog) return null;
+  return catalog.subjects.find((s) => s.banks.some((b) => b.id === examId)) ?? null;
 }
 
 /**
@@ -114,6 +232,10 @@ export async function loadExamBankByFile(
   const bank = (await res.json()) as ExamBank;
   cachedBanks.set(bank.id, bank);
   return bank;
+}
+
+export function getCachedExamBank(examId: string): ExamBank | null {
+  return cachedBanks.get(examId) ?? null;
 }
 
 export async function loadExamBankById(

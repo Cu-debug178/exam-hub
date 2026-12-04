@@ -431,6 +431,48 @@ export function attachCursorGlow(): () => void {
   };
 }
 
+/* ==================== Directional Same-Document View Transitions ==================== */
+/**
+ * Progressive enhancement wrapper around `document.startViewTransition({ update, types })`
+ * so drill-down (`forward`) and back (`backward`) navigations reinforce spatial hierarchy.
+ * Skips animation cleanly in unsupported browsers, `prefers-reduced-motion: reduce`, and e-ink mode.
+ */
+export async function runDirectionalViewTransition(
+  direction: 'forward' | 'backward',
+  update: () => Promise<void> | void
+): Promise<void> {
+  if (typeof document === 'undefined' || isMotionSuppressed() || isEinkActive()) {
+    await update();
+    return;
+  }
+
+  const doc = document as Document & {
+    startViewTransition?: (
+      arg:
+        | (() => Promise<void> | void)
+        | { update: () => Promise<void> | void; types?: string[] }
+    ) => { finished: Promise<void> };
+  };
+
+  if (typeof doc.startViewTransition !== 'function') {
+    await update();
+    return;
+  }
+
+  try {
+    const transition = doc.startViewTransition({
+      update: async () => {
+        await update();
+      },
+      types: [direction],
+    });
+    await transition.finished.catch(() => {});
+  } catch {
+    // Fallback for browsers supporting `startViewTransition(cb)` without options-object `types`.
+    await update();
+  }
+}
+
 /* ==================== Sticky Topbar Observer ==================== */
 export function attachStickyTopbar(): () => void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return () => {};

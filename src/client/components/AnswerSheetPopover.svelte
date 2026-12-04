@@ -203,7 +203,7 @@
           onRedrawMock?.();
         }}
       >
-        重新抽一套
+        生成新卷
       </button>
       {#if !quizStore.mockSubmitted}
         <button

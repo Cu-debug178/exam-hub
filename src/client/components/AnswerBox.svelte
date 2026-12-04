@@ -28,7 +28,7 @@
   const FORMAT_TABS: Array<{ value: AnswerFormat; label: string }> = [
     { value: 'points', label: '分点' },
     { value: 'brief', label: '速记' },
-    { value: 'detail', label: '详析' },
+    { value: 'detail', label: '完整' },
   ];
 
   function stripLeadingAnswer(detail: string, answerText: string): string {
@@ -44,9 +44,10 @@
   }
 
   let qType = $derived(normalizeQuestionType(question.type));
-  // Both short-answer and application questions share structured format tabs and answer/analysis partitioning.
+  // Both short-answer and application questions share the 分点/速记/完整 toggle.
   let isSubjective = $derived(isSubjectiveType(qType));
-  let activeFormat = $derived<AnswerFormat>(syncStore.settings.answerFormat);
+  // Gate subscription on `isSubjective` so toggling formats never invalidates objective cards.
+  let activeFormat = $derived<AnswerFormat>(isSubjective ? syncStore.answerFormat : 'points');
   let refKey = $derived(formatCorrectAnswerText(question).trim());
   let shortcuts = $derived(syncStore.shortcuts);
 
@@ -70,9 +71,49 @@
     return stripLeadingAnswer(question.answerFormats?.brief ?? '', refKey);
   });
 
-  // Subjective questions (`short` / `application`) partition "参考答案" and "解析" cleanly without duplicating identical text.
-  let subjectiveRefAnswer = $derived(refKey || rawDetail || pointsList.join('\n'));
-  let subjectiveAnalysis = $derived(stripLeadingAnswer(rawDetail, refKey));
+  function normalizeForOverlap(text: string): string {
+    return text
+      .replace(/\*\*/g, '')
+      .replace(/[一二三四五六七八九十]+[、.．]/g, '')
+      .replace(/[\s，。、：:；;（）()「」""''\-—–·\d.]+/g, '')
+      .toLowerCase();
+  }
+
+  function isSubstantiallyDuplicated(refText: string, detailText: string): boolean {
+    const a = normalizeForOverlap(refText);
+    const b = normalizeForOverlap(detailText);
+    if (!a || !b) return false;
+    if (a === b || b.includes(a) || a.includes(b)) return true;
+    const shorter = a.length <= b.length ? a : b;
+    const longer = a.length <= b.length ? b : a;
+    if (shorter.length < 16) return false;
+    // Compare 6-char shingles to catch formatted multi-line versions of the same answer.
+    let hits = 0;
+    const step = Math.max(4, Math.floor(shorter.length / 10));
+    let total = 0;
+    for (let i = 0; i + 6 <= shorter.length; i += step) {
+      total += 1;
+      if (longer.includes(shorter.slice(i, i + 6))) hits += 1;
+    }
+    return total > 0 && hits / total >= 0.65;
+  }
+
+  // Subjective questions (`short` / `application`):
+  // When `detail` is a formatted version of `refKey`, render the structured `detail` once to avoid
+  // printing the same answer twice; when they differ genuinely (e.g. concise key + analysis), keep both sections.
+  let subjectiveContent = $derived.by(() => {
+    const cleanRef = refKey;
+    const cleanDetail = rawDetail;
+    const fallbackPoints = pointsList.join('\n');
+
+    if (cleanDetail && (!cleanRef || isSubstantiallyDuplicated(cleanRef, cleanDetail))) {
+      return { primary: cleanDetail, analysis: '' };
+    }
+    return {
+      primary: cleanRef || cleanDetail || fallbackPoints,
+      analysis: stripLeadingAnswer(cleanDetail, cleanRef),
+    };
+  });
 
   let boxTone = $derived.by<'ok' | 'wrong' | 'neutral'>(() => {
     if (mode === 'recite') return 'ok';
@@ -91,6 +132,7 @@
   });
 
   function switchFormat(format: AnswerFormat) {
+    if (activeFormat === format) return;
     syncStore.updateSettings({ answerFormat: format });
   }
 
@@ -137,13 +179,12 @@
       <div class="ans-title">{boxTitle}</div>
 
       {#if isSubjective}
-        <div class="flex items-center gap-1" role="group" aria-label="切换答案形式">
+        <div class="ans-format-toggle" role="group" aria-label="切换答案形式">
           {#each FORMAT_TABS as tab (tab.value)}
             <button
               type="button"
-              class="btn btn-sm"
-              class:btn-primary={activeFormat === tab.value}
-              style="min-block-size: 26px; padding-inline: 9px; font-size: 11.5px;"
+              class="ans-format-btn"
+              class:is-active={activeFormat === tab.value}
               aria-pressed={activeFormat === tab.value}
               onclick={() => switchFormat(tab.value)}
             >
@@ -169,63 +210,69 @@
           <RichText text={objectiveAnalysis} class="ans-detail-text" />
         </div>
       {/if}
-    {:else}
-      <!-- 简答 / 应用题：保留分点 / 速记 / 详析切换、等宽代码块排版及参考答案/解析分区 -->
+    {:else if activeFormat === 'points'}
+      <!-- 简答 / 应用题 · 分点模式：只渲染提炼后的得分要点，避免下方重复堆砌整段原文 -->
       <div class="ans-section">
-        <div class="ans-section-label">参考答案</div>
-        {#if activeFormat === 'points'}
-          {#if pointsList.length > 0}
-            <ul class="eh-points-list">
-              {#each pointsList as point, i (i)}
-                <li class="eh-point-item">
-                  <span class="eh-point-bullet" aria-hidden="true"></span>
-                  <div class="min-w-0 flex-1">
-                    <RichText text={point} />
-                  </div>
-                </li>
-              {/each}
-            </ul>
-          {:else}
-            <RichText text={subjectiveRefAnswer} class="ans-detail-text" />
-          {/if}
-        {:else if activeFormat === 'brief'}
-          <RichText text={briefText} class="ans-brief-text" />
+        <div class="ans-section-label">分点要点</div>
+        {#if pointsList.length > 0}
+          <ul class="eh-points-list">
+            {#each pointsList as point, i (i)}
+              <li class="eh-point-item">
+                <span class="eh-point-bullet" aria-hidden="true"></span>
+                <div class="min-w-0 flex-1">
+                  <RichText text={point} />
+                </div>
+              </li>
+            {/each}
+          </ul>
         {:else}
-          <RichText text={subjectiveRefAnswer} class="ans-detail-text" />
+          <RichText text={subjectiveContent.primary} class="ans-detail-text" />
         {/if}
       </div>
+    {:else if activeFormat === 'brief'}
+      <!-- 简答 / 应用题 · 速记模式：仅保留高密度核心速记 -->
+      <div class="ans-section">
+        <div class="ans-section-label">核心速记</div>
+        <RichText text={briefText} class="ans-brief-text" />
+      </div>
+    {:else}
+      <!-- 简答 / 应用题 · 完整模式：展示原题完整作答，并去重避免与标准答案重复堆砌 -->
+      <div class="ans-section">
+        <div class="ans-section-label">完整答案</div>
+        <RichText text={subjectiveContent.primary} class="ans-detail-text" />
+      </div>
 
-      {#if subjectiveAnalysis}
+      {#if subjectiveContent.analysis}
         <div class="ans-section ans-section-analysis">
-          <div class="ans-section-label">解析</div>
-          <RichText text={subjectiveAnalysis} class="ans-detail-text" />
+          <div class="ans-section-label">补充解析</div>
+          <RichText text={subjectiveContent.analysis} class="ans-detail-text" />
         </div>
       {/if}
+    {/if}
 
-      {#if mode !== 'recite' && mode !== 'mock'}
-        <div class="mt-3 flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            class="btn btn-sm"
-            class:btn-active-mastered={hasAnswered && lastSubmissionCorrect === true}
-            aria-pressed={hasAnswered && lastSubmissionCorrect === true}
-            title={`答对 (${formatShortcutKey(shortcuts.selfCorrect)})`}
-            onclick={() => handleSelfGrade(true)}
-          >
-            答对
-          </button>
-          <button
-            type="button"
-            class="btn btn-sm"
-            class:btn-active-mistake={hasAnswered && lastSubmissionCorrect === false}
-            aria-pressed={hasAnswered && lastSubmissionCorrect === false}
-            title={`没记住，记入错题 (${formatShortcutKey(shortcuts.selfWrong)})`}
-            onclick={() => handleSelfGrade(false)}
-          >
-            没记住
-          </button>
-        </div>
-      {/if}
+    {#if isSubjective && mode !== 'recite' && mode !== 'mock'}
+      <div class="mt-3 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          class="btn btn-sm"
+          class:btn-active-mastered={hasAnswered && lastSubmissionCorrect === true}
+          aria-pressed={hasAnswered && lastSubmissionCorrect === true}
+          title={`答对 (${formatShortcutKey(shortcuts.selfCorrect)})`}
+          onclick={() => handleSelfGrade(true)}
+        >
+          答对
+        </button>
+        <button
+          type="button"
+          class="btn btn-sm"
+          class:btn-active-mistake={hasAnswered && lastSubmissionCorrect === false}
+          aria-pressed={hasAnswered && lastSubmissionCorrect === false}
+          title={`没记住，记入错题 (${formatShortcutKey(shortcuts.selfWrong)})`}
+          onclick={() => handleSelfGrade(false)}
+        >
+          没记住
+        </button>
+      </div>
     {/if}
   </section>
 {:else if mode === 'recite'}

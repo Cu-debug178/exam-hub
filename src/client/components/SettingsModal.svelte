@@ -83,7 +83,7 @@
   const ANSWER_FORMAT_OPTIONS: Array<{ value: AnswerFormat; label: string }> = [
     { value: 'points', label: '分点' },
     { value: 'brief', label: '速记' },
-    { value: 'detail', label: '详析' },
+    { value: 'detail', label: '完整' },
   ];
 
   const THEME_OPTIONS: Array<{ value: UserSettingsRecord['theme']; label: string }> = [
@@ -321,7 +321,8 @@
     showToast(hadDrafts ? '已清空本组临时草稿' : '当前无临时草稿');
   }
 
-  let isEink = $derived(syncStore.settings.theme === 'eink');
+  let isEink = $derived(syncStore.theme === 'eink');
+  let activeAnswerFormat = $derived<AnswerFormat>(syncStore.answerFormat);
   let usingDefaultShortcuts = $derived(isUsingDefaultShortcuts(syncStore.settings.filter.shortcuts));
 
   let avatarInitial = $derived.by(() => {
@@ -364,7 +365,7 @@
     <!-- 左侧 200px 竖排分类导航（<680px 自动折为顶部横向标签） -->
     <aside class="settings-nav-pane">
       <div class="settings-nav-head">
-        <h1 id="settingsHeading">设置</h1>
+        <h2 id="settingsHeading">设置</h2>
         <button
           type="button"
           class="eh-icon-close settings-close-mobile"
@@ -485,7 +486,7 @@
       aria-labelledby={`ehSettingsTab-${activeSection}`}
     >
       <div class="settings-main-head">
-        <h2>{currentSectionTitle}</h2>
+        <h3>{currentSectionTitle}</h3>
         <button
           type="button"
           class="eh-icon-close settings-close-desktop"
@@ -579,6 +580,8 @@
                       type="text"
                       autocomplete="username"
                       autocapitalize="none"
+                      autocorrect="off"
+                      enterkeyhint="next"
                       spellcheck="false"
                       minlength={2}
                       maxlength={24}
@@ -611,6 +614,7 @@
                         class="eh-input"
                         type={showPassword ? 'text' : 'password'}
                         autocomplete={authMode === 'register' ? 'new-password' : 'current-password'}
+                        enterkeyhint="done"
                         minlength={4}
                         maxlength={64}
                         required
@@ -705,7 +709,7 @@
                   <button
                     type="button"
                     class="eh-seg-opt"
-                    aria-pressed={syncStore.settings.answerFormat === opt.value}
+                    aria-pressed={activeAnswerFormat === opt.value}
                     onclick={() => setAnswerFormat(opt.value)}
                   >
                     {opt.label}

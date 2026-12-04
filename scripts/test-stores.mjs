@@ -302,8 +302,10 @@ async function runTests() {
   try {
     const syncMod = await server.ssrLoadModule('/src/client/stores/sync.svelte.ts');
     const quizMod = await server.ssrLoadModule('/src/client/stores/quiz.svelte.ts');
+    const mockPapersMod = await server.ssrLoadModule('/src/client/stores/mock-papers.svelte.ts');
     const { createSyncStore } = syncMod;
     const { createQuizStore } = quizMod;
+    const { createMockPaperStore, getMockPaperAnsweredCount, getMockPaperProgressPct } = mockPapersMod;
 
     // -------------------------------------------------------------------------
     // Test 1: Local-First unauthenticated operation & localStorage hydration
@@ -1272,7 +1274,86 @@ async function runTests() {
       console.log('✓ Test 13 passed: 100-point blueprint mock exam draw (keepOrder), auto-score & self-score');
     }
 
-    console.log('\nAll 13 store verification suites passed (Svelte 5 client signal mode)!');
+    // -------------------------------------------------------------------------
+    // Test 14: Saved Mock Papers persistence/restore + Subject Space filterPreset
+    // -------------------------------------------------------------------------
+    {
+      const syncStorage = new MemoryStorage();
+      const mockStorage = new MemoryStorage();
+      const sync = createSyncStore({
+        storage: syncStorage,
+        documentTarget: null,
+        windowTarget: null,
+        autoAttachListeners: false,
+      });
+      const mockPapers = createMockPaperStore({ storage: mockStorage, now: () => 1700000000000 });
+      const quiz = createQuizStore({ sync, mockPapers });
+
+      // Entering a per-type book applies filterPreset cleanly
+      quiz.loadBank(BLUEPRINT_FIXTURE_BANK, {
+        mode: 'practice',
+        filterPreset: { includeTypes: ['single'], excludeTypes: [], examTags: [], topics: [] },
+      });
+      assert.deepEqual(quiz.filter.includeTypes, ['single']);
+      assert.equal(quiz.eligibleQuestions.every((q) => q.type === 'single'), true);
+
+      // Entering Full Bank clears type filters
+      quiz.loadBank(BLUEPRINT_FIXTURE_BANK, {
+        mode: 'practice',
+        filterPreset: { includeTypes: [], excludeTypes: [], examTags: [], topics: [] },
+      });
+      assert.deepEqual(quiz.filter.includeTypes, []);
+      assert.equal(quiz.eligibleQuestions.length, BLUEPRINT_FIXTURE_BANK.questions.length);
+
+      // Generate & save Mock Paper #1
+      const p1 = quiz.createSavedMockPaper('sqt');
+      assert.ok(p1);
+      assert.equal(p1.serial, 1);
+      assert.equal(p1.title, '模拟卷 · 第 1 套');
+      assert.equal(mockPapers.listBySubject('sqt').length, 1);
+
+      // Answer first question -> persists into saved paper without touching syncStore drafts
+      const firstQ = quiz.currentQuestion;
+      assert.ok(firstQ);
+      quiz.selectOption(String(firstQ.correctAnswer));
+      const updatedP1 = mockPapers.getById(p1.id);
+      assert.ok(updatedP1);
+      assert.equal(getMockPaperAnsweredCount(updatedP1), 1);
+      assert.equal(getMockPaperProgressPct(updatedP1), Math.round((1 / updatedP1.items.length) * 100));
+
+      // Submit & self-score -> persisted into saved paper
+      quiz.submitMockExam();
+      quiz.setMockSelfScore('bp-sh1', 20);
+      const scoredP1 = mockPapers.getById(p1.id);
+      assert.ok(scoredP1);
+      assert.equal(scoredP1.submitted, true);
+      assert.equal(scoredP1.totalScore, 35); // 15 objective + 20 subjective
+
+      // Generate Mock Paper #2 -> serial increments to 2
+      const p2 = quiz.createSavedMockPaper('sqt');
+      assert.ok(p2);
+      assert.equal(p2.serial, 2);
+      assert.equal(mockPapers.listBySubject('sqt').length, 2);
+
+      // Hydrate fresh MockPaperStore from localStorage & reload Paper #1 verbatim
+      const hydratedPapers = createMockPaperStore({ storage: mockStorage });
+      const loadedP1 = hydratedPapers.getById(p1.id);
+      assert.ok(loadedP1);
+      const quiz2 = createQuizStore({ sync, mockPapers: hydratedPapers });
+      quiz2.loadBank(BLUEPRINT_FIXTURE_BANK, { mode: 'mock', savedMockPaper: loadedP1 });
+      assert.equal(quiz2.activeMockPaperId, p1.id);
+      assert.equal(quiz2.mockSubmitted, true);
+      assert.equal(quiz2.mockScoreSummary.totalScore, 35);
+
+      // Deleting Paper #2 removes it cleanly
+      assert.equal(hydratedPapers.remove(p2.id), true);
+      assert.equal(hydratedPapers.listBySubject('sqt').length, 1);
+
+      sync.destroy();
+      console.log('✓ Test 14 passed: Saved mock paper shelf persistence, restore, delete & per-type book presets');
+    }
+
+    console.log('\nAll 14 store verification suites passed (Svelte 5 client signal mode)!');
   } finally {
     await server.close();
   }

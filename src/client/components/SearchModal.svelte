@@ -177,9 +177,9 @@
 >
   <div class="eh-dialog-inner">
     <div class="flex items-center justify-between gap-3" style="margin-block-end: 14px;">
-      <h1 id="searchModalHeading" style="margin: 0; font-size: 1.0625rem; font-weight: 750;">
+      <h2 id="searchModalHeading" style="margin: 0; font-size: 1.0625rem; font-weight: 750;">
         全文检索 · {bank?.title ?? '题库'}
-      </h1>
+      </h2>
       <button type="button" class="btn btn-sm" onclick={requestClose}>关闭</button>
     </div>
 
@@ -188,6 +188,9 @@
         bind:this={inputEl}
         bind:value={rawQuery}
         type="search"
+        enterkeyhint="search"
+        autocapitalize="none"
+        autocorrect="off"
         class="eh-input"
         placeholder="搜索题干、选项、答案或专题…"
         aria-label="搜索题库全文"

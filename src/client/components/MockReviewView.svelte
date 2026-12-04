@@ -94,7 +94,11 @@
   <div class="mock-score-hero">
     <div class="mock-score-top">
       <div>
-        <div class="mock-score-kicker">{blueprint?.title ?? '期末模拟卷'}</div>
+        <div class="mock-score-kicker">
+          {quizStore.activeMockPaperTitle
+            ? `${quizStore.activeMockPaperTitle} · ${blueprint?.title ?? '期末模拟卷'}`
+            : (blueprint?.title ?? '期末模拟卷')}
+        </div>
         <div class="mock-score-total" aria-live="polite">
           <strong>{summary.totalScore}</strong>
           <span>/ {summary.totalMax} 分</span>
@@ -103,7 +107,7 @@
 
       <div class="flex flex-wrap items-center gap-2">
         <button type="button" class="btn btn-primary btn-sm" onclick={onRedraw}>
-          重新抽一套
+          再生成一套
         </button>
       </div>
     </div>

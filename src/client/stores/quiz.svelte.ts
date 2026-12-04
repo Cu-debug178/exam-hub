@@ -16,6 +16,12 @@ import {
   type RemoteResumeAnchor,
   type SyncStore,
 } from './sync.svelte';
+import {
+  mockPaperStore,
+  type MockPaperStore,
+  type SavedMockPaper,
+  type SavedMockPaperDraft,
+} from './mock-papers.svelte';
 
 export const STANDARD_QUESTION_TYPES = [
   'single',
@@ -127,17 +133,30 @@ export interface MockSubmitResult {
   notifyAutoClearedMistake: boolean;
 }
 
+export interface FilterPreset {
+  includeTypes?: QuestionType[];
+  excludeTypes?: QuestionType[];
+  examTags?: string[];
+  topics?: string[];
+}
+
 export interface LoadBankOptions {
   mode?: StudyMode;
   batchSize?: number;
   startQid?: string | null;
   /** Keep original bank order instead of drawing a randomized set (default true in `recite` mode). */
   ordered?: boolean;
+  /** Optional explicit filter preset (e.g. entering a per-type book or full-bank book from Subject Space). */
+  filterPreset?: FilterPreset | null;
+  /** Optional previously generated mock paper to restore verbatim when entering `mode: 'mock'`. */
+  savedMockPaper?: SavedMockPaper | null;
 }
 
 export interface QuizStoreOptions {
   /** SyncStore backing state persistence and cloud sync (defaults to global `syncStore`). */
   sync?: SyncStore;
+  /** Optional MockPaperStore for persisting generated mock papers locally in localStorage. */
+  mockPapers?: MockPaperStore | null;
   /** Default number of questions drawn per "再来一组" batch (overrides persisted preference when set). */
   defaultBatchSize?: number;
   /** Injectable PRNG for deterministic unit testing (defaults to `Math.random`). */
@@ -297,8 +316,11 @@ export class QuizStore {
   mockSubmitted = $state(false);
   mockSelfScores = $state<Record<string, number>>({});
   mockObjectiveResults = $state<Record<string, boolean>>({});
+  activeMockPaperId = $state<string | null>(null);
+  activeMockPaperTitle = $state<string | null>(null);
 
   #sync: SyncStore = syncStore;
+  #mockPapers: MockPaperStore | null = null;
   #rng: () => number = () => Math.random();
   #storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null = null;
   #markedMasteredOnCurrent = false;
@@ -628,6 +650,9 @@ export class QuizStore {
     if (options.sync) {
       this.#sync = options.sync;
     }
+    if (options.mockPapers !== undefined) {
+      this.#mockPapers = options.mockPapers;
+    }
     if (options.defaultBatchSize !== undefined) {
       this.#explicitBatchSize =
         options.defaultBatchSize <= 0
@@ -718,6 +743,7 @@ export class QuizStore {
       this.mockSubmitted = false;
       this.mockSelfScores = {};
       this.mockObjectiveResults = {};
+      this.#persistActiveMockPaper();
     }
     this.#initDraftForCurrent();
   }
@@ -737,6 +763,8 @@ export class QuizStore {
     this.mockSubmitted = false;
     this.mockSelfScores = {};
     this.mockObjectiveResults = {};
+    this.activeMockPaperId = null;
+    this.activeMockPaperTitle = null;
 
     if (switchingBank) {
       this.#seenInCycleIds = [];
@@ -752,6 +780,22 @@ export class QuizStore {
       }
     }
 
+    if (options.filterPreset) {
+      const normalized = buildNormalizedFilter({
+        ...this.filter,
+        includeTypes: options.filterPreset.includeTypes ?? [],
+        excludeTypes: options.filterPreset.excludeTypes ?? [],
+        examTags: options.filterPreset.examTags ?? [],
+        topics: options.filterPreset.topics ?? [],
+      });
+      this.#sync.updateSettings({ filter: normalized });
+      // Reset cycle pool when opening a fresh book/type scope so the new book starts clean.
+      this.#seenInCycleIds = [];
+      this.cycleCount = 1;
+      this.cycleJustReset = false;
+      this.cycleResetNotice = null;
+    }
+
     this.bank = bank;
     let targetMode: StudyMode = options.mode ?? this.mode;
     if (targetMode === 'mock' && !(bank.examBlueprint && bank.examBlueprint.sections.length > 0)) {
@@ -765,7 +809,18 @@ export class QuizStore {
     }
 
     if (this.mode === 'mock') {
-      this.drawMockPaper();
+      if (options.savedMockPaper && options.savedMockPaper.bankId === bank.id) {
+        this.loadSavedMockPaper(options.savedMockPaper);
+      } else if (this.#mockPapers) {
+        const latest = this.#mockPapers.getLatestUnsubmitted(bank.id);
+        if (latest) {
+          this.loadSavedMockPaper(latest);
+        } else {
+          this.createSavedMockPaper(bank.subjectId);
+        }
+      } else {
+        this.drawMockPaper();
+      }
       return;
     }
 
@@ -802,6 +857,15 @@ export class QuizStore {
     if (!this.bank) return;
 
     if (nextMode === 'mock') {
+      if (this.#mockPapers) {
+        const latest = this.#mockPapers.getLatestUnsubmitted(this.bank.id);
+        if (latest) {
+          this.loadSavedMockPaper(latest);
+          return;
+        }
+        this.createSavedMockPaper(this.bank.subjectId);
+        return;
+      }
       this.drawMockPaper();
       return;
     }
@@ -810,6 +874,8 @@ export class QuizStore {
     this.mockSubmitted = false;
     this.mockSelfScores = {};
     this.mockObjectiveResults = {};
+    this.activeMockPaperId = null;
+    this.activeMockPaperTitle = null;
 
     const useOrdered = options?.ordered ?? nextMode === 'recite';
     if (useOrdered) {
@@ -847,6 +913,8 @@ export class QuizStore {
     this.mockSubmitted = false;
     this.mockSelfScores = {};
     this.mockObjectiveResults = {};
+    this.activeMockPaperId = null;
+    this.activeMockPaperTitle = null;
 
     const bank = this.bank;
     const blueprint = bank?.examBlueprint;
@@ -912,6 +980,88 @@ export class QuizStore {
   }
 
   /**
+   * Draws a fresh mock exam paper from `bank.examBlueprint` and saves it locally
+   * so it appears as a persistent book inside the Subject Space shelf.
+   */
+  createSavedMockPaper(subjectId?: string): SavedMockPaper | null {
+    const bank = this.bank;
+    const bp = bank?.examBlueprint;
+    if (!bank || !bp || bp.sections.length === 0) return null;
+
+    this.mode = 'mock';
+    const items = this.drawMockPaper();
+    if (items.length === 0) return null;
+
+    if (!this.#mockPapers) return null;
+    const saved = this.#mockPapers.createFromDrawn({
+      subjectId: subjectId || bank.subjectId,
+      bankId: bank.id,
+      blueprintTitle: bp.title,
+      durationMinutes: bp.durationMinutes,
+      totalMax: bp.totalScore || this.mockScoreSummary.totalMax,
+      items,
+    });
+    this.activeMockPaperId = saved.id;
+    this.activeMockPaperTitle = saved.title;
+    return saved;
+  }
+
+  /**
+   * Restores a previously generated mock exam paper verbatim (drawn items, saved drafts,
+   * submission state, objective grading, and subjective self-scores).
+   */
+  loadSavedMockPaper(paper: SavedMockPaper): boolean {
+    const bank = this.bank;
+    if (!bank || paper.bankId !== bank.id) return false;
+
+    const validItems = paper.items.filter((item) => this.#questionMap.has(item.qid));
+    if (validItems.length === 0) return false;
+
+    this.mode = 'mock';
+    this.#clearDraft();
+    this.mockPaper = validItems.map((item, idx) => ({ ...item, globalIndex: idx }));
+    this.mockSubmitted = paper.submitted;
+    this.mockSelfScores = { ...paper.selfScores };
+    this.mockObjectiveResults = { ...paper.objectiveResults };
+    this.activeMockPaperId = paper.id;
+    this.activeMockPaperTitle = paper.title;
+
+    const restoredDrafts: Record<string, QuestionDraft> = {};
+    for (const item of this.mockPaper) {
+      const q = this.#questionMap.get(item.qid);
+      if (!q) continue;
+      const savedDraft = paper.drafts[item.qid];
+      const base = createEmptyDraft(q);
+      const qType = normalizeQuestionType(q.type);
+      const subj = isSubjectiveType(qType);
+      const isObjOk = !subj && paper.submitted ? Boolean(paper.objectiveResults[item.qid]) : null;
+      restoredDrafts[item.qid] = {
+        ...base,
+        selectedOptions: savedDraft ? [...savedDraft.selectedOptions] : [],
+        blankInputs:
+          savedDraft && savedDraft.blankInputs.length > 0
+            ? [...savedDraft.blankInputs]
+            : base.blankInputs,
+        shortDraft: savedDraft ? savedDraft.shortDraft : '',
+        isAnswerVisible: paper.submitted,
+        hasAnswered: paper.submitted && !subj,
+        lastSubmissionCorrect: isObjOk,
+        setOutcome: paper.submitted && !subj ? (isObjOk ? 'correct' : 'other') : 'unanswered',
+      };
+    }
+
+    this.#setDrafts = restoredDrafts;
+    this.currentSetIds = this.mockPaper.map((item) => item.qid);
+    this.currentIndex = 0;
+    this.#restoreOrInitDraftForCurrent();
+
+    if (this.currentQuestion) {
+      this.#sync.recordResumeAnchor(bank.id, 'mock', this.currentQuestion.id);
+    }
+    return true;
+  }
+
+  /**
    * Grades all objective questions automatically, records attempted objective outcomes into
    * SyncStore (wrong answers enter mistake book; consecutive correct answers respect masteryThreshold),
    * and reveals reference answers for subjective/application self-scoring.
@@ -970,6 +1120,7 @@ export class QuizStore {
     this.mockObjectiveResults = nextResults;
     this.mockSubmitted = true;
     this.#restoreOrInitDraftForCurrent();
+    this.#persistActiveMockPaper();
 
     return {
       summary: this.mockScoreSummary,
@@ -989,6 +1140,7 @@ export class QuizStore {
       ...this.mockSelfScores,
       [qid]: rounded,
     };
+    this.#persistActiveMockPaper();
   }
 
   clearMockSelfScore(qid: string): void {
@@ -996,6 +1148,7 @@ export class QuizStore {
     const next = { ...this.mockSelfScores };
     delete next[qid];
     this.mockSelfScores = next;
+    this.#persistActiveMockPaper();
   }
 
   // ---------------------------------------------------------------------------
@@ -1948,6 +2101,34 @@ export class QuizStore {
         setOutcome: this.#currentSetOutcome,
       },
     };
+
+    if (this.mode === 'mock') {
+      this.#persistActiveMockPaper();
+    }
+  }
+
+  #persistActiveMockPaper(): void {
+    if (!this.#mockPapers || !this.activeMockPaperId || this.mode !== 'mock') return;
+    const compactDrafts: Record<string, SavedMockPaperDraft> = {};
+    for (const item of this.mockPaper) {
+      const d = this.getMockDraft(item.qid);
+      if (!d) continue;
+      compactDrafts[item.qid] = {
+        selectedOptions: [...d.selectedOptions],
+        blankInputs: [...d.blankInputs],
+        shortDraft: d.shortDraft,
+      };
+    }
+    const summary = this.mockScoreSummary;
+    this.#mockPapers.syncProgress(this.activeMockPaperId, {
+      drafts: compactDrafts,
+      submitted: this.mockSubmitted,
+      selfScores: this.mockSelfScores,
+      objectiveResults: this.mockObjectiveResults,
+      objectiveScore: summary.objectiveScore,
+      subjectiveScore: summary.subjectiveScore,
+      totalScore: summary.totalScore,
+    });
   }
 
   #restoreOrInitDraftForCurrent(): void {
@@ -2006,4 +2187,4 @@ export function createQuizStore(options?: QuizStoreOptions): QuizStore {
   return new QuizStore(options);
 }
 
-export const quizStore = createQuizStore();
+export const quizStore = createQuizStore({ mockPapers: mockPaperStore });

@@ -1,0 +1,405 @@
+import type { QuestionType } from '../../shared/types';
+import type { MockPaperItem } from './quiz.svelte';
+
+export interface SavedMockPaperDraft {
+  selectedOptions: string[];
+  blankInputs: string[];
+  shortDraft: string;
+}
+
+export interface SavedMockPaper {
+  id: string;
+  serial: number;
+  subjectId: string;
+  bankId: string;
+  title: string;
+  blueprintTitle: string;
+  durationMinutes: number;
+  totalMax: number;
+  createdAt: number;
+  updatedAt: number;
+  items: MockPaperItem[];
+  drafts: Record<string, SavedMockPaperDraft>;
+  submitted: boolean;
+  submittedAt: number | null;
+  selfScores: Record<string, number>;
+  objectiveResults: Record<string, boolean>;
+  objectiveScore: number;
+  subjectiveScore: number;
+  totalScore: number;
+}
+
+export interface CreateMockPaperInput {
+  subjectId: string;
+  bankId: string;
+  blueprintTitle: string;
+  durationMinutes: number;
+  totalMax: number;
+  items: MockPaperItem[];
+}
+
+export interface MockPaperProgressPatch {
+  drafts: Record<string, SavedMockPaperDraft>;
+  submitted: boolean;
+  selfScores: Record<string, number>;
+  objectiveResults: Record<string, boolean>;
+  objectiveScore: number;
+  subjectiveScore: number;
+  totalScore: number;
+}
+
+export interface MockPaperStoreOptions {
+  storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null;
+  now?: () => number;
+}
+
+const STORAGE_KEY = 'exam_hub_v2_mock_papers';
+const STORAGE_VERSION = 1;
+const MAX_SAVED_PAPERS = 40;
+
+const VALID_TYPES = new Set<string>(['single', 'multi', 'judge', 'blank', 'short', 'application']);
+
+function getDefaultStorage(): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function sanitizeDraft(raw: unknown): SavedMockPaperDraft | null {
+  if (!isPlainObject(raw)) return null;
+  const selectedOptions = Array.isArray(raw.selectedOptions)
+    ? raw.selectedOptions.filter((x): x is string => typeof x === 'string')
+    : [];
+  const blankInputs = Array.isArray(raw.blankInputs)
+    ? raw.blankInputs.filter((x): x is string => typeof x === 'string')
+    : [];
+  const shortDraft = typeof raw.shortDraft === 'string' ? raw.shortDraft : '';
+  return { selectedOptions, blankInputs, shortDraft };
+}
+
+function sanitizeItem(raw: unknown, fallbackIdx: number): MockPaperItem | null {
+  if (!isPlainObject(raw)) return null;
+  const qid = typeof raw.qid === 'string' ? raw.qid.trim() : '';
+  const sectionId = typeof raw.sectionId === 'string' ? raw.sectionId.trim() : '';
+  const sectionTitle = typeof raw.sectionTitle === 'string' ? raw.sectionTitle : '';
+  const rawType = typeof raw.type === 'string' && VALID_TYPES.has(raw.type) ? raw.type : 'short';
+  const examTag = typeof raw.examTag === 'string' ? raw.examTag : '';
+  const score = typeof raw.score === 'number' && Number.isFinite(raw.score) ? raw.score : 0;
+  const indexInSection =
+    typeof raw.indexInSection === 'number' && Number.isFinite(raw.indexInSection)
+      ? raw.indexInSection
+      : 1;
+  const sectionCount =
+    typeof raw.sectionCount === 'number' && Number.isFinite(raw.sectionCount) ? raw.sectionCount : 1;
+  const globalIndex =
+    typeof raw.globalIndex === 'number' && Number.isFinite(raw.globalIndex)
+      ? raw.globalIndex
+      : fallbackIdx;
+
+  if (!qid || !sectionId) return null;
+  return {
+    qid,
+    sectionId,
+    sectionTitle,
+    type: rawType as QuestionType,
+    examTag,
+    score,
+    indexInSection,
+    sectionCount,
+    globalIndex,
+  };
+}
+
+function sanitizePaper(raw: unknown): SavedMockPaper | null {
+  if (!isPlainObject(raw)) return null;
+  const id = typeof raw.id === 'string' ? raw.id.trim() : '';
+  const subjectId = typeof raw.subjectId === 'string' ? raw.subjectId.trim() : '';
+  const bankId = typeof raw.bankId === 'string' ? raw.bankId.trim() : '';
+  if (!id || !subjectId || !bankId) return null;
+
+  const items: MockPaperItem[] = [];
+  if (Array.isArray(raw.items)) {
+    raw.items.forEach((it, idx) => {
+      const clean = sanitizeItem(it, idx);
+      if (clean) items.push(clean);
+    });
+  }
+  if (items.length === 0) return null;
+
+  const drafts: Record<string, SavedMockPaperDraft> = {};
+  if (isPlainObject(raw.drafts)) {
+    for (const [qid, d] of Object.entries(raw.drafts)) {
+      const clean = sanitizeDraft(d);
+      if (clean) drafts[qid] = clean;
+    }
+  }
+
+  const selfScores: Record<string, number> = {};
+  if (isPlainObject(raw.selfScores)) {
+    for (const [qid, score] of Object.entries(raw.selfScores)) {
+      if (typeof score === 'number' && Number.isFinite(score) && score >= 0) {
+        selfScores[qid] = score;
+      }
+    }
+  }
+
+  const objectiveResults: Record<string, boolean> = {};
+  if (isPlainObject(raw.objectiveResults)) {
+    for (const [qid, ok] of Object.entries(raw.objectiveResults)) {
+      if (typeof ok === 'boolean') {
+        objectiveResults[qid] = ok;
+      }
+    }
+  }
+
+  const serial =
+    typeof raw.serial === 'number' && Number.isFinite(raw.serial) && raw.serial >= 1
+      ? Math.floor(raw.serial)
+      : 1;
+  const title =
+    typeof raw.title === 'string' && raw.title.trim() ? raw.title.trim() : `模拟卷 · 第 ${serial} 套`;
+  const blueprintTitle =
+    typeof raw.blueprintTitle === 'string' && raw.blueprintTitle.trim()
+      ? raw.blueprintTitle.trim()
+      : '期末模拟卷';
+  const durationMinutes =
+    typeof raw.durationMinutes === 'number' && Number.isFinite(raw.durationMinutes)
+      ? Math.max(1, Math.floor(raw.durationMinutes))
+      : 90;
+  const totalMax =
+    typeof raw.totalMax === 'number' && Number.isFinite(raw.totalMax) && raw.totalMax > 0
+      ? raw.totalMax
+      : 100;
+  const createdAt =
+    typeof raw.createdAt === 'number' && Number.isFinite(raw.createdAt) ? raw.createdAt : 0;
+  const updatedAt =
+    typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt) ? raw.updatedAt : createdAt;
+  const submitted = Boolean(raw.submitted);
+  const submittedAt =
+    typeof raw.submittedAt === 'number' && Number.isFinite(raw.submittedAt) ? raw.submittedAt : null;
+
+  return {
+    id,
+    serial,
+    subjectId,
+    bankId,
+    title,
+    blueprintTitle,
+    durationMinutes,
+    totalMax,
+    createdAt,
+    updatedAt,
+    items,
+    drafts,
+    submitted,
+    submittedAt,
+    selfScores,
+    objectiveResults,
+    objectiveScore:
+      typeof raw.objectiveScore === 'number' && Number.isFinite(raw.objectiveScore)
+        ? raw.objectiveScore
+        : 0,
+    subjectiveScore:
+      typeof raw.subjectiveScore === 'number' && Number.isFinite(raw.subjectiveScore)
+        ? raw.subjectiveScore
+        : 0,
+    totalScore:
+      typeof raw.totalScore === 'number' && Number.isFinite(raw.totalScore) ? raw.totalScore : 0,
+  };
+}
+
+export function isDraftAnswered(draft: SavedMockPaperDraft | undefined): boolean {
+  if (!draft) return false;
+  return (
+    draft.selectedOptions.length > 0 ||
+    draft.shortDraft.trim().length > 0 ||
+    draft.blankInputs.some((v) => v.trim().length > 0)
+  );
+}
+
+export function getMockPaperAnsweredCount(paper: SavedMockPaper): number {
+  let count = 0;
+  for (const item of paper.items) {
+    if (isDraftAnswered(paper.drafts[item.qid])) count += 1;
+  }
+  return count;
+}
+
+export function getMockPaperProgressPct(paper: SavedMockPaper): number {
+  if (paper.submitted) {
+    const max = Math.max(1, paper.totalMax);
+    return Math.min(100, Math.max(0, Math.round((paper.totalScore / max) * 100)));
+  }
+  const total = Math.max(1, paper.items.length);
+  return Math.min(100, Math.round((getMockPaperAnsweredCount(paper) / total) * 100));
+}
+
+/**
+ * Local-only store for generated blueprint mock exam papers (`localStorage`, never synced to D1
+ * so per-paper answer drafts never bloat Cloudflare D1 storage).
+ * Each generated paper appears as its own book inside the Subject Space shelf.
+ */
+export class MockPaperStore {
+  papers = $state<SavedMockPaper[]>([]);
+
+  readonly #storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null;
+  readonly #now: () => number;
+
+  constructor(options: MockPaperStoreOptions = {}) {
+    this.#storage = options.storage !== undefined ? options.storage : getDefaultStorage();
+    this.#now = options.now ?? (() => Date.now());
+    this.#hydrate();
+  }
+
+  listBySubject(subjectId: string): SavedMockPaper[] {
+    return this.papers
+      .filter((p) => p.subjectId === subjectId)
+      .sort((a, b) => b.createdAt - a.createdAt || b.serial - a.serial);
+  }
+
+  listByBank(bankId: string): SavedMockPaper[] {
+    return this.papers
+      .filter((p) => p.bankId === bankId)
+      .sort((a, b) => b.createdAt - a.createdAt || b.serial - a.serial);
+  }
+
+  getById(id: string): SavedMockPaper | null {
+    return this.papers.find((p) => p.id === id) ?? null;
+  }
+
+  getLatestUnsubmitted(bankId: string): SavedMockPaper | null {
+    return this.listByBank(bankId).find((p) => !p.submitted) ?? null;
+  }
+
+  nextSerialForSubject(subjectId: string): number {
+    let max = 0;
+    for (const p of this.papers) {
+      if (p.subjectId === subjectId && p.serial > max) {
+        max = p.serial;
+      }
+    }
+    return max + 1;
+  }
+
+  createFromDrawn(input: CreateMockPaperInput): SavedMockPaper {
+    const now = this.#now();
+    const serial = this.nextSerialForSubject(input.subjectId);
+    const id = `mp-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+
+    const paper: SavedMockPaper = {
+      id,
+      serial,
+      subjectId: input.subjectId,
+      bankId: input.bankId,
+      title: `模拟卷 · 第 ${serial} 套`,
+      blueprintTitle: input.blueprintTitle,
+      durationMinutes: input.durationMinutes,
+      totalMax: input.totalMax,
+      createdAt: now,
+      updatedAt: now,
+      items: input.items.map((item) => ({ ...item })),
+      drafts: {},
+      submitted: false,
+      submittedAt: null,
+      selfScores: {},
+      objectiveResults: {},
+      objectiveScore: 0,
+      subjectiveScore: 0,
+      totalScore: 0,
+    };
+
+    // Keep list bounded so localStorage never fills up after dozens of practice exams.
+    this.papers = [paper, ...this.papers].slice(0, MAX_SAVED_PAPERS);
+    this.#persist();
+    return paper;
+  }
+
+  syncProgress(paperId: string, patch: MockPaperProgressPatch): void {
+    const idx = this.papers.findIndex((p) => p.id === paperId);
+    if (idx === -1) return;
+
+    const existing = this.papers[idx];
+    const now = this.#now();
+    const compactDrafts: Record<string, SavedMockPaperDraft> = {};
+    for (const [qid, draft] of Object.entries(patch.drafts)) {
+      if (isDraftAnswered(draft)) {
+        compactDrafts[qid] = {
+          selectedOptions: [...draft.selectedOptions],
+          blankInputs: [...draft.blankInputs],
+          shortDraft: draft.shortDraft,
+        };
+      }
+    }
+
+    const updated: SavedMockPaper = {
+      ...existing,
+      updatedAt: now,
+      drafts: compactDrafts,
+      submitted: patch.submitted,
+      submittedAt: patch.submitted ? (existing.submittedAt ?? now) : null,
+      selfScores: { ...patch.selfScores },
+      objectiveResults: { ...patch.objectiveResults },
+      objectiveScore: patch.objectiveScore,
+      subjectiveScore: patch.subjectiveScore,
+      totalScore: patch.totalScore,
+    };
+
+    const next = [...this.papers];
+    next[idx] = updated;
+    this.papers = next;
+    this.#persist();
+  }
+
+  remove(paperId: string): boolean {
+    const before = this.papers.length;
+    this.papers = this.papers.filter((p) => p.id !== paperId);
+    if (this.papers.length === before) return false;
+    this.#persist();
+    return true;
+  }
+
+  #hydrate(): void {
+    if (!this.#storage) return;
+    try {
+      const raw = this.#storage.getItem(STORAGE_KEY);
+      if (!raw) return;
+      const parsed: unknown = JSON.parse(raw);
+      if (!isPlainObject(parsed) || parsed.version !== STORAGE_VERSION) return;
+      if (!Array.isArray(parsed.papers)) return;
+
+      const list: SavedMockPaper[] = [];
+      for (const item of parsed.papers) {
+        const clean = sanitizePaper(item);
+        if (clean) list.push(clean);
+      }
+      this.papers = list;
+    } catch {
+      // Ignore malformed localStorage snapshots.
+    }
+  }
+
+  #persist(): void {
+    if (!this.#storage) return;
+    try {
+      this.#storage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ version: STORAGE_VERSION, papers: this.papers })
+      );
+    } catch {
+      // Swallow storage quota/private-mode errors gracefully.
+    }
+  }
+}
+
+export function createMockPaperStore(options?: MockPaperStoreOptions): MockPaperStore {
+  return new MockPaperStore(options);
+}
+
+export const mockPaperStore = createMockPaperStore();

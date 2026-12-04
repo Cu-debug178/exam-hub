@@ -271,7 +271,7 @@ function sanitizeSettings(raw: unknown): UserSettingsRecord {
     typeof raw.answerFormat === 'string' &&
     VALID_ANSWER_FORMATS.has(raw.answerFormat as AnswerFormat)
       ? (raw.answerFormat as AnswerFormat)
-      : 'points';
+      : 'detail';
 
   const theme: UserSettingsRecord['theme'] =
     typeof raw.theme === 'string' && VALID_THEMES.has(raw.theme as UserSettingsRecord['theme'])
@@ -381,6 +381,8 @@ export class SyncStore {
       this.user.role === 'admin' &&
       this.user.username.toLowerCase() === ADMIN_USERNAME
   );
+  answerFormat = $derived<AnswerFormat>(this.settings.answerFormat);
+  theme = $derived<UserSettingsRecord['theme']>(this.settings.theme);
   masteryThreshold = $derived<MasteryThreshold>(
     sanitizeMasteryThreshold(this.settings.filter.masteryThreshold)
   );
@@ -545,7 +547,9 @@ export class SyncStore {
       lastExamId: patch.lastExamId !== undefined ? patch.lastExamId : this.settings.lastExamId,
       lastMode: patch.lastMode !== undefined ? patch.lastMode : this.settings.lastMode,
       lastQid: patch.lastQid !== undefined ? patch.lastQid : this.settings.lastQid,
-      filter: patch.filter !== undefined ? sanitizeFilter(patch.filter) : cloneFilter(this.settings.filter),
+      // Preserve existing filter object identity when `patch.filter` is omitted so toggling
+      // `answerFormat` or `theme` never invalidates `quizStore.filter` / `eligibleQuestions`.
+      filter: patch.filter !== undefined ? sanitizeFilter(patch.filter) : this.settings.filter,
       updatedAt,
     };
 

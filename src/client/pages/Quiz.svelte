@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
   import type { Question, StudyMode } from '../../shared/types';
   import AnswerBox from '../components/AnswerBox.svelte';
   import AnswerSheetPopover from '../components/AnswerSheetPopover.svelte';
@@ -10,6 +10,7 @@
   import SearchModal from '../components/SearchModal.svelte';
   import type { SettingsSection } from '../components/SettingsModal.svelte';
   import { QUESTION_TYPE_FULL_LABELS, STUDY_MODE_LABELS } from '../lib/banks';
+  import { isMotionSuppressed } from '../lib/eink';
   import { hasNativePopover, refreshSegmentedControls, showToast } from '../lib/modern-ui';
   import {
     formatShortcutKey,
@@ -27,6 +28,7 @@
   interface Props {
     loading: boolean;
     loadError: string | null;
+    backLabel?: string;
     onBackHome: () => void;
     onRetryLoad: () => void;
     onOpenSettings: (section?: SettingsSection) => void;
@@ -37,6 +39,7 @@
   let {
     loading,
     loadError,
+    backLabel = '书架',
     onBackHome,
     onRetryLoad,
     onOpenSettings,
@@ -50,10 +53,53 @@
   let stageEl = $state<HTMLElement | null>(null);
   let modeSwitchEl = $state<HTMLElement | null>(null);
 
-  // Native top-layer popover refs (with fallback open flags when native Popover API is unavailable).
+  // Native top-layer popover refs + open flags so heavy popover subtrees (e.g. 406 sheet buttons)
+  // mount lazily on open instead of blocking mode switches.
   let filterPopoverEl = $state<HTMLElement | null>(null);
   let sheetPopoverEl = $state<HTMLElement | null>(null);
+  let filterPopoverOpen = $state(false);
+  let sheetPopoverOpen = $state(false);
   let fallbackOpenPanel = $state<'filter' | 'sheet' | null>(null);
+
+  // Progressive rendering in Recite mode: mount 15 items initially and expand on scroll via
+  // IntersectionObserver instead of dumping all 406 cards into the DOM at once.
+  const RECITE_PAGE_SIZE = 15;
+  let reciteLimit = $state(RECITE_PAGE_SIZE);
+  let reciteSentinelEl = $state<HTMLElement | null>(null);
+
+  let reciteVisibleItems = $derived(
+    quizStore.mode === 'recite' ? quizStore.currentSet.slice(0, reciteLimit) : []
+  );
+  let reciteRemainingCount = $derived(
+    quizStore.mode === 'recite' ? Math.max(0, quizStore.currentSet.length - reciteLimit) : 0
+  );
+
+  // Reset progressive render window whenever bank, mode, or filtered question set changes.
+  $effect(() => {
+    const _bankId = quizStore.bank?.id;
+    const _mode = quizStore.mode;
+    const _set = quizStore.currentSetIds;
+    reciteLimit = RECITE_PAGE_SIZE;
+    void _bankId;
+    void _mode;
+    void _set;
+  });
+
+  // Auto-append next recite chunk smoothly as user nears the bottom of rendered cards.
+  $effect(() => {
+    if (quizStore.mode !== 'recite' || reciteRemainingCount <= 0 || !reciteSentinelEl) return;
+    if (typeof IntersectionObserver !== 'function') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          reciteLimit = Math.min(quizStore.currentSet.length, reciteLimit + RECITE_PAGE_SIZE);
+        }
+      },
+      { rootMargin: '500px 0px' }
+    );
+    observer.observe(reciteSentinelEl);
+    return () => observer.disconnect();
+  });
 
   let modeTabs = $derived.by<Array<{ id: StudyMode; label: string }>>(() => {
     const base: Array<{ id: StudyMode; label: string }> = [
@@ -170,8 +216,9 @@
     flashQid = qid;
     requestAnimationFrame(() => {
       const target = document.getElementById(elementId);
-      if (target) {
-        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (target && typeof window !== 'undefined') {
+        const top = Math.max(0, target.getBoundingClientRect().top + window.scrollY - 72);
+        window.scrollTo({ top, behavior: isMotionSuppressed() ? 'auto' : 'smooth' });
       }
     });
     setTimeout(() => {
@@ -179,7 +226,7 @@
     }, 1200);
   }
 
-  function jumpToQuestionFromSearch(qid: string) {
+  async function jumpToQuestionFromSearch(qid: string) {
     if (quizStore.mode === 'mock') {
       const idx = quizStore.mockPaper.findIndex((item) => item.qid === qid);
       if (idx >= 0) {
@@ -197,12 +244,21 @@
 
     quizStore.goToQuestion(qid);
     if (quizStore.mode === 'recite') {
+      const targetIdx = quizStore.currentSetIds.indexOf(qid);
+      if (targetIdx >= reciteLimit) {
+        reciteLimit = Math.min(quizStore.currentSet.length, targetIdx + 12);
+        await tick();
+      }
       scrollAndFlashElement(`q-${qid}`, qid);
     }
   }
 
-  function handleSheetJump(idx: number, qid: string) {
+  async function handleSheetJump(idx: number, qid: string) {
     if (quizStore.mode === 'recite') {
+      if (idx >= reciteLimit) {
+        reciteLimit = Math.min(quizStore.currentSet.length, idx + 12);
+        await tick();
+      }
       scrollAndFlashElement(`q-${qid}`, qid);
       return;
     }
@@ -210,20 +266,17 @@
       scrollAndFlashElement(`mock-q-${qid}`, qid);
       return;
     }
-    void idx;
   }
 
   function handleRedrawMock() {
-    if (
-      !quizStore.mockSubmitted &&
-      quizStore.mockScoreSummary.answeredCount > 0 &&
-      typeof window !== 'undefined'
-    ) {
-      const ok = window.confirm('重新抽卷将清空当前模拟卷作答，确定继续吗？');
-      if (!ok) return;
+    const created = quizStore.createSavedMockPaper(quizStore.bank?.subjectId);
+    if (created) {
+      onModeSync?.('mock');
+      showToast(`已生成「${created.title}」并保存到科目书架`);
+    } else {
+      quizStore.drawMockPaper();
+      showToast('已随机抽取一套期末模拟卷');
     }
-    quizStore.drawMockPaper();
-    showToast('已重新随机抽取一套期末模拟卷');
   }
 
   function handleSubmitMock() {
@@ -557,7 +610,9 @@
 <header class="topbar quiz-topbar">
   <div class="topbar-inner quiz-topbar-inner">
     <div class="quiz-topbar-left">
-      <button type="button" class="btn btn-sm" onclick={onBackHome}>← 书架</button>
+      <button type="button" class="btn btn-sm quiz-back-btn" onclick={onBackHome}>
+        ← <span class="truncate">{backLabel}</span>
+      </button>
     </div>
 
     <div
@@ -639,15 +694,16 @@
   {@render resumeBanner()}
 {/if}
 
-<!-- 顶部按钮触发的原生 Top-Layer Popover 浮层（点击外部或 Esc 自动收起） -->
+<!-- 顶部按钮触发的原生 Top-Layer Popover 浮层（懒挂载内部节点，点击外部或 Esc 自动收起） -->
 <div
   bind:this={filterPopoverEl}
   id="ehFilterPopover"
   popover="auto"
   class="eh-popover-panel eh-popover-filter"
   class:eh-popover-open={!hasNativePopover && fallbackOpenPanel === 'filter'}
+  ontoggle={(e) => (filterPopoverOpen = e.newState === 'open')}
 >
-  {#if quizStore.bank}
+  {#if quizStore.bank && (filterPopoverOpen || (!hasNativePopover && fallbackOpenPanel === 'filter'))}
     <FilterBar onClose={() => hidePopover(filterPopoverEl)} />
   {/if}
 </div>
@@ -658,18 +714,24 @@
   popover="auto"
   class="eh-popover-panel eh-popover-sheet"
   class:eh-popover-open={!hasNativePopover && fallbackOpenPanel === 'sheet'}
+  ontoggle={(e) => (sheetPopoverOpen = e.newState === 'open')}
 >
-  {#if quizStore.bank}
+  {#if quizStore.bank && (sheetPopoverOpen || (!hasNativePopover && fallbackOpenPanel === 'sheet'))}
     <AnswerSheetPopover
       onClose={() => hidePopover(sheetPopoverEl)}
-      onJumpQuestion={handleSheetJump}
+      onJumpQuestion={(idx, qid) => void handleSheetJump(idx, qid)}
       onSubmitMock={handleSubmitMock}
       onRedrawMock={handleRedrawMock}
     />
   {/if}
 </div>
 
-<div class="quiz-shell" id="main-content">
+<main class="quiz-shell" id="main-content">
+  <h1 class="visually-hidden">
+    {quizStore.activeMockPaperTitle
+      ? `${quizStore.activeMockPaperTitle} · ${quizStore.bank?.title ?? '学习空间'}`
+      : (quizStore.bank?.title ?? '刷题空间')}
+  </h1>
   {#if loading}
     <div class="flex flex-1 items-center justify-center p-12 text-sm" style="color: var(--text-3);">
       正在加载题库…
@@ -728,7 +790,7 @@
             </button>
           </div>
         {:else}
-          {#each quizStore.currentSet as q, idx (q.id)}
+          {#each reciteVisibleItems as q, idx (q.id)}
             {@const qType = normalizeQuestionType(q.type)}
             {@const isAnsVisible = quizStore.isReciteAnswerVisible(q.id)}
             {@const isMistake = syncStore.isMistake(quizStore.bank.id, q.id)}
@@ -824,6 +886,20 @@
               />
             </article>
           {/each}
+
+          {#if reciteRemainingCount > 0}
+            <div class="recite-load-more" bind:this={reciteSentinelEl}>
+              <button
+                type="button"
+                class="btn btn-sm"
+                onclick={() => {
+                  reciteLimit = Math.min(quizStore.currentSet.length, reciteLimit + RECITE_PAGE_SIZE);
+                }}
+              >
+                继续加载（剩余 {reciteRemainingCount} 题）
+              </button>
+            </div>
+          {/if}
         {/if}
       </section>
     {:else if quizStore.mode === 'mock' && quizStore.mockSubmitted}
@@ -843,14 +919,16 @@
           {#if quizStore.mode === 'mock' && quizStore.examBlueprint}
             <div class="mock-header-strip">
               <div class="min-w-0">
-                <div class="mock-paper-title">{quizStore.examBlueprint.title}</div>
+                <div class="mock-paper-title">
+                  {quizStore.activeMockPaperTitle ?? quizStore.examBlueprint.title}
+                </div>
                 <div class="mock-paper-meta">
                   满分 {mockSummary.totalMax} 分 · 限时 {quizStore.examBlueprint.durationMinutes} 分钟 · 已答 {mockSummary.answeredCount}/{mockSummary.totalQuestions}
                 </div>
               </div>
               <div class="flex shrink-0 items-center gap-1.5">
                 <button type="button" class="btn btn-sm" onclick={handleRedrawMock}>
-                  重新抽一套
+                  生成新卷
                 </button>
                 <button type="button" class="btn btn-primary btn-sm" onclick={handleSubmitMock}>
                   交卷估分
@@ -1049,6 +1127,7 @@
               <div>
                 <textarea
                   class="essay-input"
+                  aria-label="作答要点草稿"
                   value={quizStore.shortDraft}
                   placeholder={quizStore.mode === 'mock'
                     ? '在此记录答题要点（交卷后对照参考答案自评）…'
@@ -1134,7 +1213,7 @@
                 class="btn"
                 onclick={handleRedrawMock}
               >
-                重新抽一套
+                生成新卷
               </button>
             {:else}
               <button
@@ -1199,13 +1278,13 @@
       </footer>
     {/if}
   {/if}
-</div>
+</main>
 
 <SearchModal
   open={searchOpen}
   bank={quizStore.bank}
   onClose={() => (searchOpen = false)}
-  onSelectQuestion={jumpToQuestionFromSearch}
+  onSelectQuestion={(qid) => void jumpToQuestionFromSearch(qid)}
 />
 
 <KeyboardHelpModal

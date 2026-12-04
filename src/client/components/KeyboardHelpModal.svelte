@@ -52,7 +52,7 @@
 >
   <div class="eh-dialog-inner">
     <div class="flex items-center justify-between gap-2">
-      <h1 id="kbdModalHeading" style="margin: 0; font-size: 1rem; font-weight: 750;">桌面快捷键</h1>
+      <h2 id="kbdModalHeading" style="margin: 0; font-size: 1rem; font-weight: 750;">桌面快捷键</h2>
       <div class="flex items-center gap-1.5">
         {#if onCustomize}
           <button type="button" class="btn btn-sm" onclick={handleCustomize}>自定义</button>

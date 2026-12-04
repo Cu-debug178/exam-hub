@@ -58,37 +58,62 @@ export function isMotionSuppressed(): boolean {
 }
 
 /**
- * Applies `light` / `dark` / `eink` onto `document.documentElement` so CSS cascade
- * layers (`tokens` vs `overrides`) take effect immediately.
+ * Updates browser status-bar `theme-color` meta tag to match the active top surface
+ * across light, dark, and e-ink modes (`mobile-native` status bar parity).
+ */
+function syncThemeColorMeta(theme: AppTheme): void {
+  if (typeof document === 'undefined') return;
+  const color = theme === 'dark' ? '#0d0d0f' : theme === 'eink' ? '#ffffff' : '#f5f5f7';
+  let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"][data-dynamic-theme]');
+  if (!meta) {
+    meta = document.createElement('meta');
+    meta.name = 'theme-color';
+    meta.setAttribute('data-dynamic-theme', '1');
+    meta.content = color;
+    document.head.appendChild(meta);
+    return;
+  }
+  if (meta.content !== color) {
+    meta.content = color;
+  }
+}
+
+/**
+ * Applies `light` / `dark` / `eink` onto `document.documentElement` idempotently so
+ * unrelated settings updates never trigger spurious root-level style recalculations.
  */
 export function applyThemeToDom(theme: AppTheme): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
 
   if (theme === 'eink') {
-    root.setAttribute('data-eink', 'on');
-    root.removeAttribute('data-theme');
+    if (root.getAttribute('data-eink') !== 'on') root.setAttribute('data-eink', 'on');
+    if (root.hasAttribute('data-theme')) root.removeAttribute('data-theme');
+    syncThemeColorMeta('eink');
     return;
   }
 
-  root.removeAttribute('data-eink');
+  if (root.hasAttribute('data-eink')) root.removeAttribute('data-eink');
   if (theme === 'dark') {
-    root.setAttribute('data-theme', 'dark');
-  } else {
+    if (root.getAttribute('data-theme') !== 'dark') root.setAttribute('data-theme', 'dark');
+  } else if (root.hasAttribute('data-theme')) {
     root.removeAttribute('data-theme');
   }
+  syncThemeColorMeta(theme);
 }
 
 /**
- * Syncs the cursor-glow preference onto `document.documentElement`.
+ * Syncs the cursor-glow preference onto `document.documentElement` idempotently.
  * E-ink mode unconditionally forces cursor glow off regardless of user toggle.
  */
 export function applyCursorGlowToDom(enabled: boolean, isEink: boolean): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
   if (isEink || !enabled) {
-    root.setAttribute('data-cursor-glow', 'off');
-  } else {
+    if (root.getAttribute('data-cursor-glow') !== 'off') {
+      root.setAttribute('data-cursor-glow', 'off');
+    }
+  } else if (root.hasAttribute('data-cursor-glow')) {
     root.removeAttribute('data-cursor-glow');
   }
 }

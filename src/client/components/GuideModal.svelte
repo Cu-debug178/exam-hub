@@ -86,7 +86,7 @@
 >
   <div class="eh-guide-body">
     <div class="eh-guide-head">
-      <h1 id="guideHeading">使用引导</h1>
+      <h2 id="guideHeading">使用引导</h2>
       <button type="button" class="eh-icon-close" aria-label="关闭" onclick={requestClose}>
         <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
           <path
