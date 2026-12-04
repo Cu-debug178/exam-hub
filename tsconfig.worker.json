@@ -9,5 +9,5 @@
     "src/shared/**/*.ts",
     "worker-configuration.d.ts"
   ],
-  "exclude": ["src/client", "dist", "_legacy", "node_modules"]
+  "exclude": ["src/client", "dist", "node_modules"]
 }

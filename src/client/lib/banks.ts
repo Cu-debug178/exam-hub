@@ -8,7 +8,6 @@ export interface CatalogBankEntry {
   questionCount: number;
   typeCounts?: Partial<Record<QuestionType, number>>;
   color?: string;
-  isMockSample?: boolean;
 }
 
 export interface CatalogSubject {
@@ -24,19 +23,7 @@ export interface BankCatalog {
   subjects: CatalogSubject[];
 }
 
-export const MOCK_SAMPLE_BANK_ID = 'mock-sample';
-export const MOCK_SAMPLE_FILE = '/banks/mock-sample.json';
 export const AUTHORITATIVE_MOCK_ID = 'llm-mock-01';
-
-export const MOCK_SAMPLE_ENTRY: CatalogBankEntry = {
-  id: MOCK_SAMPLE_BANK_ID,
-  title: '开发联调样题库（5题全题型覆盖）',
-  file: MOCK_SAMPLE_FILE,
-  questionCount: 5,
-  typeCounts: { single: 1, multi: 1, judge: 1, blank: 1, short: 1 },
-  color: 'terracotta',
-  isMockSample: true,
-};
 
 export const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
   single: '单选',
@@ -132,10 +119,6 @@ export async function loadExamBankById(
   const cached = cachedBanks.get(examId);
   if (cached) return cached;
 
-  if (examId === MOCK_SAMPLE_BANK_ID) {
-    return loadExamBankByFile(MOCK_SAMPLE_FILE, signal);
-  }
-
   const catalog = await loadCatalog(signal);
   for (const subj of catalog.subjects) {
     const match = subj.banks.find((b) => b.id === examId);
@@ -152,7 +135,6 @@ export function resolveBankTitleFromCatalog(
   catalog: BankCatalog | null
 ): string {
   if (!examId) return '';
-  if (examId === MOCK_SAMPLE_BANK_ID) return MOCK_SAMPLE_ENTRY.title;
   if (catalog) {
     for (const subj of catalog.subjects) {
       const found = subj.banks.find((b) => b.id === examId);

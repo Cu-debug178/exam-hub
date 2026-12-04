@@ -43,7 +43,10 @@
 
   let resumeAnchor = $derived.by(() => {
     const { lastExamId, lastMode, lastQid } = syncStore.settings;
-    if (!lastExamId) return null;
+    if (!lastExamId || !catalog) return null;
+    // Only show resume shortcut for banks present in the live catalog (ignores retired test banks).
+    const inCatalog = catalog.subjects.some((s) => s.banks.some((b) => b.id === lastExamId));
+    if (!inCatalog) return null;
     return {
       examId: lastExamId,
       mode: lastMode ?? 'practice',

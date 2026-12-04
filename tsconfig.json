@@ -22,5 +22,5 @@
     "src/client/**/*.svelte",
     "src/shared/**/*.ts"
   ],
-  "exclude": ["src/worker", "dist", "_legacy", "node_modules"]
+  "exclude": ["src/worker", "dist", "node_modules"]
 }
