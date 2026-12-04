@@ -3394,17 +3394,21 @@
   }
 
   /* Equal outer grid tracks keep the mode switcher centered over the viewport and stage card */
-  @media (min-width: 860px) {
+  @media (min-width: 780px) {
     .quiz-topbar-inner {
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
       align-items: center;
-      gap: 10px;
+      gap: 8px;
     }
 
     .quiz-topbar-left {
       grid-column: 1;
       justify-self: start;
+    }
+
+    .quiz-back-btn {
+      max-inline-size: 140px;
     }
 
     .quiz-topbar-inner > .mode-switch {
@@ -3416,6 +3420,21 @@
       grid-column: 3;
       justify-self: end;
       flex-wrap: nowrap;
+      gap: 5px;
+    }
+  }
+
+  @media (min-width: 960px) {
+    .quiz-topbar-inner {
+      gap: 10px;
+    }
+
+    .quiz-back-btn {
+      max-inline-size: 168px;
+    }
+
+    .quiz-topbar-right {
+      gap: 6px;
     }
   }
 
