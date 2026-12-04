@@ -1,0 +1,1008 @@
+import { hc } from 'hono/client';
+import type {
+  AnswerFormat,
+  FilterConfig,
+  IncrementalSyncRequest,
+  IncrementalSyncResponse,
+  QuestionResult,
+  QuestionStateRecord,
+  QuestionType,
+  StudyMode,
+  UserSettingsRecord,
+} from '../../shared/types';
+import type { AppType } from '../../worker/index';
+
+export interface AuthUser {
+  id: number;
+  username: string;
+  displayName: string;
+  role: string;
+}
+
+export interface RemoteResumeAnchor {
+  lastExamId: string | null;
+  lastMode: StudyMode | null;
+  lastQid: string | null;
+  updatedAt: number;
+}
+
+export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'error';
+
+export type SyncTrigger =
+  | 'debounce'
+  | 'visibility'
+  | 'pageshow'
+  | 'pagehide'
+  | 'init'
+  | 'login'
+  | 'register'
+  | 'manual';
+
+export interface QuestionStatePatch {
+  result?: QuestionResult;
+  isMistake?: boolean;
+  isMastered?: boolean;
+}
+
+export type AuthActionResult =
+  | { ok: true; user: AuthUser }
+  | { ok: false; error: string };
+
+export interface SyncStoreOptions {
+  /** Base URL passed to Hono `hc<AppType>(baseUrl)`. Defaults to `'/'`. */
+  baseUrl?: string;
+  /** Custom fetch implementation for tests or SSR isolation. */
+  fetch?: typeof globalThis.fetch;
+  /** Custom Storage implementation (defaults to `window.localStorage` when available). */
+  storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null;
+  /** Custom document target for `visibilitychange` testing. */
+  documentTarget?: Pick<Document, 'addEventListener' | 'removeEventListener' | 'visibilityState'> | null;
+  /** Custom window target for `pageshow` testing. */
+  windowTarget?: Pick<Window, 'addEventListener' | 'removeEventListener'> | null;
+  /** Debounce window in ms before pushing local mutations (default 1500ms). */
+  debounceMs?: number;
+  /** Minimum gap in ms to coalesce back-to-back visibilitychange/pageshow pulls (default 250ms). */
+  foregroundCoalesceMs?: number;
+  /** Clock provider for deterministic unit tests. */
+  now?: () => number;
+  /** Whether to attach browser lifecycle listeners immediately (default true in browser). */
+  autoAttachListeners?: boolean;
+}
+
+const STORAGE_KEY = 'exam_hub_v2_sync_store';
+const STORAGE_VERSION = 2;
+const DEFAULT_DEBOUNCE_MS = 1500;
+const DEFAULT_FOREGROUND_COALESCE_MS = 250;
+// Keep `keepalive` payloads safely below the 64 KiB browser quota when flushing on tab hide.
+const KEEPALIVE_MAX_BYTES = 56 * 1024;
+const STATE_KEY_SEPARATOR = '\u001f';
+const ADMIN_USERNAME = 'zhoushoutong';
+
+const VALID_QUESTION_TYPES = new Set<QuestionType>(['single', 'multi', 'judge', 'blank', 'short']);
+const VALID_ANSWER_FORMATS = new Set<AnswerFormat>(['points', 'brief', 'detail']);
+const VALID_THEMES = new Set<UserSettingsRecord['theme']>(['light', 'dark', 'eink']);
+const VALID_STUDY_MODES = new Set<StudyMode>(['practice', 'recite', 'wrong']);
+const VALID_RESULTS = new Set<QuestionResult>(['correct', 'other']);
+
+interface PersistedSyncSnapshot {
+  version: number;
+  syncedUserId: number | null;
+  lastSyncSince: number;
+  dismissedResumeUpdatedAt: number;
+  settingsDirty: boolean;
+  settings: UserSettingsRecord;
+  questionStates: Record<string, QuestionStateRecord>;
+  pendingChanges: Record<string, QuestionStateRecord>;
+}
+
+export function createDefaultFilter(): FilterConfig {
+  return {
+    includeTypes: [],
+    excludeTypes: [],
+    topics: [],
+    skipMastered: false,
+  };
+}
+
+export function createDefaultSettings(): UserSettingsRecord {
+  return {
+    answerFormat: 'points',
+    theme: 'light',
+    lastExamId: null,
+    lastMode: null,
+    lastQid: null,
+    filter: createDefaultFilter(),
+    updatedAt: 0,
+  };
+}
+
+export function makeQuestionStateKey(examId: string, qid: string): string {
+  return `${examId}${STATE_KEY_SEPARATOR}${qid}`;
+}
+
+function cloneFilter(filter: FilterConfig): FilterConfig {
+  return {
+    includeTypes: [...filter.includeTypes],
+    excludeTypes: [...filter.excludeTypes],
+    topics: [...filter.topics],
+    skipMastered: Boolean(filter.skipMastered),
+  };
+}
+
+function cloneSettings(settings: UserSettingsRecord): UserSettingsRecord {
+  return {
+    answerFormat: settings.answerFormat,
+    theme: settings.theme,
+    lastExamId: settings.lastExamId,
+    lastMode: settings.lastMode,
+    lastQid: settings.lastQid,
+    filter: cloneFilter(settings.filter),
+    updatedAt: settings.updatedAt,
+  };
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function sanitizeFilter(raw: unknown): FilterConfig {
+  if (!isPlainObject(raw)) return createDefaultFilter();
+
+  const includeTypes: QuestionType[] = [];
+  if (Array.isArray(raw.includeTypes)) {
+    for (const item of raw.includeTypes) {
+      if (
+        typeof item === 'string' &&
+        VALID_QUESTION_TYPES.has(item as QuestionType) &&
+        !includeTypes.includes(item as QuestionType)
+      ) {
+        includeTypes.push(item as QuestionType);
+      }
+    }
+  }
+
+  const excludeTypes: QuestionType[] = [];
+  if (Array.isArray(raw.excludeTypes)) {
+    for (const item of raw.excludeTypes) {
+      if (
+        typeof item === 'string' &&
+        VALID_QUESTION_TYPES.has(item as QuestionType) &&
+        !excludeTypes.includes(item as QuestionType) &&
+        !includeTypes.includes(item as QuestionType)
+      ) {
+        excludeTypes.push(item as QuestionType);
+      }
+    }
+  }
+
+  const topics: string[] = [];
+  if (Array.isArray(raw.topics)) {
+    for (const item of raw.topics) {
+      if (typeof item === 'string') {
+        const trimmed = item.trim();
+        if (trimmed && !topics.includes(trimmed)) {
+          topics.push(trimmed);
+        }
+      }
+    }
+  }
+
+  return {
+    includeTypes,
+    excludeTypes,
+    topics,
+    skipMastered: Boolean(raw.skipMastered),
+  };
+}
+
+function sanitizeSettings(raw: unknown): UserSettingsRecord {
+  if (!isPlainObject(raw)) return createDefaultSettings();
+
+  const answerFormat: AnswerFormat =
+    typeof raw.answerFormat === 'string' &&
+    VALID_ANSWER_FORMATS.has(raw.answerFormat as AnswerFormat)
+      ? (raw.answerFormat as AnswerFormat)
+      : 'points';
+
+  const theme: UserSettingsRecord['theme'] =
+    typeof raw.theme === 'string' && VALID_THEMES.has(raw.theme as UserSettingsRecord['theme'])
+      ? (raw.theme as UserSettingsRecord['theme'])
+      : 'light';
+
+  const lastExamId =
+    typeof raw.lastExamId === 'string' && raw.lastExamId.trim() ? raw.lastExamId.trim() : null;
+
+  const lastMode: StudyMode | null =
+    typeof raw.lastMode === 'string' && VALID_STUDY_MODES.has(raw.lastMode as StudyMode)
+      ? (raw.lastMode as StudyMode)
+      : null;
+
+  const lastQid = typeof raw.lastQid === 'string' && raw.lastQid.trim() ? raw.lastQid.trim() : null;
+
+  const updatedAt =
+    typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt) && raw.updatedAt >= 0
+      ? Math.floor(raw.updatedAt)
+      : 0;
+
+  return {
+    answerFormat,
+    theme,
+    lastExamId,
+    lastMode,
+    lastQid,
+    filter: sanitizeFilter(raw.filter),
+    updatedAt,
+  };
+}
+
+function sanitizeQuestionState(raw: unknown): QuestionStateRecord | null {
+  if (!isPlainObject(raw)) return null;
+  const examId = typeof raw.examId === 'string' ? raw.examId.trim() : '';
+  const qid = typeof raw.qid === 'string' ? raw.qid.trim() : '';
+  if (!examId || !qid) return null;
+
+  const result: QuestionResult =
+    typeof raw.result === 'string' && VALID_RESULTS.has(raw.result as QuestionResult)
+      ? (raw.result as QuestionResult)
+      : 'other';
+
+  const updatedAt =
+    typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt) && raw.updatedAt >= 0
+      ? Math.floor(raw.updatedAt)
+      : 0;
+
+  return {
+    examId,
+    qid,
+    result,
+    isMistake: Boolean(raw.isMistake),
+    isMastered: Boolean(raw.isMastered),
+    updatedAt,
+  };
+}
+
+function getDefaultStorage(): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+async function extractErrorMessage(response: Response, fallback: string): Promise<string> {
+  try {
+    const data: unknown = await response.json();
+    if (isPlainObject(data) && typeof data.error === 'string' && data.error.trim()) {
+      return data.error;
+    }
+  } catch {
+    // Response may be empty or non-JSON on gateway/network errors.
+  }
+  return fallback;
+}
+
+/**
+ * Local-First cloud synchronization & authentication store (Svelte 5 Runes).
+ *
+ * Design invariants:
+ * - Every local edit mutates reactive memory and `localStorage` immediately so clicks
+ *   remain zero-latency offline and on e-ink devices.
+ * - Cloud writes batch into a 1.5s debounced `POST /api/sync` via Hono RPC (`hc<AppType>`);
+ *   when unauthenticated, the store stays 100% local without errors or network chatter.
+ * - Local timestamps are strictly monotonic (`max(now, prev + 1)`) because the worker's
+ *   LWW upsert uses strict `excluded.updated_at > existing.updated_at`.
+ * - Page lifecycle listens only to `visibilitychange` and `pageshow` (never `unload` /
+ *   `beforeunload`) to preserve bfcache eligibility on mobile/Safari.
+ */
+export class SyncStore {
+  user = $state<AuthUser | null>(null);
+  authReady = $state(false);
+  settings = $state<UserSettingsRecord>(createDefaultSettings());
+  questionStates = $state<Record<string, QuestionStateRecord>>({});
+  syncStatus = $state<SyncStatus>('idle');
+  lastSyncedAt = $state<number | null>(null);
+  lastError = $state<string | null>(null);
+  pendingChangeCount = $state(0);
+  pendingRemoteResume = $state<RemoteResumeAnchor | null>(null);
+
+  isAuthenticated = $derived(this.user !== null);
+  isAdmin = $derived(
+    this.user !== null &&
+      this.user.role === 'admin' &&
+      this.user.username.toLowerCase() === ADMIN_USERNAME
+  );
+
+  readonly #api;
+  readonly #storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null;
+  readonly #doc: Pick<Document, 'addEventListener' | 'removeEventListener' | 'visibilityState'> | null;
+  readonly #win: Pick<Window, 'addEventListener' | 'removeEventListener'> | null;
+  readonly #debounceMs: number;
+  readonly #foregroundCoalesceMs: number;
+  readonly #now: () => number;
+
+  #syncedUserId: number | null = null;
+  #lastSyncSince = 0;
+  #dismissedResumeUpdatedAt = 0;
+  #settingsDirty = false;
+  #pendingChanges = new Map<string, QuestionStateRecord>();
+
+  #debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  #inFlightSync: Promise<boolean> | null = null;
+  #queuedResync = false;
+  #lastForegroundSyncAt = 0;
+  #listenersAttached = false;
+  #resumeListeners = new Set<(anchor: RemoteResumeAnchor) => void>();
+
+  constructor(options: SyncStoreOptions = {}) {
+    const baseUrl = options.baseUrl ?? '/';
+    const customFetch = options.fetch;
+    this.#api = hc<AppType>(baseUrl, {
+      init: { credentials: 'same-origin' },
+      ...(customFetch ? { fetch: customFetch } : {}),
+    });
+
+    this.#storage = options.storage !== undefined ? options.storage : getDefaultStorage();
+    this.#doc =
+      options.documentTarget !== undefined
+        ? options.documentTarget
+        : typeof document !== 'undefined'
+          ? document
+          : null;
+    this.#win =
+      options.windowTarget !== undefined
+        ? options.windowTarget
+        : typeof window !== 'undefined'
+          ? window
+          : null;
+    this.#debounceMs = options.debounceMs ?? DEFAULT_DEBOUNCE_MS;
+    this.#foregroundCoalesceMs = options.foregroundCoalesceMs ?? DEFAULT_FOREGROUND_COALESCE_MS;
+    this.#now = options.now ?? (() => Date.now());
+
+    this.#hydrateFromStorage();
+
+    if (options.autoAttachListeners ?? (this.#doc !== null || this.#win !== null)) {
+      this.startLifecycleListeners();
+    }
+  }
+
+  get lastSyncSince(): number {
+    return this.#lastSyncSince;
+  }
+
+  get hasPendingSync(): boolean {
+    return this.#pendingChanges.size > 0 || this.#settingsDirty;
+  }
+
+  /**
+   * Returns a read-only snapshot of queued unsynced question changes (useful for diagnostics/tests).
+   */
+  getPendingChanges(): QuestionStateRecord[] {
+    return Array.from(this.#pendingChanges.values(), (item) => ({ ...item }));
+  }
+
+  getQuestionState(examId: string, qid: string): QuestionStateRecord | undefined {
+    return this.questionStates[makeQuestionStateKey(examId, qid)];
+  }
+
+  isMistake(examId: string, qid: string): boolean {
+    return Boolean(this.getQuestionState(examId, qid)?.isMistake);
+  }
+
+  isMastered(examId: string, qid: string): boolean {
+    return Boolean(this.getQuestionState(examId, qid)?.isMastered);
+  }
+
+  getExamMistakeQids(examId: string): string[] {
+    const qids: string[] = [];
+    for (const record of Object.values(this.questionStates)) {
+      if (record.examId === examId && record.isMistake) {
+        qids.push(record.qid);
+      }
+    }
+    return qids;
+  }
+
+  getExamStats(examId: string): {
+    answered: number;
+    correct: number;
+    mistakes: number;
+    mastered: number;
+  } {
+    let answered = 0;
+    let correct = 0;
+    let mistakes = 0;
+    let mastered = 0;
+
+    for (const record of Object.values(this.questionStates)) {
+      if (record.examId !== examId) continue;
+      answered += 1;
+      if (record.result === 'correct') correct += 1;
+      if (record.isMistake) mistakes += 1;
+      if (record.isMastered) mastered += 1;
+    }
+
+    return { answered, correct, mistakes, mastered };
+  }
+
+  /**
+   * Optimistically writes a minimal per-question progress record to memory + localStorage
+   * and schedules a 1.5s debounced incremental sync when signed in.
+   */
+  updateQuestionState(
+    examId: string,
+    qid: string,
+    patch: QuestionStatePatch
+  ): QuestionStateRecord {
+    const key = makeQuestionStateKey(examId, qid);
+    const existing = this.questionStates[key];
+    const updatedAt = Math.max(Math.floor(this.#now()), (existing?.updatedAt ?? 0) + 1);
+
+    const record: QuestionStateRecord = {
+      examId,
+      qid,
+      result: patch.result ?? existing?.result ?? 'other',
+      isMistake: patch.isMistake ?? existing?.isMistake ?? false,
+      isMastered: patch.isMastered ?? existing?.isMastered ?? false,
+      updatedAt,
+    };
+
+    this.questionStates[key] = record;
+    this.#pendingChanges.set(key, record);
+    this.pendingChangeCount = this.#pendingChanges.size;
+
+    this.#persistToStorage();
+    this.#scheduleDebouncedSync();
+    return record;
+  }
+
+  /**
+   * Optimistically updates user preferences / filter / resume anchor in memory + localStorage
+   * and queues an incremental sync when signed in.
+   */
+  updateSettings(patch: Partial<Omit<UserSettingsRecord, 'updatedAt'>>): UserSettingsRecord {
+    const updatedAt = Math.max(Math.floor(this.#now()), this.settings.updatedAt + 1);
+
+    const next: UserSettingsRecord = {
+      answerFormat: patch.answerFormat ?? this.settings.answerFormat,
+      theme: patch.theme ?? this.settings.theme,
+      lastExamId: patch.lastExamId !== undefined ? patch.lastExamId : this.settings.lastExamId,
+      lastMode: patch.lastMode !== undefined ? patch.lastMode : this.settings.lastMode,
+      lastQid: patch.lastQid !== undefined ? patch.lastQid : this.settings.lastQid,
+      filter: patch.filter !== undefined ? sanitizeFilter(patch.filter) : cloneFilter(this.settings.filter),
+      updatedAt,
+    };
+
+    this.settings = next;
+    this.#settingsDirty = true;
+
+    // If the user already navigated manually to the same target advertised by the banner, dismiss it.
+    if (
+      this.pendingRemoteResume &&
+      this.pendingRemoteResume.lastExamId === next.lastExamId &&
+      this.pendingRemoteResume.lastQid === next.lastQid
+    ) {
+      this.#dismissedResumeUpdatedAt = Math.max(
+        this.#dismissedResumeUpdatedAt,
+        this.pendingRemoteResume.updatedAt
+      );
+      this.pendingRemoteResume = null;
+    }
+
+    this.#persistToStorage();
+    this.#scheduleDebouncedSync();
+    return next;
+  }
+
+  /**
+   * Records the current study position as the cross-device resume anchor.
+   * Skips no-op updates so revisiting the same question does not churn `updatedAt`.
+   */
+  recordResumeAnchor(
+    examId: string | null,
+    mode: StudyMode | null,
+    qid: string | null
+  ): void {
+    if (
+      this.settings.lastExamId === examId &&
+      this.settings.lastMode === mode &&
+      this.settings.lastQid === qid
+    ) {
+      return;
+    }
+    this.updateSettings({
+      lastExamId: examId,
+      lastMode: mode,
+      lastQid: qid,
+    });
+  }
+
+  /**
+   * Subscribe to explicit user acceptance of `pendingRemoteResume` (e.g., from the top banner).
+   */
+  onApplyRemoteResume(listener: (anchor: RemoteResumeAnchor) => void): () => void {
+    this.#resumeListeners.add(listener);
+    return () => {
+      this.#resumeListeners.delete(listener);
+    };
+  }
+
+  /**
+   * Applies the pending remote resume anchor onto local settings and notifies subscribers
+   * to navigate. Does not trigger a redundant push since the server already has this anchor.
+   */
+  applyRemoteResume(): RemoteResumeAnchor | null {
+    const anchor = this.pendingRemoteResume;
+    if (!anchor) return null;
+
+    this.settings = {
+      ...cloneSettings(this.settings),
+      lastExamId: anchor.lastExamId,
+      lastMode: anchor.lastMode,
+      lastQid: anchor.lastQid,
+      updatedAt: Math.max(this.settings.updatedAt, anchor.updatedAt),
+    };
+    this.#dismissedResumeUpdatedAt = Math.max(this.#dismissedResumeUpdatedAt, anchor.updatedAt);
+    this.pendingRemoteResume = null;
+    this.#persistToStorage();
+
+    for (const listener of this.#resumeListeners) {
+      listener(anchor);
+    }
+
+    return anchor;
+  }
+
+  /**
+   * Dismisses the current remote resume banner without navigating.
+   * Remembers the remote timestamp so subsequent foreground polls do not re-prompt for it.
+   */
+  dismissRemoteResume(): void {
+    if (!this.pendingRemoteResume) return;
+    this.#dismissedResumeUpdatedAt = Math.max(
+      this.#dismissedResumeUpdatedAt,
+      this.pendingRemoteResume.updatedAt
+    );
+    this.pendingRemoteResume = null;
+    this.#persistToStorage();
+  }
+
+  async checkSession(): Promise<AuthUser | null> {
+    try {
+      const res = await this.#api.api.auth.me.$get();
+      if (!res.ok) {
+        this.user = null;
+        this.authReady = true;
+        return null;
+      }
+      const data = await res.json();
+      const authUser = data.user ?? null;
+      this.user = authUser;
+      this.authReady = true;
+
+      if (authUser) {
+        this.#prepareForAuthenticatedUser(authUser.id);
+        void this.syncNow('init');
+      }
+      return authUser;
+    } catch {
+      this.authReady = true;
+      return this.user;
+    }
+  }
+
+  async login(username: string, password: string): Promise<AuthActionResult> {
+    try {
+      const res = await this.#api.api.auth.login.$post({
+        json: { username, password },
+      });
+      if (!res.ok) {
+        const error = await extractErrorMessage(res, '登录失败，请检查用户名和密码');
+        return { ok: false, error };
+      }
+      const data = await res.json();
+      this.user = data.user;
+      this.authReady = true;
+      this.#prepareForAuthenticatedUser(data.user.id);
+      await this.syncNow('login');
+      return { ok: true, user: data.user };
+    } catch {
+      return { ok: false, error: '网络连接失败，请稍后重试' };
+    }
+  }
+
+  async register(
+    username: string,
+    password: string,
+    displayName?: string
+  ): Promise<AuthActionResult> {
+    try {
+      const res = await this.#api.api.auth.register.$post({
+        json: {
+          username,
+          password,
+          ...(displayName !== undefined ? { displayName } : {}),
+        },
+      });
+      if (!res.ok) {
+        const error = await extractErrorMessage(res, '注册失败，请重试');
+        return { ok: false, error };
+      }
+      const data = await res.json();
+      this.user = data.user;
+      this.authReady = true;
+      this.#prepareForAuthenticatedUser(data.user.id);
+      await this.syncNow('register');
+      return { ok: true, user: data.user };
+    } catch {
+      return { ok: false, error: '网络连接失败，请稍后重试' };
+    }
+  }
+
+  async logout(): Promise<void> {
+    this.#clearDebounceTimer();
+    if (this.user && this.hasPendingSync) {
+      await this.syncNow('manual');
+    }
+    try {
+      await this.#api.api.auth.logout.$post();
+    } catch {
+      // Clear local auth session even if offline.
+    }
+    this.user = null;
+    this.pendingRemoteResume = null;
+    this.syncStatus = 'idle';
+    this.lastError = null;
+  }
+
+  /**
+   * Executes an incremental push + pull against `POST /api/sync`.
+   * Safe to call when signed out (no-ops cleanly and returns `false`).
+   */
+  async syncNow(trigger: SyncTrigger = 'manual'): Promise<boolean> {
+    if (!this.user) {
+      return false;
+    }
+
+    this.#clearDebounceTimer();
+
+    if (this.#inFlightSync) {
+      this.#queuedResync = true;
+      return this.#inFlightSync;
+    }
+
+    const useKeepalive = trigger === 'pagehide';
+    const promise = this.#performSync(useKeepalive);
+    this.#inFlightSync = promise;
+
+    try {
+      return await promise;
+    } finally {
+      this.#inFlightSync = null;
+      if (this.#queuedResync && this.user) {
+        this.#queuedResync = false;
+        void this.syncNow('debounce');
+      }
+    }
+  }
+
+  startLifecycleListeners(): () => void {
+    if (!this.#listenersAttached) {
+      this.#doc?.addEventListener('visibilitychange', this.#handleVisibilityChange);
+      this.#win?.addEventListener('pageshow', this.#handlePageShow);
+      this.#listenersAttached = true;
+    }
+    return () => this.stopLifecycleListeners();
+  }
+
+  stopLifecycleListeners(): void {
+    if (!this.#listenersAttached) return;
+    this.#doc?.removeEventListener('visibilitychange', this.#handleVisibilityChange);
+    this.#win?.removeEventListener('pageshow', this.#handlePageShow);
+    this.#listenersAttached = false;
+  }
+
+  destroy(): void {
+    this.#clearDebounceTimer();
+    this.stopLifecycleListeners();
+    this.#resumeListeners.clear();
+  }
+
+  #handleVisibilityChange = (): void => {
+    if (!this.#doc) return;
+    if (this.#doc.visibilityState === 'visible') {
+      this.#triggerForegroundPull('visibility');
+    } else if (this.#doc.visibilityState === 'hidden' && this.user && this.hasPendingSync) {
+      // Flush dirty local edits on tab hide using keepalive so mobile/backgrounded tabs
+      // deliver changes without registering bfcache-breaking `unload` listeners.
+      void this.syncNow('pagehide');
+    }
+  };
+
+  #handlePageShow = (): void => {
+    this.#triggerForegroundPull('pageshow');
+  };
+
+  #triggerForegroundPull(trigger: 'visibility' | 'pageshow'): void {
+    if (!this.user) return;
+    const now = this.#now();
+    if (!this.hasPendingSync && now - this.#lastForegroundSyncAt < this.#foregroundCoalesceMs) {
+      return;
+    }
+    this.#lastForegroundSyncAt = now;
+    void this.syncNow(trigger);
+  }
+
+  #scheduleDebouncedSync(): void {
+    if (!this.user) return;
+    this.#clearDebounceTimer();
+    this.#debounceTimer = setTimeout(() => {
+      this.#debounceTimer = null;
+      void this.syncNow('debounce');
+    }, this.#debounceMs);
+  }
+
+  #clearDebounceTimer(): void {
+    if (this.#debounceTimer !== null) {
+      clearTimeout(this.#debounceTimer);
+      this.#debounceTimer = null;
+    }
+  }
+
+  #prepareForAuthenticatedUser(userId: number): void {
+    if (this.#syncedUserId !== null && this.#syncedUserId !== userId) {
+      // Switching to a different account on the same device: isolate previous account's cache
+      // so neither question states nor pending changes bleed across accounts.
+      this.questionStates = {};
+      this.settings = createDefaultSettings();
+      this.#pendingChanges.clear();
+      this.pendingChangeCount = 0;
+      this.#settingsDirty = false;
+      this.#lastSyncSince = 0;
+      this.#dismissedResumeUpdatedAt = 0;
+      this.pendingRemoteResume = null;
+    } else if (this.#syncedUserId === null) {
+      // First sign-in from anonymous local usage: pull full history (`since = 0`) and merge LWW
+      // while preserving any local offline edits queued before sign-in.
+      this.#lastSyncSince = 0;
+    }
+
+    this.#syncedUserId = userId;
+    this.#persistToStorage();
+  }
+
+  async #performSync(useKeepalive: boolean): Promise<boolean> {
+    const sentChanges: Array<[string, QuestionStateRecord]> = Array.from(
+      this.#pendingChanges.entries(),
+      ([key, record]) => [key, { ...record }]
+    );
+    const sentSettingsSnapshot = this.#settingsDirty ? cloneSettings(this.settings) : null;
+
+    const payload: IncrementalSyncRequest = {
+      since: this.#lastSyncSince,
+      changes: sentChanges.map(([, record]) => record),
+      ...(sentSettingsSnapshot !== null ? { settings: sentSettingsSnapshot } : {}),
+    };
+
+    const requestInit: RequestInit = { credentials: 'same-origin' };
+    if (useKeepalive) {
+      try {
+        const approxBytes = new TextEncoder().encode(JSON.stringify(payload)).byteLength;
+        if (approxBytes <= KEEPALIVE_MAX_BYTES) {
+          requestInit.keepalive = true;
+        }
+      } catch {
+        // Proceed with normal fetch if size estimation fails.
+      }
+    }
+
+    this.syncStatus = 'syncing';
+    this.lastError = null;
+
+    try {
+      const res = await this.#api.api.sync.$post({ json: payload }, { init: requestInit });
+
+      // `401` is returned by the `requireAuth` middleware and therefore omitted from
+      // Hono's handler-level status union on `sync.$post`.
+      if ((res.status as number) === 401) {
+        // Session expired: fall back smoothly to local-only mode without discarding pending work.
+        this.user = null;
+        this.syncStatus = 'idle';
+        this.lastError = '登录已过期，当前已切换为本地模式';
+        return false;
+      }
+
+      if (!res.ok) {
+        this.syncStatus = 'error';
+        this.lastError = await extractErrorMessage(res, `同步失败 (HTTP ${res.status})`);
+        return false;
+      }
+
+      const data = (await res.json()) as IncrementalSyncResponse;
+
+      // Clear only the exact queued records that were not superseded during the flight.
+      for (const [key, sentRecord] of sentChanges) {
+        const currentPending = this.#pendingChanges.get(key);
+        if (currentPending && currentPending.updatedAt <= sentRecord.updatedAt) {
+          this.#pendingChanges.delete(key);
+        }
+      }
+      this.pendingChangeCount = this.#pendingChanges.size;
+
+      if (
+        sentSettingsSnapshot !== null &&
+        this.settings.updatedAt <= sentSettingsSnapshot.updatedAt
+      ) {
+        this.#settingsDirty = false;
+      }
+
+      this.#mergeRemoteChanges(data.changes);
+      if (data.settings) {
+        this.#mergeRemoteSettings(data.settings);
+      }
+
+      this.lastSyncedAt =
+        typeof data.serverTime === 'number' && Number.isFinite(data.serverTime)
+          ? data.serverTime
+          : this.#now();
+      this.syncStatus = 'synced';
+      this.#persistToStorage();
+
+      // If new local edits landed while the previous request was in flight, schedule another push.
+      if (this.hasPendingSync && this.user) {
+        this.#scheduleDebouncedSync();
+      }
+
+      return true;
+    } catch {
+      this.syncStatus = 'error';
+      this.lastError = '网络异常，变更已保存在本地';
+      return false;
+    }
+  }
+
+  #mergeRemoteChanges(remoteChanges: QuestionStateRecord[]): void {
+    let maxUpdatedAt = this.#lastSyncSince;
+
+    for (const rawChange of remoteChanges) {
+      const remote = sanitizeQuestionState(rawChange);
+      if (!remote) continue;
+
+      if (remote.updatedAt > maxUpdatedAt) {
+        maxUpdatedAt = remote.updatedAt;
+      }
+
+      const key = makeQuestionStateKey(remote.examId, remote.qid);
+      const local = this.questionStates[key];
+      if (!local || remote.updatedAt > local.updatedAt) {
+        this.questionStates[key] = remote;
+      }
+    }
+
+    // Track cursor by highest observed `updatedAt` rather than `serverTime` so clock skew
+    // on another device does not cause rows with slightly earlier client timestamps to be skipped.
+    this.#lastSyncSince = maxUpdatedAt;
+  }
+
+  #mergeRemoteSettings(rawRemote: UserSettingsRecord): void {
+    const remote = sanitizeSettings(rawRemote);
+    const local = this.settings;
+
+    if (remote.updatedAt <= local.updatedAt) {
+      return;
+    }
+
+    const hasRemoteNavTarget = remote.lastExamId !== null || remote.lastQid !== null;
+    const anchorChanged =
+      remote.lastQid !== local.lastQid || remote.lastExamId !== local.lastExamId;
+
+    if (hasRemoteNavTarget && anchorChanged) {
+      // Adopt non-navigational preferences immediately, but hold the remote exam/qid anchor
+      // in `pendingRemoteResume` so the UI offers a non-intrusive banner instead of force-jumping.
+      this.settings = {
+        answerFormat: remote.answerFormat,
+        theme: remote.theme,
+        lastExamId: local.lastExamId,
+        lastMode: local.lastMode,
+        lastQid: local.lastQid,
+        filter: cloneFilter(remote.filter),
+        updatedAt: remote.updatedAt,
+      };
+
+      if (remote.updatedAt > this.#dismissedResumeUpdatedAt) {
+        this.pendingRemoteResume = {
+          lastExamId: remote.lastExamId,
+          lastMode: remote.lastMode,
+          lastQid: remote.lastQid,
+          updatedAt: remote.updatedAt,
+        };
+      }
+      return;
+    }
+
+    this.settings = cloneSettings(remote);
+  }
+
+  #hydrateFromStorage(): void {
+    if (!this.#storage) return;
+    try {
+      const raw = this.#storage.getItem(STORAGE_KEY);
+      if (!raw) return;
+      const parsed: unknown = JSON.parse(raw);
+      if (!isPlainObject(parsed) || parsed.version !== STORAGE_VERSION) return;
+
+      this.#syncedUserId =
+        typeof parsed.syncedUserId === 'number' && Number.isFinite(parsed.syncedUserId)
+          ? parsed.syncedUserId
+          : null;
+      this.#lastSyncSince =
+        typeof parsed.lastSyncSince === 'number' &&
+        Number.isFinite(parsed.lastSyncSince) &&
+        parsed.lastSyncSince >= 0
+          ? Math.floor(parsed.lastSyncSince)
+          : 0;
+      this.#dismissedResumeUpdatedAt =
+        typeof parsed.dismissedResumeUpdatedAt === 'number' &&
+        Number.isFinite(parsed.dismissedResumeUpdatedAt) &&
+        parsed.dismissedResumeUpdatedAt >= 0
+          ? Math.floor(parsed.dismissedResumeUpdatedAt)
+          : 0;
+      this.#settingsDirty = Boolean(parsed.settingsDirty);
+      this.settings = sanitizeSettings(parsed.settings);
+
+      const loadedStates: Record<string, QuestionStateRecord> = {};
+      if (isPlainObject(parsed.questionStates)) {
+        for (const value of Object.values(parsed.questionStates)) {
+          const item = sanitizeQuestionState(value);
+          if (item) {
+            loadedStates[makeQuestionStateKey(item.examId, item.qid)] = item;
+          }
+        }
+      }
+      this.questionStates = loadedStates;
+
+      this.#pendingChanges.clear();
+      if (isPlainObject(parsed.pendingChanges)) {
+        for (const value of Object.values(parsed.pendingChanges)) {
+          const item = sanitizeQuestionState(value);
+          if (item) {
+            this.#pendingChanges.set(makeQuestionStateKey(item.examId, item.qid), item);
+          }
+        }
+      }
+      this.pendingChangeCount = this.#pendingChanges.size;
+    } catch {
+      // Ignore malformed localStorage snapshots and start with clean defaults.
+    }
+  }
+
+  #persistToStorage(): void {
+    if (!this.#storage) return;
+    try {
+      const pendingChangesObj: Record<string, QuestionStateRecord> = {};
+      for (const [key, value] of this.#pendingChanges.entries()) {
+        pendingChangesObj[key] = value;
+      }
+
+      const snapshot: PersistedSyncSnapshot = {
+        version: STORAGE_VERSION,
+        syncedUserId: this.#syncedUserId,
+        lastSyncSince: this.#lastSyncSince,
+        dismissedResumeUpdatedAt: this.#dismissedResumeUpdatedAt,
+        settingsDirty: this.#settingsDirty,
+        settings: cloneSettings(this.settings),
+        questionStates: this.questionStates,
+        pendingChanges: pendingChangesObj,
+      };
+      this.#storage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
+    } catch {
+      // Swallow QuotaExceededError / private-browsing storage errors to keep UI responsive.
+    }
+  }
+}
+
+export function createSyncStore(options?: SyncStoreOptions): SyncStore {
+  return new SyncStore(options);
+}
+
+export const syncStore = createSyncStore();

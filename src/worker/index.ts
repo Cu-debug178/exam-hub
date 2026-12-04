@@ -1,4 +1,9 @@
 import { Hono } from 'hono';
+import { HTTPException } from 'hono/http-exception';
+import { adminRoutes } from './routes/admin';
+import { authRoutes } from './routes/auth';
+import { syncRoutes } from './routes/sync';
+import type { WorkerAppEnv } from './types';
 
 /**
  * Exam Hub v2 Cloudflare Worker entrypoint.
@@ -7,10 +12,34 @@ import { Hono } from 'hono';
  * Binding types (`Env`: `DB`, `ASSETS`) come from `worker-configuration.d.ts`
  * generated via `npm run cf-typegen` (`wrangler types`).
  */
-const app = new Hono<{ Bindings: Env }>();
+const app = new Hono<WorkerAppEnv>();
 
+app.onError((err, c) => {
+  if (err instanceof HTTPException) {
+    const message = err.status === 400 ? '请求格式错误' : err.message;
+    return c.json({ error: message }, err.status, { 'Cache-Control': 'no-store' });
+  }
+
+  const message = err instanceof Error ? err.message : 'Unknown error';
+  console.error(
+    JSON.stringify({
+      message: 'unhandled worker error',
+      error: message,
+      method: c.req.method,
+      path: c.req.path,
+    })
+  );
+  return c.json({ error: '服务器内部错误' }, 500, { 'Cache-Control': 'no-store' });
+});
+
+// Chain all typed API routes on `api` before mounting fallback handlers so Hono RPC
+// (`hc<AppType>`) preserves exact input/output types without wildcard pollution.
 const api = app
   .basePath('/api')
+  .use('*', async (c, next) => {
+    c.header('Cache-Control', 'no-store');
+    await next();
+  })
   .get('/health', async (c) => {
     let dbStatus: 'ok' | 'unavailable' = 'unavailable';
     try {
@@ -30,7 +59,13 @@ const api = app
       serverTime: Date.now(),
     });
   })
-  .all('*', (c) => c.json({ ok: false, error: 'Not Found' }, 404));
+  .route('/auth', authRoutes)
+  .route('/sync', syncRoutes)
+  .route('/admin', adminRoutes);
+
+app.all('/api/*', (c) =>
+  c.json({ ok: false, error: 'Not Found' }, 404, { 'Cache-Control': 'no-store' })
+);
 
 // Fallback non-API requests to static assets when invoked directly on the Worker.
 app.all('*', (c) => c.env.ASSETS.fetch(c.req.raw));
