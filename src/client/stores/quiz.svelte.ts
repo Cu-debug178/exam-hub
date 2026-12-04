@@ -1,5 +1,6 @@
 import type {
   ExamBank,
+  ExamBlueprint,
   FilterConfig,
   MasteryThreshold,
   Question,
@@ -9,6 +10,7 @@ import type {
 } from '../../shared/types';
 import {
   DEFAULT_BATCH_SIZE,
+  MAX_BATCH_SIZE,
   makeQuestionStateKey,
   syncStore,
   type RemoteResumeAnchor,
@@ -21,7 +23,10 @@ export const STANDARD_QUESTION_TYPES = [
   'judge',
   'blank',
   'short',
+  'application',
 ] as const satisfies readonly QuestionType[];
+
+export const AUTO_CLEAR_MISTAKE_NOTICED_KEY = 'exam_hub_v2_auto_clear_mistake_noticed';
 
 export type TypeFilterState = 'neutral' | 'include' | 'exclude';
 export type SetQuestionOutcome = 'unanswered' | 'correct' | 'other';
@@ -64,11 +69,62 @@ export interface BlankSubmitResult {
   wrongIndices: number[];
   locked: boolean;
   autoMastered?: boolean;
+  autoClearedMistake?: boolean;
+  notifyAutoClearedMistake?: boolean;
 }
 
 export interface ObjectiveSubmitResult {
   ok: boolean;
   autoMastered?: boolean;
+  autoClearedMistake?: boolean;
+  notifyAutoClearedMistake?: boolean;
+}
+
+export interface MockPaperItem {
+  qid: string;
+  sectionId: string;
+  sectionTitle: string;
+  type: QuestionType;
+  examTag: string;
+  score: number;
+  indexInSection: number;
+  sectionCount: number;
+  globalIndex: number;
+}
+
+export interface MockSectionSummary {
+  id: string;
+  title: string;
+  type: QuestionType;
+  examTag: string;
+  scorePerQuestion: number;
+  maxScore: number;
+  earnedScore: number;
+  questionCount: number;
+  answeredCount: number;
+  items: MockPaperItem[];
+}
+
+export interface MockScoreSummary {
+  totalScore: number;
+  totalMax: number;
+  objectiveScore: number;
+  objectiveMax: number;
+  subjectiveScore: number;
+  subjectiveMax: number;
+  answeredCount: number;
+  totalQuestions: number;
+  objectiveCorrectCount: number;
+  objectiveWrongCount: number;
+  objectiveTotalCount: number;
+  gradedSubjectiveCount: number;
+  totalSubjectiveCount: number;
+  sections: MockSectionSummary[];
+}
+
+export interface MockSubmitResult {
+  summary: MockScoreSummary;
+  notifyAutoClearedMistake: boolean;
 }
 
 export interface LoadBankOptions {
@@ -86,7 +142,7 @@ export interface QuizStoreOptions {
   defaultBatchSize?: number;
   /** Injectable PRNG for deterministic unit testing (defaults to `Math.random`). */
   rng?: () => number;
-  /** Custom Storage for `correctStreak` persistence (defaults to `window.localStorage` when available). */
+  /** Custom Storage for `correctStreak` & once-only notice persistence (defaults to `window.localStorage`). */
   storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null;
 }
 
@@ -94,11 +150,15 @@ const STREAK_STORAGE_KEY = 'exam_hub_v2_correct_streaks';
 const VALID_TYPE_SET = new Set<string>(STANDARD_QUESTION_TYPES);
 
 /**
- * Normalizes any legacy/task-scoped short-answer subtype into `'short'` so Tier-1
- * filtering stays strictly pinned to the 5 standard question types.
+ * Normalizes any legacy/task-scoped short-answer subtype into `'short'` while preserving
+ * all 6 standard question types (`single`/`multi`/`judge`/`blank`/`short`/`application`).
  */
 export function normalizeQuestionType(rawType: string): QuestionType {
   return VALID_TYPE_SET.has(rawType) ? (rawType as QuestionType) : 'short';
+}
+
+export function isSubjectiveType(type: QuestionType): boolean {
+  return type === 'short' || type === 'application';
 }
 
 export function getExpectedBlanks(question: Question): string[] {
@@ -114,6 +174,10 @@ function normalizeBlankText(value: string): string {
 
 function normalizeOptionKey(key: string): string {
   return key.trim().toUpperCase();
+}
+
+function roundScore(value: number): number {
+  return Math.round(value * 10) / 10;
 }
 
 function shuffleItems<T>(items: readonly T[], rng: () => number): T[] {
@@ -141,34 +205,54 @@ function buildNormalizedFilter(filter: FilterConfig): FilterConfig {
   const includeSet = new Set(includeTypes);
   // Keep include/exclude mutually exclusive per type so impossible intersections cannot occur.
   const excludeTypes = Array.from(new Set(filter.excludeTypes)).filter((t) => !includeSet.has(t));
+  const examTags = Array.from(new Set((filter.examTags ?? []).map((t) => t.trim()).filter(Boolean)));
   const topics = Array.from(new Set(filter.topics.map((t) => t.trim()).filter(Boolean)));
   return {
     ...filter,
     includeTypes,
     excludeTypes,
+    examTags,
     topics,
     skipMastered: Boolean(filter.skipMastered),
   };
 }
 
+function createEmptyDraft(question: Question | null): QuestionDraft {
+  const blanks =
+    question && normalizeQuestionType(question.type) === 'blank'
+      ? Array.from({ length: getExpectedBlanks(question).length }, () => '')
+      : [];
+  return {
+    isAnswerVisible: false,
+    hasPeeked: false,
+    hasAnswered: false,
+    lastSubmissionCorrect: null,
+    selectedOptions: [],
+    blankInputs: blanks,
+    wrongBlankIndices: [],
+    shortDraft: '',
+    isNextLocked: false,
+    blankFailedOnce: false,
+    markedMasteredOnVisit: false,
+    streakBase: null,
+    setOutcome: 'unanswered',
+  };
+}
+
 /**
- * Core quiz & recitation engine store (Svelte 5 Runes).
+ * Core quiz, recitation, mistake-book, and blueprint mock-exam engine store (Svelte 5 Runes).
  *
  * Design invariants:
- * - Tier-1 filtering is fixed to the 5 standard question types (`single`/`multi`/`judge`/`blank`/`short`)
- *   with simultaneous multi-include and one-click exclude support; Tier-2 filters by `topic`.
- * - Non-repeating "再来一组" pool tracks `seenInCycle` across draws and only resets (with notice)
- *   after every eligible question in the current cycle has been drawn.
- * - Auto-mastery tracks per-question `correctStreak` in localStorage only (no D1 schema change):
- *   answering correctly increments streak and auto-marks `isMastered = true` once reaching
- *   `masteryThreshold` (>0); any wrong answer resets streak to 0 and clears `isMastered = false`.
- * - Peeking at an answer (`hasPeeked = true`) without answering auto-marks `isMistake = true, result = 'other'`
- *   upon leaving the question; clicking "掌握" auto-reveals the answer for verification without counting as a peek.
- * - Failing any blank immediately marks `isMistake = true, result = 'other'`, clears `isMastered`,
- *   records `wrongBlankIndices`, and locks forward navigation until every blank is corrected — while preserving `isMistake = true`.
- * - Per-question drafts are preserved in memory across navigation within the active set so learners can
- *   jump back and review via the answer sheet, and cleared on `nextSet()`, mode/bank switch, or `clearSetDrafts()`.
- *   Drafts never leave memory: only `{ examId, qid, result, isMistake, isMastered, updatedAt }` reaches `SyncStore`.
+ * - Tier-1 filtering covers the 6 standard question types (`single`/`multi`/`judge`/`blank`/`short`/`application`)
+ *   with simultaneous multi-include and one-click exclude support; independent `examTag` filter and collapsible `topic` filter.
+ * - Non-repeating "再来一组" pool tracks `seenInCycle` across draws (`batchSize === 0` draws all eligible questions)
+ *   and only resets (with notice) after every eligible question in the current cycle has been drawn.
+ * - Auto-mastery & auto-mistake-removal share `masteryThreshold` (`0 | 1 | 2 | 3`) using localStorage `correctStreak`:
+ *   reaching `masteryThreshold` (>0) marks `isMastered = true` and automatically clears `isMistake = false` (synced to cloud).
+ *   Only the very first auto-removal across the site triggers a toast flag (remembered in localStorage); later removals are silent.
+ * - Mock Exam mode (`mode === 'mock'`) draws a 100-point paper following `bank.examBlueprint.sections` (respecting `keepOrder: true`),
+ *   holds answers without spoilers until `submitMockExam()`, auto-grades objective items, and aggregates subjective self-scores live.
+ * - Per-question drafts stay strictly in memory and never enter `SyncStore` or D1.
  */
 export class QuizStore {
   bank = $state<ExamBank | null>(null);
@@ -208,20 +292,43 @@ export class QuizStore {
   reciteAllRevealed = $state(true);
   reciteRevealOverrides = $state<Record<string, boolean>>({});
 
+  /** Mock Exam (期末模拟卷) state: drawn blueprint items, submission flag, objective results & subjective self-scores. */
+  mockPaper = $state<MockPaperItem[]>([]);
+  mockSubmitted = $state(false);
+  mockSelfScores = $state<Record<string, number>>({});
+  mockObjectiveResults = $state<Record<string, boolean>>({});
+
   #sync: SyncStore = syncStore;
   #rng: () => number = () => Math.random();
   #storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null = null;
   #markedMasteredOnCurrent = false;
   #currentStreakBase: number | null = null;
+  #autoClearMistakeNoticedInSession = false;
 
   /** Reactive view of the persisted/synced filter configuration. */
   filter = $derived<FilterConfig>(this.#sync.settings.filter);
 
-  /** Auto-mastery threshold (`0 | 1 | 2 | 3`, synced via `user_settings.filter_json`). */
+  /** Auto-mastery & auto-mistake-removal threshold (`0 | 1 | 2 | 3`, synced via `user_settings.filter_json`). */
   masteryThreshold = $derived<MasteryThreshold>(this.#sync.masteryThreshold);
 
-  /** Effective batch size (honors synced preference unless explicitly overridden by test/caller). */
+  /** Effective batch size (`0` = 全部; positive integer = fixed batch count). */
   batchSize = $derived<number>(this.#explicitBatchSize ?? this.#sync.preferredBatchSize);
+
+  /** True when the loaded bank defines a multi-section `examBlueprint` for final mock exams. */
+  hasExamBlueprint = $derived<boolean>(
+    Boolean(this.bank?.examBlueprint && this.bank.examBlueprint.sections.length > 0)
+  );
+
+  examBlueprint = $derived<ExamBlueprint | null>(this.bank?.examBlueprint ?? null);
+
+  /** Count of active filter criteria for the compact topbar Filter button badge. */
+  activeFilterCount = $derived<number>(
+    this.filter.includeTypes.length +
+      this.filter.excludeTypes.length +
+      (this.filter.examTags?.length ?? 0) +
+      this.filter.topics.length +
+      (this.filter.skipMastered ? 1 : 0)
+  );
 
   /** Quick O(1) lookup map for questions in the currently loaded bank. */
   #questionMap = $derived.by(() => {
@@ -233,10 +340,46 @@ export class QuizStore {
     return map;
   });
 
+  /** Quick O(1) lookup map for items in the active mock paper. */
+  #mockItemMap = $derived.by(() => {
+    const map = new Map<string, MockPaperItem>();
+    for (const item of this.mockPaper) {
+      map.set(item.qid, item);
+    }
+    return map;
+  });
+
   /** Reactive Set view of QIDs already drawn in the current non-repeating cycle. */
   seenInCycle = $derived<ReadonlySet<string>>(new Set(this.#seenInCycleIds));
 
-  /** Ordered unique topics present in the loaded bank (Tier-2 filter options). */
+  /** Ordered unique `examTag` values present in the loaded bank. */
+  availableExamTags = $derived.by(() => {
+    if (!this.bank) return [] as string[];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const q of this.bank.questions) {
+      const tag = (q.examTag ?? '').trim();
+      if (tag && !seen.has(tag)) {
+        seen.add(tag);
+        out.push(tag);
+      }
+    }
+    return out;
+  });
+
+  /** Per-examTag question counts in the current bank (or mistake pool in `wrong` mode). */
+  examTagCounts = $derived.by(() => {
+    const map = new Map<string, number>();
+    if (!this.bank) return map;
+    for (const q of this.bank.questions) {
+      if (this.mode === 'wrong' && !this.#sync.isMistake(this.bank.id, q.id)) continue;
+      const tag = (q.examTag ?? '').trim();
+      if (tag) map.set(tag, (map.get(tag) ?? 0) + 1);
+    }
+    return map;
+  });
+
+  /** Ordered unique topics present in the loaded bank (collapsible topic filter options). */
   availableTopics = $derived.by(() => {
     if (!this.bank) return [] as string[];
     const seen = new Set<string>();
@@ -259,6 +402,7 @@ export class QuizStore {
       judge: 0,
       blank: 0,
       short: 0,
+      application: 0,
     };
     if (!this.bank) return counts;
     for (const q of this.bank.questions) {
@@ -270,13 +414,14 @@ export class QuizStore {
     return counts;
   });
 
-  /** All questions passing current mode + Tier-1 type + Tier-2 topic + skipMastered filters. */
+  /** All questions passing current mode + Tier-1 type + examTag + topic + skipMastered filters. */
   eligibleQuestions = $derived.by(() => {
     if (!this.bank) return [] as Question[];
     const bankId = this.bank.id;
-    const { includeTypes, excludeTypes, topics, skipMastered } = this.filter;
+    const { includeTypes, excludeTypes, examTags = [], topics, skipMastered } = this.filter;
     const includeSet = includeTypes.length > 0 ? new Set(includeTypes) : null;
     const excludeSet = excludeTypes.length > 0 ? new Set(excludeTypes) : null;
+    const examTagSet = examTags.length > 0 ? new Set(examTags) : null;
     const topicSet = topics.length > 0 ? new Set(topics) : null;
 
     return this.bank.questions.filter((q) => {
@@ -289,6 +434,9 @@ export class QuizStore {
         return false;
       }
       if (excludeSet && excludeSet.has(normalizedType)) {
+        return false;
+      }
+      if (examTagSet && !examTagSet.has((q.examTag ?? '').trim())) {
         return false;
       }
       if (topicSet && !topicSet.has(q.topic)) {
@@ -323,6 +471,10 @@ export class QuizStore {
   });
 
   currentQuestion = $derived<Question | null>(this.currentSet[this.currentIndex] ?? null);
+
+  currentMockItem = $derived<MockPaperItem | null>(
+    this.mode === 'mock' ? (this.mockPaper[this.currentIndex] ?? null) : null
+  );
 
   currentQuestionState = $derived<QuestionStateRecord | undefined>(
     this.bank && this.currentQuestion
@@ -370,6 +522,97 @@ export class QuizStore {
     };
   });
 
+  /** Live 100-point breakdown for the active mock exam paper. */
+  mockScoreSummary = $derived.by<MockScoreSummary>(() => {
+    const bp = this.examBlueprint;
+    let objectiveScore = 0;
+    let objectiveMax = 0;
+    let subjectiveScore = 0;
+    let subjectiveMax = 0;
+    let answeredCount = 0;
+    let objectiveCorrectCount = 0;
+    let objectiveWrongCount = 0;
+    let objectiveTotalCount = 0;
+    let gradedSubjectiveCount = 0;
+    let totalSubjectiveCount = 0;
+
+    const sectionMap = new Map<string, MockSectionSummary>();
+    if (bp) {
+      for (const sec of bp.sections) {
+        sectionMap.set(sec.id, {
+          id: sec.id,
+          title: sec.title,
+          type: sec.type,
+          examTag: sec.examTag,
+          scorePerQuestion: sec.scorePerQuestion,
+          maxScore: 0,
+          earnedScore: 0,
+          questionCount: 0,
+          answeredCount: 0,
+          items: [],
+        });
+      }
+    }
+
+    for (const item of this.mockPaper) {
+      const sec = sectionMap.get(item.sectionId);
+      const subj = isSubjectiveType(item.type);
+      const answered = this.isMockQuestionAnswered(item.qid);
+      if (answered) answeredCount += 1;
+
+      let earned = 0;
+      if (subj) {
+        subjectiveMax = roundScore(subjectiveMax + item.score);
+        totalSubjectiveCount += 1;
+        if (item.qid in this.mockSelfScores) {
+          gradedSubjectiveCount += 1;
+          earned = roundScore(this.mockSelfScores[item.qid]);
+          subjectiveScore = roundScore(subjectiveScore + earned);
+        }
+      } else {
+        objectiveMax = roundScore(objectiveMax + item.score);
+        objectiveTotalCount += 1;
+        if (this.mockSubmitted) {
+          if (this.mockObjectiveResults[item.qid]) {
+            earned = item.score;
+            objectiveScore = roundScore(objectiveScore + earned);
+            objectiveCorrectCount += 1;
+          } else {
+            objectiveWrongCount += 1;
+          }
+        }
+      }
+
+      if (sec) {
+        sec.items.push(item);
+        sec.questionCount += 1;
+        sec.maxScore = roundScore(sec.maxScore + item.score);
+        sec.earnedScore = roundScore(sec.earnedScore + earned);
+        if (answered) sec.answeredCount += 1;
+      }
+    }
+
+    const totalMax = roundScore(objectiveMax + subjectiveMax);
+    const totalScore = roundScore(objectiveScore + subjectiveScore);
+
+    return {
+      totalScore,
+      totalMax,
+      objectiveScore,
+      objectiveMax,
+      subjectiveScore,
+      subjectiveMax,
+      answeredCount,
+      totalQuestions: this.mockPaper.length,
+      objectiveCorrectCount,
+      objectiveWrongCount,
+      objectiveTotalCount,
+      gradedSubjectiveCount,
+      totalSubjectiveCount,
+      sections: Array.from(sectionMap.values()).filter((s) => s.items.length > 0),
+    };
+  });
+
   /** True whenever the active set holds any in-memory temporary draft data. */
   hasSetDrafts = $derived(
     Object.keys(this.#setDrafts).length > 0 ||
@@ -386,7 +629,10 @@ export class QuizStore {
       this.#sync = options.sync;
     }
     if (options.defaultBatchSize !== undefined) {
-      this.#explicitBatchSize = Math.max(1, Math.floor(options.defaultBatchSize));
+      this.#explicitBatchSize =
+        options.defaultBatchSize <= 0
+          ? 0
+          : Math.min(MAX_BATCH_SIZE, Math.floor(options.defaultBatchSize));
     }
     if (options.rng) {
       this.#rng = options.rng;
@@ -396,7 +642,7 @@ export class QuizStore {
   }
 
   // ---------------------------------------------------------------------------
-  // Auto-Mastery Streak Tracking (localStorage-only, no D1 schema changes)
+  // Auto-Mastery & Auto-Mistake-Removal Streak Tracking (localStorage-only)
   // ---------------------------------------------------------------------------
 
   getCorrectStreak(examId: string, qid: string): number {
@@ -418,6 +664,49 @@ export class QuizStore {
     return this.#setDrafts[qid]?.setOutcome ?? 'unanswered';
   }
 
+  getQuestionById(qid: string): Question | undefined {
+    return this.#questionMap.get(qid);
+  }
+
+  getMockItemByQid(qid: string): MockPaperItem | null {
+    return this.#mockItemMap.get(qid) ?? null;
+  }
+
+  getMockDraft(qid: string): QuestionDraft | null {
+    if (this.currentQuestion?.id === qid) {
+      return {
+        isAnswerVisible: this.isAnswerVisible,
+        hasPeeked: this.hasPeeked,
+        hasAnswered: this.hasAnswered,
+        lastSubmissionCorrect: this.lastSubmissionCorrect,
+        selectedOptions: [...this.selectedOptions],
+        blankInputs: [...this.blankInputs],
+        wrongBlankIndices: [...this.wrongBlankIndices],
+        shortDraft: this.shortDraft,
+        isNextLocked: this.isNextLocked,
+        blankFailedOnce: this.blankFailedOnce,
+        markedMasteredOnVisit: this.#markedMasteredOnCurrent,
+        streakBase: this.#currentStreakBase,
+        setOutcome: this.#currentSetOutcome,
+      };
+    }
+    return this.#setDrafts[qid] ?? null;
+  }
+
+  isMockQuestionAnswered(qid: string): boolean {
+    const draft = this.getMockDraft(qid);
+    if (!draft) return false;
+    return (
+      draft.selectedOptions.length > 0 ||
+      draft.shortDraft.trim().length > 0 ||
+      draft.blankInputs.some((v) => v.trim().length > 0)
+    );
+  }
+
+  getMockSelfScore(qid: string): number | null {
+    return qid in this.mockSelfScores ? this.mockSelfScores[qid] : null;
+  }
+
   /**
    * Clears all in-memory temporary drafts for the active set and resets the current card.
    * Cloud-synced question states (`result`, `isMistake`, `isMastered`) are untouched.
@@ -425,6 +714,11 @@ export class QuizStore {
   clearSetDrafts(): void {
     this.#setDrafts = {};
     this.#clearDraft();
+    if (this.mode === 'mock') {
+      this.mockSubmitted = false;
+      this.mockSelfScores = {};
+      this.mockObjectiveResults = {};
+    }
     this.#initDraftForCurrent();
   }
 
@@ -439,6 +733,10 @@ export class QuizStore {
     const switchingBank = this.bank !== null && this.bank.id !== bank.id;
     this.#setDrafts = {};
     this.#clearDraft();
+    this.mockPaper = [];
+    this.mockSubmitted = false;
+    this.mockSelfScores = {};
+    this.mockObjectiveResults = {};
 
     if (switchingBank) {
       this.#seenInCycleIds = [];
@@ -447,19 +745,28 @@ export class QuizStore {
       this.cycleResetNotice = null;
       this.reciteRevealOverrides = {};
 
-      // Topics are bank-specific; clear stale topics when switching banks while preserving
-      // cross-bank type filters, skipMastered, and masteryThreshold preferences.
-      if (this.filter.topics.length > 0) {
-        this.#sync.updateFilter({ topics: [] });
+      // Topics and examTags are bank-specific; clear stale ones on bank switch while preserving
+      // cross-bank type filters, skipMastered, batchSize, masteryThreshold & shortcuts.
+      if (this.filter.topics.length > 0 || (this.filter.examTags?.length ?? 0) > 0) {
+        this.#sync.updateFilter({ topics: [], examTags: [] });
       }
     }
 
     this.bank = bank;
-    if (options.mode) {
-      this.mode = options.mode;
+    let targetMode: StudyMode = options.mode ?? this.mode;
+    if (targetMode === 'mock' && !(bank.examBlueprint && bank.examBlueprint.sections.length > 0)) {
+      targetMode = 'practice';
     }
+    this.mode = targetMode;
+
     if (options.batchSize !== undefined) {
-      this.#explicitBatchSize = Math.max(1, Math.floor(options.batchSize));
+      this.#explicitBatchSize =
+        options.batchSize <= 0 ? 0 : Math.min(MAX_BATCH_SIZE, Math.floor(options.batchSize));
+    }
+
+    if (this.mode === 'mock') {
+      this.drawMockPaper();
+      return;
     }
 
     const useOrdered = options.ordered ?? this.mode === 'recite';
@@ -479,9 +786,11 @@ export class QuizStore {
   }
 
   setMode(nextMode: StudyMode, options?: { ordered?: boolean }): void {
+    if (nextMode === 'mock' && !this.hasExamBlueprint) return;
     if (this.mode === nextMode && this.currentSetIds.length > 0) return;
+
     if (this.isNextLocked) {
-      // Allow explicit mode switches (e.g. entering recite/wrong) only by clearing transient state;
+      // Allow explicit mode switches only by clearing transient lock;
       // the wrong blank has already been recorded as a mistake on submission.
       this.isNextLocked = false;
     }
@@ -491,6 +800,16 @@ export class QuizStore {
 
     this.mode = nextMode;
     if (!this.bank) return;
+
+    if (nextMode === 'mock') {
+      this.drawMockPaper();
+      return;
+    }
+
+    this.mockPaper = [];
+    this.mockSubmitted = false;
+    this.mockSelfScores = {};
+    this.mockObjectiveResults = {};
 
     const useOrdered = options?.ordered ?? nextMode === 'recite';
     if (useOrdered) {
@@ -503,14 +822,184 @@ export class QuizStore {
     }
   }
 
+  /**
+   * Sets preferred batch size (`0` = 全部, positive integer 1..9999 = preset or custom).
+   */
   setBatchSize(size: number): void {
-    const normalized = Math.max(1, Math.min(200, Math.floor(size)));
+    const raw = Math.floor(size);
+    const normalized = raw <= 0 ? 0 : Math.min(MAX_BATCH_SIZE, raw);
     this.#explicitBatchSize = null;
     this.#sync.updateFilter({ batchSize: normalized });
   }
 
   // ---------------------------------------------------------------------------
-  // Tier-1 Type Filters (include / exclude) + Tier-2 Topic Filter + Skip Mastered
+  // Final Mock Exam Blueprint (100-Point Random Paper + Auto/Self Grading)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Draws a fresh mock exam paper strictly following `bank.examBlueprint.sections`.
+   * Sections with `keepOrder: true` preserve original bank ordering (e.g., linked 3-part
+   * basis-path questions stay consecutive); all other sections sample randomly without duplicates.
+   */
+  drawMockPaper(): MockPaperItem[] {
+    this.#setDrafts = {};
+    this.#clearDraft();
+    this.mockSubmitted = false;
+    this.mockSelfScores = {};
+    this.mockObjectiveResults = {};
+
+    const bank = this.bank;
+    const blueprint = bank?.examBlueprint;
+    if (!bank || !blueprint || blueprint.sections.length === 0) {
+      this.mockPaper = [];
+      this.currentSetIds = [];
+      this.currentIndex = 0;
+      return [];
+    }
+
+    const usedIds = new Set<string>();
+    const items: MockPaperItem[] = [];
+
+    for (const sec of blueprint.sections) {
+      const targetTag = sec.examTag.trim();
+      let pool = bank.questions.filter(
+        (q) => !usedIds.has(q.id) && (q.examTag ?? '').trim() === targetTag
+      );
+
+      // Graceful fallback by question type if a section's examTag pool has fewer questions than requested.
+      if (pool.length < sec.count) {
+        const tagSet = new Set(pool.map((q) => q.id));
+        const fallback = bank.questions.filter(
+          (q) =>
+            !usedIds.has(q.id) &&
+            !tagSet.has(q.id) &&
+            normalizeQuestionType(q.type) === normalizeQuestionType(sec.type)
+        );
+        pool = [...pool, ...fallback];
+      }
+
+      const chosen = sec.keepOrder
+        ? pool.slice(0, sec.count)
+        : shuffleItems(pool, this.#rng).slice(0, sec.count);
+
+      for (let i = 0; i < chosen.length; i++) {
+        const q = chosen[i];
+        usedIds.add(q.id);
+        items.push({
+          qid: q.id,
+          sectionId: sec.id,
+          sectionTitle: sec.title,
+          type: normalizeQuestionType(q.type),
+          examTag: (q.examTag ?? sec.examTag).trim(),
+          score: sec.scorePerQuestion,
+          indexInSection: i + 1,
+          sectionCount: chosen.length,
+          globalIndex: items.length,
+        });
+      }
+    }
+
+    this.mockPaper = items;
+    this.currentSetIds = items.map((item) => item.qid);
+    this.currentIndex = 0;
+    this.#initDraftForCurrent();
+
+    if (this.currentQuestion) {
+      this.#sync.recordResumeAnchor(bank.id, 'mock', this.currentQuestion.id);
+    }
+
+    return items;
+  }
+
+  /**
+   * Grades all objective questions automatically, records attempted objective outcomes into
+   * SyncStore (wrong answers enter mistake book; consecutive correct answers respect masteryThreshold),
+   * and reveals reference answers for subjective/application self-scoring.
+   */
+  submitMockExam(): MockSubmitResult {
+    const bank = this.bank;
+    if (!bank || this.mode !== 'mock' || this.mockPaper.length === 0) {
+      return { summary: this.mockScoreSummary, notifyAutoClearedMistake: false };
+    }
+
+    if (this.mockSubmitted) {
+      return { summary: this.mockScoreSummary, notifyAutoClearedMistake: false };
+    }
+
+    this.#saveCurrentDraftToSet();
+
+    const nextResults: Record<string, boolean> = {};
+    const nextDrafts: Record<string, QuestionDraft> = { ...this.#setDrafts };
+    let notifyAutoClearedMistake = false;
+
+    for (const item of this.mockPaper) {
+      const q = this.#questionMap.get(item.qid);
+      if (!q) continue;
+      const qType = normalizeQuestionType(q.type);
+      const existingDraft = nextDrafts[q.id] ?? createEmptyDraft(q);
+
+      if (isSubjectiveType(qType)) {
+        nextDrafts[q.id] = {
+          ...existingDraft,
+          isAnswerVisible: true,
+        };
+        continue;
+      }
+
+      const evaluation = this.#evaluateObjectiveDraft(q, existingDraft);
+      nextResults[q.id] = evaluation.isCorrect;
+
+      if (evaluation.attempted) {
+        const graded = this.#applyGradedOutcomeForQid(bank.id, q.id, evaluation.isCorrect);
+        if (graded.notifyAutoClearedMistake) {
+          notifyAutoClearedMistake = true;
+        }
+      }
+
+      nextDrafts[q.id] = {
+        ...existingDraft,
+        hasAnswered: true,
+        isAnswerVisible: true,
+        lastSubmissionCorrect: evaluation.isCorrect,
+        wrongBlankIndices: evaluation.wrongBlankIndices,
+        setOutcome: evaluation.isCorrect ? 'correct' : 'other',
+      };
+    }
+
+    this.#setDrafts = nextDrafts;
+    this.mockObjectiveResults = nextResults;
+    this.mockSubmitted = true;
+    this.#restoreOrInitDraftForCurrent();
+
+    return {
+      summary: this.mockScoreSummary,
+      notifyAutoClearedMistake,
+    };
+  }
+
+  /**
+   * Sets a subjective/application self-assessment score clamped to `[0, item.score]` in 0.5 steps.
+   */
+  setMockSelfScore(qid: string, rawScore: number): void {
+    const item = this.#mockItemMap.get(qid);
+    if (!item || !Number.isFinite(rawScore)) return;
+    const clamped = Math.max(0, Math.min(item.score, rawScore));
+    const rounded = Math.round(clamped * 2) / 2;
+    this.mockSelfScores = {
+      ...this.mockSelfScores,
+      [qid]: rounded,
+    };
+  }
+
+  clearMockSelfScore(qid: string): void {
+    if (!(qid in this.mockSelfScores)) return;
+    const next = { ...this.mockSelfScores };
+    delete next[qid];
+    this.mockSelfScores = next;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Tier-1 Type Filters (include / exclude) + ExamTag Filter + Topic Filter + Skip Mastered
   // ---------------------------------------------------------------------------
 
   getTypeFilterState(type: QuestionType): TypeFilterState {
@@ -556,6 +1045,26 @@ export class QuizStore {
     return 'neutral';
   }
 
+  toggleExamTag(tag: string): void {
+    const trimmed = tag.trim();
+    if (!trimmed) return;
+    const current = this.filter;
+    const existing = current.examTags ?? [];
+    const examTags = existing.includes(trimmed)
+      ? existing.filter((t) => t !== trimmed)
+      : [...existing, trimmed];
+    this.#applyFilter({ ...current, examTags });
+  }
+
+  setExamTags(examTags: string[]): void {
+    this.#applyFilter({ ...this.filter, examTags });
+  }
+
+  clearExamTags(): void {
+    if ((this.filter.examTags?.length ?? 0) === 0) return;
+    this.#applyFilter({ ...this.filter, examTags: [] });
+  }
+
   toggleTopic(topic: string): void {
     const trimmed = topic.trim();
     if (!trimmed) return;
@@ -593,6 +1102,7 @@ export class QuizStore {
       ...patch,
       includeTypes: patch.includeTypes ?? this.filter.includeTypes,
       excludeTypes: patch.excludeTypes ?? this.filter.excludeTypes,
+      examTags: patch.examTags ?? this.filter.examTags ?? [],
       topics: patch.topics ?? this.filter.topics,
       skipMastered: patch.skipMastered ?? this.filter.skipMastered,
     };
@@ -601,13 +1111,14 @@ export class QuizStore {
 
   /**
    * Resets only active question-bank filters while preserving user preferences
-   * (`masteryThreshold`, `batchSize`, `crossDeviceResume`, `cursorGlow`) stored in `filter_json`.
+   * (`masteryThreshold`, `batchSize`, `crossDeviceResume`, `cursorGlow`, `shortcuts`).
    */
   resetFilter(): void {
     this.#applyFilter({
       ...this.filter,
       includeTypes: [],
       excludeTypes: [],
+      examTags: [],
       topics: [],
       skipMastered: false,
     });
@@ -644,8 +1155,7 @@ export class QuizStore {
   /**
    * Draws the next non-repeating batch of questions from `eligibleQuestions - seenInCycle`
    * and clears temporary drafts from the finished set.
-   * Only when every eligible question has been drawn (`unseen.length === 0`) does the store
-   * reset `seenInCycle`, increment `cycleCount`, and populate `cycleResetNotice`.
+   * When `batchSize === 0` ("全部"), draws all unseen (or all eligible on reset) questions.
    */
   nextSet(options: { batchSize?: number; force?: boolean } = {}): NextSetResult {
     if (this.isNextLocked && !options.force) {
@@ -675,7 +1185,8 @@ export class QuizStore {
       };
     }
 
-    const size = Math.max(1, Math.floor(options.batchSize ?? this.batchSize ?? DEFAULT_BATCH_SIZE));
+    const rawSize = options.batchSize ?? this.batchSize ?? DEFAULT_BATCH_SIZE;
+    const size = rawSize <= 0 ? eligible.length : Math.max(1, Math.floor(rawSize));
     const seenSet = new Set(this.#seenInCycleIds);
     const unseen = eligible.filter((q) => !seenSet.has(q.id));
 
@@ -720,14 +1231,15 @@ export class QuizStore {
   }
 
   // ---------------------------------------------------------------------------
-  // Answer Peek Toggle, Objective / Blank / Short Submissions & Mastered Actions
+  // Answer Peek Toggle, Objective / Blank / Short / Application Submissions & Mastered Actions
   // ---------------------------------------------------------------------------
 
   showAnswer(): void {
     if (!this.currentQuestion) return;
+    if (this.mode === 'mock' && !this.mockSubmitted) return;
     this.isAnswerVisible = true;
     // Only count as peeking if the user reveals the answer before submitting an answer.
-    if (this.mode !== 'recite' && !this.hasAnswered) {
+    if (this.mode !== 'recite' && this.mode !== 'mock' && !this.hasAnswered) {
       this.hasPeeked = true;
     }
     this.#saveCurrentDraftToSet();
@@ -739,6 +1251,7 @@ export class QuizStore {
   }
 
   toggleAnswerVisibility(): boolean {
+    if (this.mode === 'mock' && !this.mockSubmitted) return false;
     if (this.isAnswerVisible) {
       this.hideAnswer();
       return false;
@@ -749,17 +1262,37 @@ export class QuizStore {
 
   /**
    * Selects an option for `single`, `judge`, or `multi` questions.
-   * `single` and `judge` evaluate immediately; `multi` toggles selection until `submitMultiAnswer()`.
-   * Once answered in the active set, objective selections lock so revisiting via the answer sheet
-   * lets the user review what they picked without accidentally mutating the record or double-counting streaks.
+   * - In `mock` mode prior to submission: records choices silently without spoilers or immediate grading.
+   * - In `practice` / `wrong`: `single` and `judge` evaluate immediately; `multi` toggles until `submitMultiAnswer()`.
    */
   selectOption(key: string): ObjectiveSubmitResult | null {
     const bank = this.bank;
     const question = this.currentQuestion;
-    if (!bank || !question || this.hasAnswered) return null;
+    if (!bank || !question) return null;
 
     const normalizedKey = normalizeOptionKey(key);
     const qType = normalizeQuestionType(question.type);
+
+    if (this.mode === 'mock') {
+      if (this.mockSubmitted) return null;
+      if (qType === 'multi') {
+        if (this.selectedOptions.includes(normalizedKey)) {
+          this.selectedOptions = this.selectedOptions.filter((k) => k !== normalizedKey);
+        } else {
+          this.selectedOptions = [...this.selectedOptions, normalizedKey];
+        }
+        this.#saveCurrentDraftToSet();
+        return null;
+      }
+      if (qType === 'single' || qType === 'judge') {
+        this.selectedOptions = [normalizedKey];
+        this.#saveCurrentDraftToSet();
+        return null;
+      }
+      return null;
+    }
+
+    if (this.hasAnswered) return null;
 
     if (qType === 'multi') {
       if (this.selectedOptions.includes(normalizedKey)) {
@@ -788,10 +1321,10 @@ export class QuizStore {
     this.isAnswerVisible = true;
     this.#currentSetOutcome = isCorrect ? 'correct' : 'other';
 
-    const { autoMastered } = this.#applyGradedOutcome(bank.id, question.id, isCorrect);
+    const outcome = this.#applyGradedOutcome(bank.id, question.id, isCorrect);
     this.#saveCurrentDraftToSet();
 
-    return { ok: isCorrect, autoMastered };
+    return { ok: isCorrect, ...outcome };
   }
 
   submitMultiAnswer(keys?: string[]): ObjectiveSubmitResult {
@@ -799,6 +1332,9 @@ export class QuizStore {
     const question = this.currentQuestion;
     if (!bank || !question || normalizeQuestionType(question.type) !== 'multi') {
       return { ok: false };
+    }
+    if (this.mode === 'mock') {
+      return { ok: Boolean(this.lastSubmissionCorrect) };
     }
     if (this.hasAnswered) {
       return { ok: Boolean(this.lastSubmissionCorrect), autoMastered: false };
@@ -824,14 +1360,15 @@ export class QuizStore {
     this.isAnswerVisible = true;
     this.#currentSetOutcome = isCorrect ? 'correct' : 'other';
 
-    const { autoMastered } = this.#applyGradedOutcome(bank.id, question.id, isCorrect);
+    const outcome = this.#applyGradedOutcome(bank.id, question.id, isCorrect);
     this.#saveCurrentDraftToSet();
 
-    return { ok: isCorrect, autoMastered };
+    return { ok: isCorrect, ...outcome };
   }
 
   setBlankInput(index: number, value: string): void {
     if (index < 0) return;
+    if (this.mode === 'mock' && this.mockSubmitted) return;
     const next = [...this.blankInputs];
     while (next.length <= index) {
       next.push('');
@@ -861,7 +1398,12 @@ export class QuizStore {
   submitBlankAnswer(inputs?: string[]): BlankSubmitResult {
     const bank = this.bank;
     const question = this.currentQuestion;
-    if (!bank || !question || normalizeQuestionType(question.type) !== 'blank') {
+    if (
+      !bank ||
+      !question ||
+      normalizeQuestionType(question.type) !== 'blank' ||
+      this.mode === 'mock'
+    ) {
       return { ok: false, wrongIndices: [], locked: this.isNextLocked };
     }
 
@@ -916,13 +1458,14 @@ export class QuizStore {
     }
 
     this.#currentSetOutcome = 'correct';
-    const { autoMastered } = this.#applyGradedOutcome(bank.id, question.id, true);
+    const outcome = this.#applyGradedOutcome(bank.id, question.id, true);
     this.#saveCurrentDraftToSet();
 
-    return { ok: true, wrongIndices: [], locked: false, autoMastered };
+    return { ok: true, wrongIndices: [], locked: false, ...outcome };
   }
 
   setShortDraft(text: string): void {
+    if (this.mode === 'mock' && this.mockSubmitted) return;
     this.shortDraft = text;
     this.#saveCurrentDraftToSet();
   }
@@ -937,23 +1480,23 @@ export class QuizStore {
     this.isAnswerVisible = true;
     this.#currentSetOutcome = isCorrect ? 'correct' : 'other';
 
-    const { autoMastered } = this.#applyGradedOutcome(bank.id, question.id, isCorrect);
+    const outcome = this.#applyGradedOutcome(bank.id, question.id, isCorrect);
     this.#saveCurrentDraftToSet();
 
-    return { ok: isCorrect, autoMastered };
+    return { ok: isCorrect, ...outcome };
   }
 
   /**
-   * Grades the current question via keyboard shortcuts (`C` / `X`) while preserving
-   * `correctStreak`, auto-mastery thresholds, and active-set answer-sheet status.
+   * Grades the current question via keyboard shortcuts while preserving
+   * `correctStreak`, auto-mastery/auto-mistake-removal thresholds, and active-set status.
    */
   gradeCurrentResult(isCorrect: boolean): ObjectiveSubmitResult | null {
     const bank = this.bank;
     const question = this.currentQuestion;
-    if (!bank || !question) return null;
+    if (!bank || !question || this.mode === 'mock') return null;
 
     const qType = normalizeQuestionType(question.type);
-    if (qType === 'short') {
+    if (isSubjectiveType(qType)) {
       return this.selfGradeShort(isCorrect);
     }
     if (isCorrect && this.isNextLocked) {
@@ -965,12 +1508,10 @@ export class QuizStore {
     this.isAnswerVisible = true;
     this.#currentSetOutcome = isCorrect ? 'correct' : 'other';
 
-    const { autoMastered } = this.#applyGradedOutcome(bank.id, question.id, isCorrect, {
-      clearMistakeOnCorrect: true,
-    });
+    const outcome = this.#applyGradedOutcome(bank.id, question.id, isCorrect);
     this.#saveCurrentDraftToSet();
 
-    return { ok: isCorrect, autoMastered };
+    return { ok: isCorrect, ...outcome };
   }
 
   /**
@@ -978,7 +1519,7 @@ export class QuizStore {
    */
   submitAnswer(): BlankSubmitResult | ObjectiveSubmitResult | null {
     const question = this.currentQuestion;
-    if (!question) return null;
+    if (!question || this.mode === 'mock') return null;
     const qType = normalizeQuestionType(question.type);
     if (qType === 'blank') return this.submitBlankAnswer();
     if (qType === 'multi') return this.submitMultiAnswer();
@@ -1001,7 +1542,7 @@ export class QuizStore {
     const isCurrent = targetQid === this.currentQuestion?.id;
 
     if (nextMastered) {
-      if (isCurrent) {
+      if (isCurrent && !(this.mode === 'mock' && !this.mockSubmitted)) {
         // Reveal answer BEFORE persisting mastered flag; do not mark `hasPeeked = true`.
         this.isAnswerVisible = true;
         this.#markedMasteredOnCurrent = true;
@@ -1143,34 +1684,120 @@ export class QuizStore {
   }
 
   // ---------------------------------------------------------------------------
-  // Internal Draft & Streak Helpers
+  // Internal Grading, Draft & Streak Helpers
   // ---------------------------------------------------------------------------
+
+  #evaluateObjectiveDraft(
+    question: Question,
+    draft: QuestionDraft
+  ): { attempted: boolean; isCorrect: boolean; wrongBlankIndices: number[] } {
+    const qType = normalizeQuestionType(question.type);
+
+    if (qType === 'single' || qType === 'judge') {
+      const chosen = draft.selectedOptions[0] ? normalizeOptionKey(draft.selectedOptions[0]) : '';
+      const expected = normalizeOptionKey(
+        Array.isArray(question.correctAnswer)
+          ? (question.correctAnswer[0] ?? '')
+          : String(question.correctAnswer ?? '')
+      );
+      return {
+        attempted: chosen.length > 0,
+        isCorrect: chosen.length > 0 && chosen === expected,
+        wrongBlankIndices: [],
+      };
+    }
+
+    if (qType === 'multi') {
+      const expectedList = Array.isArray(question.correctAnswer)
+        ? question.correctAnswer.map(normalizeOptionKey)
+        : [normalizeOptionKey(String(question.correctAnswer ?? ''))];
+      const expectedSet = new Set(expectedList.filter(Boolean));
+      const chosenSet = new Set(draft.selectedOptions.map(normalizeOptionKey).filter(Boolean));
+      const attempted = chosenSet.size > 0;
+      const isCorrect =
+        attempted &&
+        expectedSet.size === chosenSet.size &&
+        Array.from(expectedSet).every((key) => chosenSet.has(key));
+      return { attempted, isCorrect, wrongBlankIndices: [] };
+    }
+
+    if (qType === 'blank') {
+      const expected = getExpectedBlanks(question);
+      const attempted = draft.blankInputs.some((v) => v.trim().length > 0);
+      const wrongIndices: number[] = [];
+      for (let i = 0; i < expected.length; i++) {
+        const actualNorm = normalizeBlankText(draft.blankInputs[i] ?? '');
+        const expectedNorm = normalizeBlankText(expected[i] ?? '');
+        if (!actualNorm || actualNorm !== expectedNorm) {
+          wrongIndices.push(i);
+        }
+      }
+      return {
+        attempted,
+        isCorrect: attempted && wrongIndices.length === 0,
+        wrongBlankIndices: wrongIndices,
+      };
+    }
+
+    return { attempted: false, isCorrect: false, wrongBlankIndices: [] };
+  }
 
   #applyGradedOutcome(
     bankId: string,
     qid: string,
-    isCorrect: boolean,
-    opts?: { clearMistakeOnCorrect?: boolean }
-  ): { autoMastered: boolean } {
+    isCorrect: boolean
+  ): {
+    autoMastered: boolean;
+    autoClearedMistake: boolean;
+    notifyAutoClearedMistake: boolean;
+  } {
     if (this.#currentStreakBase === null) {
       this.#currentStreakBase = this.getCorrectStreak(bankId, qid);
     }
+    return this.#applyGradedOutcomeWithBase(bankId, qid, isCorrect, this.#currentStreakBase);
+  }
 
+  #applyGradedOutcomeForQid(
+    bankId: string,
+    qid: string,
+    isCorrect: boolean
+  ): {
+    autoMastered: boolean;
+    autoClearedMistake: boolean;
+    notifyAutoClearedMistake: boolean;
+  } {
+    const base = this.getCorrectStreak(bankId, qid);
+    return this.#applyGradedOutcomeWithBase(bankId, qid, isCorrect, base);
+  }
+
+  #applyGradedOutcomeWithBase(
+    bankId: string,
+    qid: string,
+    isCorrect: boolean,
+    streakBase: number
+  ): {
+    autoMastered: boolean;
+    autoClearedMistake: boolean;
+    notifyAutoClearedMistake: boolean;
+  } {
     if (isCorrect) {
-      const nextStreak = this.#currentStreakBase + 1;
+      const nextStreak = streakBase + 1;
       this.#setCorrectStreak(bankId, qid, nextStreak);
 
       const threshold = this.masteryThreshold;
       const existing = this.#sync.getQuestionState(bankId, qid);
       const meetsThreshold = threshold > 0 && nextStreak >= threshold;
       const autoMastered = meetsThreshold && !Boolean(existing?.isMastered);
+      const autoClearedMistake = meetsThreshold && Boolean(existing?.isMistake);
+      const notifyAutoClearedMistake =
+        autoClearedMistake && this.#consumeFirstAutoClearMistakeNotice();
 
       this.#sync.updateQuestionState(bankId, qid, {
         result: 'correct',
-        ...(opts?.clearMistakeOnCorrect ? { isMistake: false } : {}),
+        ...(autoClearedMistake ? { isMistake: false } : {}),
         ...(meetsThreshold ? { isMastered: true } : {}),
       });
-      return { autoMastered };
+      return { autoMastered, autoClearedMistake, notifyAutoClearedMistake };
     }
 
     this.#setCorrectStreak(bankId, qid, 0);
@@ -1179,7 +1806,28 @@ export class QuizStore {
       isMistake: true,
       isMastered: false,
     });
-    return { autoMastered: false };
+    return { autoMastered: false, autoClearedMistake: false, notifyAutoClearedMistake: false };
+  }
+
+  /**
+   * Returns true only on the very first automatic mistake removal across the site, then
+   * persists the flag to localStorage so all subsequent auto-removals happen silently.
+   */
+  #consumeFirstAutoClearMistakeNotice(): boolean {
+    if (this.#autoClearMistakeNoticedInSession) return false;
+    if (this.#storage) {
+      try {
+        if (this.#storage.getItem(AUTO_CLEAR_MISTAKE_NOTICED_KEY) === '1') {
+          this.#autoClearMistakeNoticedInSession = true;
+          return false;
+        }
+        this.#storage.setItem(AUTO_CLEAR_MISTAKE_NOTICED_KEY, '1');
+      } catch {
+        // Still guard within this session even when storage is restricted.
+      }
+    }
+    this.#autoClearMistakeNoticedInSession = true;
+    return true;
   }
 
   #setCorrectStreak(examId: string, qid: string, value: number): void {
@@ -1244,7 +1892,7 @@ export class QuizStore {
   #finalizeCurrentQuestionBeforeLeave(): void {
     const bank = this.bank;
     const question = this.currentQuestion;
-    if (!bank || !question || this.mode === 'recite') {
+    if (!bank || !question || this.mode === 'recite' || this.mode === 'mock') {
       return;
     }
 

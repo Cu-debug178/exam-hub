@@ -7,6 +7,7 @@ export interface CatalogBankEntry {
   file: string;
   questionCount: number;
   typeCounts?: Partial<Record<QuestionType, number>>;
+  hasExamBlueprint?: boolean;
   color?: string;
 }
 
@@ -31,6 +32,7 @@ export const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
   judge: '判断',
   blank: '填空',
   short: '简答',
+  application: '应用',
 };
 
 export const QUESTION_TYPE_FULL_LABELS: Record<QuestionType, string> = {
@@ -39,12 +41,14 @@ export const QUESTION_TYPE_FULL_LABELS: Record<QuestionType, string> = {
   judge: '判断题',
   blank: '填空题',
   short: '简答题',
+  application: '应用题',
 };
 
 export const STUDY_MODE_LABELS: Record<StudyMode, string> = {
   practice: '刷题',
   recite: '背题',
   wrong: '错题',
+  mock: '期末模拟卷',
 };
 
 const BOOK_COLOR_ROTATION = [

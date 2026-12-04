@@ -5,7 +5,7 @@ dist/
 .svelte-kit/
 old-data/
 public/banks/*.json
-!public/banks/mock-sample.json
+!public/banks/catalog.json
 *.png
 *.jpg
 *.pdf

@@ -5,7 +5,7 @@
       "id": "sqt",
       "name": "软件质量测试",
       "shortName": "软测",
-      "description": "406题去重归类全题型题库（单选139 / 多选74 / 判断96 / 简答97）",
+      "description": "406题全题型精选题库（单选139 / 多选74 / 判断96 / 简答92 / 应用5 · 支持期末真题配比随机组卷）",
       "banks": [
         {
           "id": "sqt-401",
@@ -16,8 +16,10 @@
             "single": 139,
             "multi": 74,
             "judge": 96,
-            "short": 97
-          }
+            "short": 92,
+            "application": 5
+          },
+          "hasExamBlueprint": true
         }
       ]
     }

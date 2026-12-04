@@ -13,6 +13,8 @@
 
 <script lang="ts">
   import { closeDialog, openDialog, wireDialog } from '../lib/modern-ui';
+  import { formatOptionShortcutRange, formatShortcutKey } from '../lib/shortcuts';
+  import { syncStore } from '../stores/sync.svelte';
 
   interface Props {
     open: boolean;
@@ -25,6 +27,9 @@
   let confirmBtnEl = $state<HTMLButtonElement | null>(null);
   // Default checked so first-time visitors are not prompted repeatedly after closing.
   let dontShowAgain = $state(true);
+
+  let shortcuts = $derived(syncStore.shortcuts);
+  let optRangeText = $derived(formatOptionShortcutRange(shortcuts, 4));
 
   $effect(() => {
     if (open) {
@@ -97,24 +102,22 @@
 
     <ul class="eh-guide-list">
       <li>
-        <strong>刷题 · 背题 · 错题</strong>
-        <span>刷题即时反馈，背题直出答案并支持单题/全局眼睛显隐，错题集中复习。</span>
+        <strong>刷题 · 背题 · 错题 · 期末模拟卷</strong>
+        <span>刷题即时反馈，背题直出答案支持单题/全局显隐，模拟卷按期末蓝图随机抽题并支持 100 分估分。</span>
       </li>
       <li>
-        <strong>题型筛选</strong>
-        <span>点击题型按钮循环切换：默认全部 → 高亮仅看 → 删除线排除。</span>
+        <strong>顶部「筛选」与「答题卡」</strong>
+        <span>按需展开题型三态（默认 / 仅看 / 排除）、期末考点、章节专题与每组题量；点击答题卡题号随时回看。</span>
       </li>
       <li>
-        <strong>自动掌握与错题</strong>
-        <span>连对达到设置次数自动标记掌握，答错或看答案未作答自动记入错题，随时可手动调整。</span>
+        <strong>自动掌握与移出错题</strong>
+        <span>连对达到设置次数自动标记掌握并移出错题集，答错或看答案未作答自动记入错题，可在设置中调整。</span>
       </li>
       <li>
-        <strong>本组答题卡</strong>
-        <span>本组作答记录自动暂存，点击题号可随时回看，整组完成或「再来一组」后清空。</span>
-      </li>
-      <li>
-        <strong>快捷操作</strong>
-        <span><code>A–D</code> / <code>1–4</code> 选答案，<code>Enter</code> 提交或下一题，<code>←</code> <code>→</code> 切题，<code>R</code> 看答案，<code>/</code> 搜索，<code>?</code> 查看全部快捷键。</span>
+        <strong>主键行快捷操作（可在设置中自定义）</strong>
+        <span>
+          <code>{optRangeText}</code>（兼容 <code>1–4</code>）选答案，<code>{formatShortcutKey(shortcuts.submitOrNext)}</code> 提交/下一题，<code>{formatShortcutKey(shortcuts.prev)}</code> <code>{formatShortcutKey(shortcuts.next)}</code> 切题，<code>{formatShortcutKey(shortcuts.toggleAnswer)}</code> 看答案，<code>{formatShortcutKey(shortcuts.toggleMistake)}</code> 错题，<code>{formatShortcutKey(shortcuts.toggleMastered)}</code> 掌握，<code>{formatShortcutKey(shortcuts.search)}</code> 搜索。
+        </span>
       </li>
     </ul>
 

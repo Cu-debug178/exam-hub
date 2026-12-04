@@ -1,0 +1,236 @@
+<script lang="ts">
+  import { showToast } from '../lib/modern-ui';
+  import { isSubjectiveType, quizStore, type SetQuestionOutcome } from '../stores/quiz.svelte';
+  import { syncStore } from '../stores/sync.svelte';
+
+  interface Props {
+    onClose: () => void;
+    onJumpQuestion?: (index: number, qid: string) => void;
+    onSubmitMock?: () => void;
+    onRedrawMock?: () => void;
+  }
+
+  let { onClose, onJumpQuestion, onSubmitMock, onRedrawMock }: Props = $props();
+
+  let summary = $derived(quizStore.setProgressSummary);
+  let mockSummary = $derived(quizStore.mockScoreSummary);
+
+  function drillOutcomeAria(outcome: SetQuestionOutcome): string {
+    if (outcome === 'correct') return '答对';
+    if (outcome === 'other') return '答错或待巩固';
+    return '未作答';
+  }
+
+  function mockItemState(qid: string, type: ReturnType<typeof quizStore.getQuestionById> extends infer Q ? Q extends { type: infer T } ? T : string : string): 'correct' | 'other' | 'answered' | 'unanswered' {
+    if (quizStore.mockSubmitted) {
+      if (isSubjectiveType(type as never)) {
+        const selfScore = quizStore.getMockSelfScore(qid);
+        if (selfScore === null) return 'unanswered';
+        const item = quizStore.getMockItemByQid(qid);
+        return item && selfScore >= item.score ? 'correct' : selfScore > 0 ? 'answered' : 'other';
+      }
+      return quizStore.mockObjectiveResults[qid] ? 'correct' : 'other';
+    }
+    return quizStore.isMockQuestionAnswered(qid) ? 'answered' : 'unanswered';
+  }
+
+  function handleJump(idx: number, qid: string) {
+    if (quizStore.mode === 'recite') {
+      onJumpQuestion?.(idx, qid);
+      onClose();
+      return;
+    }
+
+    const ok = quizStore.goToIndex(idx);
+    if (!ok && quizStore.isNextLocked) {
+      showToast('请先订正全部错误填空后再继续');
+      return;
+    }
+    onJumpQuestion?.(idx, qid);
+    onClose();
+  }
+
+  function handleNextSet() {
+    if (quizStore.isNextLocked) {
+      showToast('请先订正全部错误填空后再继续');
+      return;
+    }
+    const res = quizStore.nextSet();
+    if (res.notice) showToast(res.notice, 2600);
+    onClose();
+  }
+
+  function handleClearDrafts() {
+    quizStore.clearSetDrafts();
+    showToast('已清空本组临时草稿');
+    onClose();
+  }
+</script>
+
+<div class="popover-panel-inner">
+  <div class="popover-head">
+    <div class="flex flex-wrap items-baseline gap-2">
+      <h2 class="popover-title">
+        {#if quizStore.mode === 'mock'}
+          模拟卷答题卡
+        {:else if quizStore.mode === 'recite'}
+          题目导航
+        {:else}
+          本组答题卡
+        {/if}
+      </h2>
+
+      {#if quizStore.mode === 'mock'}
+        <span class="answer-sheet-legend">
+          {#if quizStore.mockSubmitted}
+            <span class="sheet-stat is-correct">
+              总分 {mockSummary.totalScore}/{mockSummary.totalMax}
+            </span>
+          {:else}
+            <span class="sheet-stat is-answered">已答 {mockSummary.answeredCount}</span>
+            <span class="sheet-stat is-unanswered">
+              未答 {Math.max(0, mockSummary.totalQuestions - mockSummary.answeredCount)}
+            </span>
+          {/if}
+        </span>
+      {:else if quizStore.mode !== 'recite'}
+        <span class="answer-sheet-legend">
+          <span class="sheet-stat is-correct">对 {summary.correct}</span>
+          <span class="sheet-stat is-other">错 {summary.other}</span>
+          <span class="sheet-stat is-unanswered">余 {summary.unanswered}</span>
+        </span>
+      {:else}
+        <span class="text-xs" style="color: var(--text-3);">共 {quizStore.currentSet.length} 题</span>
+      {/if}
+    </div>
+
+    <button type="button" class="eh-icon-close" aria-label="关闭答题卡" onclick={onClose}>
+      <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+        <path
+          d="M6 6l12 12M18 6L6 18"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+        />
+      </svg>
+    </button>
+  </div>
+
+  <div class="popover-scroll">
+    {#if quizStore.currentSet.length === 0}
+      <p class="py-6 text-center text-xs" style="color: var(--text-3);">当前暂无题目</p>
+    {:else if quizStore.mode === 'mock'}
+      <div class="sheet-sections">
+        {#each mockSummary.sections as sec (sec.id)}
+          <div class="sheet-section-group">
+            <div class="sheet-section-head">
+              <span class="sheet-section-title">{sec.title}</span>
+              <span class="sheet-section-meta">
+                {#if quizStore.mockSubmitted}
+                  {sec.earnedScore}/{sec.maxScore} 分
+                {:else}
+                  {sec.answeredCount}/{sec.questionCount} · {sec.maxScore} 分
+                {/if}
+              </span>
+            </div>
+            <div class="answer-sheet-grid" role="group" aria-label={sec.title}>
+              {#each sec.items as item (item.qid)}
+                {@const state = mockItemState(item.qid, item.type)}
+                {@const isCurrent =
+                  !quizStore.mockSubmitted && item.globalIndex === quizStore.currentIndex}
+                <button
+                  type="button"
+                  class="sheet-num"
+                  data-outcome={state}
+                  data-current={isCurrent ? 'true' : undefined}
+                  aria-current={isCurrent ? 'step' : undefined}
+                  aria-label={`第 ${item.globalIndex + 1} 题`}
+                  onclick={() => handleJump(item.globalIndex, item.qid)}
+                >
+                  {item.globalIndex + 1}
+                </button>
+              {/each}
+            </div>
+          </div>
+        {/each}
+      </div>
+    {:else if quizStore.mode === 'recite'}
+      <div class="answer-sheet-grid" role="group" aria-label="题目跳转">
+        {#each quizStore.currentSet as item, idx (item.id)}
+          {@const isMistake = quizStore.bank ? syncStore.isMistake(quizStore.bank.id, item.id) : false}
+          {@const isMastered = quizStore.bank ? syncStore.isMastered(quizStore.bank.id, item.id) : false}
+          {@const outcome = isMistake ? 'other' : isMastered ? 'correct' : 'unanswered'}
+          <button
+            type="button"
+            class="sheet-num"
+            data-outcome={outcome}
+            aria-label={`跳转到第 ${idx + 1} 题`}
+            onclick={() => handleJump(idx, item.id)}
+          >
+            {idx + 1}
+          </button>
+        {/each}
+      </div>
+    {:else}
+      <div class="answer-sheet-grid" role="group" aria-label="本组跳题导航">
+        {#each quizStore.currentSet as item, idx (item.id)}
+          {@const outcome = quizStore.getSetQuestionOutcome(item.id)}
+          {@const isCurrent = idx === quizStore.currentIndex}
+          <button
+            type="button"
+            class="sheet-num"
+            data-outcome={outcome}
+            data-current={isCurrent ? 'true' : undefined}
+            aria-current={isCurrent ? 'step' : undefined}
+            aria-label={`第 ${idx + 1} 题，${drillOutcomeAria(outcome)}`}
+            onclick={() => handleJump(idx, item.id)}
+          >
+            {idx + 1}
+          </button>
+        {/each}
+      </div>
+    {/if}
+  </div>
+
+  {#if quizStore.mode === 'mock'}
+    <div class="popover-foot popover-foot-split">
+      <button
+        type="button"
+        class="btn btn-sm"
+        onclick={() => {
+          onClose();
+          onRedrawMock?.();
+        }}
+      >
+        重新抽一套
+      </button>
+      {#if !quizStore.mockSubmitted}
+        <button
+          type="button"
+          class="btn btn-primary btn-sm"
+          onclick={() => {
+            onClose();
+            onSubmitMock?.();
+          }}
+        >
+          交卷估分
+        </button>
+      {/if}
+    </div>
+  {:else if quizStore.mode !== 'recite'}
+    <div class="popover-foot popover-foot-split">
+      <button type="button" class="btn btn-sm" onclick={handleClearDrafts}>
+        清空草稿
+      </button>
+      <button
+        type="button"
+        class="btn btn-primary btn-sm"
+        disabled={quizStore.isNextLocked || quizStore.eligibleQuestions.length === 0}
+        onclick={handleNextSet}
+      >
+        再来一组 →
+      </button>
+    </div>
+  {/if}
+</div>

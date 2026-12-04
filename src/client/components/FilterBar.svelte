@@ -8,21 +8,28 @@
     type TypeFilterState,
   } from '../stores/quiz.svelte';
   import { syncStore } from '../stores/sync.svelte';
+  import BatchSizeControl from './BatchSizeControl.svelte';
+
+  interface Props {
+    onClose?: () => void;
+  }
+
+  let { onClose }: Props = $props();
 
   let topicsExpanded = $state(false);
-  let filterPendingApply = $state(false);
-  let barEl = $state<HTMLElement | null>(null);
+  let filterDirty = $state(false);
+  let panelEl = $state<HTMLElement | null>(null);
 
   $effect(() => {
-    if (barEl) markNativeSwitches(barEl);
+    if (panelEl) markNativeSwitches(panelEl);
   });
 
-  // Reset pending-apply hint when switching banks or entering recite mode (which updates live).
+  // Reset pending-draw state when switching banks or entering recite mode (which updates live).
   $effect(() => {
     const _bankId = quizStore.bank?.id;
     const _mode = quizStore.mode;
     if (_mode === 'recite') {
-      filterPendingApply = false;
+      filterDirty = false;
     }
     void _bankId;
   });
@@ -39,17 +46,12 @@
     return map;
   });
 
-  let hasActiveFilter = $derived(
-    syncStore.settings.filter.includeTypes.length > 0 ||
-      syncStore.settings.filter.excludeTypes.length > 0 ||
-      syncStore.settings.filter.topics.length > 0 ||
-      syncStore.settings.filter.skipMastered
-  );
+  let selectedExamTags = $derived(syncStore.settings.filter.examTags ?? []);
 
-  let currentQuestionStillEligible = $derived.by(() => {
-    const cur = quizStore.currentQuestion;
-    if (!cur) return false;
-    return quizStore.eligibleQuestions.some((q) => q.id === cur.id);
+  let drawPreviewCount = $derived.by(() => {
+    const total = quizStore.eligibleQuestions.length;
+    if (quizStore.batchSize === 0) return total;
+    return Math.min(quizStore.batchSize, total);
   });
 
   function typeStateAriaLabel(type: QuestionType, count: number, state: TypeFilterState): string {
@@ -59,39 +61,50 @@
     return `${label}（当前：${stateDesc}，点击切换为${nextDesc}）`;
   }
 
+  function markDirtyIfDrill() {
+    if (quizStore.mode !== 'recite') {
+      filterDirty = true;
+    }
+  }
+
   function handleCycleType(type: QuestionType) {
     quizStore.cycleTypeFilter(type);
-    if (quizStore.mode !== 'recite') {
-      filterPendingApply = true;
-    }
+    markDirtyIfDrill();
+  }
+
+  function handleToggleExamTag(tag: string) {
+    quizStore.toggleExamTag(tag);
+    markDirtyIfDrill();
+  }
+
+  function handleClearExamTags() {
+    quizStore.clearExamTags();
+    markDirtyIfDrill();
   }
 
   function handleToggleTopic(topic: string) {
     quizStore.toggleTopic(topic);
-    if (quizStore.mode !== 'recite') {
-      filterPendingApply = true;
-    }
+    markDirtyIfDrill();
   }
 
   function handleClearTopics() {
     quizStore.clearTopics();
-    if (quizStore.mode !== 'recite') {
-      filterPendingApply = true;
-    }
+    markDirtyIfDrill();
   }
 
   function handleToggleSkipMastered() {
     quizStore.toggleSkipMastered();
-    if (quizStore.mode !== 'recite') {
-      filterPendingApply = true;
-    }
+    markDirtyIfDrill();
+  }
+
+  function handleBatchSizeChange(size: number) {
+    quizStore.setBatchSize(size);
+    markDirtyIfDrill();
   }
 
   function handleResetFilter() {
     quizStore.resetFilter();
-    if (quizStore.mode !== 'recite') {
-      filterPendingApply = true;
-    }
+    markDirtyIfDrill();
   }
 
   function applyAndDraw() {
@@ -99,124 +112,202 @@
       showToast('请先订正当前填空题');
       return;
     }
-    quizStore.nextSet();
-    filterPendingApply = false;
+    const res = quizStore.nextSet();
+    if (res.notice) showToast(res.notice, 2600);
+    filterDirty = false;
+    onClose?.();
   }
 </script>
 
-<section class="filter-bar" bind:this={barEl} aria-label="题型与专题筛选">
-  <div class="filter-tier1">
-    <div class="filter-type-group" role="group" aria-label="题型筛选">
-      {#each STANDARD_QUESTION_TYPES as qType (qType)}
-        {@const triState = quizStore.getTypeFilterState(qType)}
-        {@const count = quizStore.typeCounts[qType]}
-        {@const accessibleDesc = typeStateAriaLabel(qType, count, triState)}
-        <!-- Pure visual tri-state: highlight = include, red + strikethrough + × = exclude; no status text words. -->
-        <button
-          type="button"
-          class="type-tri-btn"
-          data-state={triState}
-          aria-label={accessibleDesc}
-          title={accessibleDesc}
-          onclick={() => handleCycleType(qType)}
-        >
-          {#if triState === 'exclude'}
-            <span class="type-tri-x" aria-hidden="true">×</span>
-          {/if}
-          <span class="type-tri-label">{QUESTION_TYPE_LABELS[qType]}</span>
-          <span class="type-tri-count">{count}</span>
-        </button>
-      {/each}
-
-      {#if quizStore.availableTopics.length > 0}
-        <button
-          type="button"
-          class="btn btn-sm"
-          aria-expanded={topicsExpanded}
-          onclick={() => (topicsExpanded = !topicsExpanded)}
-        >
-          <span>专题</span>
-          {#if syncStore.settings.filter.topics.length > 0}
-            <span class="pill-badge">{syncStore.settings.filter.topics.length}</span>
-          {:else}
-            <span class="type-tri-count">{quizStore.availableTopics.length}</span>
-          {/if}
-          <span aria-hidden="true">{topicsExpanded ? '▴' : '▾'}</span>
-        </button>
-      {/if}
-
-      {#if hasActiveFilter}
+<div class="popover-panel-inner" bind:this={panelEl}>
+  <div class="popover-head">
+    <div class="flex items-baseline gap-2">
+      <h2 class="popover-title">筛选</h2>
+      <span class="text-xs" style="color: var(--text-3);">
+        共 <strong style="color: var(--text);">{quizStore.eligibleQuestions.length}</strong> 题
+        {#if quizStore.mode !== 'recite'}
+          · 余 {quizStore.remainingInCycleCount}
+        {/if}
+      </span>
+    </div>
+    <div class="flex items-center gap-1.5">
+      {#if quizStore.activeFilterCount > 0}
         <button type="button" class="btn btn-ghost btn-sm" onclick={handleResetFilter}>
           重置
         </button>
       {/if}
-    </div>
-
-    <div class="filter-controls-right">
-      <label class="skip-mastered-label" for="ehSkipMasteredSwitch">
-        <span>跳过已掌握</span>
-        <input
-          id="ehSkipMasteredSwitch"
-          type="checkbox"
-          {...({ switch: '' } as Record<string, string>)}
-          class="eh-native-switch"
-          checked={syncStore.settings.filter.skipMastered}
-          onchange={handleToggleSkipMastered}
-        />
-      </label>
+      {#if onClose}
+        <button type="button" class="eh-icon-close" aria-label="关闭筛选" onclick={onClose}>
+          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+            <path
+              d="M6 6l12 12M18 6L6 18"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+            />
+          </svg>
+        </button>
+      {/if}
     </div>
   </div>
 
-  <!-- Tier-2 collapsible topic filter -->
-  {#if quizStore.availableTopics.length > 0}
-    <div class="eh-fold" class:is-collapsed={!topicsExpanded}>
-      <div class="eh-fold-body" inert={!topicsExpanded}>
-        <div class="eh-fold-inner">
-          <div class="topic-chip-list" role="group" aria-label="专题筛选">
+  <div class="popover-scroll">
+    <!-- ① 标准题型三态标签（视觉自解释：默认 / 高亮仅看 / 红线×排除） -->
+    <div class="filter-section">
+      <div class="filter-section-label">题型</div>
+      <div class="filter-type-group" role="group" aria-label="题型筛选">
+        {#each STANDARD_QUESTION_TYPES as qType (qType)}
+          {@const triState = quizStore.getTypeFilterState(qType)}
+          {@const count = quizStore.typeCounts[qType]}
+          {@const accessibleDesc = typeStateAriaLabel(qType, count, triState)}
+          <button
+            type="button"
+            class="type-tri-btn"
+            data-state={triState}
+            aria-label={accessibleDesc}
+            title={accessibleDesc}
+            onclick={() => handleCycleType(qType)}
+          >
+            {#if triState === 'exclude'}
+              <span class="type-tri-x" aria-hidden="true">×</span>
+            {/if}
+            <span class="type-tri-label">{QUESTION_TYPE_LABELS[qType]}</span>
+            <span class="type-tri-count">{count}</span>
+          </button>
+        {/each}
+      </div>
+    </div>
+
+    <!-- ② 期末考点（examTag）独立筛选区 -->
+    {#if quizStore.availableExamTags.length > 0}
+      <div class="filter-section">
+        <div class="filter-section-head">
+          <span class="filter-section-label">期末考点</span>
+          {#if selectedExamTags.length > 0}
+            <button type="button" class="filter-inline-clear" onclick={handleClearExamTags}>
+              清除 ({selectedExamTags.length})
+            </button>
+          {/if}
+        </div>
+        <div class="topic-chip-list" role="group" aria-label="期末考点筛选">
+          <button
+            type="button"
+            class="topic-chip"
+            class:active={selectedExamTags.length === 0}
+            onclick={handleClearExamTags}
+          >
+            全部
+          </button>
+          {#each quizStore.availableExamTags as tag (tag)}
+            {@const active = selectedExamTags.includes(tag)}
+            {@const cnt = quizStore.examTagCounts.get(tag) ?? 0}
             <button
               type="button"
               class="topic-chip"
-              class:active={syncStore.settings.filter.topics.length === 0}
-              onclick={handleClearTopics}
+              class:active={active}
+              aria-pressed={active}
+              onclick={() => handleToggleExamTag(tag)}
             >
-              全部
+              {tag} {cnt}
             </button>
-            {#each quizStore.availableTopics as topic (topic)}
-              {@const active = syncStore.settings.filter.topics.includes(topic)}
-              {@const cnt = topicCounts.get(topic) ?? 0}
-              <button
-                type="button"
-                class="topic-chip"
-                class:active={active}
-                aria-pressed={active}
-                onclick={() => handleToggleTopic(topic)}
-              >
-                {topic} {cnt}
-              </button>
-            {/each}
+          {/each}
+        </div>
+      </div>
+    {/if}
+
+    <!-- ③ 可折叠章节专题 -->
+    {#if quizStore.availableTopics.length > 0}
+      <div class="filter-section">
+        <button
+          type="button"
+          class="filter-collapse-trigger"
+          aria-expanded={topicsExpanded}
+          onclick={() => (topicsExpanded = !topicsExpanded)}
+        >
+          <span class="filter-section-label">
+            章节专题
+            {#if syncStore.settings.filter.topics.length > 0}
+              <span class="pill-badge">{syncStore.settings.filter.topics.length}</span>
+            {:else}
+              <span class="type-tri-count">{quizStore.availableTopics.length}</span>
+            {/if}
+          </span>
+          <span aria-hidden="true" class="text-xs" style="color: var(--text-3);">
+            {topicsExpanded ? '收起 ▴' : '展开 ▾'}
+          </span>
+        </button>
+
+        <div class="eh-fold" class:is-collapsed={!topicsExpanded}>
+          <div class="eh-fold-body" inert={!topicsExpanded}>
+            <div class="eh-fold-inner">
+              <div class="topic-chip-list" role="group" aria-label="章节专题筛选">
+                <button
+                  type="button"
+                  class="topic-chip"
+                  class:active={syncStore.settings.filter.topics.length === 0}
+                  onclick={handleClearTopics}
+                >
+                  全部
+                </button>
+                {#each quizStore.availableTopics as topic (topic)}
+                  {@const active = syncStore.settings.filter.topics.includes(topic)}
+                  {@const cnt = topicCounts.get(topic) ?? 0}
+                  <button
+                    type="button"
+                    class="topic-chip"
+                    class:active={active}
+                    aria-pressed={active}
+                    onclick={() => handleToggleTopic(topic)}
+                  >
+                    {topic} {cnt}
+                  </button>
+                {/each}
+              </div>
+            </div>
           </div>
         </div>
       </div>
+    {/if}
+
+    <!-- ④ 每组题量（10 / 20 / 30 / 50 / 全部 / 自定义） -->
+    {#if quizStore.mode !== 'recite'}
+      <div class="filter-section">
+        <div class="filter-section-label" id="ehFilterBatchLabel">每组题量</div>
+        <BatchSizeControl
+          value={quizStore.batchSize}
+          ariaLabelledBy="ehFilterBatchLabel"
+          onChange={handleBatchSizeChange}
+        />
+      </div>
+    {/if}
+
+    <!-- ⑤ 跳过已掌握开关 -->
+    <div class="filter-section filter-switch-row">
+      <label class="skip-mastered-label" for="ehSkipMasteredSwitch">
+        <span>跳过已掌握</span>
+      </label>
+      <input
+        id="ehSkipMasteredSwitch"
+        type="checkbox"
+        {...({ switch: '' } as Record<string, string>)}
+        class="eh-native-switch"
+        checked={syncStore.settings.filter.skipMastered}
+        onchange={handleToggleSkipMastered}
+      />
     </div>
-  {/if}
+  </div>
 
-  <div class="flex flex-wrap items-center justify-between gap-2 text-xs" style="color: var(--text-3);">
-    <span>
-      共 <strong style="color: var(--text);">{quizStore.eligibleQuestions.length}</strong> 题
-      {#if quizStore.mode !== 'recite'}
-        · 本轮余 <strong style="color: var(--text);">{quizStore.remainingInCycleCount}</strong> 题
-      {/if}
-    </span>
-
-    {#if quizStore.mode !== 'recite' && (filterPendingApply || (!currentQuestionStillEligible && quizStore.eligibleQuestions.length > 0))}
+  {#if quizStore.mode !== 'recite'}
+    <div class="popover-foot">
       <button
         type="button"
-        class="btn btn-primary btn-sm"
-        disabled={quizStore.isNextLocked}
+        class="btn btn-primary w-full"
+        disabled={quizStore.isNextLocked || quizStore.eligibleQuestions.length === 0}
         onclick={applyAndDraw}
       >
-        按筛选抽一组 ({Math.min(quizStore.batchSize, quizStore.eligibleQuestions.length)})
+        {filterDirty ? `按筛选抽一组 (${drawPreviewCount})` : `换一组 (${drawPreviewCount})`}
       </button>
-    {/if}
-  </div>
-</section>
+    </div>
+  {/if}
+</div>

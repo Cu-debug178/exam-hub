@@ -82,6 +82,7 @@
         mode,
         ...(startQid ? { startQid } : {}),
       });
+      syncUrl(examId, quizStore.mode);
     } catch (err) {
       bankLoadError = err instanceof Error ? err.message : '加载题库失败';
     } finally {
@@ -138,7 +139,7 @@
       if (quizStore.mode !== targetMode) {
         quizStore.setMode(targetMode);
       }
-      if (anchor.lastQid) {
+      if (anchor.lastQid && quizStore.mode !== 'mock') {
         quizStore.goToQuestion(anchor.lastQid);
       }
       showToast('已跳转到最新进度');
@@ -169,7 +170,7 @@
       const urlExam = params.get('exam');
       const rawMode = params.get('mode');
       const urlMode: StudyMode =
-        rawMode === 'recite' || rawMode === 'wrong' || rawMode === 'practice'
+        rawMode === 'recite' || rawMode === 'wrong' || rawMode === 'mock' || rawMode === 'practice'
           ? rawMode
           : 'practice';
       if (urlExam) {
@@ -205,67 +206,71 @@
   });
 </script>
 
+{#snippet resumeBanner()}
+  {#if pendingResume}
+    <aside class="remote-resume-banner" role="status" aria-live="polite">
+      <div class="remote-resume-inner">
+        <div class="remote-resume-copy">
+          <span class="remote-resume-dot" aria-hidden="true"></span>
+          <span class="truncate">
+            其他设备有新进度：<strong>{pendingResumeDesc}</strong>
+          </span>
+        </div>
+        <div class="remote-resume-actions">
+          <button
+            type="button"
+            class="btn btn-primary btn-sm"
+            onclick={() => void handleAcceptRemoteResume()}
+          >
+            跳转
+          </button>
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm"
+            onclick={() => syncStore.dismissRemoteResume()}
+          >
+            忽略
+          </button>
+        </div>
+      </div>
+    </aside>
+  {/if}
+{/snippet}
+
 <a class="skip-link visually-hidden" href="#main-content">跳到主内容</a>
 
-<header class="topbar">
-  <div class="topbar-inner">
-    <div class="brand-group">
-      <button type="button" class="brand-title-link" onclick={backToHome}>
-        <span class="brand-mark" aria-hidden="true"></span>
-        <span>个人学习图书馆</span>
-      </button>
-    </div>
-
-    <nav class="nav-actions" aria-label="主导航">
-      <button
-        type="button"
-        class="btn btn-sm"
-        title="切换主题"
-        onclick={cycleTheme}
-      >
-        {THEME_LABEL_MAP[syncStore.settings.theme]}
-      </button>
-      <button
-        type="button"
-        class="btn btn-primary btn-sm btn-compact"
-        onclick={() => openSettings(syncStore.isAuthenticated ? 'practice' : 'account')}
-      >
-        {accountBtnLabel}
-      </button>
-    </nav>
-  </div>
-</header>
-
-{#if pendingResume}
-  <aside class="remote-resume-banner" role="status" aria-live="polite">
-    <div class="remote-resume-inner">
-      <div class="remote-resume-copy">
-        <span class="remote-resume-dot" aria-hidden="true"></span>
-        <span class="truncate">
-          其他设备有新进度：<strong>{pendingResumeDesc}</strong>
-        </span>
-      </div>
-      <div class="remote-resume-actions">
-        <button
-          type="button"
-          class="btn btn-primary btn-sm"
-          onclick={() => void handleAcceptRemoteResume()}
-        >
-          跳转
-        </button>
-        <button
-          type="button"
-          class="btn btn-ghost btn-sm"
-          onclick={() => syncStore.dismissRemoteResume()}
-        >
-          忽略
-        </button>
-      </div>
-    </div>
-  </aside>
-{/if}
-
 {#if view === 'home'}
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-group">
+        <button type="button" class="brand-title-link" onclick={backToHome}>
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span>个人学习图书馆</span>
+        </button>
+      </div>
+
+      <nav class="nav-actions" aria-label="主导航">
+        <button
+          type="button"
+          class="btn btn-sm"
+          title="切换主题"
+          onclick={cycleTheme}
+        >
+          {THEME_LABEL_MAP[syncStore.settings.theme]}
+        </button>
+        <button
+          type="button"
+          class="btn btn-primary btn-sm btn-compact"
+          onclick={() => openSettings(syncStore.isAuthenticated ? 'practice' : 'account')}
+        >
+          {accountBtnLabel}
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  {@render resumeBanner()}
+
   <Home
     {catalog}
     {catalogLoading}
@@ -280,6 +285,9 @@
     loadError={bankLoadError}
     onBackHome={backToHome}
     onRetryLoad={() => activeExamId && void openBank(activeExamId, quizStore.mode)}
+    onOpenSettings={(section) => openSettings(section)}
+    onModeSync={(mode) => activeExamId && syncUrl(activeExamId, mode)}
+    {resumeBanner}
   />
 {/if}
 

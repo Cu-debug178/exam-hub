@@ -174,6 +174,15 @@
                 >
                   错题{stats.mistakes > 0 ? ` ${stats.mistakes}` : ''}
                 </button>
+                {#if bank.hasExamBlueprint}
+                  <button
+                    type="button"
+                    class="book-mode-link book-mode-link-mock"
+                    onclick={() => onOpenBank(bank.id, 'mock')}
+                  >
+                    期末模拟卷
+                  </button>
+                {/if}
               </div>
             </div>
           {/each}

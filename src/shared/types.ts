@@ -1,10 +1,30 @@
 // 前后端共享的核心数据契约，避免字段命名不一致
 
-export type QuestionType = 'single' | 'multi' | 'judge' | 'blank' | 'short';
+export type QuestionType = 'single' | 'multi' | 'judge' | 'blank' | 'short' | 'application';
 export type AnswerFormat = 'points' | 'brief' | 'detail';
-export type StudyMode = 'practice' | 'recite' | 'wrong';
+export type StudyMode = 'practice' | 'recite' | 'wrong' | 'mock';
 export type QuestionResult = 'correct' | 'other';
 export type MasteryThreshold = 0 | 1 | 2 | 3;
+
+export type ShortcutAction =
+  | 'opt1'
+  | 'opt2'
+  | 'opt3'
+  | 'opt4'
+  | 'opt5'
+  | 'opt6'
+  | 'submitOrNext'
+  | 'next'
+  | 'prev'
+  | 'toggleAnswer'
+  | 'toggleMistake'
+  | 'toggleMastered'
+  | 'selfCorrect'
+  | 'selfWrong'
+  | 'search'
+  | 'help';
+
+export type ShortcutMap = Record<ShortcutAction, string>;
 
 export interface AnswerFormats {
   /** 分点答案（默认展示，彻底告别整段糊成一团） */
@@ -17,10 +37,12 @@ export interface AnswerFormats {
 
 export interface Question {
   id: string;
-  /** 第一筛选层级：统一题型（原各任务分类简答题全部归入 'short'） */
+  /** 第一筛选层级：统一题型（单选 / 多选 / 判断 / 填空 / 简答 / 应用） */
   type: QuestionType;
   /** 第二筛选层级：原任务/章节/专题名称 */
   topic: string;
+  /** 期末考点标签（用于「期末考点」独立筛选与模拟卷按池抽题） */
+  examTag?: string;
   stem: string;
   options?: { key: string; text: string }[];
   /** 客观题/填空题标准答案（填空题多空按数组顺序校验） */
@@ -28,11 +50,31 @@ export interface Question {
   answerFormats: AnswerFormats;
 }
 
+export interface ExamBlueprintSection {
+  id: string;
+  title: string;
+  type: QuestionType;
+  examTag: string;
+  count: number;
+  scorePerQuestion: number;
+  totalScore: number;
+  keepOrder?: boolean;
+}
+
+export interface ExamBlueprint {
+  title: string;
+  totalScore: number;
+  durationMinutes: number;
+  description?: string;
+  sections: ExamBlueprintSection[];
+}
+
 export interface ExamBank {
   id: string;
   subjectId: string;
   title: string;
   version: number;
+  examBlueprint?: ExamBlueprint;
   questions: Question[];
 }
 
@@ -51,18 +93,22 @@ export interface FilterConfig {
   includeTypes: QuestionType[];
   /** 明确剔除的题型 */
   excludeTypes: QuestionType[];
+  /** 可选期末考点（examTag）过滤 */
+  examTags?: string[];
   /** 可选专题过滤 */
   topics: string[];
   /** 遍复习时跳过已掌握 */
   skipMastered: boolean;
-  /** 自动掌握阈值：0=仅手动，1=对1次，2=连对2次（默认），3=连对3次；随 user_settings.filter_json 同步 */
+  /** 自动掌握与自动移出错题阈值：0=仅手动，1=对1次，2=连对2次（默认），3=连对3次；随 user_settings.filter_json 同步 */
   masteryThreshold?: MasteryThreshold;
-  /** 刷题每组题量（10/20/30/50，默认 10）；随 user_settings.filter_json 同步 */
+  /** 刷题每组题量（0=全部，正整数=预设或自定义，默认 10）；随 user_settings.filter_json 同步 */
   batchSize?: number;
   /** 跨端进度提醒开关（默认 true）；随 user_settings.filter_json 同步 */
   crossDeviceResume?: boolean;
   /** 鼠标跟随微光开关（默认 true）；随 user_settings.filter_json 同步 */
   cursorGlow?: boolean;
+  /** 自定义快捷键覆盖映射；同时保存在 localStorage 并随 user_settings.filter_json 同步 */
+  shortcuts?: Partial<ShortcutMap>;
 }
 
 export interface UserSettingsRecord {

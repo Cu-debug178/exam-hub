@@ -12,6 +12,8 @@ import type {
   QuestionResult,
   QuestionStateRecord,
   QuestionType,
+  ShortcutAction,
+  ShortcutMap,
   StudyMode,
   UserSettingsRecord,
 } from '../../shared/types';
@@ -19,18 +21,45 @@ import { questionStates, userSettings } from '../db/schema';
 import { requireAuth } from '../lib/auth';
 import type { WorkerAppEnv } from '../types';
 
-const VALID_QUESTION_TYPES = new Set<QuestionType>(['single', 'multi', 'judge', 'blank', 'short']);
+const VALID_QUESTION_TYPES = new Set<QuestionType>([
+  'single',
+  'multi',
+  'judge',
+  'blank',
+  'short',
+  'application',
+]);
 const VALID_ANSWER_FORMATS = new Set<AnswerFormat>(['points', 'brief', 'detail']);
 const VALID_THEMES = new Set<UserSettingsRecord['theme']>(['light', 'dark', 'eink']);
-const VALID_STUDY_MODES = new Set<StudyMode>(['practice', 'recite', 'wrong']);
+const VALID_STUDY_MODES = new Set<StudyMode>(['practice', 'recite', 'wrong', 'mock']);
 const VALID_RESULTS = new Set<QuestionResult>(['correct', 'other']);
 const VALID_MASTERY_THRESHOLDS = new Set<MasteryThreshold>([0, 1, 2, 3]);
+const VALID_SHORTCUT_ACTIONS = new Set<ShortcutAction>([
+  'opt1',
+  'opt2',
+  'opt3',
+  'opt4',
+  'opt5',
+  'opt6',
+  'submitOrNext',
+  'next',
+  'prev',
+  'toggleAnswer',
+  'toggleMistake',
+  'toggleMastered',
+  'selfCorrect',
+  'selfWrong',
+  'search',
+  'help',
+]);
 const DEFAULT_MASTERY_THRESHOLD: MasteryThreshold = 2;
 const DEFAULT_BATCH_SIZE = 10;
+const MAX_BATCH_SIZE = 9999;
 
 const MAX_CHANGES_PER_SYNC = 2000;
 const MAX_ID_LENGTH = 128;
 const MAX_TOPICS = 200;
+const MAX_SHORTCUT_KEY_LENGTH = 24;
 // D1 caps each SQL statement at 100 bound parameters; question_states has 7 columns,
 // so 10 rows per INSERT (70 params) leaves safe headroom while keeping batch counts low.
 const INSERT_ROWS_PER_STATEMENT = 10;
@@ -58,6 +87,7 @@ function defaultFilter(): FilterConfig {
   return {
     includeTypes: [],
     excludeTypes: [],
+    examTags: [],
     topics: [],
     skipMastered: false,
     masteryThreshold: DEFAULT_MASTERY_THRESHOLD,
@@ -124,6 +154,20 @@ function validateFilterConfig(
   const excludeCheck = validateQuestionTypeList(value.excludeTypes, 'excludeTypes');
   if (!excludeCheck.ok) return excludeCheck;
 
+  const examTags = new Set<string>();
+  if (value.examTags !== undefined) {
+    if (!Array.isArray(value.examTags) || value.examTags.length > MAX_TOPICS) {
+      return { ok: false, error: 'settings.filter.examTags 格式错误或超出数量限制' };
+    }
+    for (const tag of value.examTags) {
+      if (typeof tag !== 'string') {
+        return { ok: false, error: 'settings.filter.examTags 必须为字符串数组' };
+      }
+      const trimmed = tag.trim();
+      if (trimmed) examTags.add(trimmed.slice(0, MAX_ID_LENGTH));
+    }
+  }
+
   if (!Array.isArray(value.topics) || value.topics.length > MAX_TOPICS) {
     return { ok: false, error: 'settings.filter.topics 格式错误或超出数量限制' };
   }
@@ -152,15 +196,16 @@ function validateFilterConfig(
     masteryThreshold = value.masteryThreshold as MasteryThreshold;
   }
 
+  // 0 represents "全部" (all eligible questions); positive integers up to MAX_BATCH_SIZE represent fixed batch counts.
   let batchSize = DEFAULT_BATCH_SIZE;
   if (value.batchSize !== undefined) {
     if (
       typeof value.batchSize !== 'number' ||
       !Number.isFinite(value.batchSize) ||
-      value.batchSize < 1 ||
-      value.batchSize > 200
+      value.batchSize < 0 ||
+      value.batchSize > MAX_BATCH_SIZE
     ) {
-      return { ok: false, error: 'settings.filter.batchSize 必须为 1–200 之间的数字' };
+      return { ok: false, error: `settings.filter.batchSize 必须为 0–${MAX_BATCH_SIZE} 之间的数字` };
     }
     batchSize = Math.floor(value.batchSize);
   }
@@ -181,17 +226,40 @@ function validateFilterConfig(
     cursorGlow = value.cursorGlow;
   }
 
+  let shortcuts: Partial<ShortcutMap> | undefined;
+  if (value.shortcuts !== undefined) {
+    if (!isPlainObject(value.shortcuts)) {
+      return { ok: false, error: 'settings.filter.shortcuts 必须为对象' };
+    }
+    const cleaned: Partial<ShortcutMap> = {};
+    for (const [k, v] of Object.entries(value.shortcuts)) {
+      if (!VALID_SHORTCUT_ACTIONS.has(k as ShortcutAction)) continue;
+      if (typeof v !== 'string') {
+        return { ok: false, error: 'settings.filter.shortcuts 按键值必须为字符串' };
+      }
+      const trimmed = v.trim();
+      if (trimmed && trimmed.length <= MAX_SHORTCUT_KEY_LENGTH) {
+        cleaned[k as ShortcutAction] = trimmed;
+      }
+    }
+    if (Object.keys(cleaned).length > 0) {
+      shortcuts = cleaned;
+    }
+  }
+
   return {
     ok: true,
     value: {
       includeTypes: includeCheck.value,
       excludeTypes: excludeCheck.value,
+      examTags: [...examTags],
       topics: [...topics],
       skipMastered: value.skipMastered,
       masteryThreshold,
       batchSize,
       crossDeviceResume,
       cursorGlow,
+      ...(shortcuts ? { shortcuts } : {}),
     },
   };
 }

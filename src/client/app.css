@@ -1402,6 +1402,19 @@
     scale: 0.95;
   }
 
+  .book-mode-link-mock {
+    border-color: var(--primary-border);
+    background: var(--primary-soft);
+    color: var(--primary);
+    font-weight: 700;
+  }
+
+  .book-mode-link-mock:hover {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: var(--on-primary);
+  }
+
   /* ==================== 折叠容器（FilterBar 专题二级筛选） ==================== */
   .eh-fold-body {
     display: grid;
@@ -2482,6 +2495,453 @@
     font: 12px ui-monospace, Consolas, monospace;
     box-shadow: 0 1px 0 var(--border-strong);
   }
+
+  /* ==================== 顶部按钮浮层（原生 Top-Layer Popover + Anchor Progressive Enhancement） ==================== */
+  .eh-anchor-filter {
+    anchor-name: --eh-filter-trigger;
+  }
+
+  .eh-anchor-sheet {
+    anchor-name: --eh-sheet-trigger;
+  }
+
+  .eh-popover-panel[popover] {
+    padding: 0;
+    inline-size: min(460px, calc(100dvw - 24px));
+    max-inline-size: calc(100dvw - 24px);
+    max-block-size: min(78dvh, 660px);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    corner-shape: squircle;
+    background: var(--glass-surface);
+    -webkit-backdrop-filter: blur(26px) saturate(180%);
+    backdrop-filter: blur(26px) saturate(180%);
+    color: var(--text);
+    box-shadow: var(--shadow-md), 0 0.5px 0 var(--glass-border) inset;
+    overflow: hidden;
+    opacity: 0;
+    transition:
+      opacity 140ms var(--ease-in),
+      transform 160ms var(--ease-in),
+      display 160ms,
+      overlay 160ms;
+    transition-behavior: allow-discrete;
+
+    @media (prefers-reduced-motion: no-preference) {
+      transform: translateY(-6px) scale(0.98);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      transition-duration: 80ms;
+    }
+  }
+
+  .eh-popover-panel[popover].eh-popover-sheet {
+    inline-size: min(430px, calc(100dvw - 24px));
+  }
+
+  .eh-popover-panel[popover]:is(:popover-open, .eh-popover-open, .\:popover-open) {
+    display: flex;
+    flex-direction: column;
+    opacity: 1;
+    transition:
+      opacity 180ms var(--ease-out),
+      transform 280ms var(--spring-gentle),
+      display 280ms,
+      overlay 280ms;
+    transition-behavior: allow-discrete;
+
+    @starting-style {
+      opacity: 0;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      transform: none;
+
+      @starting-style {
+        transform: translateY(-6px) scale(0.98);
+      }
+    }
+  }
+
+  /* Gate inset/margin reset strictly behind @supports so browsers without anchor positioning
+     never lose their fallback placement. Never mix logical and physical position-area keywords. */
+  @supports (position-area: block-end) {
+    .eh-popover-filter[popover] {
+      position-anchor: --eh-filter-trigger;
+      inset: auto;
+      margin: 0;
+      margin-block-start: 8px;
+      position-area: block-end span-inline-start;
+      position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+    }
+
+    .eh-popover-sheet[popover] {
+      position-anchor: --eh-sheet-trigger;
+      inset: auto;
+      margin: 0;
+      margin-block-start: 8px;
+      position-area: block-end span-inline-start;
+      position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+    }
+  }
+
+  @supports not (position-area: block-end) {
+    .eh-popover-panel[popover] {
+      position: fixed;
+      inset-block-start: calc(var(--header-height) + 8px);
+      inset-inline-end: 14px;
+      inset-inline-start: auto;
+      inset-block-end: auto;
+      margin: 0;
+      z-index: 120;
+    }
+  }
+
+  @media (max-width: 600px) {
+    .eh-popover-panel[popover],
+    .eh-popover-panel[popover].eh-popover-filter,
+    .eh-popover-panel[popover].eh-popover-sheet {
+      position: fixed;
+      position-anchor: auto;
+      position-area: none;
+      inset: auto 10px calc(10px + env(safe-area-inset-bottom)) 10px;
+      inline-size: auto;
+      max-inline-size: calc(100dvw - 20px);
+      max-block-size: 76dvh;
+      margin: 0;
+      z-index: 120;
+    }
+  }
+
+  @supports not selector(:popover-open) {
+    .eh-popover-panel[popover]:not(.eh-popover-open):not(.\:popover-open) {
+      display: none;
+    }
+    .eh-popover-panel[popover]:is(.eh-popover-open, .\:popover-open) {
+      display: flex;
+      flex-direction: column;
+    }
+  }
+
+  .popover-panel-inner {
+    display: flex;
+    flex-direction: column;
+    min-block-size: 0;
+    max-block-size: inherit;
+  }
+
+  .popover-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 13px 16px 11px;
+    border-block-end: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+
+  .popover-title {
+    margin: 0;
+    font-size: 0.9375rem;
+    font-weight: 750;
+    letter-spacing: -0.015em;
+    color: var(--text);
+  }
+
+  .popover-scroll {
+    flex: 1 1 auto;
+    min-block-size: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 12px 16px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 13px;
+  }
+
+  .popover-foot {
+    padding: 10px 16px 13px;
+    border-block-start: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+
+  .popover-foot-split {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .filter-section {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .filter-section + .filter-section {
+    padding-block-start: 11px;
+    border-block-start: 1px solid var(--border);
+  }
+
+  .filter-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .filter-section-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: var(--text-3);
+  }
+
+  .filter-inline-clear {
+    border: none;
+    background: transparent;
+    color: var(--primary);
+    font-size: 0.75rem;
+    font-weight: 650;
+    padding: 2px 4px;
+    border-radius: 6px;
+  }
+
+  .filter-inline-clear:hover {
+    background: var(--primary-soft);
+  }
+
+  .filter-collapse-trigger {
+    width: 100%;
+    border: none;
+    background: transparent;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    text-align: start;
+  }
+
+  .filter-switch-row {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  /* ==================== 每组题量选择器（10 / 20 / 30 / 50 / 全部 / 自定义） ==================== */
+  .batch-size-control {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .batch-preset-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .batch-chip {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text-2);
+    padding: 4px 10px;
+    min-block-size: 30px;
+    border-radius: 999px;
+    font-size: 0.78125rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out), color 150ms var(--ease-out);
+  }
+
+  .batch-chip:hover {
+    border-color: var(--border-strong);
+    color: var(--text);
+  }
+
+  .batch-chip[aria-pressed="true"] {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: var(--on-primary);
+    font-weight: 700;
+  }
+
+  .batch-custom-wrap {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .batch-custom-input {
+    inline-size: 74px;
+    block-size: 30px;
+    padding: 0 9px;
+    border-radius: 999px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface-2);
+    color: var(--text);
+    font-size: 0.78125rem;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    transition: border-color 150ms var(--ease-out), background-color 150ms var(--ease-out), box-shadow 150ms var(--ease-out);
+  }
+
+  .batch-custom-input:focus {
+    background: var(--surface);
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px var(--primary-soft);
+  }
+
+  .batch-custom-wrap.is-active .batch-custom-input {
+    border-color: var(--primary);
+    background: var(--primary-soft);
+    color: var(--primary);
+  }
+
+  /* ==================== 快捷键录制器 & 选项按键提示 ==================== */
+  .kbd-group-title {
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: var(--text-3);
+    padding-inline-start: 4px;
+    margin-block-end: -6px;
+  }
+
+  .kbd-setting-row {
+    min-block-size: 46px;
+    padding-block: 9px;
+  }
+
+  .kbd-record-btn {
+    min-inline-size: 76px;
+    min-block-size: 30px;
+    padding: 3px 11px;
+    border-radius: 8px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface-2);
+    color: var(--text);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.78125rem;
+    font-weight: 700;
+    box-shadow: 0 1px 0 var(--border-strong);
+    transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out), color 150ms var(--ease-out);
+  }
+
+  .kbd-record-btn:hover {
+    border-color: var(--primary);
+    color: var(--primary);
+  }
+
+  .kbd-record-btn.is-recording {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: var(--on-primary);
+    box-shadow: 0 0 0 3px var(--primary-soft);
+  }
+
+  .kbd-conflict-banner {
+    padding: 10px 13px;
+    border-radius: 12px;
+    background: var(--amber-soft);
+    border: 1px solid var(--amber-border);
+    color: var(--text);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .opt-kbd-hint {
+    margin-inline-start: auto;
+    align-self: center;
+    padding: 1px 6px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text-3);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.6875rem;
+    font-weight: 700;
+    line-height: 1.5;
+    flex-shrink: 0;
+  }
+
+  .opt-item.selected .opt-kbd-hint {
+    border-color: var(--primary-border);
+    background: var(--surface);
+    color: var(--primary);
+  }
+
+  @media (pointer: coarse), (max-width: 760px) {
+    .opt-kbd-hint {
+      display: none;
+    }
+  }
+
+  /* ==================== 等宽代码块排版（应用题代码与解析） ==================== */
+  .eh-rich-text {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-inline-size: 0;
+  }
+
+  .eh-rich-prose {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  .eh-code-wrap {
+    position: relative;
+    border-radius: 11px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    overflow: hidden;
+  }
+
+  .eh-code-lang {
+    display: block;
+    padding: 4px 12px;
+    border-block-end: 1px solid var(--border);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.6875rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-3);
+  }
+
+  .eh-code-block {
+    margin: 0;
+    padding: 11px 14px;
+    overflow-x: auto;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    font-size: 0.84375rem;
+    line-height: 1.62;
+    color: var(--text);
+    tab-size: 4;
+    white-space: pre;
+  }
+
+  .eh-inline-code {
+    padding: 1px 5px;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.86em;
+    color: var(--text);
+  }
 }
 
 @layer pages {
@@ -2497,6 +2957,295 @@
     width: 100%;
     margin-inline: auto;
     padding-inline: 18px;
+  }
+
+  .quiz-topbar-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .quiz-topbar-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .quiz-topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+
+  .quiz-tool-btn.is-filtered {
+    border-color: var(--primary-border);
+    background: var(--primary-soft);
+    color: var(--primary);
+  }
+
+  .tool-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-inline-size: 18px;
+    block-size: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--primary);
+    color: var(--on-primary);
+    font-size: 0.6875rem;
+    font-weight: 750;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+  }
+
+  .tool-progress {
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .sheet-stat.is-answered {
+    color: var(--primary);
+  }
+
+  .sheet-sections {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .sheet-section-group + .sheet-section-group {
+    padding-block-start: 10px;
+    border-block-start: 1px solid var(--border);
+  }
+
+  .sheet-section-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    margin-block-end: 6px;
+  }
+
+  .sheet-section-title {
+    font-size: 0.78125rem;
+    font-weight: 700;
+    color: var(--text-2);
+  }
+
+  .sheet-section-meta {
+    font-size: 0.72rem;
+    font-weight: 650;
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+  }
+
+  .sheet-num[data-outcome="answered"] {
+    background: var(--primary-soft);
+    border-color: var(--primary-border);
+    color: var(--primary);
+    font-weight: 750;
+  }
+
+  /* ==================== 期末模拟卷顶部与估分核对（单层平铺，零卡片嵌套） ==================== */
+  .mock-header-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-block-end: 14px;
+    margin-block-end: 16px;
+    border-block-end: 1px solid var(--border);
+  }
+
+  .mock-paper-title {
+    font-size: 0.9375rem;
+    font-weight: 750;
+    color: var(--text);
+    line-height: 1.35;
+  }
+
+  .mock-paper-meta {
+    font-size: 0.78125rem;
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+    margin-block-start: 2px;
+  }
+
+  .mock-section-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 12px;
+    margin-block: 14px 12px;
+    border-radius: 10px;
+    background: var(--surface-2);
+    border-inline-start: 3px solid var(--primary);
+    font-size: 0.84375rem;
+    font-weight: 750;
+    color: var(--text);
+  }
+
+  .mock-section-banner > span:last-child {
+    font-size: 0.75rem;
+    font-weight: 650;
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .mock-score-pill {
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 0.75rem;
+    font-weight: 750;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .mock-score-hero {
+    padding: 16px 0 18px;
+    border-block-end: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .mock-score-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .mock-score-kicker {
+    font-size: 0.8125rem;
+    font-weight: 700;
+    color: var(--text-3);
+  }
+
+  .mock-score-total {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    margin-block-start: 2px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .mock-score-total strong {
+    font-size: 2.1rem;
+    font-weight: 850;
+    letter-spacing: -0.03em;
+    line-height: 1.1;
+    color: var(--primary);
+  }
+
+  .mock-score-total span {
+    font-size: 0.9375rem;
+    font-weight: 650;
+    color: var(--text-3);
+  }
+
+  .mock-score-breakdown {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 10px 20px;
+    padding-block: 10px;
+    border-block: 1px solid var(--border);
+  }
+
+  .mock-stat-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .mock-stat-label {
+    font-size: 0.75rem;
+    font-weight: 650;
+    color: var(--text-3);
+  }
+
+  .mock-stat-val {
+    font-size: 0.9375rem;
+    font-weight: 750;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .mock-stat-val small {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--text-3);
+  }
+
+  .mock-sec-summary-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 6px 18px;
+  }
+
+  .mock-sec-summary-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 0.78125rem;
+    color: var(--text-2);
+  }
+
+  .mock-sec-summary-score {
+    font-weight: 700;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+  }
+
+  .mock-user-draft {
+    margin-block-start: 10px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    background: var(--surface-2);
+  }
+
+  .mock-self-grade-bar {
+    margin-block-start: 14px;
+    padding-block-start: 12px;
+    border-block-start: 1px dashed var(--border-strong);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .mock-self-grade-label {
+    font-size: 0.8125rem;
+    font-weight: 700;
+    color: var(--text-2);
+  }
+
+  .mock-self-grade-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .mock-score-input-wrap .batch-custom-input {
+    inline-size: 66px;
   }
 
   .drill-progress {
@@ -2906,6 +3655,10 @@
     .settings-group,
     .sheet-num,
     .type-tri-btn,
+    .batch-chip,
+    .kbd-record-btn,
+    .eh-code-wrap,
+    .eh-popover-panel[popover],
     dialog.eh-dialog,
     .eh-toast[popover] {
       border: 1px solid CanvasText;
@@ -2927,7 +3680,7 @@
   }
 
   @media (prefers-reduced-transparency: reduce) {
-    :where(.topbar, .drill-bottombar, dialog.eh-dialog, dialog.eh-dialog::backdrop, .eh-toast[popover]) {
+    :where(.topbar, .drill-bottombar, dialog.eh-dialog, dialog.eh-dialog::backdrop, .eh-popover-panel[popover], .eh-toast[popover]) {
       backdrop-filter: none;
       -webkit-backdrop-filter: none;
     }
@@ -3157,6 +3910,64 @@
     color: #000;
     border: 2px dashed #000;
     text-decoration: underline;
+  }
+
+  html[data-eink="on"] .sheet-num[data-outcome="answered"] {
+    background: #000;
+    color: #fff;
+    border: 2px solid #000;
+  }
+
+  html[data-eink="on"] .eh-popover-panel[popover] {
+    background: #fff;
+    border: 2px solid #000;
+    border-radius: 4px;
+    box-shadow: none;
+    transform: none;
+  }
+
+  html[data-eink="on"] .tool-badge {
+    background: #000;
+    color: #fff;
+    border-radius: 2px;
+  }
+
+  html[data-eink="on"] .quiz-tool-btn.is-filtered,
+  html[data-eink="on"] .book-mode-link-mock,
+  html[data-eink="on"] .batch-chip[aria-pressed="true"],
+  html[data-eink="on"] .kbd-record-btn.is-recording {
+    background: #000;
+    color: #fff;
+    border-color: #000;
+    box-shadow: none;
+  }
+
+  html[data-eink="on"] .batch-chip,
+  html[data-eink="on"] .batch-custom-input,
+  html[data-eink="on"] .kbd-record-btn,
+  html[data-eink="on"] .eh-code-wrap,
+  html[data-eink="on"] .eh-inline-code,
+  html[data-eink="on"] .kbd-conflict-banner,
+  html[data-eink="on"] .mock-section-banner,
+  html[data-eink="on"] .mock-score-pill,
+  html[data-eink="on"] .mock-user-draft {
+    background: #fff;
+    color: #000;
+    border: 1.5px solid #000;
+    border-radius: 4px;
+    box-shadow: none;
+  }
+
+  html[data-eink="on"] .mock-section-banner {
+    border-inline-start-width: 5px;
+  }
+
+  html[data-eink="on"] .opt-kbd-hint {
+    display: none;
+  }
+
+  html[data-eink="on"] .mock-score-total strong {
+    color: #000;
   }
 
   html[data-eink="on"] .sheet-num[data-current="true"] {

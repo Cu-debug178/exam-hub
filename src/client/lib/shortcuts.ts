@@ -1,0 +1,236 @@
+import type { ShortcutAction, ShortcutMap } from '../../shared/types';
+
+export const SHORTCUTS_STORAGE_KEY = 'exam_hub_v2_shortcuts';
+
+export const OPTION_SHORTCUT_ACTIONS = [
+  'opt1',
+  'opt2',
+  'opt3',
+  'opt4',
+  'opt5',
+  'opt6',
+] as const satisfies readonly ShortcutAction[];
+
+/**
+ * Default home-row ergonomic keyboard bindings (A/S/D/F, extending to G/H for 5-6 options).
+ * Number keys 1-6 remain built-in secondary fallbacks whenever not bound to another action.
+ */
+export const DEFAULT_SHORTCUTS: Readonly<ShortcutMap> = {
+  opt1: 'a',
+  opt2: 's',
+  opt3: 'd',
+  opt4: 'f',
+  opt5: 'g',
+  opt6: 'h',
+  submitOrNext: 'Enter',
+  next: 'ArrowRight',
+  prev: 'ArrowLeft',
+  toggleAnswer: 'r',
+  toggleMistake: 'x',
+  toggleMastered: 'c',
+  selfCorrect: 'e',
+  selfWrong: 'w',
+  search: '/',
+  help: '?',
+};
+
+export interface ShortcutMeta {
+  action: ShortcutAction;
+  label: string;
+  group: 'options' | 'navigation' | 'grading';
+}
+
+export const SHORTCUT_META_LIST: readonly ShortcutMeta[] = [
+  { action: 'opt1', label: '选项 1（判断：正确）', group: 'options' },
+  { action: 'opt2', label: '选项 2（判断：错误）', group: 'options' },
+  { action: 'opt3', label: '选项 3', group: 'options' },
+  { action: 'opt4', label: '选项 4', group: 'options' },
+  { action: 'opt5', label: '选项 5（多选顺延）', group: 'options' },
+  { action: 'opt6', label: '选项 6（多选顺延）', group: 'options' },
+  { action: 'submitOrNext', label: '提交 / 校验填空 / 下一题', group: 'navigation' },
+  { action: 'prev', label: '上一题', group: 'navigation' },
+  { action: 'next', label: '下一题', group: 'navigation' },
+  { action: 'toggleAnswer', label: '查看 / 隐藏答案', group: 'navigation' },
+  { action: 'search', label: '全文搜索', group: 'navigation' },
+  { action: 'help', label: '快捷键帮助', group: 'navigation' },
+  { action: 'toggleMistake', label: '加入 / 移出错题', group: 'grading' },
+  { action: 'toggleMastered', label: '标为 / 取消掌握', group: 'grading' },
+  { action: 'selfCorrect', label: '主观题自评：答对', group: 'grading' },
+  { action: 'selfWrong', label: '主观题自评：没记住', group: 'grading' },
+];
+
+export const ALL_SHORTCUT_ACTIONS: readonly ShortcutAction[] = SHORTCUT_META_LIST.map(
+  (m) => m.action
+);
+const VALID_ACTION_SET = new Set<string>(ALL_SHORTCUT_ACTIONS);
+
+const IGNORED_KEYS = new Set([
+  'Shift',
+  'Control',
+  'Alt',
+  'Meta',
+  'CapsLock',
+  'Tab',
+  'Escape',
+  'Dead',
+  'Process',
+  'Unidentified',
+]);
+
+/**
+ * Normalizes a raw keyboard key string into a canonical comparable token:
+ * - Single ASCII letters lowercase (`'A'` -> `'a'`)
+ * - Space `' '` -> `'Space'`
+ * - Named keys preserved (`'Enter'`, `'ArrowLeft'`, `'ArrowRight'`, etc.)
+ */
+export function normalizeShortcutKey(rawKey: string): string | null {
+  if (!rawKey || IGNORED_KEYS.has(rawKey)) return null;
+  if (rawKey === ' ' || rawKey === 'Spacebar' || rawKey === 'Space') return 'Space';
+  if (rawKey.length === 1) {
+    if (/^[a-zA-Z]$/.test(rawKey)) return rawKey.toLowerCase();
+    return rawKey;
+  }
+  const trimmed = rawKey.trim();
+  if (!trimmed || trimmed.length > 24) return null;
+  return trimmed;
+}
+
+/**
+ * Normalizes a live KeyboardEvent into a canonical shortcut token.
+ */
+export function normalizeKeyEvent(e: KeyboardEvent): string | null {
+  if (e.isComposing || e.keyCode === 229) return null;
+  if (e.key === '?' || (e.key === '/' && e.shiftKey)) return '?';
+  return normalizeShortcutKey(e.key);
+}
+
+/**
+ * Renders a canonical shortcut token into a compact human-readable keycap label.
+ */
+export function formatShortcutKey(key: string): string {
+  if (!key) return '未绑定';
+  switch (key) {
+    case 'ArrowLeft':
+      return '←';
+    case 'ArrowRight':
+      return '→';
+    case 'ArrowUp':
+      return '↑';
+    case 'ArrowDown':
+      return '↓';
+    case 'Space':
+      return 'Space';
+    case 'Backspace':
+      return '⌫';
+    case 'Enter':
+      return 'Enter';
+    default:
+      if (/^[a-z]$/.test(key)) return key.toUpperCase();
+      return key;
+  }
+}
+
+export function sanitizeShortcutOverrides(raw: unknown): Partial<ShortcutMap> {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return {};
+  }
+  const out: Partial<ShortcutMap> = {};
+  for (const [action, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (!VALID_ACTION_SET.has(action) || typeof val !== 'string') continue;
+    const norm = normalizeShortcutKey(val);
+    if (norm) {
+      out[action as ShortcutAction] = norm;
+    }
+  }
+  return out;
+}
+
+export function resolveShortcutMap(overrides?: Partial<ShortcutMap> | null): ShortcutMap {
+  if (!overrides) return { ...DEFAULT_SHORTCUTS };
+  return {
+    ...DEFAULT_SHORTCUTS,
+    ...sanitizeShortcutOverrides(overrides),
+  };
+}
+
+export function findShortcutConflict(
+  map: ShortcutMap,
+  targetAction: ShortcutAction,
+  candidateKey: string
+): ShortcutAction | null {
+  for (const action of ALL_SHORTCUT_ACTIONS) {
+    if (action === targetAction) continue;
+    if (map[action] === candidateKey) {
+      return action;
+    }
+  }
+  return null;
+}
+
+export function getShortcutLabel(action: ShortcutAction): string {
+  return SHORTCUT_META_LIST.find((m) => m.action === action)?.label ?? action;
+}
+
+export function formatOptionShortcutRange(map: ShortcutMap, count = 4): string {
+  const keys = OPTION_SHORTCUT_ACTIONS.slice(0, count).map((a) => formatShortcutKey(map[a]));
+  return keys.join(' / ');
+}
+
+export function isUsingDefaultShortcuts(overrides?: Partial<ShortcutMap> | null): boolean {
+  const resolved = resolveShortcutMap(overrides);
+  return ALL_SHORTCUT_ACTIONS.every((action) => resolved[action] === DEFAULT_SHORTCUTS[action]);
+}
+
+export function loadLocalShortcuts(
+  storage?: Pick<Storage, 'getItem'> | null
+): Partial<ShortcutMap> {
+  const target =
+    storage !== undefined
+      ? storage
+      : typeof window !== 'undefined'
+        ? (() => {
+            try {
+              return window.localStorage;
+            } catch {
+              return null;
+            }
+          })()
+        : null;
+  if (!target) return {};
+  try {
+    const raw = target.getItem(SHORTCUTS_STORAGE_KEY);
+    if (!raw) return {};
+    return sanitizeShortcutOverrides(JSON.parse(raw));
+  } catch {
+    return {};
+  }
+}
+
+export function saveLocalShortcuts(
+  overrides: Partial<ShortcutMap>,
+  storage?: Pick<Storage, 'setItem' | 'removeItem'> | null
+): void {
+  const target =
+    storage !== undefined
+      ? storage
+      : typeof window !== 'undefined'
+        ? (() => {
+            try {
+              return window.localStorage;
+            } catch {
+              return null;
+            }
+          })()
+        : null;
+  if (!target) return;
+  try {
+    const cleaned = sanitizeShortcutOverrides(overrides);
+    if (Object.keys(cleaned).length === 0) {
+      target.removeItem(SHORTCUTS_STORAGE_KEY);
+    } else {
+      target.setItem(SHORTCUTS_STORAGE_KEY, JSON.stringify(cleaned));
+    }
+  } catch {
+    // Ignore storage quota/private mode failures.
+  }
+}

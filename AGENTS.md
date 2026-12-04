@@ -2,10 +2,10 @@
 
 This repository is **Exam Hub v2**, a multi-subject exam review & cloud mistake-book platform built with **Svelte 5 (Runes) + TypeScript + Vite + Tailwind CSS v4 + Hono + Drizzle ORM**, deployed on **Cloudflare Workers (Static Assets) + Cloudflare D1**.
 
-## Quick Context & Branch Guardrails
+## Quick Context & Cloudflare Resources
 - **Live URL**: https://exam.zhoushoutong.us.ci/
 - **GitHub Repo (Public)**: `Cu-debug178/exam-hub`
-- **Active Refactor Branch**: `refactor/v2` (**NEVER push directly to `main`** until v2 migration & testing are explicitly approved by the user).
+- **Production Branch**: `main`
 - **Cloudflare Resources**:
   - Account ID: `16148d372c6dfb7724fcb2c92b2f24e5`
   - D1 Database: `exam-hub-db` (`b5cfe2ba-02e9-4c0b-853d-b1aa6347b540`, bound as `DB` in `wrangler.jsonc`)
@@ -16,20 +16,20 @@ This repository is **Exam Hub v2**, a multi-subject exam review & cloud mistake-
    - Stack is locked to **Svelte 5 + TypeScript + Tailwind CSS v4 + Hono + Drizzle ORM + Cloudflare D1**. External skills (including `modern-web-guidance`) only guide Web Platform best practices and UI quality—**never** switch frameworks (e.g., to React/Next.js).
    - Strictly use Svelte 5 Runes (`$state`, `$derived`, `$effect`, `$props`). Never use Svelte 4 syntax (`export let`, `$:`, `createEventDispatcher`).
    - Share domain types from `src/shared/types.ts` and database tables from `src/worker/db/schema.ts`.
-2. **Authoritative Mock Exam First**: Keep the 41-question authoritative mock exam (`llm-mock-01`) ranked **#1** ahead of larger banks in `public/banks/catalog.json` and the home view once imported.
-3. **Preserve & Upgrade the 3 Universal Modes**:
-   - `do` (做题模式): batch/full-paper practice without spoilers until submission.
-   - `study` (背题模式): **no answer input boxes**; display question and structured answers directly, with per-question and global **eye-icon toggles** to hide/reveal answers.
-   - `drill` (刷题模式): single-question instant-feedback mode preserving full desktop shortcuts (`A-D`/`1-4`, `Enter`, `J`/`K`/`←`/`→`, `R`, `C`/`X`, `M`/`E`, `?`), mobile touch-first bar, plus:
-     - Tier-1 filter fixed to standard question types (`single`/`multi`/`judge`/`blank`/`short`, merging all short-answer sub-categories into `short`) with **include & exclude** toggles; Tier-2 collapsible `topic` filter.
-     - Skip mastered questions, non-repeating `"Next Set"` cycle pool, `Show/Hide Answer` toggle (peeking without answering auto-adds to mistakes), blank-fill wrong-answer lock (immediately adds to mistakes and locks "Next" until all blanks are corrected), auto-reveal answer when clicking Mastered, and multi-format bulleted answers (`points` / `brief` / `detail`).
+2. **Authoritative Mock Exam First**: Keep the 41-question authoritative mock exam (`llm-mock-01`) ranked **#1** ahead of larger banks in `public/banks/catalog.json` and the home view whenever present.
+3. **Study Modes, Filters, Shortcuts & Mock Blueprint**:
+   - **Modes**: `practice` (刷题), `recite` (背题 — no answer inputs, per-question & global eye-icon toggles), `wrong` (错题), and `mock` (期末模拟卷 — enabled whenever a bank defines `examBlueprint`, randomly drawing per `examTag` section while respecting `keepOrder: true`, with spoiler-free answering, auto-scored objective items, and live 100-point subjective/application self-scoring).
+   - **Compact Topbar & Popovers**: Keep the quiz topbar single-row (mode switcher + right buttons: 「筛选」with active badge, 「答题卡」with progress, 「搜索」, 「设置」; no standalone keyboard button in the topbar). Filter & Answer Sheet live inside native `popover="auto"` top-layer panels.
+   - **Standard Question Types (`QuestionType`)**: `single` / `multi` / `judge` / `blank` / `short` / `application` (`application` renders structured `points` / `brief` / `detail` answers with monospace code blocks and separate answer/analysis sections). Filter popover supports tri-state visual type pills (neutral / include / exclude, no text prefixes), independent `examTag` (期末考点) filter, collapsible `topic` filter, batch size (`10 / 20 / 30 / 50 / 全部 / 自定义`), and skip-mastered switch.
+   - **Mastery & Mistakes**: Reuse `masteryThreshold` (`0 | 1 | 2 | 3`) for both auto-mastery and automatic removal from mistakes (`isMistake = false`, synced to cloud) with a one-time-only site notice stored in `localStorage`. Preserve non-repeating `"再来一组"` cycle pool, peek-without-answer auto-mistake, blank-fill wrong-answer lock, and auto-reveal on marking mastered.
+   - **Customizable Home-Row Shortcuts**: Default option keys are `A / S / D / F` (extending to `G / H` for 5–6 options, with numeric `1–4` fallback), plus `Enter` (submit/next), `←`/`→` (prev/next), `R` (toggle answer), `X` (mistake), `C` (mastered), `E`/`W` (subjective self-grade), `/` (search), `?` (help). All shortcuts are customizable inside Settings →「快捷键」with conflict detection, one-click reset, `localStorage` persistence, and `filter_json` cloud sync; onboarding guide and help modal read active bindings dynamically.
 4. **Local-First Sync & Minimal Storage**:
-   - Use `question_states` (per-question `result: 'correct' | 'other'`, `is_mistake`, `is_mastered`, `updated_at`) and `user_settings` (answer format, theme, last resume anchor `last_exam_id`/`last_mode`/`last_qid`, filter config). Do not store bloated per-paper answer drafts in D1.
+   - Use `question_states` (per-question `result: 'correct' | 'other'`, `is_mistake`, `is_mastered`, `updated_at`) and `user_settings` (answer format, theme, last resume anchor `last_exam_id`/`last_mode`/`last_qid`, `filter_json`). Never store bloated per-paper answer drafts in D1.
    - Listen to `visibilitychange` & `pageshow` to pull incremental updates and show a non-intrusive resume banner when another device has newer progress.
 5. **Mainland China Fast Direct Access**: Keep **zero external CDN dependencies** (no Google Fonts, unpkg, jsdelivr, etc.). Use system fonts and self-hosted bundled assets only.
 6. **Static Assets & Context Economy**:
    - Serve `public/banks/*.json` as static assets (never routed through Worker API billing).
-   - Respect `.antigravityignore`: **never** read full large bank JSON files (e.g., `public/banks/sqt-401.json`) into context; inspect only `src/shared/types.ts`, `catalog.json`, or `mock-sample.json`.
+   - Respect `.antigravityignore`: **never** read full large bank JSON files (e.g., `public/banks/sqt-401.json`) into context; inspect only `src/shared/types.ts` and `public/banks/catalog.json`.
 7. **Security (Public Repository)**: NEVER commit plaintext passwords, session tokens, or API keys. Keep PBKDF2-SHA256 + `exam_sid` cookie compatibility with existing `users`/`sessions` tables. All `/api/admin/*` routes MUST enforce admin auth (`zhoushoutong`, `role = 'admin'`).
 8. **Before Finishing Any Step**: Always run `npm run check` (`svelte-check` + TypeScript) and `npm run build` to verify zero errors.
 
@@ -38,7 +38,7 @@ When modifying frontend files (`src/client/**/*.svelte`, `src/client/**/*.css`, 
 - **Search & Retrieve**: Run `npx -y modern-web-guidance@latest search "<query>" --skill-version 2026_11_16-268fb9ea` (or `pnpx` / `npx --offline`) and `retrieve "<id1>,<id2>"`. Reuse already-retrieved guides within the same session without re-running CLI unnecessarily.
 - **Browser Support**: Baseline Widely available features may be used directly; Newly/Limited availability features must include lightweight self-hosted fallbacks (`CSS.supports()` / runtime probes), never external CDN polyfills.
 - **Preserve Existing Visual Identity & Cursor Glow**:
-  - Migrate and preserve the visual palette, typography, rounded surfaces, cascade layers (`@layer reset, tokens, base, components, pages, overrides;`), and **mouse-follow cursor glow effect** from `_legacy/assets/tokens.css`, `_legacy/assets/library.css`, and `_legacy/assets/modern-ui.js`.
+  - Maintain the visual palette, typography, rounded surfaces, cascade layers (`@layer reset, tokens, theme, base, components, pages, utilities, overrides;`), and **mouse-follow cursor glow effect** in `src/client/app.css` and `src/client/lib/modern-ui.ts`.
   - Respect `color-scheme`, `forced-colors`, `prefers-reduced-motion`, and e-ink mode (`data-eink="on"` — pure `#fff`/`#000`, zero transitions, shadows, or cursor glow).
 - **Disclose**: When consulted, end the reply with a concise `### Modern Web Guidance` note listing applied guide IDs.
 

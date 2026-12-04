@@ -144,6 +144,11 @@
         if (!firstSnippet) firstSnippet = `专题：${q.topic}`;
       }
 
+      if (q.examTag && q.examTag.toLowerCase().includes(kw)) {
+        matchedFields.push('考点');
+        if (!firstSnippet) firstSnippet = `考点：${q.examTag}`;
+      }
+
       if (matchedFields.length > 0) {
         hits.push({
           question: q,

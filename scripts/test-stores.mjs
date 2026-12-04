@@ -1,14 +1,241 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { createServer } from 'vite';
 
 /**
- * Minimal unit test runner for Step 2 stores (`sync.svelte.ts` & `quiz.svelte.ts`).
+ * Minimal unit test runner for stores (`sync.svelte.ts` & `quiz.svelte.ts`).
  * Compiles and executes the real Svelte 5 Runes `.svelte.ts` modules in CLIENT signal mode
- * against `public/banks/mock-sample.json` without adding any test-framework dependencies.
+ * against an inline fixture covering all 6 question types and `examBlueprint` mock exams.
  */
+
+const FIXTURE_BANK = {
+  id: 'mock-sample',
+  subjectId: 'demo',
+  title: '开发联调样题库（5题基础覆盖）',
+  version: 2,
+  questions: [
+    {
+      id: 'demo-1',
+      type: 'single',
+      topic: '基础架构',
+      examTag: '单选',
+      stem: '以下哪项最适合作为本刷题网站的云端增量同步方案？',
+      options: [
+        { key: 'A', text: '每次切题整包覆盖全部试卷 JSON' },
+        { key: 'B', text: '本地乐观更新 + 按单题 (user_id, exam_id, qid) 增量合并' },
+        { key: 'C', text: '完全不存本地，每次点击等待服务器返回' },
+        { key: 'D', text: '仅使用 Cookie 保存全部错题' },
+      ],
+      correctAnswer: 'B',
+      answerFormats: {
+        points: ['1. 本地优先保证零延迟。', '2. 按单题粒度增量合并。'],
+        brief: '本地乐观更新 + 按单题粒度增量合并（选 B）。',
+        detail: '整包覆盖易冲突，单题 LWW 安全省流量。',
+      },
+    },
+    {
+      id: 'demo-2',
+      type: 'multi',
+      topic: '筛选与复习',
+      examTag: '多选',
+      stem: '关于新版题型筛选器，以下哪些行为是正确的？（多选）',
+      options: [
+        { key: 'A', text: '第一层级固定为标准题型' },
+        { key: 'B', text: '支持剔除某个或某几个题型' },
+        { key: 'C', text: '原有多个任务简答题类别合并为统一简答' },
+        { key: 'D', text: '拆成十几个平级筛选按钮' },
+      ],
+      correctAnswer: ['A', 'B', 'C'],
+      answerFormats: {
+        points: ['1. 标准题型三态筛选。', '2. 任务降级到专题筛选。'],
+        brief: '选 A、B、C。',
+        detail: 'D 选项是旧版问题。',
+      },
+    },
+    {
+      id: 'demo-3',
+      type: 'judge',
+      topic: '同步与错题',
+      examTag: '判断',
+      stem: '判断题：看答案但未作答切题时应自动记入错题集。',
+      options: [
+        { key: 'T', text: '正确' },
+        { key: 'F', text: '错误' },
+      ],
+      correctAnswer: 'T',
+      answerFormats: {
+        points: ['1. 正确。'],
+        brief: '正确，看答案不做自动入错题。',
+        detail: '强化真实掌握度。',
+      },
+    },
+    {
+      id: 'demo-4',
+      type: 'blank',
+      topic: '记忆强化',
+      examTag: '填空',
+      stem: '填空题答错时，系统会立即将该题计入____，并锁定____按钮直到填对。',
+      correctAnswer: ['错题集', '下一题'],
+      answerFormats: {
+        points: ['1. 错题集', '2. 下一题'],
+        brief: '错题集；下一题。',
+        detail: '答错先入错题集再强制订正。',
+      },
+    },
+    {
+      id: 'demo-5',
+      type: 'short',
+      topic: '展示与背题',
+      examTag: '简答·基本概念',
+      stem: '简答题：新版背题模式有哪些改进？',
+      correctAnswer: '移除答题框，支持眼睛显隐与多形式分点排版。',
+      answerFormats: {
+        points: ['1. 去掉答题框。', '2. 单题与全局眼睛开关。'],
+        brief: '去答题框 + 眼睛显隐 + 分点排版。',
+        detail: '提升手机与水墨屏背诵效率。',
+      },
+    },
+  ],
+};
+
+const BLUEPRINT_FIXTURE_BANK = {
+  id: 'blueprint-sample',
+  subjectId: 'sqt',
+  title: '蓝图模拟卷测试库',
+  version: 2,
+  examBlueprint: {
+    title: '期末模拟卷（100分）',
+    totalScore: 100,
+    durationMinutes: 100,
+    sections: [
+      {
+        id: 'sec-single',
+        title: '一、单项选择题',
+        type: 'single',
+        examTag: '单选',
+        count: 2,
+        scorePerQuestion: 15,
+        totalScore: 30,
+      },
+      {
+        id: 'sec-judge',
+        title: '二、判断题',
+        type: 'judge',
+        examTag: '判断',
+        count: 2,
+        scorePerQuestion: 5,
+        totalScore: 10,
+      },
+      {
+        id: 'sec-short',
+        title: '三、简答题',
+        type: 'short',
+        examTag: '简答·静态分析',
+        count: 1,
+        scorePerQuestion: 30,
+        totalScore: 30,
+      },
+      {
+        id: 'sec-app-path',
+        title: '四、应用题（基本路径）',
+        type: 'application',
+        examTag: '应用·基本路径',
+        count: 3,
+        scorePerQuestion: 10,
+        totalScore: 30,
+        keepOrder: true,
+      },
+    ],
+  },
+  questions: [
+    {
+      id: 'bp-s1',
+      type: 'single',
+      topic: 'Ch1',
+      examTag: '单选',
+      stem: 'S1',
+      options: [{ key: 'A', text: '1' }, { key: 'B', text: '2' }],
+      correctAnswer: 'A',
+      answerFormats: { points: ['A'], brief: 'A', detail: 'A' },
+    },
+    {
+      id: 'bp-s2',
+      type: 'single',
+      topic: 'Ch1',
+      examTag: '单选',
+      stem: 'S2',
+      options: [{ key: 'A', text: '1' }, { key: 'B', text: '2' }],
+      correctAnswer: 'B',
+      answerFormats: { points: ['B'], brief: 'B', detail: 'B' },
+    },
+    {
+      id: 'bp-s3',
+      type: 'single',
+      topic: 'Ch1',
+      examTag: '单选',
+      stem: 'S3',
+      options: [{ key: 'A', text: '1' }, { key: 'B', text: '2' }],
+      correctAnswer: 'A',
+      answerFormats: { points: ['A'], brief: 'A', detail: 'A' },
+    },
+    {
+      id: 'bp-j1',
+      type: 'judge',
+      topic: 'Ch2',
+      examTag: '判断',
+      stem: 'J1',
+      options: [{ key: 'T', text: '正确' }, { key: 'F', text: '错误' }],
+      correctAnswer: 'T',
+      answerFormats: { points: ['T'], brief: 'T', detail: 'T' },
+    },
+    {
+      id: 'bp-j2',
+      type: 'judge',
+      topic: 'Ch2',
+      examTag: '判断',
+      stem: 'J2',
+      options: [{ key: 'T', text: '正确' }, { key: 'F', text: '错误' }],
+      correctAnswer: 'F',
+      answerFormats: { points: ['F'], brief: 'F', detail: 'F' },
+    },
+    {
+      id: 'bp-sh1',
+      type: 'short',
+      topic: 'Ch3',
+      examTag: '简答·静态分析',
+      stem: 'SH1',
+      correctAnswer: '参考答案',
+      answerFormats: { points: ['要点1'], brief: '速记', detail: '详析' },
+    },
+    {
+      id: 'bp-app-1',
+      type: 'application',
+      topic: 'Ch4',
+      examTag: '应用·基本路径',
+      stem: '第1问：求环路复杂度\n```c\nint f(int x) { return x > 0 ? 1 : 0; }\n```',
+      correctAnswer: 'V(G) = 2',
+      answerFormats: { points: ['V(G) = 2'], brief: 'V(G)=2', detail: '详情' },
+    },
+    {
+      id: 'bp-app-2',
+      type: 'application',
+      topic: 'Ch4',
+      examTag: '应用·基本路径',
+      stem: '第2问：列出独立路径',
+      correctAnswer: 'Path1, Path2',
+      answerFormats: { points: ['Path1', 'Path2'], brief: '两条路径', detail: '详情' },
+    },
+    {
+      id: 'bp-app-3',
+      type: 'application',
+      topic: 'Ch4',
+      examTag: '应用·基本路径',
+      stem: '第3问：设计测试用例',
+      correctAnswer: 'x=1, x=-1',
+      answerFormats: { points: ['x=1', 'x=-1'], brief: '两个用例', detail: '详情' },
+    },
+  ],
+};
 
 class MemoryStorage {
   #map = new Map();
@@ -58,8 +285,7 @@ function sleep(ms) {
 }
 
 async function runTests() {
-  const mockBankPath = resolve('public/banks/mock-sample.json');
-  const mockBank = JSON.parse(await readFile(mockBankPath, 'utf8'));
+  const mockBank = FIXTURE_BANK;
 
   // Compile `.svelte.ts` modules in Svelte 5 CLIENT signal mode so `$state` proxies and
   // `$derived` signal graphs run identically to the browser bundle.
@@ -850,7 +1076,203 @@ async function runTests() {
       console.log('✓ Test 10 passed: In-set draft retention, answer sheet summary & nextSet draft cleanup');
     }
 
-    console.log('\nAll 10 store verification suites passed (Svelte 5 client signal mode)!');
+    // -------------------------------------------------------------------------
+    // Test 11: Auto-remove mistake on reaching masteryThreshold + once-only localStorage notice
+    // -------------------------------------------------------------------------
+    {
+      const syncStorage = new MemoryStorage();
+      const quizStorage = new MemoryStorage();
+      const sync = createSyncStore({
+        storage: syncStorage,
+        documentTarget: null,
+        windowTarget: null,
+        autoAttachListeners: false,
+      });
+      const quiz = createQuizStore({ sync, storage: quizStorage });
+      quiz.loadBank(mockBank, { mode: 'practice', ordered: true });
+      assert.equal(quiz.masteryThreshold, 2);
+
+      // Fail demo-1 so it enters mistakes
+      const wrong1 = quiz.selectOption('A');
+      assert.equal(wrong1?.ok, false);
+      assert.equal(sync.isMistake('mock-sample', 'demo-1'), true);
+
+      // 1st consecutive correct -> still in mistakes (streak=1 < 2)
+      quiz.clearSetDrafts();
+      const right1 = quiz.selectOption('B');
+      assert.equal(right1?.ok, true);
+      assert.equal(right1?.autoClearedMistake, false);
+      assert.equal(right1?.notifyAutoClearedMistake, false);
+      assert.equal(sync.isMistake('mock-sample', 'demo-1'), true);
+
+      // 2nd consecutive correct -> auto-clears mistake AND triggers once-only notice!
+      quiz.clearSetDrafts();
+      const right2 = quiz.selectOption('B');
+      assert.equal(right2?.ok, true);
+      assert.equal(right2?.autoClearedMistake, true);
+      assert.equal(right2?.notifyAutoClearedMistake, true);
+      assert.equal(sync.isMistake('mock-sample', 'demo-1'), false);
+      assert.equal(sync.isMastered('mock-sample', 'demo-1'), true);
+      assert.equal(quizStorage.getItem('exam_hub_v2_auto_clear_mistake_noticed'), '1');
+
+      // Second question (demo-3) auto-clears mistake -> MUST be completely silent!
+      quiz.goToQuestion('demo-3');
+      quiz.selectOption('F'); // wrong -> enters mistakes
+      assert.equal(sync.isMistake('mock-sample', 'demo-3'), true);
+      quiz.clearSetDrafts();
+      quiz.goToQuestion('demo-3');
+      quiz.selectOption('T'); // streak=1
+      quiz.clearSetDrafts();
+      quiz.goToQuestion('demo-3');
+      const silentClear = quiz.selectOption('T'); // streak=2 -> auto-clear silently
+      assert.equal(silentClear?.autoClearedMistake, true);
+      assert.equal(silentClear?.notifyAutoClearedMistake, false, 'Notice must only trigger once site-wide');
+      assert.equal(sync.isMistake('mock-sample', 'demo-3'), false);
+
+      // Fresh QuizStore hydrated from same storage also stays silent
+      const quiz2 = createQuizStore({ sync, storage: quizStorage });
+      quiz2.loadBank(mockBank, { mode: 'practice', ordered: true });
+      quiz2.setMasteryThreshold(1);
+      sync.updateQuestionState('mock-sample', 'demo-1', { isMistake: true, isMastered: false });
+      quiz2.selectOption('B');
+      assert.equal(sync.isMistake('mock-sample', 'demo-1'), false);
+      assert.equal(quizStorage.getItem('exam_hub_v2_auto_clear_mistake_noticed'), '1');
+
+      sync.destroy();
+      console.log('✓ Test 11 passed: Auto-clear mistake on masteryThreshold & once-only notice');
+    }
+
+    // -------------------------------------------------------------------------
+    // Test 12: application type, examTag filter, batchSize=0 (全部) & custom shortcuts sync
+    // -------------------------------------------------------------------------
+    {
+      const syncStorage = new MemoryStorage();
+      const sync = createSyncStore({
+        storage: syncStorage,
+        documentTarget: null,
+        windowTarget: null,
+        autoAttachListeners: false,
+      });
+      const quiz = createQuizStore({ sync });
+      quiz.loadBank(BLUEPRINT_FIXTURE_BANK, { mode: 'practice', ordered: true });
+
+      assert.equal(quiz.typeCounts.application, 3);
+      assert.ok(quiz.availableExamTags.includes('应用·基本路径'));
+
+      // Filter by application type
+      quiz.toggleIncludeType('application');
+      assert.equal(quiz.eligibleQuestions.length, 3);
+      assert.equal(quiz.activeFilterCount, 1);
+
+      // Independent examTag filter
+      quiz.resetFilter();
+      quiz.toggleExamTag('简答·静态分析');
+      assert.deepEqual(
+        quiz.eligibleQuestions.map((q) => q.id),
+        ['bp-sh1']
+      );
+
+      // Batch size 0 ("全部") draws all eligible questions
+      quiz.resetFilter();
+      quiz.setBatchSize(0);
+      assert.equal(quiz.batchSize, 0);
+      const allDraw = quiz.nextSet();
+      assert.equal(allDraw.drawn.length, BLUEPRINT_FIXTURE_BANK.questions.length);
+
+      // Custom shortcuts persistence + swap + reset
+      assert.equal(sync.shortcuts.opt1, 'a');
+      assert.equal(sync.shortcuts.opt2, 's');
+      assert.equal(sync.shortcuts.opt3, 'd');
+      assert.equal(sync.shortcuts.opt4, 'f');
+      sync.setShortcut('toggleAnswer', 'v');
+      assert.equal(sync.shortcuts.toggleAnswer, 'v');
+      sync.swapShortcuts('opt1', 'opt2', 's');
+      assert.equal(sync.shortcuts.opt1, 's');
+      assert.equal(sync.shortcuts.opt2, 'a');
+
+      const hydrated = createSyncStore({
+        storage: syncStorage,
+        documentTarget: null,
+        windowTarget: null,
+        autoAttachListeners: false,
+      });
+      assert.equal(hydrated.shortcuts.toggleAnswer, 'v');
+      assert.equal(hydrated.shortcuts.opt1, 's');
+
+      sync.resetShortcuts();
+      assert.equal(sync.shortcuts.opt1, 'a');
+      assert.equal(sync.shortcuts.toggleAnswer, 'r');
+
+      sync.destroy();
+      hydrated.destroy();
+      console.log('✓ Test 12 passed: application type, examTag filter, batchSize=0 & custom shortcuts');
+    }
+
+    // -------------------------------------------------------------------------
+    // Test 13: Final Mock Exam blueprint draw (keepOrder: true), auto-score & 100-pt self-score
+    // -------------------------------------------------------------------------
+    {
+      const sync = createSyncStore({
+        storage: new MemoryStorage(),
+        documentTarget: null,
+        windowTarget: null,
+        autoAttachListeners: false,
+      });
+      let seed = 99;
+      const rng = () => {
+        seed = (seed * 1664525 + 1013904223) % 4294967296;
+        return seed / 4294967296;
+      };
+      const quiz = createQuizStore({ sync, rng });
+      quiz.loadBank(BLUEPRINT_FIXTURE_BANK, { mode: 'mock' });
+
+      assert.equal(quiz.hasExamBlueprint, true);
+      assert.equal(quiz.mockPaper.length, 8);
+      assert.equal(quiz.mockScoreSummary.totalMax, 100);
+      assert.equal(quiz.mockScoreSummary.objectiveMax, 40);
+      assert.equal(quiz.mockScoreSummary.subjectiveMax, 60);
+
+      // Verify keepOrder: true preserves exact 1 -> 2 -> 3 order on basis-path application questions!
+      const appItems = quiz.mockPaper.filter((i) => i.sectionId === 'sec-app-path');
+      assert.deepEqual(
+        appItems.map((i) => i.qid),
+        ['bp-app-1', 'bp-app-2', 'bp-app-3']
+      );
+
+      // Answer first objective question correctly without spoiler reveal prior to submit
+      const firstQ = quiz.currentQuestion;
+      assert.ok(firstQ);
+      quiz.selectOption(String(firstQ.correctAnswer));
+      assert.equal(quiz.isAnswerVisible, false, 'Mock mode must not reveal answers before submission');
+      assert.equal(quiz.mockScoreSummary.answeredCount, 1);
+
+      // Answer second objective question wrongly
+      quiz.nextQuestion();
+      const secondQ = quiz.currentQuestion;
+      assert.ok(secondQ);
+      const wrongChoice = secondQ.correctAnswer === 'A' ? 'B' : 'A';
+      quiz.selectOption(wrongChoice);
+
+      // Submit mock exam -> objective auto-graded (15 + 0 + 0 + 0 = 15), wrong attempted enters mistakes
+      const submitRes = quiz.submitMockExam();
+      assert.equal(quiz.mockSubmitted, true);
+      assert.equal(submitRes.summary.objectiveScore, 15);
+      assert.equal(sync.isMistake('blueprint-sample', secondQ.id), true);
+
+      // Self-grade subjective & application questions -> aggregates live into 100-pt total
+      quiz.setMockSelfScore('bp-sh1', 25);
+      quiz.setMockSelfScore('bp-app-1', 10);
+      quiz.setMockSelfScore('bp-app-2', 8.5);
+      quiz.setMockSelfScore('bp-app-3', 10);
+      assert.equal(quiz.mockScoreSummary.subjectiveScore, 53.5);
+      assert.equal(quiz.mockScoreSummary.totalScore, 68.5);
+      assert.equal(quiz.mockScoreSummary.gradedSubjectiveCount, 4);
+
+      sync.destroy();
+      console.log('✓ Test 13 passed: 100-point blueprint mock exam draw (keepOrder), auto-score & self-score');
+    }
+
+    console.log('\nAll 13 store verification suites passed (Svelte 5 client signal mode)!');
   } finally {
     await server.close();
   }

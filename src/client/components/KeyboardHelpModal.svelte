@@ -1,14 +1,19 @@
 <script lang="ts">
   import { closeDialog, openDialog, wireDialog } from '../lib/modern-ui';
+  import { formatOptionShortcutRange, formatShortcutKey } from '../lib/shortcuts';
+  import { syncStore } from '../stores/sync.svelte';
 
   interface Props {
     open: boolean;
     onClose: () => void;
+    onCustomize?: () => void;
   }
 
-  let { open, onClose }: Props = $props();
+  let { open, onClose, onCustomize }: Props = $props();
   let dialogEl = $state<HTMLDialogElement | null>(null);
   let closeBtnEl = $state<HTMLButtonElement | null>(null);
+
+  let s = $derived(syncStore.shortcuts);
 
   $effect(() => {
     const dlg = dialogEl;
@@ -29,6 +34,13 @@
       onClose();
     }
   }
+
+  function handleCustomize() {
+    requestClose();
+    if (onCustomize) {
+      queueMicrotask(() => onCustomize());
+    }
+  }
 </script>
 
 <dialog
@@ -41,18 +53,51 @@
   <div class="eh-dialog-inner">
     <div class="flex items-center justify-between gap-2">
       <h1 id="kbdModalHeading" style="margin: 0; font-size: 1rem; font-weight: 750;">桌面快捷键</h1>
-      <button bind:this={closeBtnEl} type="button" class="btn btn-sm" onclick={requestClose}>关闭</button>
+      <div class="flex items-center gap-1.5">
+        {#if onCustomize}
+          <button type="button" class="btn btn-sm" onclick={handleCustomize}>自定义</button>
+        {/if}
+        <button bind:this={closeBtnEl} type="button" class="btn btn-sm" onclick={requestClose}>关闭</button>
+      </div>
     </div>
 
     <div class="kbd-list">
-      <div><span>选择选项 (A~D / 判断)</span><span><kbd>A</kbd>-<kbd>D</kbd> / <kbd>1</kbd>-<kbd>4</kbd></span></div>
-      <div><span>提交 / 校验填空 / 下一题</span><span><kbd>Enter</kbd></span></div>
-      <div><span>下一题 / 上一题</span><span><kbd>J</kbd> <kbd>→</kbd> / <kbd>K</kbd> <kbd>←</kbd></span></div>
-      <div><span>查看 / 隐藏答案</span><span><kbd>R</kbd></span></div>
-      <div><span>简答判对 / 记错题</span><span><kbd>C</kbd> / <kbd>X</kbd></span></div>
-      <div><span>标为掌握 / 加入错题</span><span><kbd>M</kbd> / <kbd>E</kbd></span></div>
-      <div><span>全文搜索</span><span><kbd>/</kbd></span></div>
-      <div><span>打开 / 关闭此帮助</span><span><kbd>?</kbd></span></div>
+      <div>
+        <span>选择选项（前 4 项 / 顺延）</span>
+        <span>
+          <kbd>{formatOptionShortcutRange(s, 4)}</kbd>
+          / <kbd>{formatShortcutKey(s.opt5)}</kbd> <kbd>{formatShortcutKey(s.opt6)}</kbd>
+          / <kbd>1–4</kbd>
+        </span>
+      </div>
+      <div>
+        <span>提交 / 校验填空 / 下一题</span>
+        <span><kbd>{formatShortcutKey(s.submitOrNext)}</kbd></span>
+      </div>
+      <div>
+        <span>上一题 / 下一题</span>
+        <span><kbd>{formatShortcutKey(s.prev)}</kbd> / <kbd>{formatShortcutKey(s.next)}</kbd></span>
+      </div>
+      <div>
+        <span>查看 / 隐藏答案</span>
+        <span><kbd>{formatShortcutKey(s.toggleAnswer)}</kbd></span>
+      </div>
+      <div>
+        <span>加入错题 / 标为掌握</span>
+        <span><kbd>{formatShortcutKey(s.toggleMistake)}</kbd> / <kbd>{formatShortcutKey(s.toggleMastered)}</kbd></span>
+      </div>
+      <div>
+        <span>主观题自评：答对 / 没记住</span>
+        <span><kbd>{formatShortcutKey(s.selfCorrect)}</kbd> / <kbd>{formatShortcutKey(s.selfWrong)}</kbd></span>
+      </div>
+      <div>
+        <span>全文搜索</span>
+        <span><kbd>{formatShortcutKey(s.search)}</kbd></span>
+      </div>
+      <div>
+        <span>打开 / 关闭此帮助</span>
+        <span><kbd>{formatShortcutKey(s.help)}</kbd></span>
+      </div>
     </div>
   </div>
 </dialog>

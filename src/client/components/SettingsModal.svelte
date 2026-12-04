@@ -1,9 +1,14 @@
 <script lang="ts" module>
-  export type SettingsSection = 'account' | 'practice' | 'appearance' | 'data';
+  export type SettingsSection = 'account' | 'practice' | 'shortcuts' | 'appearance' | 'data';
 </script>
 
 <script lang="ts">
-  import type { AnswerFormat, MasteryThreshold, UserSettingsRecord } from '../../shared/types';
+  import type {
+    AnswerFormat,
+    MasteryThreshold,
+    ShortcutAction,
+    UserSettingsRecord,
+  } from '../../shared/types';
   import {
     closeDialog,
     markNativeSwitches,
@@ -12,8 +17,17 @@
     showToast,
     wireDialog,
   } from '../lib/modern-ui';
+  import {
+    findShortcutConflict,
+    formatShortcutKey,
+    getShortcutLabel,
+    isUsingDefaultShortcuts,
+    normalizeKeyEvent,
+    SHORTCUT_META_LIST,
+  } from '../lib/shortcuts';
   import { quizStore } from '../stores/quiz.svelte';
   import { syncStore } from '../stores/sync.svelte';
+  import BatchSizeControl from './BatchSizeControl.svelte';
 
   interface Props {
     open: boolean;
@@ -37,11 +51,26 @@
   let syncingNow = $state(false);
   let nowTs = $state(Date.now());
 
+  // Interactive shortcut recorder state
+  let recordingAction = $state<ShortcutAction | null>(null);
+  let pendingConflict = $state<{
+    targetAction: ShortcutAction;
+    conflictAction: ShortcutAction;
+    key: string;
+  } | null>(null);
+
   const SECTIONS: Array<{ id: SettingsSection; label: string }> = [
     { id: 'account', label: '账号与同步' },
     { id: 'practice', label: '刷题与掌握' },
+    { id: 'shortcuts', label: '快捷键' },
     { id: 'appearance', label: '外观与阅读' },
     { id: 'data', label: '数据与帮助' },
+  ];
+
+  const SHORTCUT_GROUPS: Array<{ id: 'options' | 'navigation' | 'grading'; label: string }> = [
+    { id: 'options', label: '选项键（同时兼容数字 1–4）' },
+    { id: 'navigation', label: '导航与查阅' },
+    { id: 'grading', label: '标记与自评' },
   ];
 
   const MASTERY_OPTIONS: Array<{ value: MasteryThreshold; label: string }> = [
@@ -50,8 +79,6 @@
     { value: 2, label: '连对 2 次' },
     { value: 3, label: '连对 3 次' },
   ];
-
-  const BATCH_PRESETS = [10, 20, 30, 50] as const;
 
   const ANSWER_FORMAT_OPTIONS: Array<{ value: AnswerFormat; label: string }> = [
     { value: 'points', label: '分点' },
@@ -69,7 +96,16 @@
     if (open) {
       activeSection = initialSection;
       authError = '';
+      recordingAction = null;
+      pendingConflict = null;
       nowTs = Date.now();
+    }
+  });
+
+  $effect(() => {
+    if (activeSection !== 'shortcuts') {
+      recordingAction = null;
+      pendingConflict = null;
     }
   });
 
@@ -109,10 +145,75 @@
   });
 
   function handleDialogClose() {
+    recordingAction = null;
+    pendingConflict = null;
     if (open) onClose();
   }
 
+  // Prevent Esc from closing the modal while actively capturing a shortcut key.
+  function handleDialogCancel(e: Event) {
+    if (recordingAction !== null) {
+      e.preventDefault();
+      recordingAction = null;
+      pendingConflict = null;
+    }
+  }
+
+  function handleDialogKeydown(e: KeyboardEvent) {
+    if (recordingAction === null) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    if (e.key === 'Escape') {
+      recordingAction = null;
+      pendingConflict = null;
+      return;
+    }
+
+    if (e.ctrlKey || e.metaKey || e.altKey) {
+      return;
+    }
+
+    const normKey = normalizeKeyEvent(e);
+    if (!normKey) return;
+
+    const targetAction = recordingAction;
+    const conflict = findShortcutConflict(syncStore.shortcuts, targetAction, normKey);
+    if (conflict) {
+      pendingConflict = { targetAction, conflictAction: conflict, key: normKey };
+      recordingAction = null;
+      return;
+    }
+
+    syncStore.setShortcut(targetAction, normKey);
+    recordingAction = null;
+    pendingConflict = null;
+  }
+
+  function startRecording(action: ShortcutAction) {
+    pendingConflict = null;
+    recordingAction = recordingAction === action ? null : action;
+  }
+
+  function confirmSwapConflict() {
+    if (!pendingConflict) return;
+    syncStore.swapShortcuts(
+      pendingConflict.targetAction,
+      pendingConflict.conflictAction,
+      pendingConflict.key
+    );
+    pendingConflict = null;
+  }
+
+  function handleResetShortcuts() {
+    recordingAction = null;
+    pendingConflict = null;
+    syncStore.resetShortcuts();
+  }
+
   function requestClose() {
+    recordingAction = null;
+    pendingConflict = null;
     if (dialogEl?.open) {
       void closeDialog(dialogEl);
     } else {
@@ -221,6 +322,7 @@
   }
 
   let isEink = $derived(syncStore.settings.theme === 'eink');
+  let usingDefaultShortcuts = $derived(isUsingDefaultShortcuts(syncStore.settings.filter.shortcuts));
 
   let avatarInitial = $derived.by(() => {
     const raw = (syncStore.user?.displayName || syncStore.user?.username || '').trim();
@@ -255,6 +357,8 @@
   closedby="any"
   aria-labelledby="settingsHeading"
   onclose={handleDialogClose}
+  oncancel={handleDialogCancel}
+  onkeydown={handleDialogKeydown}
 >
   <div class="settings-shell">
     <!-- 左侧 200px 竖排分类导航（<680px 自动折为顶部横向标签） -->
@@ -322,6 +426,26 @@
                   fill="none"
                   stroke="currentColor"
                   stroke-width="1.8"
+                />
+              </svg>
+            {:else if sec.id === 'shortcuts'}
+              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+                <rect
+                  x="3"
+                  y="6"
+                  width="18"
+                  height="12"
+                  rx="2.5"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                />
+                <path
+                  d="M7 10h1M11 10h2M16 10h1M7 14h10"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
                 />
               </svg>
             {:else if sec.id === 'appearance'}
@@ -538,7 +662,7 @@
         {:else if activeSection === 'practice'}
           <div class="settings-group">
             <div class="settings-row settings-row-wrap">
-              <span class="settings-label" id="ehMasteryLabel">自动掌握标准</span>
+              <span class="settings-label" id="ehMasteryLabel">自动掌握 / 移出错题</span>
               <div class="eh-seg-pill" role="group" aria-labelledby="ehMasteryLabel">
                 {#each MASTERY_OPTIONS as opt (opt.value)}
                   <button
@@ -555,18 +679,11 @@
 
             <div class="settings-row settings-row-wrap">
               <span class="settings-label" id="ehBatchLabel">每组题量</span>
-              <div class="eh-seg-pill" role="group" aria-labelledby="ehBatchLabel">
-                {#each BATCH_PRESETS as size (size)}
-                  <button
-                    type="button"
-                    class="eh-seg-opt"
-                    aria-pressed={quizStore.batchSize === size}
-                    onclick={() => setBatchSize(size)}
-                  >
-                    {size}
-                  </button>
-                {/each}
-              </div>
+              <BatchSizeControl
+                value={quizStore.batchSize}
+                ariaLabelledBy="ehBatchLabel"
+                onChange={setBatchSize}
+              />
             </div>
 
             <div class="settings-row">
@@ -582,7 +699,7 @@
             </div>
 
             <div class="settings-row settings-row-wrap">
-              <span class="settings-label" id="ehShortFormatLabel">简答题默认形式</span>
+              <span class="settings-label" id="ehShortFormatLabel">简答 / 应用默认形式</span>
               <div class="eh-seg-pill" role="group" aria-labelledby="ehShortFormatLabel">
                 {#each ANSWER_FORMAT_OPTIONS as opt (opt.value)}
                   <button
@@ -597,6 +714,67 @@
               </div>
             </div>
           </div>
+        {:else if activeSection === 'shortcuts'}
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-xs" style="color: var(--text-3);">
+              点击按键开始录制，按 Esc 取消
+            </span>
+            <button
+              type="button"
+              class="btn btn-sm"
+              disabled={usingDefaultShortcuts}
+              onclick={handleResetShortcuts}
+            >
+              恢复默认
+            </button>
+          </div>
+
+          {#if pendingConflict}
+            <div class="kbd-conflict-banner" role="alert">
+              <span>
+                按键 <strong>{formatShortcutKey(pendingConflict.key)}</strong> 已绑定给「{getShortcutLabel(
+                  pendingConflict.conflictAction
+                )}」
+              </span>
+              <div class="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  class="btn btn-primary btn-sm"
+                  onclick={confirmSwapConflict}
+                >
+                  交换按键
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  onclick={() => (pendingConflict = null)}
+                >
+                  取消
+                </button>
+              </div>
+            </div>
+          {/if}
+
+          {#each SHORTCUT_GROUPS as group (group.id)}
+            <div class="kbd-group-title">{group.label}</div>
+            <div class="settings-group">
+              {#each SHORTCUT_META_LIST.filter((item) => item.group === group.id) as item (item.action)}
+                {@const isRec = recordingAction === item.action}
+                <div class="settings-row kbd-setting-row">
+                  <span class="settings-label">{item.label}</span>
+                  <button
+                    type="button"
+                    class="kbd-record-btn"
+                    class:is-recording={isRec}
+                    aria-pressed={isRec}
+                    onclick={() => startRecording(item.action)}
+                  >
+                    {isRec ? '请按键…' : formatShortcutKey(syncStore.shortcuts[item.action])}
+                  </button>
+                </div>
+              {/each}
+            </div>
+          {/each}
         {:else if activeSection === 'appearance'}
           <div class="settings-group">
             <div class="settings-row settings-row-wrap">

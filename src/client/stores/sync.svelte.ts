@@ -8,10 +8,20 @@ import type {
   QuestionResult,
   QuestionStateRecord,
   QuestionType,
+  ShortcutAction,
+  ShortcutMap,
   StudyMode,
   UserSettingsRecord,
 } from '../../shared/types';
 import type { AppType } from '../../worker/index';
+import {
+  DEFAULT_SHORTCUTS,
+  loadLocalShortcuts,
+  normalizeShortcutKey,
+  resolveShortcutMap,
+  sanitizeShortcutOverrides,
+  saveLocalShortcuts,
+} from '../lib/shortcuts';
 
 export interface AuthUser {
   id: number;
@@ -79,14 +89,22 @@ const KEEPALIVE_MAX_BYTES = 56 * 1024;
 const STATE_KEY_SEPARATOR = '\u001f';
 const ADMIN_USERNAME = 'zhoushoutong';
 
-const VALID_QUESTION_TYPES = new Set<QuestionType>(['single', 'multi', 'judge', 'blank', 'short']);
+const VALID_QUESTION_TYPES = new Set<QuestionType>([
+  'single',
+  'multi',
+  'judge',
+  'blank',
+  'short',
+  'application',
+]);
 const VALID_ANSWER_FORMATS = new Set<AnswerFormat>(['points', 'brief', 'detail']);
 const VALID_THEMES = new Set<UserSettingsRecord['theme']>(['light', 'dark', 'eink']);
-const VALID_STUDY_MODES = new Set<StudyMode>(['practice', 'recite', 'wrong']);
+const VALID_STUDY_MODES = new Set<StudyMode>(['practice', 'recite', 'wrong', 'mock']);
 const VALID_RESULTS = new Set<QuestionResult>(['correct', 'other']);
 const VALID_MASTERY_THRESHOLDS = new Set<MasteryThreshold>([0, 1, 2, 3]);
 export const DEFAULT_MASTERY_THRESHOLD: MasteryThreshold = 2;
 export const DEFAULT_BATCH_SIZE = 10;
+export const MAX_BATCH_SIZE = 9999;
 
 interface PersistedSyncSnapshot {
   version: number;
@@ -103,6 +121,7 @@ export function createDefaultFilter(): FilterConfig {
   return {
     includeTypes: [],
     excludeTypes: [],
+    examTags: [],
     topics: [],
     skipMastered: false,
     masteryThreshold: DEFAULT_MASTERY_THRESHOLD,
@@ -135,23 +154,27 @@ function sanitizeMasteryThreshold(raw: unknown): MasteryThreshold {
   return DEFAULT_MASTERY_THRESHOLD;
 }
 
+/** 0 represents "全部" (all eligible questions); positive integers represent explicit batch sizes. */
 function sanitizeBatchSize(raw: unknown): number {
-  if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 1 && raw <= 200) {
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 && raw <= MAX_BATCH_SIZE) {
     return Math.floor(raw);
   }
   return DEFAULT_BATCH_SIZE;
 }
 
 function cloneFilter(filter: FilterConfig): FilterConfig {
+  const shortcuts = sanitizeShortcutOverrides(filter.shortcuts);
   return {
     includeTypes: [...filter.includeTypes],
     excludeTypes: [...filter.excludeTypes],
+    examTags: [...(filter.examTags ?? [])],
     topics: [...filter.topics],
     skipMastered: Boolean(filter.skipMastered),
     masteryThreshold: sanitizeMasteryThreshold(filter.masteryThreshold),
     batchSize: sanitizeBatchSize(filter.batchSize),
     crossDeviceResume: filter.crossDeviceResume !== false,
     cursorGlow: filter.cursorGlow !== false,
+    ...(Object.keys(shortcuts).length > 0 ? { shortcuts } : {}),
   };
 }
 
@@ -201,6 +224,18 @@ function sanitizeFilter(raw: unknown): FilterConfig {
     }
   }
 
+  const examTags: string[] = [];
+  if (Array.isArray(raw.examTags)) {
+    for (const item of raw.examTags) {
+      if (typeof item === 'string') {
+        const trimmed = item.trim();
+        if (trimmed && !examTags.includes(trimmed)) {
+          examTags.push(trimmed);
+        }
+      }
+    }
+  }
+
   const topics: string[] = [];
   if (Array.isArray(raw.topics)) {
     for (const item of raw.topics) {
@@ -213,15 +248,19 @@ function sanitizeFilter(raw: unknown): FilterConfig {
     }
   }
 
+  const shortcuts = sanitizeShortcutOverrides(raw.shortcuts);
+
   return {
     includeTypes,
     excludeTypes,
+    examTags,
     topics,
     skipMastered: Boolean(raw.skipMastered),
     masteryThreshold: sanitizeMasteryThreshold(raw.masteryThreshold),
     batchSize: sanitizeBatchSize(raw.batchSize),
     crossDeviceResume: raw.crossDeviceResume !== false,
     cursorGlow: raw.cursorGlow !== false,
+    ...(Object.keys(shortcuts).length > 0 ? { shortcuts } : {}),
   };
 }
 
@@ -348,6 +387,7 @@ export class SyncStore {
   preferredBatchSize = $derived<number>(sanitizeBatchSize(this.settings.filter.batchSize));
   crossDeviceResumeEnabled = $derived<boolean>(this.settings.filter.crossDeviceResume !== false);
   cursorGlowEnabled = $derived<boolean>(this.settings.filter.cursorGlow !== false);
+  shortcuts = $derived<ShortcutMap>(resolveShortcutMap(this.settings.filter.shortcuts));
 
   readonly #api;
   readonly #storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null;
@@ -536,7 +576,7 @@ export class SyncStore {
 
   /**
    * Partially merges preference or filter fields inside `user_settings.filter_json`
-   * without clobbering sibling fields (e.g. `masteryThreshold`, `batchSize`, `cursorGlow`).
+   * without clobbering sibling fields (e.g. `masteryThreshold`, `batchSize`, `cursorGlow`, `shortcuts`).
    */
   updateFilter(patch: Partial<FilterConfig>): UserSettingsRecord {
     return this.updateSettings({
@@ -545,6 +585,58 @@ export class SyncStore {
         ...patch,
       },
     });
+  }
+
+  /**
+   * Binds a custom key to a shortcut action, saving both to dedicated localStorage and
+   * `settings.filter.shortcuts` for automatic cloud sync.
+   */
+  setShortcut(action: ShortcutAction, rawKey: string): void {
+    const norm = normalizeShortcutKey(rawKey);
+    if (!norm) return;
+    const nextOverrides: Partial<ShortcutMap> = {
+      ...sanitizeShortcutOverrides(this.settings.filter.shortcuts),
+    };
+    if (norm === DEFAULT_SHORTCUTS[action]) {
+      delete nextOverrides[action];
+    } else {
+      nextOverrides[action] = norm;
+    }
+    saveLocalShortcuts(nextOverrides, this.#storage);
+    this.updateFilter({ shortcuts: nextOverrides });
+  }
+
+  /**
+   * Resolves a key binding conflict by swapping the keys assigned to two actions.
+   */
+  swapShortcuts(targetAction: ShortcutAction, conflictAction: ShortcutAction, newKey: string): void {
+    const norm = normalizeShortcutKey(newKey);
+    if (!norm) return;
+    const currentMap = this.shortcuts;
+    const previousTargetKey = currentMap[targetAction];
+    const nextOverrides: Partial<ShortcutMap> = {
+      ...sanitizeShortcutOverrides(this.settings.filter.shortcuts),
+    };
+
+    if (norm === DEFAULT_SHORTCUTS[targetAction]) {
+      delete nextOverrides[targetAction];
+    } else {
+      nextOverrides[targetAction] = norm;
+    }
+
+    if (previousTargetKey === DEFAULT_SHORTCUTS[conflictAction]) {
+      delete nextOverrides[conflictAction];
+    } else {
+      nextOverrides[conflictAction] = previousTargetKey;
+    }
+
+    saveLocalShortcuts(nextOverrides, this.#storage);
+    this.updateFilter({ shortcuts: nextOverrides });
+  }
+
+  resetShortcuts(): void {
+    saveLocalShortcuts({}, this.#storage);
+    this.updateFilter({ shortcuts: {} });
   }
 
   /**
@@ -980,7 +1072,19 @@ export class SyncStore {
     if (!this.#storage) return;
     try {
       const raw = this.#storage.getItem(STORAGE_KEY);
-      if (!raw) return;
+      if (!raw) {
+        const localShortcuts = loadLocalShortcuts(this.#storage);
+        if (Object.keys(localShortcuts).length > 0) {
+          this.settings = {
+            ...this.settings,
+            filter: {
+              ...this.settings.filter,
+              shortcuts: localShortcuts,
+            },
+          };
+        }
+        return;
+      }
       const parsed: unknown = JSON.parse(raw);
       if (!isPlainObject(parsed) || parsed.version !== STORAGE_VERSION) return;
 
@@ -1002,6 +1106,21 @@ export class SyncStore {
           : 0;
       this.#settingsDirty = Boolean(parsed.settingsDirty);
       this.settings = sanitizeSettings(parsed.settings);
+
+      // Hydrate standalone shortcuts localStorage if present and filter.shortcuts was not yet populated.
+      const localShortcuts = loadLocalShortcuts(this.#storage);
+      if (
+        Object.keys(localShortcuts).length > 0 &&
+        (!this.settings.filter.shortcuts || Object.keys(this.settings.filter.shortcuts).length === 0)
+      ) {
+        this.settings = {
+          ...this.settings,
+          filter: {
+            ...this.settings.filter,
+            shortcuts: localShortcuts,
+          },
+        };
+      }
 
       const loadedStates: Record<string, QuestionStateRecord> = {};
       if (isPlainObject(parsed.questionStates)) {
@@ -1048,6 +1167,7 @@ export class SyncStore {
         pendingChanges: pendingChangesObj,
       };
       this.#storage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
+      saveLocalShortcuts(this.settings.filter.shortcuts ?? {}, this.#storage);
     } catch {
       // Swallow QuotaExceededError / private-browsing storage errors to keep UI responsive.
     }
