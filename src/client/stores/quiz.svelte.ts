@@ -258,6 +258,19 @@ function createEmptyDraft(question: Question | null): QuestionDraft {
   };
 }
 
+function cloneDraftMap(source: Record<string, QuestionDraft>): Record<string, QuestionDraft> {
+  const copy: Record<string, QuestionDraft> = {};
+  for (const [qid, d] of Object.entries(source)) {
+    copy[qid] = {
+      ...d,
+      selectedOptions: [...d.selectedOptions],
+      blankInputs: [...d.blankInputs],
+      wrongBlankIndices: [...d.wrongBlankIndices],
+    };
+  }
+  return copy;
+}
+
 /**
  * Core quiz, recitation, mistake-book, and blueprint mock-exam engine store (Svelte 5 Runes).
  *
@@ -326,6 +339,15 @@ export class QuizStore {
   #markedMasteredOnCurrent = false;
   #currentStreakBase: number | null = null;
   #autoClearMistakeNoticedInSession = false;
+  // Snapshot of an interrupted `practice` batch so switching `刷题 -> 背题 -> 刷题`
+  // restores the user's active set instead of falsely consuming `#seenInCycleIds`.
+  #savedPracticeSession: {
+    bankId: string;
+    filterKey: string;
+    currentSetIds: string[];
+    currentIndex: number;
+    setDrafts: Record<string, QuestionDraft>;
+  } | null = null;
 
   /** Reactive view of the persisted/synced filter configuration. */
   filter = $derived<FilterConfig>(this.#sync.settings.filter);
@@ -757,6 +779,7 @@ export class QuizStore {
    */
   loadBank(bank: ExamBank, options: LoadBankOptions = {}): void {
     const switchingBank = this.bank !== null && this.bank.id !== bank.id;
+    this.#savedPracticeSession = null;
     this.#setDrafts = {};
     this.#clearDraft();
     this.mockPaper = [];
@@ -850,6 +873,28 @@ export class QuizStore {
       this.isNextLocked = false;
     }
     this.#finalizeCurrentQuestionBeforeLeave();
+
+    // Preserve active practice batch across temporary switches (e.g. `刷题 -> 背题 -> 刷题`)
+    // and roll back unanswered IDs from `#seenInCycleIds` so switching modes never falsely completes a round.
+    if (
+      (this.mode === 'practice' || this.mode === 'wrong') &&
+      nextMode !== this.mode &&
+      this.bank &&
+      this.currentSetIds.length > 0
+    ) {
+      this.#saveCurrentDraftToSet();
+      if (this.mode === 'practice') {
+        this.#savedPracticeSession = {
+          bankId: this.bank.id,
+          filterKey: this.#eligibleFilterSignature(this.filter),
+          currentSetIds: [...this.currentSetIds],
+          currentIndex: this.currentIndex,
+          setDrafts: cloneDraftMap(this.#setDrafts),
+        };
+      }
+      this.#rollbackUnansweredFromCycle();
+    }
+
     this.#setDrafts = {};
     this.#clearDraft();
 
@@ -877,6 +922,29 @@ export class QuizStore {
     this.activeMockPaperId = null;
     this.activeMockPaperTitle = null;
 
+    if (
+      nextMode === 'practice' &&
+      options?.ordered === undefined &&
+      this.#savedPracticeSession &&
+      this.#savedPracticeSession.bankId === this.bank.id &&
+      this.#savedPracticeSession.filterKey === this.#eligibleFilterSignature(this.filter)
+    ) {
+      const saved = this.#savedPracticeSession;
+      this.#savedPracticeSession = null;
+      const validIds = saved.currentSetIds.filter((id) => this.#questionMap.has(id));
+      if (validIds.length > 0) {
+        this.currentSetIds = validIds;
+        this.currentIndex = Math.max(0, Math.min(saved.currentIndex, validIds.length - 1));
+        this.#setDrafts = cloneDraftMap(saved.setDrafts);
+        const seenSet = new Set(this.#seenInCycleIds);
+        for (const id of validIds) seenSet.add(id);
+        this.#seenInCycleIds = Array.from(seenSet);
+        this.#restoreOrInitDraftForCurrent();
+        this.#sync.recordResumeAnchor(this.bank.id, this.mode, this.currentQuestion?.id ?? null);
+        return;
+      }
+    }
+
     const useOrdered = options?.ordered ?? nextMode === 'recite';
     if (useOrdered) {
       this.currentSetIds = this.eligibleQuestions.map((q) => q.id);
@@ -894,8 +962,14 @@ export class QuizStore {
   setBatchSize(size: number): void {
     const raw = Math.floor(size);
     const normalized = raw <= 0 ? 0 : Math.min(MAX_BATCH_SIZE, raw);
+    const prevBatch = this.batchSize;
     this.#explicitBatchSize = null;
     this.#sync.updateFilter({ batchSize: normalized });
+    if (prevBatch !== normalized && this.mode === 'practice' && this.currentSetIds.length > 0) {
+      this.#saveCurrentDraftToSet();
+      this.#rollbackUnansweredFromCycle();
+      this.#savedPracticeSession = null;
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -1278,8 +1352,18 @@ export class QuizStore {
   }
 
   #applyFilter(rawFilter: FilterConfig): void {
+    const prevKey = this.#eligibleFilterSignature(this.filter);
     const normalized = buildNormalizedFilter(rawFilter);
+    const nextKey = this.#eligibleFilterSignature(normalized);
     this.#sync.updateSettings({ filter: normalized });
+
+    if (prevKey !== nextKey) {
+      this.#savedPracticeSession = null;
+      if (this.bank && this.mode === 'practice' && this.currentSetIds.length > 0) {
+        this.#saveCurrentDraftToSet();
+        this.#rollbackUnansweredFromCycle();
+      }
+    }
 
     // In recite mode, keep the displayed list immediately synchronized with the updated filter.
     if (this.bank && this.mode === 'recite') {
@@ -1290,11 +1374,37 @@ export class QuizStore {
     }
   }
 
+  #eligibleFilterSignature(f: FilterConfig): string {
+    return JSON.stringify({
+      includeTypes: [...f.includeTypes].sort(),
+      excludeTypes: [...f.excludeTypes].sort(),
+      examTags: [...(f.examTags ?? [])].sort(),
+      topics: [...f.topics].sort(),
+      skipMastered: Boolean(f.skipMastered),
+    });
+  }
+
+  #rollbackUnansweredFromCycle(): void {
+    if (this.currentSetIds.length === 0 || this.#seenInCycleIds.length === 0) return;
+    const toRemove = new Set<string>();
+    for (const qid of this.currentSetIds) {
+      const draft = this.#setDrafts[qid];
+      const untouched =
+        !draft || (draft.setOutcome === 'unanswered' && !draft.hasAnswered && !draft.hasPeeked);
+      if (untouched) {
+        toRemove.add(qid);
+      }
+    }
+    if (toRemove.size === 0) return;
+    this.#seenInCycleIds = this.#seenInCycleIds.filter((id) => !toRemove.has(id));
+  }
+
   // ---------------------------------------------------------------------------
   // Non-Repeating "再来一组" Cycle Pool
   // ---------------------------------------------------------------------------
 
   resetCycle(): void {
+    this.#savedPracticeSession = null;
     this.#seenInCycleIds = [];
     this.cycleCount = 1;
     this.cycleJustReset = false;
@@ -1320,6 +1430,7 @@ export class QuizStore {
       };
     }
 
+    this.#savedPracticeSession = null;
     this.#finalizeCurrentQuestionBeforeLeave();
     this.#setDrafts = {};
     this.#clearDraft();

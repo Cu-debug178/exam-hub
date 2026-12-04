@@ -1353,7 +1353,48 @@ async function runTests() {
       console.log('✓ Test 14 passed: Saved mock paper shelf persistence, restore, delete & per-type book presets');
     }
 
-    console.log('\nAll 14 store verification suites passed (Svelte 5 client signal mode)!');
+    // -------------------------------------------------------------------------
+    // Test 15: Mode switching (`practice <-> recite`) with `batchSize = 0` must NOT falsely complete a round
+    // -------------------------------------------------------------------------
+    {
+      const sync = createSyncStore({
+        storage: new MemoryStorage(),
+        documentTarget: null,
+        windowTarget: null,
+        autoAttachListeners: false,
+      });
+      const quiz = createQuizStore({ sync });
+      quiz.loadBank(BLUEPRINT_FIXTURE_BANK, { mode: 'practice', batchSize: 0 });
+      assert.equal(quiz.currentSet.length, BLUEPRINT_FIXTURE_BANK.questions.length);
+      assert.equal(quiz.cycleCount, 1);
+
+      const initialOrder = [...quiz.currentSetIds];
+      // Switch to recite and back to practice multiple times without answering
+      for (let i = 0; i < 3; i++) {
+        quiz.setMode('recite');
+        assert.equal(quiz.mode, 'recite');
+        assert.equal(quiz.cycleCount, 1);
+        quiz.setMode('practice');
+        assert.equal(quiz.mode, 'practice');
+        assert.equal(quiz.cycleCount, 1);
+        assert.equal(quiz.cycleJustReset, false);
+        assert.equal(quiz.cycleResetNotice, null);
+        assert.deepEqual(quiz.currentSetIds, initialOrder);
+      }
+
+      // Changing filter while in recite and returning to practice also keeps cycleCount=1
+      quiz.setMode('recite');
+      quiz.toggleIncludeType('single');
+      quiz.setMode('practice');
+      assert.equal(quiz.cycleCount, 1);
+      assert.equal(quiz.cycleJustReset, false);
+      assert.equal(quiz.cycleResetNotice, null);
+
+      sync.destroy();
+      console.log('✓ Test 15 passed: Recite mode-switch preserves practice batch without bogus cycle reset');
+    }
+
+    console.log('\nAll 15 store verification suites passed (Svelte 5 client signal mode)!');
   } finally {
     await server.close();
   }

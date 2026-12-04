@@ -101,28 +101,20 @@
     return () => observer.disconnect();
   });
 
-  let modeTabs = $derived.by<Array<{ id: StudyMode; label: string }>>(() => {
-    const base: Array<{ id: StudyMode; label: string }> = [
-      { id: 'practice', label: '刷题' },
-      { id: 'recite', label: '背题' },
-      { id: 'wrong', label: '错题' },
-    ];
-    if (quizStore.hasExamBlueprint) {
-      base.push({ id: 'mock', label: '期末模拟卷' });
-    }
-    return base;
-  });
+  const MODE_TABS: Array<{ id: StudyMode; label: string }> = [
+    { id: 'practice', label: '刷题' },
+    { id: 'recite', label: '背题' },
+    { id: 'wrong', label: '错题' },
+  ];
 
   let shortcuts = $derived(syncStore.shortcuts);
 
   $effect(() => {
     const _mode = quizStore.mode;
-    const _len = modeTabs.length;
-    if (modeSwitchEl) {
+    if (_mode !== 'mock' && modeSwitchEl) {
       queueMicrotask(() => refreshSegmentedControls(modeSwitchEl ?? undefined));
     }
     void _mode;
-    void _len;
   });
 
   // Scroll drill/mock stage back to top on question switch.
@@ -200,13 +192,13 @@
 
   function handleModeKeydown(e: KeyboardEvent, currentIdx: number) {
     let nextIdx = -1;
-    if (e.key === 'ArrowRight') nextIdx = (currentIdx + 1) % modeTabs.length;
-    else if (e.key === 'ArrowLeft') nextIdx = (currentIdx - 1 + modeTabs.length) % modeTabs.length;
+    if (e.key === 'ArrowRight') nextIdx = (currentIdx + 1) % MODE_TABS.length;
+    else if (e.key === 'ArrowLeft') nextIdx = (currentIdx - 1 + MODE_TABS.length) % MODE_TABS.length;
     else if (e.key === 'Home') nextIdx = 0;
-    else if (e.key === 'End') nextIdx = modeTabs.length - 1;
+    else if (e.key === 'End') nextIdx = MODE_TABS.length - 1;
     if (nextIdx >= 0) {
       e.preventDefault();
-      handleModeSwitch(modeTabs[nextIdx].id);
+      handleModeSwitch(MODE_TABS[nextIdx].id);
       const btns = modeSwitchEl?.querySelectorAll<HTMLButtonElement>('[role="tab"]');
       btns?.[nextIdx]?.focus();
     }
@@ -429,12 +421,6 @@
     return null;
   }
 
-  function optionShortcutHint(idx: number): string {
-    const action = OPTION_SHORTCUT_ACTIONS[idx];
-    if (!action) return '';
-    return formatShortcutKey(shortcuts[action]);
-  }
-
   function handleWindowKeydown(e: KeyboardEvent) {
     if (e.isComposing || e.keyCode === 229) return;
 
@@ -615,27 +601,29 @@
       </button>
     </div>
 
-    <div
-      bind:this={modeSwitchEl}
-      class="mode-switch"
-      role="tablist"
-      aria-label="学习模式"
-    >
-      {#each modeTabs as tab, idx (tab.id)}
-        <button
-          type="button"
-          class="mode-btn"
-          class:active={quizStore.mode === tab.id}
-          role="tab"
-          aria-selected={quizStore.mode === tab.id}
-          tabindex={quizStore.mode === tab.id ? 0 : -1}
-          onclick={() => handleModeSwitch(tab.id)}
-          onkeydown={(e) => handleModeKeydown(e, idx)}
-        >
-          {tab.label}
-        </button>
-      {/each}
-    </div>
+    {#if quizStore.mode !== 'mock'}
+      <div
+        bind:this={modeSwitchEl}
+        class="mode-switch"
+        role="tablist"
+        aria-label="学习模式"
+      >
+        {#each MODE_TABS as tab, idx (tab.id)}
+          <button
+            type="button"
+            class="mode-btn"
+            class:active={quizStore.mode === tab.id}
+            role="tab"
+            aria-selected={quizStore.mode === tab.id}
+            tabindex={quizStore.mode === tab.id ? 0 : -1}
+            onclick={() => handleModeSwitch(tab.id)}
+            onkeydown={(e) => handleModeKeydown(e, idx)}
+          >
+            {tab.label}
+          </button>
+        {/each}
+      </div>
+    {/if}
 
     <div class="quiz-topbar-right">
       {#if quizStore.mode !== 'mock'}
@@ -937,19 +925,6 @@
             </div>
           {/if}
 
-          {#if quizStore.mode !== 'mock' && quizStore.cycleResetNotice}
-            <div class="cycle-notice-bar" role="status">
-              <span>{quizStore.cycleResetNotice}</span>
-              <button
-                type="button"
-                class="btn btn-sm"
-                onclick={() => quizStore.clearCycleNotice()}
-              >
-                知道了
-              </button>
-            </div>
-          {/if}
-
           {#if !quizStore.currentQuestion}
             <section class="empty-state">
               {#if quizStore.mode === 'wrong'}
@@ -1022,8 +997,7 @@
                 class="opt-list"
                 class:tf-grid={qType === 'judge' && (q.options?.length ?? 0) === 2}
               >
-                {#each q.options ?? [] as opt, optIdx (opt.key)}
-                  {@const hintKey = optionShortcutHint(optIdx)}
+                {#each q.options ?? [] as opt (opt.key)}
                   <button
                     type="button"
                     class={optionCssClass(q, opt.key)}
@@ -1032,16 +1006,12 @@
                   >
                     <span class="opt-key">{opt.key}</span>
                     <span class="opt-text">{opt.text}</span>
-                    {#if hintKey && (quizStore.mode === 'mock' || !quizStore.hasAnswered)}
-                      <kbd class="opt-kbd-hint" aria-hidden="true">{hintKey}</kbd>
-                    {/if}
                   </button>
                 {/each}
               </div>
             {:else if qType === 'multi'}
               <div class="opt-list is-multi">
-                {#each q.options ?? [] as opt, optIdx (opt.key)}
-                  {@const hintKey = optionShortcutHint(optIdx)}
+                {#each q.options ?? [] as opt (opt.key)}
                   <button
                     type="button"
                     class={optionCssClass(q, opt.key)}
@@ -1050,9 +1020,6 @@
                   >
                     <span class="opt-key">{opt.key}</span>
                     <span class="opt-text">{opt.text}</span>
-                    {#if hintKey && (quizStore.mode === 'mock' || !quizStore.hasAnswered)}
-                      <kbd class="opt-kbd-hint" aria-hidden="true">{hintKey}</kbd>
-                    {/if}
                   </button>
                 {/each}
               </div>
