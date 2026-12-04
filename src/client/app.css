@@ -123,6 +123,9 @@
     --radius-sm: 10px;
     --radius-pill: 999px;
     --header-height: 56px;
+    --container-max: 1120px;
+    --reading-max: 740px;
+    --gutter-inline: 18px;
 
     --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
     --font-serif: "New York", "Songti SC", "Noto Serif SC", "STSong", "SimSun", Georgia, serif;
@@ -760,11 +763,11 @@
   }
 
   .topbar-inner {
-    max-inline-size: 1120px;
+    max-inline-size: var(--container-max);
     margin-inline: auto;
     min-block-size: 54px;
     padding-block: 8px;
-    padding-inline: max(18px, env(safe-area-inset-left, 0px)) max(18px, env(safe-area-inset-right, 0px));
+    padding-inline: max(var(--gutter-inline), env(safe-area-inset-left, 0px)) max(var(--gutter-inline), env(safe-area-inset-right, 0px));
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -934,6 +937,13 @@
     font-size: 0.78125rem;
   }
 
+  .btn-input {
+    min-block-size: 42px;
+    padding-inline: 15px;
+    border-radius: 12px;
+    flex-shrink: 0;
+  }
+
   .btn-danger {
     color: var(--red);
     border-color: var(--red-border);
@@ -967,14 +977,22 @@
       min-block-size: 38px;
       padding-inline: 12px;
     }
+    .btn-input,
+    .eh-input {
+      min-block-size: 44px;
+    }
   }
 
   .pill-badge {
     background: var(--red-soft);
     color: var(--red);
-    padding-block: 1px;
+    padding-block: 2px;
     padding-inline: 7px;
     border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1.25;
     font-size: 0.6875rem;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
@@ -983,9 +1001,13 @@
   .pill-badge-mastered {
     background: var(--green-soft);
     color: var(--green);
-    padding-block: 1px;
+    padding-block: 2px;
     padding-inline: 7px;
     border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1.25;
     font-size: 0.6875rem;
     font-weight: 700;
   }
@@ -998,9 +1020,10 @@
   }
 
   .remote-resume-inner {
-    max-inline-size: 1120px;
+    max-inline-size: var(--container-max);
     margin-inline: auto;
-    padding: 9px 18px;
+    padding-block: 9px;
+    padding-inline: max(var(--gutter-inline), env(safe-area-inset-left, 0px)) max(var(--gutter-inline), env(safe-area-inset-right, 0px));
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -1062,10 +1085,10 @@
 
   /* ==================== Bookshelf, Hardcover Book Craft & Subject Space ==================== */
   .page-container {
-    max-inline-size: 1060px;
+    max-inline-size: var(--container-max);
     margin-inline: auto;
     padding-block: 28px calc(80px + env(safe-area-inset-bottom, 0px));
-    padding-inline: max(20px, env(safe-area-inset-left, 0px)) max(20px, env(safe-area-inset-right, 0px));
+    padding-inline: max(var(--gutter-inline), env(safe-area-inset-left, 0px)) max(var(--gutter-inline), env(safe-area-inset-right, 0px));
   }
 
   .page-home {
@@ -1080,7 +1103,7 @@
 
   .subject-hero-top {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     justify-content: space-between;
     gap: 12px;
     flex-wrap: wrap;
@@ -1160,7 +1183,7 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 26px 18px;
-    padding: 6px 4px 24px;
+    padding: 6px 0 24px;
     border-block-end: 6px solid var(--shelf-wood);
     border-radius: 0 0 6px 6px;
     box-shadow:
@@ -1172,7 +1195,7 @@
     .bookshelf-grid {
       grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 28px 22px;
-      padding: 8px 6px 26px;
+      padding: 8px 0 26px;
     }
   }
 
@@ -1597,27 +1620,52 @@
   /* ==================== Segmented Mode Switcher ==================== */
   .mode-switch {
     display: inline-flex;
+    align-items: center;
     background: var(--seg-track);
     border: none;
     border-radius: 999px;
-    padding: 3px;
+    min-block-size: 32px;
+    padding: 2px;
     gap: 2px;
     flex-shrink: 0;
+  }
+
+  .mode-switch > .eh-seg-thumb {
+    inset-block: 2px;
   }
 
   .mode-btn {
     border: none;
     background: transparent;
     color: var(--text-2);
-    padding: 5px 14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-block-size: 28px;
+    padding: 0 13px;
     border-radius: 999px;
     font-size: 13px;
     font-weight: 600;
+    line-height: 1;
     white-space: nowrap;
     transition:
       background-color var(--dur-fast) var(--ease-out),
       color var(--dur-fast) var(--ease-out),
       transform var(--dur-tap) var(--ease-out);
+  }
+
+  @media (pointer: coarse) {
+    .mode-switch {
+      min-block-size: 38px;
+      padding: 3px;
+    }
+    .mode-switch > .eh-seg-thumb {
+      inset-block: 3px;
+    }
+    .mode-btn {
+      min-block-size: 32px;
+      padding: 0 12px;
+    }
   }
 
   .mode-btn:active {
@@ -1719,7 +1767,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
-    padding-block: 6px 2px;
+    padding-block: 2px;
     max-block-size: 170px;
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -1777,7 +1825,7 @@
     corner-shape: squircle;
     background: var(--surface);
     color: var(--text);
-    text-align: left;
+    text-align: start;
     box-shadow: var(--shadow-sm);
     user-select: text;
     -webkit-user-select: text;
@@ -1798,6 +1846,11 @@
     min-block-size: 56px;
     font-weight: 700;
     font-size: 15.5px;
+  }
+
+  /* Center the (key + label) pair inside two-column True/False buttons rather than left-pinning */
+  .tf-grid .opt-text {
+    flex: 0 1 auto;
   }
 
   button.opt-item:active:not(:disabled) {
@@ -1829,18 +1882,21 @@
     opacity: 0.56;
   }
 
+  /* Match the 24px first-line box of .opt-text (15px * 1.6) so key badges align cleanly on row 1 */
   .opt-key {
-    inline-size: 26px;
-    block-size: 26px;
+    inline-size: 24px;
+    block-size: 24px;
     border-radius: 50%;
     border: 1.5px solid var(--border-strong);
     display: grid;
     place-items: center;
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 700;
+    line-height: 1;
+    text-box: trim-both cap alphabetic;
     color: var(--text-2);
     flex-shrink: 0;
-    margin-block-start: 1px;
+    margin-block-start: 0;
     transition:
       background-color var(--dur-fast) var(--ease-out),
       border-color var(--dur-fast) var(--ease-out),
@@ -1896,6 +1952,11 @@
   .essay-input:focus {
     border-color: var(--primary);
     box-shadow: 0 0 0 3.5px var(--primary-soft);
+  }
+
+  /* Prevent duplicate outer outline where inputs already render high-contrast border + halo */
+  :where(.blank-input, .essay-input, .eh-input, .batch-custom-input):focus-visible {
+    outline: 2px solid transparent;
   }
 
   .blank-input.is-correct {
@@ -2177,7 +2238,7 @@
     flex-direction: column;
     background: var(--surface);
     border-inline-end: 1px solid var(--border);
-    padding: 18px 12px 16px;
+    padding: 16px 12px;
     min-block-size: 0;
   }
 
@@ -2185,7 +2246,8 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 2px 10px 14px;
+    min-block-size: 30px;
+    padding: 0 10px 12px;
   }
 
   .settings-nav-head h2 {
@@ -2248,7 +2310,8 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 18px 24px 12px;
+    min-block-size: 58px;
+    padding: 16px 24px 12px;
     flex-shrink: 0;
   }
 
@@ -2648,15 +2711,29 @@
     display: grid;
     gap: 6px;
     font-size: 13px;
-    margin: 12px 0 4px;
+    margin: 4px 0;
   }
 
   .kbd-list div {
     display: flex;
+    align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 7px 0;
+    padding: 8px 0;
     border-block-start: 1px solid var(--border);
+  }
+
+  .kbd-list div:first-child {
+    border-block-start: none;
+  }
+
+  .kbd-list div > span:last-child {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+    flex-shrink: 0;
   }
 
   .kbd-list kbd {
@@ -2830,7 +2907,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    padding: 13px 16px 11px;
+    padding: 12px 16px;
     border-block-end: 1px solid var(--border);
     flex-shrink: 0;
   }
@@ -2855,7 +2932,7 @@
   }
 
   .popover-foot {
-    padding: 10px 16px 13px;
+    padding: 12px 16px;
     border-block-start: 1px solid var(--border);
     flex-shrink: 0;
   }
@@ -2876,6 +2953,15 @@
   .filter-section + .filter-section {
     padding-block-start: 11px;
     border-block-start: 1px solid var(--border);
+  }
+
+  /* Omit gap when collapsed so trigger stays optically centered between section hairlines */
+  .filter-section.filter-section-fold {
+    gap: 0;
+  }
+
+  .filter-section-fold .topic-chip-list {
+    margin-block-start: 8px;
   }
 
   .filter-section-head {
@@ -2983,10 +3069,18 @@
     font-weight: 650;
     font-variant-numeric: tabular-nums;
     text-align: center;
+    appearance: textfield;
+    -moz-appearance: textfield;
     transition:
       border-color var(--dur-fast) var(--ease-out),
       background-color var(--dur-fast) var(--ease-out),
       box-shadow var(--dur-fast) var(--ease-out);
+  }
+
+  .batch-custom-input::-webkit-outer-spin-button,
+  .batch-custom-input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
   }
 
   .batch-custom-input:focus {
@@ -3074,16 +3168,20 @@
     border-radius: 11px;
     border: 1px solid var(--border);
     background: var(--surface-2);
+    white-space: normal;
+    font-weight: 400;
+    letter-spacing: 0;
     overflow: hidden;
   }
 
   .eh-code-lang {
     display: block;
-    padding: 4px 12px;
+    padding: 5px 14px;
     border-block-end: 1px solid var(--border);
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-size: 0.6875rem;
     font-weight: 700;
+    line-height: 1.4;
     text-transform: uppercase;
     letter-spacing: 0.04em;
     color: var(--text-3);
@@ -3091,7 +3189,7 @@
 
   .eh-code-block {
     margin: 0;
-    padding: 11px 14px;
+    padding: 12px 14px;
     overflow-x: auto;
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
     font-size: 0.84375rem;
@@ -3293,6 +3391,39 @@
     gap: 6px;
     flex-wrap: wrap;
     flex-shrink: 0;
+  }
+
+  /* Equal outer grid tracks keep the mode switcher centered over the viewport and stage card */
+  @media (min-width: 860px) {
+    .quiz-topbar-inner {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+      align-items: center;
+      gap: 10px;
+    }
+
+    .quiz-topbar-left {
+      grid-column: 1;
+      justify-self: start;
+    }
+
+    .quiz-topbar-inner > .mode-switch {
+      grid-column: 2;
+      justify-self: center;
+    }
+
+    .quiz-topbar-right {
+      grid-column: 3;
+      justify-self: end;
+      flex-wrap: nowrap;
+    }
+  }
+
+  @media (max-width: 600px) {
+    .quiz-topbar-inner:has(.mode-switch) .quiz-topbar-right {
+      flex: 1 0 100%;
+      justify-content: space-between;
+    }
   }
 
   .quiz-tool-btn.is-filtered {
@@ -3574,11 +3705,12 @@
 
   .drill-stage {
     flex: 1 1 auto;
-    padding: 24px 18px 32px;
+    padding-block: 24px 32px;
+    padding-inline: max(var(--gutter-inline), env(safe-area-inset-left, 0px)) max(var(--gutter-inline), env(safe-area-inset-right, 0px));
   }
 
   .drill-inner {
-    max-inline-size: 740px;
+    max-inline-size: var(--reading-max);
     margin-inline: auto;
   }
 
@@ -3700,13 +3832,17 @@
   }
 
   .q-type-pill {
-    padding: 2px 9px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 3px 9px;
     border-radius: 999px;
     background: var(--surface-2);
     border: 1px solid var(--border);
     color: var(--text-2);
     font-size: 12px;
     font-weight: 700;
+    line-height: 1.25;
   }
 
   .q-topic-tag {
@@ -3721,15 +3857,13 @@
     color: var(--text-3);
   }
 
+  /* Keep white-space normal here so code-block wrappers do not turn template newlines into blank rows */
   .drill-stem {
     margin: 0 0 22px;
     font-size: 1.125rem;
     font-weight: 560;
     line-height: 1.74;
     letter-spacing: -0.005em;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    word-break: break-word;
     text-wrap: pretty;
   }
 
@@ -3741,11 +3875,12 @@
     -webkit-backdrop-filter: blur(22px) saturate(180%);
     backdrop-filter: blur(22px) saturate(180%);
     border-block-start: 1px solid var(--glass-hairline);
-    padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px));
+    padding-block: 10px calc(10px + env(safe-area-inset-bottom, 0px));
+    padding-inline: max(var(--gutter-inline), env(safe-area-inset-left, 0px)) max(var(--gutter-inline), env(safe-area-inset-right, 0px));
   }
 
   .drill-bottombar-inner {
-    max-inline-size: 740px;
+    max-inline-size: var(--reading-max);
     margin-inline: auto;
     display: flex;
     align-items: center;
@@ -3768,12 +3903,13 @@
     flex-wrap: wrap;
   }
 
-  /* Recite list */
+  /* Recite list matches the 740px inner drill measure so toggling 刷题/背题 never shifts the edge */
   .recite-container {
-    max-inline-size: 820px;
+    max-inline-size: calc(var(--reading-max) + var(--gutter-inline) * 2);
     width: 100%;
     margin-inline: auto;
-    padding: 14px 18px calc(84px + env(safe-area-inset-bottom, 0px));
+    padding-block: 14px calc(84px + env(safe-area-inset-bottom, 0px));
+    padding-inline: max(var(--gutter-inline), env(safe-area-inset-left, 0px)) max(var(--gutter-inline), env(safe-area-inset-right, 0px));
   }
 
   .recite-toolbar {
@@ -3841,9 +3977,6 @@
     margin: 0 0 14px;
     font-weight: 560;
     line-height: 1.72;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    word-break: break-word;
     text-wrap: pretty;
   }
 
@@ -3876,19 +4009,24 @@
   }
 
   @media (max-width: 760px) {
+    :root {
+      --gutter-inline: 14px;
+    }
     .drill-stage {
-      padding: 16px 14px 24px;
+      padding-block: 16px 24px;
+    }
+    .recite-container {
+      padding-block: 12px calc(76px + env(safe-area-inset-bottom, 0px));
     }
     .drill-bottombar .btn {
       padding: 0 12px;
       font-size: 12.5px;
     }
     .topbar-inner {
-      padding-inline: max(12px, env(safe-area-inset-left, 0px)) max(12px, env(safe-area-inset-right, 0px));
       gap: 6px;
     }
     .mode-btn {
-      padding: 5px 10px;
+      padding: 0 10px;
       font-size: 12.5px;
     }
     .quiz-back-btn {

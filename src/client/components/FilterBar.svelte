@@ -218,7 +218,7 @@
 
     <!-- ③ 可折叠章节专题 -->
     {#if quizStore.availableTopics.length > 0}
-      <div class="filter-section">
+      <div class="filter-section filter-section-fold">
         <button
           type="button"
           class="filter-collapse-trigger"

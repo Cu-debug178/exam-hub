@@ -51,13 +51,29 @@
   onclose={() => open && onClose()}
 >
   <div class="eh-dialog-inner">
-    <div class="flex items-center justify-between gap-2">
-      <h2 id="kbdModalHeading" style="margin: 0; font-size: 1rem; font-weight: 750;">桌面快捷键</h2>
-      <div class="flex items-center gap-1.5">
+    <div class="eh-modal-head">
+      <h2 id="kbdModalHeading" class="eh-modal-title">桌面快捷键</h2>
+      <div class="flex items-center gap-2">
         {#if onCustomize}
           <button type="button" class="btn btn-sm" onclick={handleCustomize}>自定义</button>
         {/if}
-        <button bind:this={closeBtnEl} type="button" class="btn btn-sm" onclick={requestClose}>关闭</button>
+        <button
+          bind:this={closeBtnEl}
+          type="button"
+          class="eh-icon-close"
+          aria-label="关闭"
+          onclick={requestClose}
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+            <path
+              d="M6 6l12 12M18 6L6 18"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+            />
+          </svg>
+        </button>
       </div>
     </div>
 

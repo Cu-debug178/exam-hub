@@ -607,7 +607,7 @@
 
                   <div class="settings-field">
                     <label for="ehAuthPwd">密码</label>
-                    <div class="flex items-stretch gap-2">
+                    <div class="flex items-center gap-2">
                       <input
                         id="ehAuthPwd"
                         bind:value={password}
@@ -622,7 +622,7 @@
                       />
                       <button
                         type="button"
-                        class="btn btn-sm"
+                        class="btn btn-input"
                         aria-pressed={showPassword}
                         onclick={() => (showPassword = !showPassword)}
                       >

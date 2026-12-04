@@ -15,10 +15,7 @@
   {#each blocks as block, i (i)}
     {#if block.kind === 'code'}
       <div class="eh-code-wrap">
-        {#if block.lang}
-          <span class="eh-code-lang" aria-hidden="true">{block.lang}</span>
-        {/if}
-        <pre class="eh-code-block"><code>{block.code}</code></pre>
+        {#if block.lang}<span class="eh-code-lang" aria-hidden="true">{block.lang}</span>{/if}<pre class="eh-code-block"><code>{block.code}</code></pre>
       </div>
     {:else}
       <div class="eh-rich-prose">
