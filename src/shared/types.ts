@@ -3,6 +3,7 @@
 export type QuestionType = 'single' | 'multi' | 'judge' | 'blank' | 'short' | 'application';
 export type AnswerFormat = 'points' | 'brief' | 'detail';
 export type StudyMode = 'practice' | 'recite' | 'wrong' | 'mock';
+export type PracticeOrder = 'by-type' | 'random';
 export type QuestionResult = 'correct' | 'other';
 export type MasteryThreshold = 0 | 1 | 2 | 3;
 
@@ -103,6 +104,8 @@ export interface FilterConfig {
   masteryThreshold?: MasteryThreshold;
   /** 刷题每组题量（0=全部，正整数=预设或自定义，默认 10）；随 user_settings.filter_json 同步 */
   batchSize?: number;
+  /** 刷题顺序（'by-type'=组内按题型划分（默认），'random'=随机顺序）；随 user_settings.filter_json 同步 */
+  practiceOrder?: PracticeOrder;
   /** 跨端进度提醒开关（默认 true）；随 user_settings.filter_json 同步 */
   crossDeviceResume?: boolean;
   /** 刷题模式客观题答对自动跳下一题（默认 true）；随 user_settings.filter_json 同步 */

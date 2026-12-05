@@ -44,17 +44,27 @@ export function isEinkActive(): boolean {
   return document.documentElement.getAttribute('data-eink') === 'on';
 }
 
+let reducedMotionMql: MediaQueryList | null | undefined;
+
+function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (reducedMotionMql === undefined) {
+    try {
+      reducedMotionMql = window.matchMedia('(prefers-reduced-motion: reduce)');
+    } catch {
+      reducedMotionMql = null;
+    }
+  }
+  return Boolean(reducedMotionMql?.matches);
+}
+
 export function isMotionSuppressed(): boolean {
   if (typeof document === 'undefined') return false;
   const root = document.documentElement;
   if (root.getAttribute('data-eink') === 'on' || root.getAttribute('data-motion') === 'reduce') {
     return true;
   }
-  try {
-    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  } catch {
-    return false;
-  }
+  return prefersReducedMotion();
 }
 
 /**

@@ -9,6 +9,7 @@ import type {
   IncrementalSyncRequest,
   IncrementalSyncResponse,
   MasteryThreshold,
+  PracticeOrder,
   QuestionResult,
   QuestionStateRecord,
   QuestionType,
@@ -32,8 +33,10 @@ const VALID_QUESTION_TYPES = new Set<QuestionType>([
 const VALID_ANSWER_FORMATS = new Set<AnswerFormat>(['points', 'brief', 'detail']);
 const VALID_THEMES = new Set<UserSettingsRecord['theme']>(['light', 'dark', 'eink']);
 const VALID_STUDY_MODES = new Set<StudyMode>(['practice', 'recite', 'wrong', 'mock']);
+const VALID_PRACTICE_ORDERS = new Set<PracticeOrder>(['by-type', 'random']);
 const VALID_RESULTS = new Set<QuestionResult>(['correct', 'other']);
 const VALID_MASTERY_THRESHOLDS = new Set<MasteryThreshold>([0, 1, 2, 3]);
+const DEFAULT_PRACTICE_ORDER: PracticeOrder = 'by-type';
 const VALID_SHORTCUT_ACTIONS = new Set<ShortcutAction>([
   'opt1',
   'opt2',
@@ -92,7 +95,9 @@ function defaultFilter(): FilterConfig {
     skipMastered: false,
     masteryThreshold: DEFAULT_MASTERY_THRESHOLD,
     batchSize: DEFAULT_BATCH_SIZE,
+    practiceOrder: DEFAULT_PRACTICE_ORDER,
     crossDeviceResume: true,
+    autoNextOnCorrect: true,
     cursorGlow: true,
   };
 }
@@ -210,12 +215,31 @@ function validateFilterConfig(
     batchSize = Math.floor(value.batchSize);
   }
 
+  let practiceOrder: PracticeOrder = DEFAULT_PRACTICE_ORDER;
+  if (value.practiceOrder !== undefined) {
+    if (
+      typeof value.practiceOrder !== 'string' ||
+      !VALID_PRACTICE_ORDERS.has(value.practiceOrder as PracticeOrder)
+    ) {
+      return { ok: false, error: "settings.filter.practiceOrder 必须为 'by-type' 或 'random'" };
+    }
+    practiceOrder = value.practiceOrder as PracticeOrder;
+  }
+
   let crossDeviceResume = true;
   if (value.crossDeviceResume !== undefined) {
     if (typeof value.crossDeviceResume !== 'boolean') {
       return { ok: false, error: 'settings.filter.crossDeviceResume 必须为布尔值' };
     }
     crossDeviceResume = value.crossDeviceResume;
+  }
+
+  let autoNextOnCorrect = true;
+  if (value.autoNextOnCorrect !== undefined) {
+    if (typeof value.autoNextOnCorrect !== 'boolean') {
+      return { ok: false, error: 'settings.filter.autoNextOnCorrect 必须为布尔值' };
+    }
+    autoNextOnCorrect = value.autoNextOnCorrect;
   }
 
   let cursorGlow = true;
@@ -257,7 +281,9 @@ function validateFilterConfig(
       skipMastered: value.skipMastered,
       masteryThreshold,
       batchSize,
+      practiceOrder,
       crossDeviceResume,
+      autoNextOnCorrect,
       cursorGlow,
       ...(shortcuts ? { shortcuts } : {}),
     },

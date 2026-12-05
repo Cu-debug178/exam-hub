@@ -3,6 +3,7 @@ import type {
   ExamBlueprint,
   FilterConfig,
   MasteryThreshold,
+  PracticeOrder,
   Question,
   QuestionStateRecord,
   QuestionType,
@@ -167,6 +168,23 @@ export interface QuizStoreOptions {
 
 const STREAK_STORAGE_KEY = 'exam_hub_v2_correct_streaks';
 const VALID_TYPE_SET = new Set<string>(STANDARD_QUESTION_TYPES);
+const QUESTION_TYPE_RANK: Record<QuestionType, number> = {
+  single: 0,
+  multi: 1,
+  judge: 2,
+  blank: 3,
+  short: 4,
+  application: 5,
+};
+
+function sortQuestionsByType(questions: readonly Question[]): Question[] {
+  // Stable-sort a drawn batch in canonical question-type order (`单选 → 多选 → 判断 → 填空 → 简答 → 应用`).
+  return [...questions].sort(
+    (a, b) =>
+      QUESTION_TYPE_RANK[normalizeQuestionType(a.type)] -
+      QUESTION_TYPE_RANK[normalizeQuestionType(b.type)]
+  );
+}
 
 /**
  * Normalizes any legacy/task-scoped short-answer subtype into `'short'` while preserving
@@ -339,6 +357,8 @@ export class QuizStore {
   #markedMasteredOnCurrent = false;
   #currentStreakBase: number | null = null;
   #autoClearMistakeNoticedInSession = false;
+  #mockPersistTimer: ReturnType<typeof setTimeout> | null = null;
+  #mockPersistDirty = false;
   // Snapshot of an interrupted `practice` batch so switching `刷题 -> 背题 -> 刷题`
   // restores the user's active set instead of falsely consuming `#seenInCycleIds`.
   #savedPracticeSession: {
@@ -357,6 +377,9 @@ export class QuizStore {
 
   /** Effective batch size (`0` = 全部; positive integer = fixed batch count). */
   batchSize = $derived<number>(this.#explicitBatchSize ?? this.#sync.preferredBatchSize);
+
+  /** Drill ordering inside each drawn set (`'by-type'` default, or `'random'`). */
+  practiceOrder = $derived<PracticeOrder>(this.#sync.practiceOrder);
 
   /** True when the loaded bank defines a multi-section `examBlueprint` for final mock exams. */
   hasExamBlueprint = $derived<boolean>(
@@ -778,6 +801,7 @@ export class QuizStore {
    * Loads a bank and initializes the session set for the selected mode.
    */
   loadBank(bank: ExamBank, options: LoadBankOptions = {}): void {
+    this.flushPendingMockPersist();
     const switchingBank = this.bank !== null && this.bank.id !== bank.id;
     this.#savedPracticeSession = null;
     this.#setDrafts = {};
@@ -871,6 +895,9 @@ export class QuizStore {
       // Allow explicit mode switches only by clearing transient lock;
       // the wrong blank has already been recorded as a mistake on submission.
       this.isNextLocked = false;
+    }
+    if (this.mode === 'mock') {
+      this.flushPendingMockPersist();
     }
     this.#finalizeCurrentQuestionBeforeLeave();
 
@@ -969,6 +996,49 @@ export class QuizStore {
       this.#saveCurrentDraftToSet();
       this.#rollbackUnansweredFromCycle();
       this.#savedPracticeSession = null;
+    }
+  }
+
+  /**
+   * Switches drill ordering between `'by-type'` (default: sort drawn set by basic question type)
+   * and `'random'` (keep shuffled draw order). Mock exam papers keep their own blueprint order.
+   */
+  setPracticeOrder(order: PracticeOrder): void {
+    const prevOrder = this.practiceOrder;
+    this.#sync.updateFilter({ practiceOrder: order });
+    if (prevOrder === order) return;
+
+    this.#savedPracticeSession = null;
+    if (
+      !this.bank ||
+      (this.mode !== 'practice' && this.mode !== 'wrong') ||
+      this.currentSetIds.length <= 1
+    ) {
+      return;
+    }
+
+    // Reorder the active set in-place so toggling the setting takes effect immediately
+    // without discarding in-progress drafts or consuming extra questions from the cycle pool.
+    this.#saveCurrentDraftToSet();
+    const hadProgress = this.hasSetDrafts || this.currentIndex > 0;
+    const prevQid = this.currentQuestion?.id ?? null;
+
+    const currentQuestions = this.currentSet;
+    const reordered =
+      order === 'by-type'
+        ? sortQuestionsByType(currentQuestions)
+        : shuffleItems(currentQuestions, this.#rng);
+
+    this.currentSetIds = reordered.map((q) => q.id);
+    if (hadProgress && prevQid) {
+      const nextIdx = this.currentSetIds.indexOf(prevQid);
+      this.currentIndex = nextIdx >= 0 ? nextIdx : 0;
+    } else {
+      this.currentIndex = 0;
+    }
+    this.#restoreOrInitDraftForCurrent();
+    if (this.currentQuestion) {
+      this.#sync.recordResumeAnchor(this.bank.id, this.mode, this.currentQuestion.id);
     }
   }
 
@@ -1338,7 +1408,7 @@ export class QuizStore {
 
   /**
    * Resets only active question-bank filters while preserving user preferences
-   * (`masteryThreshold`, `batchSize`, `crossDeviceResume`, `cursorGlow`, `shortcuts`).
+   * (`masteryThreshold`, `batchSize`, `practiceOrder`, `crossDeviceResume`, `cursorGlow`, `shortcuts`).
    */
   resetFilter(): void {
     this.#applyFilter({
@@ -1474,6 +1544,10 @@ export class QuizStore {
       const shuffled = shuffleItems(eligible, this.#rng);
       drawn = shuffled.slice(0, Math.min(size, shuffled.length));
       this.#seenInCycleIds = drawn.map((q) => q.id);
+    }
+
+    if (this.practiceOrder === 'by-type') {
+      drawn = sortQuestionsByType(drawn);
     }
 
     this.cycleJustReset = cycleReset;
@@ -1639,7 +1713,7 @@ export class QuizStore {
     }
     next[index] = value;
     this.blankInputs = next;
-    this.#saveCurrentDraftToSet();
+    this.#saveCurrentDraftToSet('debounced');
   }
 
   setBlankInputs(values: string[]): void {
@@ -1731,7 +1805,7 @@ export class QuizStore {
   setShortDraft(text: string): void {
     if (this.mode === 'mock' && this.mockSubmitted) return;
     this.shortDraft = text;
-    this.#saveCurrentDraftToSet();
+    this.#saveCurrentDraftToSet('debounced');
   }
 
   selfGradeShort(isCorrect: boolean): ObjectiveSubmitResult {
@@ -2173,7 +2247,17 @@ export class QuizStore {
     }
   }
 
-  #saveCurrentDraftToSet(): void {
+  flushPendingMockPersist(): void {
+    if (this.#mockPersistTimer !== null) {
+      clearTimeout(this.#mockPersistTimer);
+      this.#mockPersistTimer = null;
+    }
+    if (!this.#mockPersistDirty) return;
+    this.#mockPersistDirty = false;
+    this.#persistActiveMockPaper();
+  }
+
+  #saveCurrentDraftToSet(persistMode: 'immediate' | 'debounced' = 'immediate'): void {
     const question = this.currentQuestion;
     if (!question || this.mode === 'recite') return;
 
@@ -2194,31 +2278,51 @@ export class QuizStore {
       return;
     }
 
-    this.#setDrafts = {
-      ...this.#setDrafts,
-      [question.id]: {
-        isAnswerVisible: this.isAnswerVisible,
-        hasPeeked: this.hasPeeked,
-        hasAnswered: this.hasAnswered,
-        lastSubmissionCorrect: this.lastSubmissionCorrect,
-        selectedOptions: [...this.selectedOptions],
-        blankInputs: [...this.blankInputs],
-        wrongBlankIndices: [...this.wrongBlankIndices],
-        shortDraft: this.shortDraft,
-        isNextLocked: this.isNextLocked,
-        blankFailedOnce: this.blankFailedOnce,
-        markedMasteredOnVisit: this.#markedMasteredOnCurrent,
-        streakBase: this.#currentStreakBase,
-        setOutcome: this.#currentSetOutcome,
-      },
+    // Mutate only the active question slot instead of shallow-cloning the whole draft map on every keystroke.
+    this.#setDrafts[question.id] = {
+      isAnswerVisible: this.isAnswerVisible,
+      hasPeeked: this.hasPeeked,
+      hasAnswered: this.hasAnswered,
+      lastSubmissionCorrect: this.lastSubmissionCorrect,
+      selectedOptions: [...this.selectedOptions],
+      blankInputs: [...this.blankInputs],
+      wrongBlankIndices: [...this.wrongBlankIndices],
+      shortDraft: this.shortDraft,
+      isNextLocked: this.isNextLocked,
+      blankFailedOnce: this.blankFailedOnce,
+      markedMasteredOnVisit: this.#markedMasteredOnCurrent,
+      streakBase: this.#currentStreakBase,
+      setOutcome: this.#currentSetOutcome,
     };
 
     if (this.mode === 'mock') {
-      this.#persistActiveMockPaper();
+      if (persistMode === 'debounced') {
+        this.#scheduleMockPaperPersist();
+      } else {
+        this.#persistActiveMockPaper();
+      }
     }
   }
 
+  #scheduleMockPaperPersist(): void {
+    if (!this.#mockPapers || !this.activeMockPaperId || this.mode !== 'mock') return;
+    this.#mockPersistDirty = true;
+    if (this.#mockPersistTimer !== null) {
+      clearTimeout(this.#mockPersistTimer);
+    }
+    // Debounce continuous typing in mock textareas/blanks so localStorage is not serialized per keystroke.
+    this.#mockPersistTimer = setTimeout(() => {
+      this.#mockPersistTimer = null;
+      this.flushPendingMockPersist();
+    }, 300);
+  }
+
   #persistActiveMockPaper(): void {
+    if (this.#mockPersistTimer !== null) {
+      clearTimeout(this.#mockPersistTimer);
+      this.#mockPersistTimer = null;
+    }
+    this.#mockPersistDirty = false;
     if (!this.#mockPapers || !this.activeMockPaperId || this.mode !== 'mock') return;
     const compactDrafts: Record<string, SavedMockPaperDraft> = {};
     for (const item of this.mockPaper) {

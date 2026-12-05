@@ -9,7 +9,7 @@
   import RichText from '../components/RichText.svelte';
   import SearchModal from '../components/SearchModal.svelte';
   import type { SettingsSection } from '../components/SettingsModal.svelte';
-  import { QUESTION_TYPE_FULL_LABELS, STUDY_MODE_LABELS } from '../lib/banks';
+  import { QUESTION_TYPE_FULL_LABELS, QUESTION_TYPE_LABELS } from '../lib/banks';
   import { isEinkActive, isMotionSuppressed } from '../lib/eink';
   import {
     closePopoverAnimated,
@@ -141,15 +141,20 @@
     void _mode;
   });
 
-  // Scroll drill/mock stage back to top on question switch, and clear stale timers / mobile tray.
+  // Scroll drill/mock stage (and window on desktop) back to top on question switch, and clear stale timers / mobile tray.
   $effect(() => {
     const _bankId = quizStore.bank?.id;
     const _mode = quizStore.mode;
     const _qid = quizStore.currentQuestion?.id;
     cancelAutoNext();
     hidePopover(morePopoverEl);
-    if (_mode !== 'recite' && stageEl) {
-      stageEl.scrollTop = 0;
+    if (_mode !== 'recite') {
+      if (stageEl && stageEl.scrollTop > 0) {
+        stageEl.scrollTop = 0;
+      }
+      if (typeof window !== 'undefined' && window.scrollY > 0) {
+        window.scrollTo({ top: 0 });
+      }
     }
     void _bankId;
     void _qid;
@@ -753,6 +758,16 @@
     }
   }
 
+  function getQuestionTopicLabel(q: Question, qType: ReturnType<typeof normalizeQuestionType>): string {
+    const topic = q.topic?.trim();
+    if (topic) return topic;
+    const tag = q.examTag?.trim();
+    if (tag && tag !== QUESTION_TYPE_LABELS[qType] && tag !== QUESTION_TYPE_FULL_LABELS[qType]) {
+      return tag;
+    }
+    return '';
+  }
+
   let progressValue = $derived(
     quizStore.currentSet.length > 0 ? quizStore.currentIndex + 1 : 0
   );
@@ -1228,6 +1243,7 @@
         {:else}
           {#each reciteVisibleItems as q, idx (q.id)}
             {@const qType = normalizeQuestionType(q.type)}
+            {@const topicLabel = getQuestionTopicLabel(q, qType)}
             {@const isAnsVisible = quizStore.isReciteAnswerVisible(q.id)}
             {@const isMistake = syncStore.isMistake(quizStore.bank.id, q.id)}
             {@const isMastered = syncStore.isMastered(quizStore.bank.id, q.id)}
@@ -1241,10 +1257,8 @@
                 <div class="q-meta">
                   <span class="q-num">{idx + 1}.</span>
                   <span class="q-type-pill">{QUESTION_TYPE_FULL_LABELS[qType]}</span>
-                  {#if q.examTag}
-                    <span class="q-topic-tag">{q.examTag}</span>
-                  {:else if q.topic}
-                    <span class="q-topic-tag">{q.topic}</span>
+                  {#if topicLabel}
+                    <span class="q-topic-tag">{topicLabel}</span>
                   {/if}
                   <button
                     type="button"
@@ -1399,6 +1413,7 @@
           {:else}
             {@const q = quizStore.currentQuestion}
             {@const qType = normalizeQuestionType(q.type)}
+            {@const topicLabel = getQuestionTopicLabel(q, qType)}
             {@const mockItem = quizStore.currentMockItem}
 
             {#if quizStore.mode === 'mock' && mockItem}
@@ -1416,14 +1431,9 @@
                 {#if quizStore.mode === 'mock' && mockItem}
                   <span class="mock-score-pill">{mockItem.score} 分</span>
                 {:else}
-                  {#if q.examTag}
-                    <span class="q-topic-tag">{q.examTag}</span>
-                  {:else if q.topic}
-                    <span class="q-topic-tag">{q.topic}</span>
+                  {#if topicLabel}
+                    <span class="q-topic-tag">{topicLabel}</span>
                   {/if}
-                  <span class="text-xs" style="color: var(--text-3);">
-                    {STUDY_MODE_LABELS[quizStore.mode]} · {q.id}
-                  </span>
                   {#if quizStore.currentIsMistake}
                     <span class="pill-badge">错题</span>
                   {/if}

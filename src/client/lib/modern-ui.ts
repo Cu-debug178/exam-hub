@@ -289,6 +289,7 @@ function flushDeferredToast(): void {
 
 /* ==================== Apple Sliding Segmented Controls ==================== */
 const wiredSegments = new WeakSet<HTMLElement>();
+const lastThumbMetrics = new WeakMap<HTMLElement, { x: number; w: number; r: string }>();
 const SEG_SELECTOR = '.mode-switch, .eh-tabs, .eh-auth-tabs, .eh-seg-pill';
 
 export function updateSegmentThumb(container: HTMLElement | null): void {
@@ -305,13 +306,19 @@ export function updateSegmentThumb(container: HTMLElement | null): void {
   const thumb = container.querySelector<HTMLElement>(':scope > .eh-seg-thumb');
   if (!active || !thumb) return;
 
+  // Batch layout reads before style writes and skip redundant mutations when metrics are unchanged.
   const width = active.offsetWidth;
   if (!width) return;
-
+  const left = active.offsetLeft;
   const radius = getComputedStyle(active).borderRadius || '999px';
-  thumb.style.setProperty('--seg-x', `${active.offsetLeft}px`);
-  thumb.style.setProperty('--seg-w', `${width}px`);
-  thumb.style.setProperty('--seg-r', radius);
+
+  const prev = lastThumbMetrics.get(thumb);
+  if (!prev || prev.x !== left || prev.w !== width || prev.r !== radius) {
+    lastThumbMetrics.set(thumb, { x: left, w: width, r: radius });
+    thumb.style.setProperty('--seg-x', `${left}px`);
+    thumb.style.setProperty('--seg-w', `${width}px`);
+    thumb.style.setProperty('--seg-r', radius);
+  }
   if (!container.classList.contains('is-ready')) {
     requestAnimationFrame(() => {
       if (!isEinkActive()) {
@@ -581,30 +588,36 @@ export async function runScopedDirectionalTransition(
 export function attachStickyTopbar(): () => void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return () => {};
 
-  const update = () => {
-    const topbar = document.querySelector<HTMLElement>('header.topbar');
-    const root = document.documentElement;
-    root.classList.toggle('eh-has-scroll', root.scrollHeight > window.innerHeight + 60);
-    if (!topbar) return;
-    if (isEinkActive()) {
-      topbar.classList.remove('is-stuck');
-      return;
+  let rafId = 0;
+  let cachedTopbar: HTMLElement | null = null;
+  let lastStuck: boolean | null = null;
+
+  // Throttle via rAF and only touch the DOM when `.is-stuck` state actually transitions,
+  // avoiding forced layout reads (`scrollHeight`) and full-body ResizeObserver churn on scroll.
+  const apply = () => {
+    rafId = 0;
+    if (!cachedTopbar || !cachedTopbar.isConnected) {
+      cachedTopbar = document.querySelector<HTMLElement>('header.topbar');
+      lastStuck = null;
     }
-    topbar.classList.toggle('is-stuck', window.scrollY > 4);
+    if (!cachedTopbar) return;
+    const nextStuck = !isEinkActive() && window.scrollY > 4;
+    if (nextStuck !== lastStuck) {
+      cachedTopbar.classList.toggle('is-stuck', nextStuck);
+      lastStuck = nextStuck;
+    }
   };
 
-  window.addEventListener('scroll', update, { passive: true });
-  window.addEventListener('resize', update, { passive: true });
-  let ro: ResizeObserver | null = null;
-  if (typeof ResizeObserver === 'function' && document.body) {
-    ro = new ResizeObserver(update);
-    ro.observe(document.body);
-  }
-  update();
+  const onScroll = () => {
+    if (rafId) return;
+    rafId = requestAnimationFrame(apply);
+  };
+
+  window.addEventListener('scroll', onScroll, { passive: true });
+  apply();
 
   return () => {
-    window.removeEventListener('scroll', update);
-    window.removeEventListener('resize', update);
-    ro?.disconnect();
+    window.removeEventListener('scroll', onScroll);
+    if (rafId) cancelAnimationFrame(rafId);
   };
 }

@@ -5,6 +5,7 @@ import type {
   IncrementalSyncRequest,
   IncrementalSyncResponse,
   MasteryThreshold,
+  PracticeOrder,
   QuestionResult,
   QuestionStateRecord,
   QuestionType,
@@ -100,11 +101,13 @@ const VALID_QUESTION_TYPES = new Set<QuestionType>([
 const VALID_ANSWER_FORMATS = new Set<AnswerFormat>(['points', 'brief', 'detail']);
 const VALID_THEMES = new Set<UserSettingsRecord['theme']>(['light', 'dark', 'eink']);
 const VALID_STUDY_MODES = new Set<StudyMode>(['practice', 'recite', 'wrong', 'mock']);
+const VALID_PRACTICE_ORDERS = new Set<PracticeOrder>(['by-type', 'random']);
 const VALID_RESULTS = new Set<QuestionResult>(['correct', 'other']);
 const VALID_MASTERY_THRESHOLDS = new Set<MasteryThreshold>([0, 1, 2, 3]);
 export const DEFAULT_MASTERY_THRESHOLD: MasteryThreshold = 2;
 export const DEFAULT_BATCH_SIZE = 10;
 export const MAX_BATCH_SIZE = 9999;
+export const DEFAULT_PRACTICE_ORDER: PracticeOrder = 'by-type';
 
 interface PersistedSyncSnapshot {
   version: number;
@@ -126,6 +129,7 @@ export function createDefaultFilter(): FilterConfig {
     skipMastered: false,
     masteryThreshold: DEFAULT_MASTERY_THRESHOLD,
     batchSize: DEFAULT_BATCH_SIZE,
+    practiceOrder: DEFAULT_PRACTICE_ORDER,
     crossDeviceResume: true,
     autoNextOnCorrect: true,
     cursorGlow: true,
@@ -163,6 +167,13 @@ function sanitizeBatchSize(raw: unknown): number {
   return DEFAULT_BATCH_SIZE;
 }
 
+function sanitizePracticeOrder(raw: unknown): PracticeOrder {
+  if (typeof raw === 'string' && VALID_PRACTICE_ORDERS.has(raw as PracticeOrder)) {
+    return raw as PracticeOrder;
+  }
+  return DEFAULT_PRACTICE_ORDER;
+}
+
 function cloneFilter(filter: FilterConfig): FilterConfig {
   const shortcuts = sanitizeShortcutOverrides(filter.shortcuts);
   return {
@@ -173,6 +184,7 @@ function cloneFilter(filter: FilterConfig): FilterConfig {
     skipMastered: Boolean(filter.skipMastered),
     masteryThreshold: sanitizeMasteryThreshold(filter.masteryThreshold),
     batchSize: sanitizeBatchSize(filter.batchSize),
+    practiceOrder: sanitizePracticeOrder(filter.practiceOrder),
     crossDeviceResume: filter.crossDeviceResume !== false,
     autoNextOnCorrect: filter.autoNextOnCorrect !== false,
     cursorGlow: filter.cursorGlow !== false,
@@ -260,6 +272,7 @@ function sanitizeFilter(raw: unknown): FilterConfig {
     skipMastered: Boolean(raw.skipMastered),
     masteryThreshold: sanitizeMasteryThreshold(raw.masteryThreshold),
     batchSize: sanitizeBatchSize(raw.batchSize),
+    practiceOrder: sanitizePracticeOrder(raw.practiceOrder),
     crossDeviceResume: raw.crossDeviceResume !== false,
     autoNextOnCorrect: raw.autoNextOnCorrect !== false,
     cursorGlow: raw.cursorGlow !== false,
@@ -390,6 +403,7 @@ export class SyncStore {
     sanitizeMasteryThreshold(this.settings.filter.masteryThreshold)
   );
   preferredBatchSize = $derived<number>(sanitizeBatchSize(this.settings.filter.batchSize));
+  practiceOrder = $derived<PracticeOrder>(sanitizePracticeOrder(this.settings.filter.practiceOrder));
   crossDeviceResumeEnabled = $derived<boolean>(this.settings.filter.crossDeviceResume !== false);
   autoNextOnCorrect = $derived<boolean>(this.settings.filter.autoNextOnCorrect !== false);
   cursorGlowEnabled = $derived<boolean>(this.settings.filter.cursorGlow !== false);
@@ -410,6 +424,8 @@ export class SyncStore {
   #pendingChanges = new Map<string, QuestionStateRecord>();
 
   #debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  #persistTimer: ReturnType<typeof setTimeout> | null = null;
+  #persistDirty = false;
   #inFlightSync: Promise<boolean> | null = null;
   #queuedResync = false;
   #lastForegroundSyncAt = 0;
@@ -794,6 +810,7 @@ export class SyncStore {
 
   async logout(): Promise<void> {
     this.#clearDebounceTimer();
+    this.#flushPendingPersist();
     if (this.user && this.hasPendingSync) {
       await this.syncNow('manual');
     }
@@ -843,6 +860,7 @@ export class SyncStore {
     if (!this.#listenersAttached) {
       this.#doc?.addEventListener('visibilitychange', this.#handleVisibilityChange);
       this.#win?.addEventListener('pageshow', this.#handlePageShow);
+      this.#win?.addEventListener('pagehide', this.#handlePageHide);
       this.#listenersAttached = true;
     }
     return () => this.stopLifecycleListeners();
@@ -852,11 +870,13 @@ export class SyncStore {
     if (!this.#listenersAttached) return;
     this.#doc?.removeEventListener('visibilitychange', this.#handleVisibilityChange);
     this.#win?.removeEventListener('pageshow', this.#handlePageShow);
+    this.#win?.removeEventListener('pagehide', this.#handlePageHide);
     this.#listenersAttached = false;
   }
 
   destroy(): void {
     this.#clearDebounceTimer();
+    this.#flushPendingPersist();
     this.stopLifecycleListeners();
     this.#resumeListeners.clear();
   }
@@ -865,15 +885,22 @@ export class SyncStore {
     if (!this.#doc) return;
     if (this.#doc.visibilityState === 'visible') {
       this.#triggerForegroundPull('visibility');
-    } else if (this.#doc.visibilityState === 'hidden' && this.user && this.hasPendingSync) {
-      // Flush dirty local edits on tab hide using keepalive so mobile/backgrounded tabs
-      // deliver changes without registering bfcache-breaking `unload` listeners.
-      void this.syncNow('pagehide');
+    } else if (this.#doc.visibilityState === 'hidden') {
+      this.#flushPendingPersist();
+      if (this.user && this.hasPendingSync) {
+        // Flush dirty local edits on tab hide using keepalive so mobile/backgrounded tabs
+        // deliver changes without registering bfcache-breaking `unload` listeners.
+        void this.syncNow('pagehide');
+      }
     }
   };
 
   #handlePageShow = (): void => {
     this.#triggerForegroundPull('pageshow');
+  };
+
+  #handlePageHide = (): void => {
+    this.#flushPendingPersist();
   };
 
   #triggerForegroundPull(trigger: 'visibility' | 'pageshow'): void {
@@ -1070,10 +1097,12 @@ export class SyncStore {
           updatedAt: remote.updatedAt,
         };
       }
+      saveLocalShortcuts(this.settings.filter.shortcuts ?? {}, this.#storage);
       return;
     }
 
     this.settings = cloneSettings(remote);
+    saveLocalShortcuts(this.settings.filter.shortcuts ?? {}, this.#storage);
   }
 
   #hydrateFromStorage(): void {
@@ -1158,6 +1187,32 @@ export class SyncStore {
 
   #persistToStorage(): void {
     if (!this.#storage) return;
+    // In browser sessions, yield past the current input paint frame and coalesce rapid updates
+    // (e.g. grading + resume anchor) into a single localStorage write; flush synchronously on hide/pagehide.
+    if (this.#win === null) {
+      this.#persistToStorageNow();
+      return;
+    }
+    this.#persistDirty = true;
+    if (this.#persistTimer !== null) return;
+    this.#persistTimer = setTimeout(() => {
+      this.#persistTimer = null;
+      this.#flushPendingPersist();
+    }, 0);
+  }
+
+  #flushPendingPersist(): void {
+    if (this.#persistTimer !== null) {
+      clearTimeout(this.#persistTimer);
+      this.#persistTimer = null;
+    }
+    if (!this.#persistDirty) return;
+    this.#persistDirty = false;
+    this.#persistToStorageNow();
+  }
+
+  #persistToStorageNow(): void {
+    if (!this.#storage) return;
     try {
       const pendingChangesObj: Record<string, QuestionStateRecord> = {};
       for (const [key, value] of this.#pendingChanges.entries()) {
@@ -1175,7 +1230,6 @@ export class SyncStore {
         pendingChanges: pendingChangesObj,
       };
       this.#storage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
-      saveLocalShortcuts(this.settings.filter.shortcuts ?? {}, this.#storage);
     } catch {
       // Swallow QuotaExceededError / private-browsing storage errors to keep UI responsive.
     }

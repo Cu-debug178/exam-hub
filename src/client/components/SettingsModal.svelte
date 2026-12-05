@@ -6,6 +6,7 @@
   import type {
     AnswerFormat,
     MasteryThreshold,
+    PracticeOrder,
     ShortcutAction,
     UserSettingsRecord,
   } from '../../shared/types';
@@ -78,6 +79,11 @@
     { value: 1, label: '对 1 次' },
     { value: 2, label: '连对 2 次' },
     { value: 3, label: '连对 3 次' },
+  ];
+
+  const PRACTICE_ORDER_OPTIONS: Array<{ value: PracticeOrder; label: string }> = [
+    { value: 'by-type', label: '按题型划分' },
+    { value: 'random', label: '随机' },
   ];
 
   const ANSWER_FORMAT_OPTIONS: Array<{ value: AnswerFormat; label: string }> = [
@@ -255,6 +261,10 @@
 
   function setBatchSize(size: number) {
     quizStore.setBatchSize(size);
+  }
+
+  function setPracticeOrder(order: PracticeOrder) {
+    quizStore.setPracticeOrder(order);
   }
 
   async function handleAuthSubmit(e: SubmitEvent) {
@@ -688,6 +698,22 @@
                 ariaLabelledBy="ehBatchLabel"
                 onChange={setBatchSize}
               />
+            </div>
+
+            <div class="settings-row settings-row-wrap">
+              <span class="settings-label" id="ehPracticeOrderLabel">刷题顺序</span>
+              <div class="eh-seg-pill" role="group" aria-labelledby="ehPracticeOrderLabel">
+                {#each PRACTICE_ORDER_OPTIONS as opt (opt.value)}
+                  <button
+                    type="button"
+                    class="eh-seg-opt"
+                    aria-pressed={quizStore.practiceOrder === opt.value}
+                    onclick={() => setPracticeOrder(opt.value)}
+                  >
+                    {opt.label}
+                  </button>
+                {/each}
+              </div>
             </div>
 
             <div class="settings-row">

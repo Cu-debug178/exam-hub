@@ -214,6 +214,9 @@
               <span class="q-num">{item.globalIndex + 1}.</span>
               <span class="q-type-pill">{QUESTION_TYPE_FULL_LABELS[qType]}</span>
               <span class="mock-score-pill">{item.score} 分</span>
+              {#if q.topic}
+                <span class="q-topic-tag">{q.topic}</span>
+              {/if}
               {#if !subj}
                 <span class={isObjOk ? 'pill-badge-mastered' : 'pill-badge'}>
                   {isObjOk ? `+${item.score} 分` : '0 分'}

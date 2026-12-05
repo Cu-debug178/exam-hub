@@ -18,6 +18,19 @@
     snippet: string;
   }
 
+  interface SearchIndexEntry {
+    question: Question;
+    stemLower: string;
+    optsText: string;
+    optsLower: string;
+    pointsText: string;
+    pointsLower: string;
+    detailParts: string;
+    detailLower: string;
+    topicLower: string;
+    examTagLower: string;
+  }
+
   interface TextSegment {
     text: string;
     match: boolean;
@@ -29,6 +42,13 @@
   let inputEl = $state<HTMLInputElement | null>(null);
   let rawQuery = $state('');
   let debouncedQuery = $state('');
+  let indexActivated = $state(false);
+
+  $effect(() => {
+    if (open && !indexActivated) {
+      indexActivated = true;
+    }
+  });
 
   // 150ms debounced full-text filtering across memory-resident bank questions.
   $effect(() => {
@@ -101,32 +121,13 @@
     return out.length ? out : [{ text, match: false }];
   }
 
-  let searchResults = $derived.by<SearchHit[]>(() => {
-    if (!bank || !debouncedQuery) return [];
-    const kw = debouncedQuery.toLowerCase();
-    const hits: SearchHit[] = [];
-
-    for (const q of bank.questions) {
-      const matchedFields: string[] = [];
-      let firstSnippet = '';
-
-      if (q.stem.toLowerCase().includes(kw)) {
-        matchedFields.push('题干');
-        firstSnippet = buildSnippet(q.stem, kw);
-      }
-
+  // Build a pre-lowercased search index lazily on first open so queries avoid per-keystroke
+  // string joining and `.toLowerCase()` allocations across all bank questions.
+  let searchIndex = $derived.by<SearchIndexEntry[]>(() => {
+    if (!bank || !indexActivated) return [];
+    return bank.questions.map((q) => {
       const optsText = (q.options ?? []).map((o) => `${o.key}. ${o.text}`).join(' / ');
-      if (optsText && optsText.toLowerCase().includes(kw)) {
-        matchedFields.push('选项');
-        if (!firstSnippet) firstSnippet = buildSnippet(optsText, kw);
-      }
-
       const pointsText = (q.answerFormats?.points ?? []).join(' ');
-      if (pointsText && pointsText.toLowerCase().includes(kw)) {
-        matchedFields.push('分点答案');
-        if (!firstSnippet) firstSnippet = buildSnippet(pointsText, kw);
-      }
-
       const detailParts = [
         q.answerFormats?.brief ?? '',
         q.answerFormats?.detail ?? '',
@@ -134,17 +135,58 @@
       ]
         .filter(Boolean)
         .join(' ');
-      if (detailParts.toLowerCase().includes(kw)) {
-        matchedFields.push('解析');
-        if (!firstSnippet) firstSnippet = buildSnippet(detailParts, kw);
+
+      return {
+        question: q,
+        stemLower: q.stem.toLowerCase(),
+        optsText,
+        optsLower: optsText.toLowerCase(),
+        pointsText,
+        pointsLower: pointsText.toLowerCase(),
+        detailParts,
+        detailLower: detailParts.toLowerCase(),
+        topicLower: q.topic ? q.topic.toLowerCase() : '',
+        examTagLower: q.examTag ? q.examTag.toLowerCase() : '',
+      };
+    });
+  });
+
+  let searchResults = $derived.by<SearchHit[]>(() => {
+    if (!bank || !debouncedQuery) return [];
+    const kw = debouncedQuery.toLowerCase();
+    const hits: SearchHit[] = [];
+
+    for (const entry of searchIndex) {
+      const q = entry.question;
+      const matchedFields: string[] = [];
+      let firstSnippet = '';
+
+      if (entry.stemLower.includes(kw)) {
+        matchedFields.push('题干');
+        firstSnippet = buildSnippet(q.stem, kw);
       }
 
-      if (q.topic && q.topic.toLowerCase().includes(kw)) {
+      if (entry.optsLower && entry.optsLower.includes(kw)) {
+        matchedFields.push('选项');
+        if (!firstSnippet) firstSnippet = buildSnippet(entry.optsText, kw);
+      }
+
+      if (entry.pointsLower && entry.pointsLower.includes(kw)) {
+        matchedFields.push('分点答案');
+        if (!firstSnippet) firstSnippet = buildSnippet(entry.pointsText, kw);
+      }
+
+      if (entry.detailLower && entry.detailLower.includes(kw)) {
+        matchedFields.push('解析');
+        if (!firstSnippet) firstSnippet = buildSnippet(entry.detailParts, kw);
+      }
+
+      if (entry.topicLower && entry.topicLower.includes(kw)) {
         matchedFields.push('专题');
         if (!firstSnippet) firstSnippet = `专题：${q.topic}`;
       }
 
-      if (q.examTag && q.examTag.toLowerCase().includes(kw)) {
+      if (entry.examTagLower && entry.examTagLower.includes(kw)) {
         matchedFields.push('考点');
         if (!firstSnippet) firstSnippet = `考点：${q.examTag}`;
       }

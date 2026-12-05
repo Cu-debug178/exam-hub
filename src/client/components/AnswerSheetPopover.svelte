@@ -1,6 +1,14 @@
 <script lang="ts">
+  import type { QuestionType } from '../../shared/types';
+  import { QUESTION_TYPE_FULL_LABELS } from '../lib/banks';
   import { showToast } from '../lib/modern-ui';
-  import { isSubjectiveType, quizStore, type SetQuestionOutcome } from '../stores/quiz.svelte';
+  import {
+    isSubjectiveType,
+    normalizeQuestionType,
+    quizStore,
+    STANDARD_QUESTION_TYPES,
+    type SetQuestionOutcome,
+  } from '../stores/quiz.svelte';
   import { syncStore } from '../stores/sync.svelte';
 
   interface Props {
@@ -10,10 +18,43 @@
     onRedrawMock?: () => void;
   }
 
+  interface DrillSheetGroup {
+    type: QuestionType;
+    title: string;
+    answeredCount: number;
+    items: Array<{ qid: string; index: number; outcome: SetQuestionOutcome }>;
+  }
+
   let { onClose, onJumpQuestion, onSubmitMock, onRedrawMock }: Props = $props();
 
   let summary = $derived(quizStore.setProgressSummary);
   let mockSummary = $derived(quizStore.mockScoreSummary);
+
+  // Group drill/wrong answer sheet items by basic question type while preserving each question's
+  // real 1-based position in `currentSet` (works cleanly in both 'by-type' and 'random' orders).
+  let drillTypeGroups = $derived.by<DrillSheetGroup[]>(() => {
+    if (quizStore.mode === 'mock' || quizStore.mode === 'recite') return [];
+    const buckets = new Map<QuestionType, DrillSheetGroup>();
+    for (const qType of STANDARD_QUESTION_TYPES) {
+      buckets.set(qType, {
+        type: qType,
+        title: QUESTION_TYPE_FULL_LABELS[qType],
+        answeredCount: 0,
+        items: [],
+      });
+    }
+
+    quizStore.currentSet.forEach((item, idx) => {
+      const qType = normalizeQuestionType(item.type);
+      const outcome = quizStore.getSetQuestionOutcome(item.id);
+      const group = buckets.get(qType);
+      if (!group) return;
+      if (outcome !== 'unanswered') group.answeredCount += 1;
+      group.items.push({ qid: item.id, index: idx, outcome });
+    });
+
+    return Array.from(buckets.values()).filter((g) => g.items.length > 0);
+  });
 
   function drillOutcomeAria(outcome: SetQuestionOutcome): string {
     if (outcome === 'correct') return '答对';
@@ -173,21 +214,32 @@
         {/each}
       </div>
     {:else}
-      <div class="answer-sheet-grid" role="group" aria-label="本组跳题导航">
-        {#each quizStore.currentSet as item, idx (item.id)}
-          {@const outcome = quizStore.getSetQuestionOutcome(item.id)}
-          {@const isCurrent = idx === quizStore.currentIndex}
-          <button
-            type="button"
-            class="sheet-num"
-            data-outcome={outcome}
-            data-current={isCurrent ? 'true' : undefined}
-            aria-current={isCurrent ? 'step' : undefined}
-            aria-label={`第 ${idx + 1} 题，${drillOutcomeAria(outcome)}`}
-            onclick={() => handleJump(idx, item.id)}
-          >
-            {idx + 1}
-          </button>
+      <div class="sheet-sections">
+        {#each drillTypeGroups as group (group.type)}
+          <div class="sheet-section-group">
+            <div class="sheet-section-head">
+              <span class="sheet-section-title">{group.title}</span>
+              <span class="sheet-section-meta">
+                {group.answeredCount}/{group.items.length}
+              </span>
+            </div>
+            <div class="answer-sheet-grid" role="group" aria-label={`${group.title}题号导航`}>
+              {#each group.items as entry (entry.qid)}
+                {@const isCurrent = entry.index === quizStore.currentIndex}
+                <button
+                  type="button"
+                  class="sheet-num"
+                  data-outcome={entry.outcome}
+                  data-current={isCurrent ? 'true' : undefined}
+                  aria-current={isCurrent ? 'step' : undefined}
+                  aria-label={`第 ${entry.index + 1} 题，${group.title}，${drillOutcomeAria(entry.outcome)}`}
+                  onclick={() => handleJump(entry.index, entry.qid)}
+                >
+                  {entry.index + 1}
+                </button>
+              {/each}
+            </div>
+          </div>
         {/each}
       </div>
     {/if}

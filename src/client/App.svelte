@@ -214,13 +214,25 @@
       await tick();
     };
 
+    // Kick off static bank fetch in parallel with the view transition instead of blocking network
+    // start until the 240ms transition finishes.
+    const bankFetchPromise = cachedBank
+      ? null
+      : loadExamBankById(examId).then(
+          (bank) => ({ ok: true as const, bank }),
+          (err: unknown) => ({
+            ok: false as const,
+            error: err instanceof Error ? err.message : '加载题库失败',
+          })
+        );
+
     if (animate && view !== 'quiz') {
       await runDirectionalViewTransition('forward', enterQuiz);
     } else {
       await enterQuiz();
     }
 
-    if (cachedBank) return;
+    if (cachedBank || !bankFetchPromise) return;
 
     syncUrl(
       {
@@ -233,16 +245,15 @@
       pushHistory
     );
 
-    try {
-      const bank = await loadExamBankById(examId);
-      // Guard against stale async completion if user navigated away mid-fetch.
-      if (view !== 'quiz' || activeExamId !== examId) return;
-      applyLoadedBank(bank);
-    } catch (err) {
-      bankLoadError = err instanceof Error ? err.message : '加载题库失败';
-    } finally {
-      bankLoading = false;
+    const fetchResult = await bankFetchPromise;
+    // Guard against stale async completion if user navigated away mid-fetch.
+    if (view !== 'quiz' || activeExamId !== examId) return;
+    if (fetchResult.ok) {
+      applyLoadedBank(fetchResult.bank);
+    } else {
+      bankLoadError = fetchResult.error;
     }
+    bankLoading = false;
   }
 
   async function backToHome(options: { pushHistory?: boolean; animate?: boolean } = {}) {
@@ -398,7 +409,17 @@
     const onPopState = () => {
       void applyRouteFromUrl(true);
     };
+    const onPageHide = () => {
+      quizStore.flushPendingMockPersist();
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        quizStore.flushPendingMockPersist();
+      }
+    };
     window.addEventListener('popstate', onPopState);
+    window.addEventListener('pagehide', onPageHide);
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     void syncStore.checkSession();
     void fetchCatalog().then(() => {
@@ -421,6 +442,8 @@
       stopSticky();
       stopResume();
       window.removeEventListener('popstate', onPopState);
+      window.removeEventListener('pagehide', onPageHide);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   });
 
@@ -433,8 +456,12 @@
     const modeTxt = pendingResume.lastMode
       ? STUDY_MODE_LABELS[pendingResume.lastMode]
       : '刷题';
-    const qidTxt = pendingResume.lastQid ? ` · ${pendingResume.lastQid}` : '';
-    return `${title} · ${modeTxt}${qidTxt}`;
+    // Never expose internal question IDs (e.g. `sqt-121`) in user-facing UI; show topic if cached.
+    const cached = pendingResume.lastExamId ? getCachedExamBank(pendingResume.lastExamId) : null;
+    const topic = pendingResume.lastQid
+      ? cached?.questions.find((q) => q.id === pendingResume.lastQid)?.topic?.trim()
+      : '';
+    return topic ? `${title} · ${modeTxt} · ${topic}` : `${title} · ${modeTxt}`;
   });
 
   let accountBtnLabel = $derived.by(() => {
