@@ -2,7 +2,7 @@ import { gt, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { Hono } from 'hono';
 import { questionStates, sessions, users } from '../db/schema';
-import { requireAdmin, toPublicUser } from '../lib/auth';
+import { requireAdminRole, requireAuth, toPublicUser } from '../lib/auth';
 import type { WorkerAppEnv } from '../types';
 
 interface AdminUserSummaryRow {
@@ -17,13 +17,13 @@ interface AdminUserSummaryRow {
 }
 
 export const adminRoutes = new Hono<WorkerAppEnv>()
-  .use('*', requireAdmin)
+  .use('*', requireAuth, requireAdminRole)
   .get('/overview', async (c) => {
     const admin = c.get('authUser');
     const db = drizzle(c.env.DB);
     const now = Date.now();
 
-    const [totalUsersRes, activeSessionsRes, totalQuestionStatesRes] = await Promise.all([
+    const [totalUsersRes, activeSessionsRes, totalQuestionStatesRes] = await db.batch([
       db.select({ count: sql<number>`count(*)` }).from(users),
       db
         .select({ count: sql<number>`count(*)` })

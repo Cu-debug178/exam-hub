@@ -5,15 +5,12 @@ import { validator } from 'hono/validator';
 import { users } from '../db/schema';
 import {
   buildSessionCookieHeader,
-  createSession,
+  createSessionCookie,
   deleteSession,
   getAuthUser,
-  hashPassword,
   toPublicUser,
-  validatePassword,
-  validateUsername,
-  verifyPasswordHash,
 } from '../lib/auth';
+import { hashPassword, verifyPassword } from '../lib/crypto';
 import type { WorkerAppEnv } from '../types';
 
 export interface RegisterRequestBody {
@@ -27,10 +24,7 @@ export interface LoginRequestBody {
   password: string;
 }
 
-function isUniqueConstraintError(err: unknown): boolean {
-  const message = err instanceof Error ? err.message : String(err);
-  return /UNIQUE constraint failed/i.test(message);
-}
+const usernameConflict = '该用户名已被注册，请换一个或直接登录';
 
 export const authRoutes = new Hono<WorkerAppEnv>()
   .post(
@@ -40,22 +34,21 @@ export const authRoutes = new Hono<WorkerAppEnv>()
         return c.json({ error: '请求格式错误' }, 400);
       }
 
-      const usernameCheck = validateUsername(value.username);
-      if (!usernameCheck.ok) {
-        return c.json({ error: usernameCheck.error }, 400);
+      const username = typeof value.username === 'string' ? value.username.trim() : '';
+      if (!/^[\w\u4e00-\u9fa5-]{2,24}$/.test(username)) {
+        return c.json({ error: '用户名需为 2–24 位中文、字母、数字、下划线或短横线' }, 400);
       }
-
-      const passwordCheck = validatePassword(value.password);
-      if (!passwordCheck.ok) {
-        return c.json({ error: passwordCheck.error }, 400);
+      const password = typeof value.password === 'string' ? value.password : '';
+      if (password.length < 4 || password.length > 64) {
+        return c.json({ error: '密码长度需在 4–64 位之间' }, 400);
       }
 
       const rawDisplayName = typeof value.displayName === 'string' ? value.displayName.trim() : '';
       const displayName = rawDisplayName.slice(0, 24) || undefined;
 
       const validated: RegisterRequestBody = {
-        username: usernameCheck.username,
-        password: passwordCheck.password,
+        username,
+        password,
         ...(displayName !== undefined ? { displayName } : {}),
       };
       return validated;
@@ -73,55 +66,30 @@ export const authRoutes = new Hono<WorkerAppEnv>()
         .select({ id: users.id })
         .from(users)
         .where(eq(users.username, username))
-        .limit(1);
+        .get();
 
-      if (existing.length > 0) {
-        return c.json({ error: '该用户名已被注册，请换一个或直接登录' }, 409);
+      if (existing) {
+        return c.json({ error: usernameConflict }, 409);
       }
 
       const { saltHex, hashHex } = await hashPassword(password);
-      const nowIso = new Date().toISOString();
+      const created = await db.insert(users)
+        .values({
+          username,
+          displayName,
+          role: 'user',
+          passwordHash: hashHex,
+          passwordSalt: saltHex,
+          createdAt: new Date().toISOString(),
+        })
+        .onConflictDoNothing({ target: users.username })
+        .returning({ id: users.id })
+        .get();
 
-      let userId: number;
-      try {
-        const inserted = await db
-          .insert(users)
-          .values({
-            username,
-            displayName,
-            role: 'user',
-            passwordHash: hashHex,
-            passwordSalt: saltHex,
-            createdAt: nowIso,
-          })
-          .returning({ id: users.id });
-
-        const created = inserted[0];
-        if (!created) {
-          return c.json({ error: '注册失败，请重试' }, 500);
-        }
-        userId = created.id;
-      } catch (err) {
-        if (isUniqueConstraintError(err)) {
-          return c.json({ error: '该用户名已被注册，请换一个或直接登录' }, 409);
-        }
-        throw err;
-      }
-
-      const session = await createSession(c.env.DB, userId);
-      c.header('Set-Cookie', buildSessionCookieHeader(session.token, session.maxAge, c.req.raw));
-
-      return c.json(
-        {
-          user: toPublicUser({
-            id: userId,
-            username,
-            displayName,
-            role: 'user',
-          }),
-        },
-        201
-      );
+      // A concurrent registration may claim the name while PBKDF2 is running.
+      if (!created) return c.json({ error: usernameConflict }, 409);
+      c.header('Set-Cookie', await createSessionCookie(db, created.id, c.req.raw));
+      return c.json({ user: toPublicUser({ id: created.id, username, displayName, role: 'user' }) }, 201);
     }
   )
   .post(
@@ -147,7 +115,7 @@ export const authRoutes = new Hono<WorkerAppEnv>()
       const { username, password } = c.req.valid('json');
       const db = drizzle(c.env.DB);
 
-      const rows = await db
+      const user = await db
         .select({
           id: users.id,
           username: users.username,
@@ -158,39 +126,13 @@ export const authRoutes = new Hono<WorkerAppEnv>()
         })
         .from(users)
         .where(eq(users.username, username))
-        .limit(1);
+        .get();
 
-      const user = rows[0];
-      if (!user) {
+      if (!user || !(await verifyPassword(password, user.passwordSalt, user.passwordHash))) {
         return c.json({ error: '用户名或密码错误' }, 401);
       }
-
-      let matched = false;
-      try {
-        const { hashHex } = await hashPassword(password, user.passwordSalt);
-        matched = await verifyPasswordHash(hashHex, user.passwordHash);
-      } catch {
-        matched = false;
-      }
-
-      if (!matched) {
-        return c.json({ error: '用户名或密码错误' }, 401);
-      }
-
-      const session = await createSession(c.env.DB, user.id);
-      c.header('Set-Cookie', buildSessionCookieHeader(session.token, session.maxAge, c.req.raw));
-
-      return c.json(
-        {
-          user: toPublicUser({
-            id: user.id,
-            username: user.username,
-            displayName: user.displayName,
-            role: user.role || 'user',
-          }),
-        },
-        200
-      );
+      c.header('Set-Cookie', await createSessionCookie(db, user.id, c.req.raw));
+      return c.json({ user: toPublicUser(user) }, 200);
     }
   )
   .post('/logout', async (c) => {
@@ -203,8 +145,5 @@ export const authRoutes = new Hono<WorkerAppEnv>()
   })
   .get('/me', async (c) => {
     const user = await getAuthUser(c.req.raw, c.env);
-    if (!user) {
-      return c.json({ user: null }, 200);
-    }
-    return c.json({ user: toPublicUser(user) }, 200);
+    return c.json({ user: user ? toPublicUser(user) : null }, 200);
   });
