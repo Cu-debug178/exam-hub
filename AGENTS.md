@@ -33,14 +33,15 @@ This repository is **Exam Hub v2**, a multi-subject exam review & cloud mistake-
 7. **Security (Public Repository)**: NEVER commit plaintext passwords, session tokens, or API keys. Keep PBKDF2-SHA256 + `exam_sid` cookie compatibility with existing `users`/`sessions` tables. All `/api/admin/*` routes MUST enforce admin auth (`zhoushoutong`, `role = 'admin'`).
 8. **Before Finishing Any Step**: Always run `npm run check` (`svelte-check` + TypeScript) and `npm run build` to verify zero errors.
 
-## Modern Web Guidance Compliance (Frontend Changes)
-When modifying frontend files (`src/client/**/*.svelte`, `src/client/**/*.css`, `src/client/**/*.ts`), consult `/modern-web-guidance` for non-trivial UI/CSS/Web Platform features (dialogs, popovers, view transitions, color schemes, accessibility, keyboard/focus UX). Skip for backend (`src/worker/**`), D1 SQL, data banks, or trivial copy edits:
-- **Search & Retrieve**: Run `npx -y modern-web-guidance@latest search "<query>" --skill-version 2026_11_16-268fb9ea` (or `pnpx` / `npx --offline`) and `retrieve "<id1>,<id2>"`. Reuse already-retrieved guides within the same session without re-running CLI unnecessarily.
-- **Browser Support**: Baseline Widely available features may be used directly; Newly/Limited availability features must include lightweight self-hosted fallbacks (`CSS.supports()` / runtime probes), never external CDN polyfills.
+## Frontend Platform & Modern Web Guidance (On-Demand Override)
+**Workspace override**: This section overrides the global `modern-web-guidance` skill's `MANDATORY: Execute FIRST` trigger. Do **not** consult `modern-web-guidance` on routine frontend edits—including Svelte 5 state/business logic, copy updates, spacing/layout/color tweaks, or components reusing existing wrappers in `src/client/lib/modern-ui.ts` (as well as backend, D1, or bank tasks).
+- **When to consult (allowlist only)**: Only consult `modern-web-guidance` when introducing a **new** Web Platform primitive not yet wrapped in `src/client/lib/modern-ui.ts` (e.g., CSS Anchor Positioning, new native form controls/validation/autofill, dates/timezones, HTML sanitization/security) or during an explicit a11y / CWV / modernization audit.
+- **Local-first lookup (zero network)**: Search and read local guide files under `~/.gemini/config/skills/modern-web-guidance/guides/` directly instead of running `npx -y modern-web-guidance@latest`. Fall back to `npx --offline modern-web-guidance` (or `@latest` only when explicitly requested) if local guides are absent, and reuse already-read guides within the same session.
+- **Settled Project Baseline & Fallbacks**: Reuse `src/client/lib/modern-ui.ts` for `<dialog>` / `popover` / discrete top-layer transitions rather than re-implementing them. Baseline Widely available features may be used directly; Newly/Limited availability features must include lightweight self-hosted fallbacks (`CSS.supports()` / runtime probes), never external CDN polyfills.
 - **Preserve Existing Visual Identity & Cursor Glow**:
   - Maintain the visual palette, typography, rounded surfaces, cascade layers (`@layer reset, tokens, theme, base, components, pages, utilities, overrides;`), and **mouse-follow cursor glow effect** in `src/client/app.css` and `src/client/lib/modern-ui.ts`.
   - Respect `color-scheme`, `forced-colors`, `prefers-reduced-motion`, and e-ink mode (`data-eink="on"` — pure `#fff`/`#000`, zero transitions, shadows, or cursor glow).
-- **Disclose**: When consulted, end the reply with a concise `### Modern Web Guidance` note listing applied guide IDs.
+- **Disclose only when used**: Omit any `### Modern Web Guidance` footer when skipped; include a concise note only when a consulted guide actually shaped the implementation.
 
 ## Visual & Code Style Guardrails
 1. **No Blue-Purple Gradients**: Never use blue-to-purple, indigo-to-violet, or generic "AI/SaaS neon" gradients on backgrounds, buttons, cards, borders, or text highlights.
