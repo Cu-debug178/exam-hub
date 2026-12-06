@@ -31,7 +31,7 @@
   let mockSummary = $derived(quizStore.mockScoreSummary);
 
   // Group drill/wrong answer sheet items by basic question type while preserving each question's
-  // real 1-based position in `currentSet` (works cleanly in both 'by-type' and 'random' orders).
+  // real 1-based position in `currentSet` (works cleanly across all `practiceOrder` modes).
   let drillTypeGroups = $derived.by<DrillSheetGroup[]>(() => {
     if (quizStore.mode === 'mock' || quizStore.mode === 'recite') return [];
     const buckets = new Map<QuestionType, DrillSheetGroup>();

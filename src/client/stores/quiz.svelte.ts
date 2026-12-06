@@ -191,13 +191,23 @@ const QUESTION_TYPE_RANK: Record<QuestionType, number> = {
   application: 5,
 };
 
-function sortQuestionsByType(questions: readonly Question[]): Question[] {
-  // Stable-sort a drawn batch in canonical question-type order (`单选 → 多选 → 判断 → 填空 → 简答 → 应用`).
-  return [...questions].sort(
-    (a, b) =>
+function sortQuestionsByType(
+  questions: readonly Question[],
+  bankIndexMap?: ReadonlyMap<string, number>
+): Question[] {
+  // Stable-sort in canonical question-type order (`单选 → 多选 → 判断 → 填空 → 简答 → 应用`).
+  // When `bankIndexMap` is provided (`by-type-topic`), break ties by original bank/recite index
+  // so even an already-shuffled batch restores exact chapter sequence within each type.
+  return [...questions].sort((a, b) => {
+    const typeDiff =
       QUESTION_TYPE_RANK[normalizeQuestionType(a.type)] -
-      QUESTION_TYPE_RANK[normalizeQuestionType(b.type)]
-  );
+      QUESTION_TYPE_RANK[normalizeQuestionType(b.type)];
+    if (typeDiff !== 0 || !bankIndexMap) return typeDiff;
+    return (
+      (bankIndexMap.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
+      (bankIndexMap.get(b.id) ?? Number.MAX_SAFE_INTEGER)
+    );
+  });
 }
 
 /**
@@ -396,7 +406,7 @@ export class QuizStore {
   /** Effective batch size (`0` = 全部; positive integer = fixed batch count). */
   batchSize = $derived<number>(this.#explicitBatchSize ?? this.#sync.preferredBatchSize);
 
-  /** Drill ordering inside each drawn set (`'by-type'` default, or `'random'`). */
+  /** Drill ordering (`'by-type'` default, `'by-type-topic'` sequential type+chapter, or `'random'`). */
   practiceOrder = $derived<PracticeOrder>(this.#sync.practiceOrder);
 
   /** True when the loaded bank defines a multi-section `examBlueprint` for final mock exams. */
@@ -430,6 +440,16 @@ export class QuizStore {
         }
       }
     }
+    return map;
+  });
+
+  /** Original 0-based position per QID in `this.bank` (same chapter/question order as recite mode). */
+  #bankIndexMap = $derived.by(() => {
+    const map = new Map<string, number>();
+    if (!this.bank) return map;
+    this.bank.questions.forEach((q, idx) => {
+      map.set(q.id, idx);
+    });
     return map;
   });
 
@@ -1059,8 +1079,11 @@ export class QuizStore {
   }
 
   /**
-   * Switches drill ordering between `'by-type'` (default: sort drawn set by basic question type)
-   * and `'random'` (keep shuffled draw order). Mock exam papers keep their own blueprint order.
+   * Switches drill ordering between:
+   * - `'by-type'` (default: random draw sorted by basic question type)
+   * - `'by-type-topic'` (sequential draw sorted by question type, then original bank/chapter order like recite mode)
+   * - `'random'` (keep shuffled draw order)
+   * Mock exam papers keep their own blueprint order.
    */
   setPracticeOrder(order: PracticeOrder): void {
     const prevOrder = this.practiceOrder;
@@ -1071,22 +1094,40 @@ export class QuizStore {
     if (
       !this.bank ||
       (this.mode !== 'practice' && this.mode !== 'wrong') ||
-      this.currentSetIds.length <= 1
+      this.currentSetIds.length === 0
     ) {
       return;
     }
 
-    // Reorder the active set in-place so toggling the setting takes effect immediately
+    const hadProgress = this.hasSetDrafts || this.currentIndex > 0;
+    const touchesSequential = order === 'by-type-topic' || prevOrder === 'by-type-topic';
+
+    // When switching to/from sequential ordering before any progress on the active batch, roll back
+    // untouched IDs from the cycle pool and redraw so sequential mode starts at the earliest unseen
+    // chapter/question (and switching back draws a fresh randomized batch).
+    if (!hadProgress && touchesSequential) {
+      this.#saveCurrentDraftToSet();
+      this.#rollbackUnansweredFromCycle();
+      this.nextSet({ force: true });
+      return;
+    }
+
+    if (this.currentSetIds.length <= 1) {
+      return;
+    }
+
+    // Reorder the active set in-place so toggling mid-batch takes effect immediately
     // without discarding in-progress drafts or consuming extra questions from the cycle pool.
     this.#saveCurrentDraftToSet();
-    const hadProgress = this.hasSetDrafts || this.currentIndex > 0;
     const prevQid = this.currentQuestion?.id ?? null;
 
     const currentQuestions = this.currentSet;
     const reordered =
-      order === 'by-type'
-        ? sortQuestionsByType(currentQuestions)
-        : shuffleItems(currentQuestions, this.#rng);
+      order === 'by-type-topic'
+        ? sortQuestionsByType(currentQuestions, this.#bankIndexMap)
+        : order === 'by-type'
+          ? sortQuestionsByType(currentQuestions)
+          : shuffleItems(currentQuestions, this.#rng);
 
     this.currentSetIds = reordered.map((q) => q.id);
     if (hadProgress && prevQid) {
@@ -1637,10 +1678,13 @@ export class QuizStore {
     let drawn: Question[];
     let cycleReset = false;
     let notice: string | null = null;
+    const isSequentialOrder = this.practiceOrder === 'by-type-topic';
 
     if (unseen.length > 0) {
-      const shuffled = shuffleItems(unseen, this.#rng);
-      drawn = shuffled.slice(0, Math.min(size, shuffled.length));
+      const pool = isSequentialOrder
+        ? sortQuestionsByType(unseen, this.#bankIndexMap)
+        : shuffleItems(unseen, this.#rng);
+      drawn = pool.slice(0, Math.min(size, pool.length));
       for (const q of drawn) {
         seenSet.add(q.id);
       }
@@ -1651,8 +1695,10 @@ export class QuizStore {
       this.cycleCount += 1;
       notice = `本轮 ${eligible.length} 题已全部刷完，已开启第 ${this.cycleCount} 轮`;
 
-      const shuffled = shuffleItems(eligible, this.#rng);
-      drawn = shuffled.slice(0, Math.min(size, shuffled.length));
+      const pool = isSequentialOrder
+        ? sortQuestionsByType(eligible, this.#bankIndexMap)
+        : shuffleItems(eligible, this.#rng);
+      drawn = pool.slice(0, Math.min(size, pool.length));
       this.#seenInCycleIds = drawn.map((q) => q.id);
     }
 

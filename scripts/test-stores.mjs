@@ -1396,7 +1396,173 @@ async function runTests() {
       console.log('✓ Test 15 passed: Recite mode-switch preserves practice batch without bogus cycle reset');
     }
 
-    console.log('\nAll 15 store verification suites passed (Svelte 5 client signal mode)!');
+    // -------------------------------------------------------------------------
+    // Test 16: `by-type-topic` sequential practice order, live switching & persistence
+    // -------------------------------------------------------------------------
+    {
+      const CHAPTER_INTERLEAVED_BANK = {
+        id: 'chapter-interleaved',
+        subjectId: 'sqt',
+        title: '章节交错题型样库',
+        version: 2,
+        questions: [
+          {
+            id: 's-1-1',
+            type: 'single',
+            topic: '1.1 基础概念',
+            stem: '1.1 单选',
+            options: [{ key: 'A', text: '1' }, { key: 'B', text: '2' }],
+            correctAnswer: 'A',
+            answerFormats: { points: ['A'], brief: 'A', detail: 'A' },
+          },
+          {
+            id: 'm-1-1',
+            type: 'multi',
+            topic: '1.1 基础概念',
+            stem: '1.1 多选',
+            options: [{ key: 'A', text: '1' }, { key: 'B', text: '2' }],
+            correctAnswer: ['A', 'B'],
+            answerFormats: { points: ['AB'], brief: 'AB', detail: 'AB' },
+          },
+          {
+            id: 'j-1-1',
+            type: 'judge',
+            topic: '1.1 基础概念',
+            stem: '1.1 判断',
+            options: [{ key: 'T', text: '正确' }, { key: 'F', text: '错误' }],
+            correctAnswer: 'T',
+            answerFormats: { points: ['T'], brief: 'T', detail: 'T' },
+          },
+          {
+            id: 's-1-2',
+            type: 'single',
+            topic: '1.2 过程模型',
+            stem: '1.2 单选',
+            options: [{ key: 'A', text: '1' }, { key: 'B', text: '2' }],
+            correctAnswer: 'B',
+            answerFormats: { points: ['B'], brief: 'B', detail: 'B' },
+          },
+          {
+            id: 'j-1-2',
+            type: 'judge',
+            topic: '1.2 过程模型',
+            stem: '1.2 判断',
+            options: [{ key: 'T', text: '正确' }, { key: 'F', text: '错误' }],
+            correctAnswer: 'F',
+            answerFormats: { points: ['F'], brief: 'F', detail: 'F' },
+          },
+          {
+            id: 's-2-1',
+            type: 'single',
+            topic: '2.1 黑盒测试',
+            stem: '2.1 单选',
+            options: [{ key: 'A', text: '1' }, { key: 'B', text: '2' }],
+            correctAnswer: 'A',
+            answerFormats: { points: ['A'], brief: 'A', detail: 'A' },
+          },
+          {
+            id: 'm-2-1',
+            type: 'multi',
+            topic: '2.1 黑盒测试',
+            stem: '2.1 多选',
+            options: [{ key: 'A', text: '1' }, { key: 'B', text: '2' }],
+            correctAnswer: ['A', 'B'],
+            answerFormats: { points: ['AB'], brief: 'AB', detail: 'AB' },
+          },
+          {
+            id: 'sh-2-1',
+            type: 'short',
+            topic: '2.1 黑盒测试',
+            stem: '2.1 简答',
+            correctAnswer: '要点',
+            answerFormats: { points: ['要点'], brief: '要点', detail: '要点' },
+          },
+        ],
+      };
+
+      const storage = new MemoryStorage();
+      let seed = 7;
+      const rng = () => {
+        seed = (seed * 1664525 + 1013904223) % 4294967296;
+        return seed / 4294967296;
+      };
+      const sync = createSyncStore({
+        storage,
+        documentTarget: null,
+        windowTarget: null,
+        autoAttachListeners: false,
+      });
+      const quiz = createQuizStore({ sync, rng });
+
+      // Start with default 'by-type' (random draw) and batchSize=3, untouched
+      quiz.loadBank(CHAPTER_INTERLEAVED_BANK, { mode: 'practice', batchSize: 3 });
+      assert.equal(quiz.practiceOrder, 'by-type');
+
+      // Switching to 'by-type-topic' before any progress redraws from earliest type+chapter without cycle reset
+      quiz.setPracticeOrder('by-type-topic');
+      assert.equal(quiz.practiceOrder, 'by-type-topic');
+      assert.equal(quiz.cycleCount, 1);
+      assert.equal(quiz.cycleJustReset, false);
+      assert.deepEqual(quiz.currentSetIds, ['s-1-1', 's-1-2', 's-2-1']);
+
+      // Subsequent batches follow exact type -> chapter/bank order without repeats
+      const b2 = quiz.nextSet();
+      assert.equal(b2.cycleReset, false);
+      assert.deepEqual(b2.drawn.map((q) => q.id), ['m-1-1', 'm-2-1', 'j-1-1']);
+
+      const b3 = quiz.nextSet();
+      assert.equal(b3.cycleReset, false);
+      assert.deepEqual(b3.drawn.map((q) => q.id), ['j-1-2', 'sh-2-1']);
+
+      // Exhausted cycle resets cleanly and restarts from the very first question in type+chapter order
+      const b4 = quiz.nextSet();
+      assert.equal(b4.cycleReset, true);
+      assert.equal(quiz.cycleCount, 2);
+      assert.deepEqual(b4.drawn.map((q) => q.id), ['s-1-1', 's-1-2', 's-2-1']);
+
+      // Switching mid-batch with an active draft reorders in-place into exact (type, bankIndex) order
+      // while keeping drafts and staying on the active question
+      quiz.setBatchSize(0);
+      quiz.setPracticeOrder('random');
+      quiz.loadBank(CHAPTER_INTERLEAVED_BANK, { mode: 'practice', batchSize: 0 });
+      const activeQ = quiz.currentQuestion;
+      assert.ok(activeQ);
+      quiz.showAnswer();
+      assert.equal(quiz.hasSetDrafts, true);
+
+      quiz.setPracticeOrder('by-type-topic');
+      assert.deepEqual(quiz.currentSetIds, [
+        's-1-1',
+        's-1-2',
+        's-2-1',
+        'm-1-1',
+        'm-2-1',
+        'j-1-1',
+        'j-1-2',
+        'sh-2-1',
+      ]);
+      assert.equal(quiz.currentQuestion?.id, activeQ.id);
+      assert.equal(quiz.isAnswerVisible, true, 'In-place reorder must preserve active draft');
+
+      // resetFilter() & localStorage hydration preserve practiceOrder='by-type-topic'
+      quiz.toggleIncludeType('single');
+      quiz.resetFilter();
+      assert.equal(quiz.practiceOrder, 'by-type-topic');
+
+      const hydrated = createSyncStore({
+        storage,
+        documentTarget: null,
+        windowTarget: null,
+        autoAttachListeners: false,
+      });
+      assert.equal(hydrated.practiceOrder, 'by-type-topic');
+
+      sync.destroy();
+      hydrated.destroy();
+      console.log('✓ Test 16 passed: by-type-topic sequential ordering, live switch & persistence');
+    }
+
+    console.log('\nAll 16 store verification suites passed (Svelte 5 client signal mode)!');
   } finally {
     await server.close();
   }

@@ -84,6 +84,7 @@
 
   const PRACTICE_ORDER_OPTIONS: Array<{ value: PracticeOrder; label: string }> = [
     { value: 'by-type', label: '按题型划分' },
+    { value: 'by-type-topic', label: '按题型与章节' },
     { value: 'random', label: '随机' },
   ];
 

@@ -77,3 +77,27 @@ test('a failed legacy import rolls back and retries alongside pending device cha
   assert.equal(changes.filter((item) => item.examId === 'old' && item.isMistake).length, 501);
   assert.deepEqual(changes.at(-1), incoming);
 });
+
+test('filter.practiceOrder accepts by-type-topic and rejects unknown values', async () => {
+  const { cookie } = await register('practice-order-test');
+  const validFilter = {
+    includeTypes: [],
+    excludeTypes: [],
+    examTags: [],
+    topics: [],
+    skipMastered: false,
+    practiceOrder: 'by-type-topic',
+  };
+
+  const saved = await post('/api/sync', { settings: { filter: validFilter, updatedAt: 100 } }, cookie);
+  assert.equal(saved.status, 200);
+  const savedBody = await saved.json();
+  assert.equal(savedBody.settings.filter.practiceOrder, 'by-type-topic');
+
+  const invalid = await post(
+    '/api/sync',
+    { settings: { filter: { ...validFilter, practiceOrder: 'invalid-order' }, updatedAt: 200 } },
+    cookie
+  );
+  assert.equal(invalid.status, 400);
+});

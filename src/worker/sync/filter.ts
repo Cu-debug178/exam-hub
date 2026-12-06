@@ -9,7 +9,7 @@ import type {
 import { isMember, isPlainObject, MAX_ID_LENGTH, type ValidationResult } from './validation';
 
 const QUESTION_TYPES = new Set<QuestionType>(['single', 'multi', 'judge', 'blank', 'short', 'application']);
-const PRACTICE_ORDERS = new Set<PracticeOrder>(['by-type', 'random']);
+const PRACTICE_ORDERS = new Set<PracticeOrder>(['by-type', 'by-type-topic', 'random']);
 const MASTERY_THRESHOLDS = new Set<MasteryThreshold>([0, 1, 2, 3]);
 const SHORTCUT_ACTIONS = new Set<ShortcutAction>([
   'opt1', 'opt2', 'opt3', 'opt4', 'opt5', 'opt6', 'submitOrNext', 'next', 'prev',
@@ -91,7 +91,10 @@ export function validateFilterConfig(value: unknown): ValidationResult<FilterCon
     return { ok: false, error: `settings.filter.batchSize 必须为 0–${MAX_BATCH_SIZE} 之间的数字` };
   }
   if (!isMember(PRACTICE_ORDERS, practiceOrder)) {
-    return { ok: false, error: "settings.filter.practiceOrder 必须为 'by-type' 或 'random'" };
+    return {
+      ok: false,
+      error: "settings.filter.practiceOrder 必须为 'by-type'、'by-type-topic' 或 'random'",
+    };
   }
 
   const filter: FilterConfig = {
