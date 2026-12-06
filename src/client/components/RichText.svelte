@@ -9,14 +9,47 @@
   let { text, class: className = '' }: Props = $props();
 
   let blocks = $derived(parseRichBlocks(text));
+  let failedImages = $state<Record<string, boolean>>({});
+
+  // Clear image load error flags whenever the rendered text updates (e.g. live admin preview or next question).
+  $effect(() => {
+    void text;
+    failedImages = {};
+  });
+
+  function markImageFailed(key: string) {
+    if (failedImages[key]) return;
+    failedImages = { ...failedImages, [key]: true };
+  }
 </script>
 
 <div class={`eh-rich-text ${className}`.trim()}>
   {#each blocks as block, i (i)}
-    {#if block.kind === 'code'}
+    {#if block.type === 'code'}
       <div class="eh-code-wrap">
         {#if block.lang}<span class="eh-code-lang" aria-hidden="true">{block.lang}</span>{/if}<pre class="eh-code-block"><code>{block.code}</code></pre>
       </div>
+    {:else if block.type === 'image'}
+      {@const imgKey = `${i}:${block.src}`}
+      {#if failedImages[imgKey]}
+        <div class="eh-rich-img-fallback" role="img" aria-label={block.alt || '配图加载失败'}>
+          <span class="eh-rich-img-fallback-title">配图加载失败：{block.alt || '未命名配图'}</span>
+          <span class="eh-rich-img-fallback-src">{block.src}</span>
+        </div>
+      {:else}
+        <figure class="eh-rich-figure">
+          <img
+            src={block.src}
+            alt={block.alt}
+            loading="lazy"
+            class="eh-rich-img max-w-full h-auto rounded-lg my-3"
+            onerror={() => markImageFailed(imgKey)}
+          />
+          {#if block.alt}
+            <figcaption class="eh-rich-figcaption">{block.alt}</figcaption>
+          {/if}
+        </figure>
+      {/if}
     {:else}
       <div class="eh-rich-prose">
         {#each parseInlineSegments(block.text) as seg, j (j)}

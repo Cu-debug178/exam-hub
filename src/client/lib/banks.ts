@@ -1,4 +1,7 @@
 import type {
+  BankCatalog,
+  CatalogBankEntry,
+  CatalogSubject,
   ExamBank,
   Question,
   QuestionStateRecord,
@@ -7,28 +10,7 @@ import type {
 } from '../../shared/types';
 import { normalizeQuestionType } from '../stores/quiz.svelte';
 
-export interface CatalogBankEntry {
-  id: string;
-  title: string;
-  file: string;
-  questionCount: number;
-  typeCounts?: Partial<Record<QuestionType, number>>;
-  hasExamBlueprint?: boolean;
-  color?: string;
-}
-
-export interface CatalogSubject {
-  id: string;
-  name: string;
-  shortName: string;
-  description: string;
-  banks: CatalogBankEntry[];
-}
-
-export interface BankCatalog {
-  version: number;
-  subjects: CatalogSubject[];
-}
+export type { BankCatalog, CatalogBankEntry, CatalogSubject };
 
 export const AUTHORITATIVE_MOCK_ID = 'llm-mock-01';
 
@@ -200,21 +182,62 @@ export function sortCatalogBanks(banks: readonly CatalogBankEntry[]): CatalogBan
 let cachedCatalog: BankCatalog | null = null;
 const cachedBanks = new Map<string, ExamBank>();
 
-export async function loadCatalog(signal?: AbortSignal): Promise<BankCatalog> {
-  if (cachedCatalog) return cachedCatalog;
-  const res = await fetch('/banks/catalog.json', {
-    headers: { Accept: 'application/json' },
-    signal,
-  });
-  if (!res.ok) {
-    throw new Error(`加载题库目录失败 (HTTP ${res.status})`);
+export function invalidateBankCache(bankId?: string): void {
+  cachedCatalog = null;
+  if (bankId) {
+    cachedBanks.delete(bankId);
+  } else {
+    cachedBanks.clear();
   }
-  const raw = (await res.json()) as BankCatalog;
+}
+
+async function fetchJsonSafe<T>(url: string, signal?: AbortSignal): Promise<T | null> {
+  try {
+    const res = await fetch(url, {
+      headers: { Accept: 'application/json' },
+      signal,
+    });
+    if (!res.ok) return null;
+    const ct = res.headers.get('content-type') || '';
+    if (!ct.includes('json')) return null;
+    return (await res.json()) as T;
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') throw err;
+    return null;
+  }
+}
+
+/**
+ * Loads the active bank catalog, preferring `/api/catalog` (which merges D1 admin overrides
+ * and global visibility switches) and automatically falling back to static `/banks/catalog.json`.
+ */
+export async function loadCatalog(
+  signal?: AbortSignal,
+  options: { forceRefresh?: boolean } = {}
+): Promise<BankCatalog> {
+  if (cachedCatalog && !options.forceRefresh) return cachedCatalog;
+
+  let raw = await fetchJsonSafe<BankCatalog>('/api/catalog', signal);
+  if (!raw || !Array.isArray(raw.subjects)) {
+    const res = await fetch('/banks/catalog.json', {
+      headers: { Accept: 'application/json' },
+      signal,
+    });
+    if (!res.ok) {
+      throw new Error(`加载题库目录失败 (HTTP ${res.status})`);
+    }
+    raw = (await res.json()) as BankCatalog;
+  }
+
   const subjects = (raw.subjects ?? []).map((subj) => ({
     ...subj,
     banks: sortCatalogBanks(subj.banks ?? []),
   }));
-  cachedCatalog = { version: raw.version ?? 2, subjects };
+  cachedCatalog = {
+    version: raw.version ?? 2,
+    subjects,
+    ...(raw.defaultMockSources ? { defaultMockSources: raw.defaultMockSources } : {}),
+  };
   return cachedCatalog;
 }
 
@@ -238,18 +261,35 @@ export function getCachedExamBank(examId: string): ExamBank | null {
   return cachedBanks.get(examId) ?? null;
 }
 
+/**
+ * Loads an ExamBank by ID, preferring `/api/banks/:id` (D1 override + hidden-topic filtering
+ * with server-side static fallback) and falling back directly to static `/banks/*.json` if
+ * running without the Worker API (e.g. standalone `vite dev`).
+ */
 export async function loadExamBankById(
   examId: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  options: { forceRefresh?: boolean } = {}
 ): Promise<ExamBank> {
-  const cached = cachedBanks.get(examId);
-  if (cached) return cached;
+  if (!options.forceRefresh) {
+    const cached = cachedBanks.get(examId);
+    if (cached) return cached;
+  }
+
+  const apiBank = await fetchJsonSafe<ExamBank>(`/api/banks/${encodeURIComponent(examId)}`, signal);
+  if (apiBank && typeof apiBank.id === 'string' && Array.isArray(apiBank.questions)) {
+    cachedBanks.set(apiBank.id, apiBank);
+    return apiBank;
+  }
 
   const catalog = await loadCatalog(signal);
   for (const subj of catalog.subjects) {
     const match = subj.banks.find((b) => b.id === examId);
     if (match) {
-      return loadExamBankByFile(match.file, signal);
+      const staticUrl = match.file.startsWith('/api/')
+        ? `/banks/${encodeURIComponent(examId)}.json`
+        : match.file;
+      return loadExamBankByFile(staticUrl, signal);
     }
   }
 

@@ -7,6 +7,7 @@
     findSubjectById,
     findSubjectForBank,
     getCachedExamBank,
+    invalidateBankCache,
     loadCatalog,
     loadExamBankById,
     QUESTION_TYPE_BOOK_ORDER,
@@ -23,16 +24,22 @@
   } from './lib/modern-ui';
   import Home from './pages/Home.svelte';
   import Quiz from './pages/Quiz.svelte';
-  import SubjectSpace from './pages/SubjectSpace.svelte';
+  import SubjectSpace, { type GenerateMockPayload } from './pages/SubjectSpace.svelte';
+  import type { ExamBank } from '../shared/types';
   import { mockPaperStore, type SavedMockPaper } from './stores/mock-papers.svelte';
   import { quizStore, type FilterPreset } from './stores/quiz.svelte';
   import { syncStore, type RemoteResumeAnchor } from './stores/sync.svelte';
 
-  type ActiveView = 'home' | 'subject' | 'quiz';
+  type ActiveView = 'home' | 'subject' | 'quiz' | 'admin';
 
-  let view = $state<ActiveView>('home');
+  let view = $state<ActiveView>(
+    typeof window !== 'undefined' && window.location.pathname.startsWith('/admin') ? 'admin' : 'home'
+  );
   let activeSubjectId = $state<string | null>(null);
   let activeExamId = $state<string | null>(null);
+  let adminComponentPromise = $derived(
+    view === 'admin' ? import('./pages/Admin.svelte').then((m) => m.default) : null
+  );
 
   let catalog = $state<BankCatalog | null>(null);
   let catalogLoading = $state(false);
@@ -67,11 +74,11 @@
 
   let activeSubject = $derived(findSubjectById(activeSubjectId, catalog));
 
-  async function fetchCatalog(): Promise<BankCatalog | null> {
+  async function fetchCatalog(forceRefresh = false): Promise<BankCatalog | null> {
     catalogLoading = true;
     catalogError = null;
     try {
-      catalog = await loadCatalog();
+      catalog = await loadCatalog(undefined, { forceRefresh });
       return catalog;
     } catch (err) {
       catalogError = err instanceof Error ? err.message : '加载目录失败';
@@ -81,6 +88,11 @@
     }
   }
 
+  function isAdminPathname(): boolean {
+    if (typeof window === 'undefined') return false;
+    return /^\/admin(\/|$)/.test(window.location.pathname);
+  }
+
   function syncUrl(
     params: {
       subject?: string | null;
@@ -88,12 +100,18 @@
       mode?: StudyMode | null;
       type?: QuestionType | null;
       paper?: string | null;
+      pathname?: string | null;
     },
     push = false
   ) {
     if (typeof window === 'undefined') return;
     try {
       const url = new URL(window.location.href);
+      if (params.pathname !== undefined && params.pathname !== null) {
+        url.pathname = params.pathname;
+      } else if (isAdminPathname()) {
+        url.pathname = '/';
+      }
       const setOrDel = (k: string, v: string | null | undefined) => {
         if (v) url.searchParams.set(k, v);
         else url.searchParams.delete(k);
@@ -141,6 +159,8 @@
       filterPreset?: FilterPreset | null;
       savedMockPaper?: SavedMockPaper | null;
       generateFreshMock?: boolean;
+      mockSourceBanks?: ExamBank[];
+      mockDisabledTopics?: string[];
       subjectId?: string | null;
       typeParam?: QuestionType | null;
       pushHistory?: boolean;
@@ -152,6 +172,8 @@
       filterPreset = null,
       savedMockPaper = null,
       generateFreshMock = false,
+      mockSourceBanks,
+      mockDisabledTopics,
       typeParam = null,
       pushHistory = true,
       animate = true,
@@ -161,13 +183,31 @@
       options.subjectId ?? activeSubjectId ?? findSubjectForBank(examId, catalog)?.id ?? null;
     const cachedBank = getCachedExamBank(examId);
 
-    const applyLoadedBank = (bank: Awaited<ReturnType<typeof loadExamBankById>>) => {
+    // When opening a saved multi-bank mock paper, ensure all supplementary source banks are loaded.
+    const extraBankIds = (savedMockPaper?.sourceBankIds ?? []).filter((id) => id !== examId);
+    const allExtraCached = extraBankIds.every((id) => getCachedExamBank(id) !== null);
+    const cachedExtraBanks: ExamBank[] = allExtraCached
+      ? extraBankIds.map((id) => getCachedExamBank(id)!).filter(Boolean)
+      : [];
+
+    const applyLoadedBank = (
+      bank: Awaited<ReturnType<typeof loadExamBankById>>,
+      extraBanks: ExamBank[] = []
+    ) => {
       const finalSubjectId = resolvedSubjectId ?? bank.subjectId;
       activeSubjectId = finalSubjectId;
 
       if (generateFreshMock) {
-        quizStore.loadBank(bank, { mode: 'practice' });
-        const created = quizStore.createSavedMockPaper(finalSubjectId);
+        const mergedSourceBanks =
+          mockSourceBanks && mockSourceBanks.length > 0 ? mockSourceBanks : [bank];
+        quizStore.loadBank(bank, {
+          mode: 'practice',
+          extraBanks: mergedSourceBanks.filter((b) => b.id !== bank.id),
+        });
+        const created = quizStore.createSavedMockPaper(finalSubjectId, {
+          sourceBanks: mergedSourceBanks,
+          disabledTopics: mockDisabledTopics ?? [],
+        });
         if (created) {
           showToast(`已生成「${created.title}」`);
           syncUrl(
@@ -179,6 +219,8 @@
             },
             pushHistory
           );
+        } else {
+          showToast('当前题池不足，无法按蓝图抽题');
         }
       } else {
         quizStore.loadBank(bank, {
@@ -186,6 +228,7 @@
           ...(startQid ? { startQid } : {}),
           ...(filterPreset ? { filterPreset } : {}),
           ...(savedMockPaper ? { savedMockPaper } : {}),
+          ...(extraBanks.length > 0 ? { extraBanks } : {}),
         });
         syncUrl(
           {
@@ -200,26 +243,38 @@
       }
     };
 
+    const readyImmediately = Boolean(cachedBank && allExtraCached);
+
     const enterQuiz = async () => {
       view = 'quiz';
       activeSubjectId = resolvedSubjectId;
       activeExamId = examId;
       bankLoadError = null;
-      if (cachedBank) {
+      if (readyImmediately && cachedBank) {
         bankLoading = false;
-        applyLoadedBank(cachedBank);
+        applyLoadedBank(cachedBank, cachedExtraBanks);
       } else {
         bankLoading = true;
       }
       await tick();
     };
 
-    // Kick off static bank fetch in parallel with the view transition instead of blocking network
+    // Kick off bank fetch(es) in parallel with the view transition instead of blocking network
     // start until the 240ms transition finishes.
-    const bankFetchPromise = cachedBank
+    const bankFetchPromise = readyImmediately
       ? null
-      : loadExamBankById(examId).then(
-          (bank) => ({ ok: true as const, bank }),
+      : Promise.all([
+          cachedBank ? Promise.resolve(cachedBank) : loadExamBankById(examId),
+          ...extraBankIds.map((id) => {
+            const c = getCachedExamBank(id);
+            return c ? Promise.resolve(c) : loadExamBankById(id).catch(() => null);
+          }),
+        ]).then(
+          ([primary, ...extras]) => ({
+            ok: true as const,
+            bank: primary,
+            extraBanks: extras.filter((b): b is ExamBank => b !== null),
+          }),
           (err: unknown) => ({
             ok: false as const,
             error: err instanceof Error ? err.message : '加载题库失败',
@@ -232,7 +287,7 @@
       await enterQuiz();
     }
 
-    if (cachedBank || !bankFetchPromise) return;
+    if (readyImmediately || !bankFetchPromise) return;
 
     syncUrl(
       {
@@ -249,7 +304,7 @@
     // Guard against stale async completion if user navigated away mid-fetch.
     if (view !== 'quiz' || activeExamId !== examId) return;
     if (fetchResult.ok) {
-      applyLoadedBank(fetchResult.bank);
+      applyLoadedBank(fetchResult.bank, fetchResult.extraBanks);
     } else {
       bankLoadError = fetchResult.error;
     }
@@ -310,9 +365,11 @@
     });
   }
 
-  function handleGenerateMockPaper(bankId: string) {
-    void openBank(bankId, 'mock', {
+  function handleGenerateMockPaper(payload: GenerateMockPayload) {
+    void openBank(payload.blueprintBankId, 'mock', {
       generateFreshMock: true,
+      mockSourceBanks: payload.sourceBanks,
+      mockDisabledTopics: payload.disabledTopics,
       subjectId: activeSubjectId,
     });
   }
@@ -360,8 +417,33 @@
     showToast('已跳转到最新进度');
   }
 
+  function openAdminPortal() {
+    settingsOpen = false;
+    view = 'admin';
+    activeSubjectId = null;
+    activeExamId = null;
+    syncUrl({ pathname: '/admin' }, true);
+    if (typeof window !== 'undefined') window.scrollTo({ top: 0 });
+  }
+
+  async function exitAdminToHome() {
+    invalidateBankCache();
+    view = 'home';
+    activeSubjectId = null;
+    activeExamId = null;
+    syncUrl({ pathname: '/' }, true);
+    await fetchCatalog(true);
+    if (typeof window !== 'undefined') window.scrollTo({ top: 0 });
+  }
+
   async function applyRouteFromUrl(animate = false) {
     if (typeof window === 'undefined') return;
+    if (isAdminPathname()) {
+      view = 'admin';
+      activeSubjectId = null;
+      activeExamId = null;
+      return;
+    }
     const params = new URLSearchParams(window.location.search);
     const urlSubject = params.get('subject');
     const urlExam = params.get('exam');
@@ -430,8 +512,8 @@
       }
     });
 
-    // First-visit onboarding dialog (remembered via localStorage once closed).
-    if (shouldAutoShowGuide()) {
+    // First-visit onboarding dialog (remembered via localStorage once closed; never interrupt /admin).
+    if (!isAdminPathname() && shouldAutoShowGuide()) {
       guideOpen = true;
     }
 
@@ -537,7 +619,30 @@
 
 <a class="skip-link visually-hidden" href="#main-content">跳到主内容</a>
 
-{#if view === 'home'}
+{#if view === 'admin'}
+  {#if adminComponentPromise}
+    {#await adminComponentPromise}
+      <main class="page-container" id="main-content">
+        <p class="py-12 text-center text-sm" style="color: var(--text-3);">正在加载管理后台…</p>
+      </main>
+    {:then AdminPage}
+      <AdminPage
+        themeLabel={THEME_LABEL_MAP[syncStore.settings.theme]}
+        onCycleTheme={cycleTheme}
+        onExitAdmin={() => void exitAdminToHome()}
+      />
+    {:catch}
+      <main class="page-container" id="main-content">
+        <div class="empty-state">
+          <p class="mb-4 text-sm">管理后台加载失败</p>
+          <button type="button" class="btn btn-primary btn-sm" onclick={() => void exitAdminToHome()}>
+            返回首页
+          </button>
+        </div>
+      </main>
+    {/await}
+  {/if}
+{:else if view === 'home'}
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand-group">
@@ -583,6 +688,7 @@
   {#if activeSubject}
     <SubjectSpace
       subject={activeSubject}
+      serverDefaultMockSource={catalog?.defaultMockSources?.[activeSubject.id] ?? null}
       onOpenFullBank={handleOpenFullBank}
       onOpenTypeBook={handleOpenTypeBook}
       onGenerateMockPaper={handleGenerateMockPaper}
@@ -632,6 +738,7 @@
   initialSection={settingsSection}
   onClose={() => (settingsOpen = false)}
   onOpenGuide={() => (guideOpen = true)}
+  onOpenAdmin={openAdminPortal}
 />
 
 <GuideModal open={guideOpen} onClose={() => (guideOpen = false)} />

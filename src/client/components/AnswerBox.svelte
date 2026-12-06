@@ -115,6 +115,11 @@
     };
   });
 
+  let questionTags = $derived(
+    (question.tags ?? []).map((t) => t.trim()).filter(Boolean)
+  );
+  let questionSource = $derived((question.source ?? '').trim());
+
   let boxTone = $derived.by<'ok' | 'wrong' | 'neutral'>(() => {
     if (mode === 'recite') return 'ok';
     if (lastSubmissionCorrect === true) return 'ok';
@@ -140,7 +145,7 @@
     const res = quizStore.selfGradeShort(isCorrect);
     if (res.notifyAutoClearedMistake) {
       const n = quizStore.masteryThreshold;
-      showToast(`已连对 ${n} 次自动移出错题集，可在设置中调整`, 3200);
+      showToast(`已连对 ${n} 次，自动移出错题并加入已掌握，可在设置中调整`, 3200);
     } else if (res.autoMastered) {
       const n = quizStore.masteryThreshold;
       showToast(n > 1 ? `连对 ${n} 次，已自动掌握` : '已自动掌握');
@@ -250,6 +255,21 @@
           <RichText text={subjectiveContent.analysis} class="ans-detail-text" />
         </div>
       {/if}
+    {/if}
+
+    {#if questionTags.length > 0 || questionSource}
+      <div class="ans-meta-footer">
+        {#if questionTags.length > 0}
+          <div class="ans-tags-row" aria-label="知识点标签">
+            {#each questionTags as tag (tag)}
+              <span class="ans-tag-chip">{tag}</span>
+            {/each}
+          </div>
+        {/if}
+        {#if questionSource}
+          <div class="ans-source-text">来源：{questionSource}</div>
+        {/if}
+      </div>
     {/if}
 
     {#if isSubjective && mode !== 'recite' && mode !== 'mock'}

@@ -315,7 +315,7 @@
     if (!res) return;
     const n = quizStore.masteryThreshold;
     if (res.notifyAutoClearedMistake) {
-      showToast(`已连对 ${n} 次自动移出错题集，可在设置中调整`, 3200);
+      showToast(`已连对 ${n} 次，自动移出错题并加入已掌握，可在设置中调整`, 3200);
       return;
     }
     if (res.autoMastered) {
@@ -411,8 +411,7 @@
       onModeSync?.('mock');
       showToast(`已生成「${created.title}」并保存到科目书架`);
     } else {
-      quizStore.drawMockPaper();
-      showToast('已随机抽取一套期末模拟卷');
+      showToast('当前题池不足，无法按蓝图抽题，请返回书架调整模拟卷来源', 3200);
     }
   }
 
@@ -420,7 +419,7 @@
     const res = quizStore.submitMockExam();
     if (res.notifyAutoClearedMistake) {
       const n = quizStore.masteryThreshold;
-      showToast(`已交卷 · 连对 ${n} 次自动移出错题集，可在设置中调整`, 3400);
+      showToast(`已交卷 · 连对 ${n} 次自动移出错题并加入已掌握，可在设置中调整`, 3400);
     } else {
       showToast(
         `已交卷 · 客观题 ${res.summary.objectiveScore}/${res.summary.objectiveMax} 分，请对主观题自评`,

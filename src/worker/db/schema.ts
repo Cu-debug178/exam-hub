@@ -54,3 +54,39 @@ export const questionStates = sqliteTable(
     index('idx_qstates_user_exam_updated').on(table.userId, table.examId, table.updatedAt),
   ]
 );
+
+// 阶段 3：管理员后台 D1 覆盖题库（优先于静态 /banks/*.json 返回，支持在线纠错与蓝图编辑）
+export const adminBanks = sqliteTable('admin_banks', {
+  bankId: text('bank_id').primaryKey(),
+  subjectId: text('subject_id').notNull(),
+  title: text('title').notNull(),
+  bankJson: text('bank_json').notNull(),
+  questionCount: integer('question_count').notNull().default(0),
+  version: integer('version').notNull().default(1),
+  updatedAt: integer('updated_at').notNull(),
+  updatedBy: text('updated_by').notNull().default('admin'),
+});
+
+// 阶段 3：题库历史版本快照（每库自动裁剪保留最近 3 个版本支持一键回滚）
+export const adminBankHistory = sqliteTable(
+  'admin_bank_history',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    bankId: text('bank_id').notNull(),
+    version: integer('version').notNull(),
+    bankJson: text('bank_json').notNull(),
+    questionCount: integer('question_count').notNull().default(0),
+    summary: text('summary').notNull().default(''),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [
+    index('idx_admin_bank_history_bank_created').on(table.bankId, table.createdAt),
+  ]
+);
+
+// 阶段 3：全局后台配置（存科目/题库/章节可见性及默认模拟卷开关等 JSON 配置）
+export const adminConfig = sqliteTable('admin_config', {
+  key: text('key').primaryKey(),
+  valueJson: text('value_json').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+});

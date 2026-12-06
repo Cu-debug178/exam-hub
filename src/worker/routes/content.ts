@@ -1,0 +1,24 @@
+import { Hono } from 'hono';
+import { resolvePublicBank, resolvePublicCatalog } from '../lib/bank-store';
+import type { WorkerAppEnv } from '../types';
+
+/**
+ * Public content routes with D1 override priority and automatic static asset fallback:
+ * - `GET /api/catalog`: returns merged catalog after applying `admin_config` visibility switches
+ * - `GET /api/banks/:id`: returns D1 override (filtered by hidden topics) or static `/banks/:id.json`
+ */
+export const contentRoutes = new Hono<WorkerAppEnv>()
+  .get('/catalog', async (c) => {
+    const catalog = await resolvePublicCatalog(c.req.raw, c.env);
+    c.header('Cache-Control', 'no-cache');
+    return c.json(catalog, 200);
+  })
+  .get('/banks/:id', async (c) => {
+    const bankId = c.req.param('id').trim();
+    const bank = await resolvePublicBank(c.req.raw, c.env, bankId);
+    if (!bank) {
+      return c.json({ error: '题库不存在或已隐藏' }, 404);
+    }
+    c.header('Cache-Control', 'no-cache');
+    return c.json(bank, 200);
+  });

@@ -35,9 +35,10 @@
     initialSection?: SettingsSection;
     onClose: () => void;
     onOpenGuide: () => void;
+    onOpenAdmin?: () => void;
   }
 
-  let { open, initialSection = 'account', onClose, onOpenGuide }: Props = $props();
+  let { open, initialSection = 'account', onClose, onOpenGuide, onOpenAdmin }: Props = $props();
 
   let dialogEl = $state<HTMLDialogElement | null>(null);
   let activeSection = $state<SettingsSection>('account');
@@ -530,6 +531,18 @@
                   </div>
                 </div>
                 <div class="settings-account-actions">
+                  {#if syncStore.isAdmin && onOpenAdmin}
+                    <button
+                      type="button"
+                      class="btn btn-primary btn-sm"
+                      onclick={() => {
+                        requestClose();
+                        onOpenAdmin();
+                      }}
+                    >
+                      管理后台
+                    </button>
+                  {/if}
                   <button
                     type="button"
                     class="btn btn-sm"

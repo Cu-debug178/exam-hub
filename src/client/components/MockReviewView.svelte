@@ -194,8 +194,9 @@
         {@const draft = quizStore.getMockDraft(q.id)}
         {@const isObjOk = !subj ? Boolean(quizStore.mockObjectiveResults[q.id]) : null}
         {@const selfScore = subj ? quizStore.getMockSelfScore(q.id) : null}
-        {@const isMistake = quizStore.bank ? syncStore.isMistake(quizStore.bank.id, q.id) : false}
-        {@const isMastered = quizStore.bank ? syncStore.isMastered(quizStore.bank.id, q.id) : false}
+        {@const ownerBankId = quizStore.getOwnerBankId(q.id)}
+        {@const isMistake = ownerBankId ? syncStore.isMistake(ownerBankId, q.id) : false}
+        {@const isMastered = ownerBankId ? syncStore.isMastered(ownerBankId, q.id) : false}
 
         {#if showSectionBanner}
           <div class="mock-section-banner">

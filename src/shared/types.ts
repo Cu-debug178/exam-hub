@@ -44,11 +44,56 @@ export interface Question {
   topic: string;
   /** 期末考点标签（用于「期末考点」独立筛选与模拟卷按池抽题） */
   examTag?: string;
+  /** 题目来源（如章节测验、真题来源等） */
+  source?: string;
+  /** 知识点标签（在解析区轻量展示） */
+  tags?: string[];
   stem: string;
   options?: { key: string; text: string }[];
   /** 客观题/填空题标准答案（填空题多空按数组顺序校验） */
   correctAnswer: string | string[];
   answerFormats: AnswerFormats;
+}
+
+export interface CatalogBankEntry {
+  id: string;
+  title: string;
+  file: string;
+  questionCount: number;
+  typeCounts?: Partial<Record<QuestionType, number>>;
+  hasExamBlueprint?: boolean;
+  color?: string;
+}
+
+export interface CatalogSubject {
+  id: string;
+  name: string;
+  shortName: string;
+  description: string;
+  banks: CatalogBankEntry[];
+}
+
+export interface BankCatalog {
+  version: number;
+  subjects: CatalogSubject[];
+  /** Optional server-provided default mock source overrides from admin_config. */
+  defaultMockSources?: Record<string, MockSourceConfig>;
+}
+
+export interface MockSourceConfig {
+  /** Checked bank IDs for custom mock exam generation (undefined = default to primary blueprint bank). */
+  enabledBankIds?: string[];
+  /** Explicitly disabled topic names excluded from mock drawing. */
+  disabledTopics?: string[];
+}
+
+export interface AdminGlobalConfig {
+  hiddenSubjects: string[];
+  hiddenBanks: string[];
+  /** Hidden topics keyed by bankId (or '*' for global). */
+  hiddenTopics: Record<string, string[]>;
+  /** Per-subject default mock source toggles configured by admin. */
+  defaultMockSources: Record<string, MockSourceConfig>;
 }
 
 export interface ExamBlueprintSection {

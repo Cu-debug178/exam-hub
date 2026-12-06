@@ -1,6 +1,7 @@
 export type RichBlock =
-  | { kind: 'text'; text: string }
-  | { kind: 'code'; lang: string; code: string };
+  | { kind: 'text'; type: 'text'; text: string }
+  | { kind: 'code'; type: 'code'; lang: string; code: string }
+  | { kind: 'image'; type: 'image'; alt: string; src: string };
 
 export type InlineSegment =
   | { kind: 'text'; text: string }
@@ -8,6 +9,7 @@ export type InlineSegment =
   | { kind: 'bold'; text: string };
 
 const CODE_FENCE_RE = /```([a-zA-Z0-9_+#.-]*)[ \t]*\r?\n?([\s\S]*?)```/g;
+const IMAGE_TOKEN_RE = /!\[([^\]]*)\]\(([^)\s]+)\)/g;
 const INLINE_TOKEN_RE = /`([^`\n]+)`|\*\*([^\n*]+?)\*\*/g;
 const MAX_CACHE_SIZE = 1200;
 
@@ -23,14 +25,73 @@ function setBoundedCache<V>(cache: Map<string, V>, key: string, value: V): void 
 }
 
 /**
- * Splits text containing fenced markdown code blocks (```lang ... ```) into safe structured
- * blocks so Svelte renders prose and monospace `<pre><code>` without `{@html}` injection risk.
+ * Only allow relative static paths or explicit http(s) URLs so untrusted bank edits
+ * cannot smuggle `javascript:` or arbitrary data URIs into rendered `<img>` tags.
+ */
+function isSafeImageSrc(src: string): boolean {
+  const trimmed = src.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return true;
+  if (trimmed.startsWith('./') || trimmed.startsWith('../')) return true;
+  return /^https?:\/\//i.test(trimmed);
+}
+
+/**
+ * Splits a non-code prose chunk on Markdown image syntax `![alt](url)` (either on its
+ * own line or embedded within a paragraph) into safe text and image blocks.
+ */
+function pushTextAndImageBlocks(rawChunk: string, blocks: RichBlock[], trimEdges: boolean): void {
+  if (!rawChunk) return;
+
+  if (!rawChunk.includes('![')) {
+    const normalized = trimEdges ? rawChunk.trim() : rawChunk;
+    if (normalized.length > 0 || (!trimEdges && blocks.length === 0)) {
+      blocks.push({ kind: 'text', type: 'text', text: normalized });
+    }
+    return;
+  }
+
+  let cursor = 0;
+  let emittedImage = false;
+  IMAGE_TOKEN_RE.lastIndex = 0;
+
+  let match: RegExpExecArray | null;
+  while ((match = IMAGE_TOKEN_RE.exec(rawChunk)) !== null) {
+    const alt = (match[1] ?? '').trim();
+    const src = (match[2] ?? '').trim();
+    if (!isSafeImageSrc(src)) continue;
+
+    if (match.index > cursor) {
+      const before = rawChunk.slice(cursor, match.index).replace(/^\n+|\n+$/g, '').trim();
+      if (before.length > 0) {
+        blocks.push({ kind: 'text', type: 'text', text: before });
+      }
+    }
+
+    blocks.push({ kind: 'image', type: 'image', alt, src });
+    emittedImage = true;
+    cursor = match.index + match[0].length;
+  }
+
+  if (cursor < rawChunk.length) {
+    const tail = rawChunk.slice(cursor);
+    const cleaned = emittedImage || trimEdges ? tail.replace(/^\n+|\n+$/g, '').trim() : tail;
+    if (cleaned.length > 0) {
+      blocks.push({ kind: 'text', type: 'text', text: cleaned });
+    }
+  }
+}
+
+/**
+ * Splits text containing fenced markdown code blocks (```lang ... ```) and Markdown images
+ * (`![alt](url)`) into safe structured blocks so Svelte renders prose, images, and monospace
+ * `<pre><code>` without `{@html}` injection risk.
  * Uses a fast-path check and bounded cache so toggling answer formats stays O(1).
  */
 export function parseRichBlocks(raw: string): RichBlock[] {
   if (!raw) return [];
-  if (!raw.includes('```')) {
-    return [{ kind: 'text', text: raw }];
+  if (!raw.includes('```') && !raw.includes('![')) {
+    return [{ kind: 'text', type: 'text', text: raw }];
   }
   const cached = richBlockCache.get(raw);
   if (cached) return cached;
@@ -46,23 +107,22 @@ export function parseRichBlocks(raw: string): RichBlock[] {
         cursor === 0 ? '' : m.length > 1 ? '\n' : ''
       );
       if (textChunk.trim().length > 0) {
-        blocks.push({ kind: 'text', text: textChunk.trim() });
+        pushTextAndImageBlocks(textChunk, blocks, true);
       }
     }
     const lang = (match[1] ?? '').trim();
     const code = (match[2] ?? '').replace(/\r\n/g, '\n').replace(/^\n+|\n+$/g, '');
-    blocks.push({ kind: 'code', lang, code });
+    blocks.push({ kind: 'code', type: 'code', lang, code });
     cursor = match.index + match[0].length;
   }
 
   if (cursor < raw.length) {
     const tail = raw.slice(cursor);
-    if (tail.trim().length > 0 || blocks.length === 0) {
-      blocks.push({ kind: 'text', text: blocks.length > 0 ? tail.trim() : tail });
-    }
+    pushTextAndImageBlocks(tail, blocks, blocks.length > 0);
   }
 
-  const result: RichBlock[] = blocks.length > 0 ? blocks : [{ kind: 'text', text: raw }];
+  const result: RichBlock[] =
+    blocks.length > 0 ? blocks : [{ kind: 'text', type: 'text', text: raw }];
   setBoundedCache(richBlockCache, raw, result);
   return result;
 }

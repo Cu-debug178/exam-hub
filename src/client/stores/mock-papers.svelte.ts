@@ -12,6 +12,8 @@ export interface SavedMockPaper {
   serial: number;
   subjectId: string;
   bankId: string;
+  /** All bank IDs that supplied questions for this paper (supports multi-bank custom mock sources). */
+  sourceBankIds?: string[];
   title: string;
   blueprintTitle: string;
   durationMinutes: number;
@@ -32,6 +34,7 @@ export interface SavedMockPaper {
 export interface CreateMockPaperInput {
   subjectId: string;
   bankId: string;
+  sourceBankIds?: string[];
   blueprintTitle: string;
   durationMinutes: number;
   totalMax: number;
@@ -102,6 +105,10 @@ function sanitizeItem(raw: unknown, fallbackIdx: number): MockPaperItem | null {
     typeof raw.globalIndex === 'number' && Number.isFinite(raw.globalIndex)
       ? raw.globalIndex
       : fallbackIdx;
+  const sourceBankId =
+    typeof raw.sourceBankId === 'string' && raw.sourceBankId.trim()
+      ? raw.sourceBankId.trim()
+      : undefined;
 
   if (!qid || !sectionId) return null;
   return {
@@ -114,6 +121,7 @@ function sanitizeItem(raw: unknown, fallbackIdx: number): MockPaperItem | null {
     indexInSection,
     sectionCount,
     globalIndex,
+    ...(sourceBankId ? { sourceBankId } : {}),
   };
 }
 
@@ -184,12 +192,20 @@ function sanitizePaper(raw: unknown): SavedMockPaper | null {
   const submitted = Boolean(raw.submitted);
   const submittedAt =
     typeof raw.submittedAt === 'number' && Number.isFinite(raw.submittedAt) ? raw.submittedAt : null;
+  const sourceBankIds = Array.isArray(raw.sourceBankIds)
+    ? Array.from(
+        new Set(
+          raw.sourceBankIds.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+        )
+      )
+    : undefined;
 
   return {
     id,
     serial,
     subjectId,
     bankId,
+    ...(sourceBankIds && sourceBankIds.length > 0 ? { sourceBankIds } : {}),
     title,
     blueprintTitle,
     durationMinutes,
@@ -293,11 +309,16 @@ export class MockPaperStore {
     const serial = this.nextSerialForSubject(input.subjectId);
     const id = `mp-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 
+    const sourceBankIds = input.sourceBankIds
+      ? Array.from(new Set(input.sourceBankIds.filter(Boolean)))
+      : [input.bankId];
+
     const paper: SavedMockPaper = {
       id,
       serial,
       subjectId: input.subjectId,
       bankId: input.bankId,
+      sourceBankIds,
       title: `模拟卷 · 第 ${serial} 套`,
       blueprintTitle: input.blueprintTitle,
       durationMinutes: input.durationMinutes,

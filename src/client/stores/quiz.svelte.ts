@@ -23,6 +23,7 @@ import {
   type SavedMockPaper,
   type SavedMockPaperDraft,
 } from './mock-papers.svelte';
+import { evaluateMockPool, matchesBlueprintSection } from '../lib/mock-sources';
 
 export const STANDARD_QUESTION_TYPES = [
   'single',
@@ -97,6 +98,17 @@ export interface MockPaperItem {
   indexInSection: number;
   sectionCount: number;
   globalIndex: number;
+  /** Source bank that owns this question (supports multi-bank custom mock exams). */
+  sourceBankId?: string;
+}
+
+export interface MockDrawOptions {
+  /** Checked source banks to merge (defaults to `[this.bank]`). */
+  sourceBanks?: ExamBank[];
+  /** Topics excluded from drawing. */
+  disabledTopics?: string[];
+  /** When true (default), reject drawing if any blueprint section lacks enough eligible questions. */
+  strict?: boolean;
 }
 
 export interface MockSectionSummary {
@@ -151,6 +163,8 @@ export interface LoadBankOptions {
   filterPreset?: FilterPreset | null;
   /** Optional previously generated mock paper to restore verbatim when entering `mode: 'mock'`. */
   savedMockPaper?: SavedMockPaper | null;
+  /** Additional banks merged into a multi-bank mock paper so all cross-bank QIDs resolve cleanly. */
+  extraBanks?: ExamBank[];
 }
 
 export interface QuizStoreOptions {
@@ -349,6 +363,10 @@ export class QuizStore {
   mockObjectiveResults = $state<Record<string, boolean>>({});
   activeMockPaperId = $state<string | null>(null);
   activeMockPaperTitle = $state<string | null>(null);
+  /** Extra banks merged into the active mock session (e.g. supplementary chapter banks). */
+  #mockExtraBanks = $state<ExamBank[]>([]);
+  #lastMockDisabledTopics: string[] = [];
+  #lastMockSourceBanks: ExamBank[] = [];
 
   #sync: SyncStore = syncStore;
   #mockPapers: MockPaperStore | null = null;
@@ -397,12 +415,38 @@ export class QuizStore {
       (this.filter.skipMastered ? 1 : 0)
   );
 
-  /** Quick O(1) lookup map for questions in the currently loaded bank. */
+  /** Quick O(1) lookup map for questions in the loaded bank plus any merged mock source banks. */
   #questionMap = $derived.by(() => {
     const map = new Map<string, Question>();
-    if (!this.bank) return map;
-    for (const q of this.bank.questions) {
-      map.set(q.id, q);
+    if (this.bank) {
+      for (const q of this.bank.questions) {
+        map.set(q.id, q);
+      }
+    }
+    for (const extra of this.#mockExtraBanks) {
+      for (const q of extra.questions) {
+        if (!map.has(q.id)) {
+          map.set(q.id, q);
+        }
+      }
+    }
+    return map;
+  });
+
+  /** Maps each resolved QID back to its owning bank ID so cross-bank mock grades sync cleanly. */
+  #questionOwnerBankMap = $derived.by(() => {
+    const map = new Map<string, string>();
+    if (this.bank) {
+      for (const q of this.bank.questions) {
+        map.set(q.id, this.bank.id);
+      }
+    }
+    for (const extra of this.#mockExtraBanks) {
+      for (const q of extra.questions) {
+        if (!map.has(q.id)) {
+          map.set(q.id, extra.id);
+        }
+      }
     }
     return map;
   });
@@ -545,7 +589,10 @@ export class QuizStore {
 
   currentQuestionState = $derived<QuestionStateRecord | undefined>(
     this.bank && this.currentQuestion
-      ? this.#sync.getQuestionState(this.bank.id, this.currentQuestion.id)
+      ? this.#sync.getQuestionState(
+          this.getOwnerBankId(this.currentQuestion.id),
+          this.currentQuestion.id
+        )
       : undefined
   );
 
@@ -554,7 +601,10 @@ export class QuizStore {
 
   currentCorrectStreak = $derived(
     this.bank && this.currentQuestion
-      ? this.getCorrectStreak(this.bank.id, this.currentQuestion.id)
+      ? this.getCorrectStreak(
+          this.getOwnerBankId(this.currentQuestion.id),
+          this.currentQuestion.id
+        )
       : 0
   );
 
@@ -738,6 +788,12 @@ export class QuizStore {
     return this.#questionMap.get(qid);
   }
 
+  getOwnerBankId(qid: string): string {
+    const mockItem = this.#mockItemMap.get(qid);
+    if (mockItem?.sourceBankId) return mockItem.sourceBankId;
+    return this.#questionOwnerBankMap.get(qid) ?? this.bank?.id ?? '';
+  }
+
   getMockItemByQid(qid: string): MockPaperItem | null {
     return this.#mockItemMap.get(qid) ?? null;
   }
@@ -812,6 +868,9 @@ export class QuizStore {
     this.mockObjectiveResults = {};
     this.activeMockPaperId = null;
     this.activeMockPaperTitle = null;
+    this.#mockExtraBanks = (options.extraBanks ?? []).filter((b) => b.id !== bank.id);
+    this.#lastMockSourceBanks = options.extraBanks?.length ? [bank, ...this.#mockExtraBanks] : [bank];
+    this.#lastMockDisabledTopics = [];
 
     if (switchingBank) {
       this.#seenInCycleIds = [];
@@ -1048,10 +1107,12 @@ export class QuizStore {
 
   /**
    * Draws a fresh mock exam paper strictly following `bank.examBlueprint.sections`.
-   * Sections with `keepOrder: true` preserve original bank ordering (e.g., linked 3-part
-   * basis-path questions stay consecutive); all other sections sample randomly without duplicates.
+   * Supports merging multiple checked banks and excluding disabled topics:
+   * - Matches BOTH normalized question `type` AND `examTag` per section.
+   * - Sections with `keepOrder: true` preserve original bank ordering (e.g. linked basis-path items).
+   * - Refuses empty or under-supplied draws when `strict !== false` so missing pools never produce broken papers.
    */
-  drawMockPaper(): MockPaperItem[] {
+  drawMockPaper(options: MockDrawOptions = {}): MockPaperItem[] {
     this.#setDrafts = {};
     this.#clearDraft();
     this.mockSubmitted = false;
@@ -1069,23 +1130,44 @@ export class QuizStore {
       return [];
     }
 
+    const sourceBanks =
+      options.sourceBanks !== undefined
+        ? options.sourceBanks
+        : this.#lastMockSourceBanks.length > 0
+          ? this.#lastMockSourceBanks
+          : [bank];
+    const disabledTopics =
+      options.disabledTopics !== undefined ? options.disabledTopics : this.#lastMockDisabledTopics;
+    const strict = options.strict !== false;
+
+    const evaluation = evaluateMockPool(blueprint, sourceBanks, disabledTopics);
+    if (strict && !evaluation.canGenerate) {
+      this.mockPaper = [];
+      this.currentSetIds = [];
+      this.currentIndex = 0;
+      return [];
+    }
+
+    this.#mockExtraBanks = sourceBanks.filter((b) => b.id !== bank.id);
+    this.#lastMockSourceBanks = [...sourceBanks];
+    this.#lastMockDisabledTopics = [...disabledTopics];
+
     const usedIds = new Set<string>();
     const items: MockPaperItem[] = [];
 
     for (const sec of blueprint.sections) {
-      const targetTag = sec.examTag.trim();
-      let pool = bank.questions.filter(
-        (q) => !usedIds.has(q.id) && (q.examTag ?? '').trim() === targetTag
+      let pool = evaluation.mergedEntries.filter(
+        (entry) => !usedIds.has(entry.question.id) && matchesBlueprintSection(entry.question, sec)
       );
 
-      // Graceful fallback by question type if a section's examTag pool has fewer questions than requested.
-      if (pool.length < sec.count) {
-        const tagSet = new Set(pool.map((q) => q.id));
-        const fallback = bank.questions.filter(
-          (q) =>
-            !usedIds.has(q.id) &&
-            !tagSet.has(q.id) &&
-            normalizeQuestionType(q.type) === normalizeQuestionType(sec.type)
+      // Only fall back to same-type pool when strict mode is explicitly disabled.
+      if (!strict && pool.length < sec.count) {
+        const matchedIds = new Set(pool.map((e) => e.question.id));
+        const fallback = evaluation.mergedEntries.filter(
+          (entry) =>
+            !usedIds.has(entry.question.id) &&
+            !matchedIds.has(entry.question.id) &&
+            normalizeQuestionType(entry.question.type) === normalizeQuestionType(sec.type)
         );
         pool = [...pool, ...fallback];
       }
@@ -1095,7 +1177,8 @@ export class QuizStore {
         : shuffleItems(pool, this.#rng).slice(0, sec.count);
 
       for (let i = 0; i < chosen.length; i++) {
-        const q = chosen[i];
+        const entry = chosen[i];
+        const q = entry.question;
         usedIds.add(q.id);
         items.push({
           qid: q.id,
@@ -1107,8 +1190,16 @@ export class QuizStore {
           indexInSection: i + 1,
           sectionCount: chosen.length,
           globalIndex: items.length,
+          sourceBankId: entry.bankId,
         });
       }
+    }
+
+    if (items.length === 0) {
+      this.mockPaper = [];
+      this.currentSetIds = [];
+      this.currentIndex = 0;
+      return [];
     }
 
     this.mockPaper = items;
@@ -1124,22 +1215,40 @@ export class QuizStore {
   }
 
   /**
-   * Draws a fresh mock exam paper from `bank.examBlueprint` and saves it locally
-   * so it appears as a persistent book inside the Subject Space shelf.
+   * Draws a fresh mock exam paper from `bank.examBlueprint` (optionally merged across custom
+   * source banks & topic exclusions) and saves it locally to Subject Space.
    */
-  createSavedMockPaper(subjectId?: string): SavedMockPaper | null {
+  createSavedMockPaper(subjectId?: string, options: MockDrawOptions = {}): SavedMockPaper | null {
     const bank = this.bank;
     const bp = bank?.examBlueprint;
     if (!bank || !bp || bp.sections.length === 0) return null;
 
+    const sourceBanks =
+      options.sourceBanks !== undefined
+        ? options.sourceBanks
+        : this.#lastMockSourceBanks.length > 0
+          ? this.#lastMockSourceBanks
+          : [bank];
+    const disabledTopics =
+      options.disabledTopics !== undefined ? options.disabledTopics : this.#lastMockDisabledTopics;
+
+    const evaluation = evaluateMockPool(bp, sourceBanks, disabledTopics);
+    if (!evaluation.canGenerate) {
+      return null;
+    }
+
     this.mode = 'mock';
-    const items = this.drawMockPaper();
+    const items = this.drawMockPaper({ sourceBanks, disabledTopics, strict: true });
     if (items.length === 0) return null;
 
     if (!this.#mockPapers) return null;
+    const usedBankIds = Array.from(
+      new Set([bank.id, ...sourceBanks.map((b) => b.id), ...items.map((it) => it.sourceBankId || bank.id)])
+    );
     const saved = this.#mockPapers.createFromDrawn({
       subjectId: subjectId || bank.subjectId,
       bankId: bank.id,
+      sourceBankIds: usedBankIds,
       blueprintTitle: bp.title,
       durationMinutes: bp.durationMinutes,
       totalMax: bp.totalScore || this.mockScoreSummary.totalMax,
@@ -1244,7 +1353,8 @@ export class QuizStore {
       nextResults[q.id] = evaluation.isCorrect;
 
       if (evaluation.attempted) {
-        const graded = this.#applyGradedOutcomeForQid(bank.id, q.id, evaluation.isCorrect);
+        const ownerBankId = item.sourceBankId || this.getOwnerBankId(q.id) || bank.id;
+        const graded = this.#applyGradedOutcomeForQid(ownerBankId, q.id, evaluation.isCorrect);
         if (graded.notifyAutoClearedMistake) {
           notifyAutoClearedMistake = true;
         }
@@ -1875,7 +1985,8 @@ export class QuizStore {
     const targetQid = qid ?? this.currentQuestion?.id;
     if (!bank || !targetQid) return false;
 
-    const existing = this.#sync.getQuestionState(bank.id, targetQid);
+    const ownerBankId = this.getOwnerBankId(targetQid) || bank.id;
+    const existing = this.#sync.getQuestionState(ownerBankId, targetQid);
     const nextMastered = !Boolean(existing?.isMastered);
     const isCurrent = targetQid === this.currentQuestion?.id;
 
@@ -1890,7 +2001,7 @@ export class QuizStore {
       }
 
       this.#sync.updateQuestionState(
-        bank.id,
+        ownerBankId,
         targetQid,
         existing
           ? { isMastered: true }
@@ -1900,8 +2011,8 @@ export class QuizStore {
       if (isCurrent) {
         this.#markedMasteredOnCurrent = false;
       }
-      this.#setCorrectStreak(bank.id, targetQid, 0);
-      this.#sync.updateQuestionState(bank.id, targetQid, { isMastered: false });
+      this.#setCorrectStreak(ownerBankId, targetQid, 0);
+      this.#sync.updateQuestionState(ownerBankId, targetQid, { isMastered: false });
     }
 
     if (isCurrent) {
@@ -1916,8 +2027,19 @@ export class QuizStore {
     const targetQid = qid ?? this.currentQuestion?.id;
     if (!bank || !targetQid) return false;
 
-    const nextMistake = !this.#sync.isMistake(bank.id, targetQid);
-    this.#sync.updateQuestionState(bank.id, targetQid, { isMistake: nextMistake });
+    const ownerBankId = this.getOwnerBankId(targetQid) || bank.id;
+    const nextMistake = !this.#sync.isMistake(ownerBankId, targetQid);
+    if (nextMistake) {
+      // Adding to mistakes resets consecutive-correct streak and clears mastered so the learner
+      // must earn `masteryThreshold` fresh consecutive correct answers to auto-clear & re-master.
+      this.#setCorrectStreak(ownerBankId, targetQid, 0);
+      this.#sync.updateQuestionState(ownerBankId, targetQid, {
+        isMistake: true,
+        isMastered: false,
+      });
+    } else {
+      this.#sync.updateQuestionState(ownerBankId, targetQid, { isMistake: false });
+    }
     return nextMistake;
   }
 

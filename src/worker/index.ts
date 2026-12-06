@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { adminRoutes } from './routes/admin';
 import { authRoutes } from './routes/auth';
+import { contentRoutes } from './routes/content';
 import { syncRoutes } from './routes/sync';
 import type { WorkerAppEnv } from './types';
 
@@ -59,6 +60,7 @@ const api = app
       serverTime: Date.now(),
     });
   })
+  .route('/', contentRoutes)
   .route('/auth', authRoutes)
   .route('/sync', syncRoutes)
   .route('/admin', adminRoutes);

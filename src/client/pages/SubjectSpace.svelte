@@ -1,18 +1,32 @@
 <script lang="ts">
-  import type { ExamBank, QuestionType, StudyMode } from '../../shared/types';
+  import type {
+    ExamBank,
+    MockSourceConfig,
+    QuestionType,
+    StudyMode,
+  } from '../../shared/types';
   import {
     AUTHORITATIVE_MOCK_ID,
     computeBankTypeStats,
     computeSubjectStats,
+    getCachedExamBank,
     loadExamBankById,
     pickBookColor,
     QUESTION_TYPE_BOOK_COLORS,
     QUESTION_TYPE_BOOK_ORDER,
     QUESTION_TYPE_FULL_LABELS,
+    QUESTION_TYPE_LABELS,
     type CatalogBankEntry,
     type CatalogSubject,
     type ProgressStats,
   } from '../lib/banks';
+  import {
+    collectTopicsFromBanks,
+    evaluateMockPool,
+    getDefaultMockSourcePref,
+    loadSubjectMockSourcePref,
+    saveSubjectMockSourcePref,
+  } from '../lib/mock-sources';
   import { closeDialog, openDialog, showToast, wireDialog } from '../lib/modern-ui';
   import {
     getMockPaperAnsweredCount,
@@ -22,17 +36,25 @@
   } from '../stores/mock-papers.svelte';
   import { syncStore } from '../stores/sync.svelte';
 
+  export interface GenerateMockPayload {
+    blueprintBankId: string;
+    sourceBanks: ExamBank[];
+    disabledTopics: string[];
+  }
+
   interface Props {
     subject: CatalogSubject;
+    serverDefaultMockSource?: MockSourceConfig | null;
     onOpenFullBank: (bankId: string, mode?: StudyMode) => void;
     onOpenTypeBook: (bankId: string, type: QuestionType) => void;
-    onGenerateMockPaper: (bankId: string) => void;
+    onGenerateMockPaper: (payload: GenerateMockPayload) => void;
     onOpenSavedMockPaper: (paper: SavedMockPaper) => void;
     onResumeLast: (examId: string, mode: StudyMode, qid: string | null) => void;
   }
 
   let {
     subject,
+    serverDefaultMockSource = null,
     onOpenFullBank,
     onOpenTypeBook,
     onGenerateMockPaper,
@@ -40,38 +62,112 @@
     onResumeLast,
   }: Props = $props();
 
-  let loadedPrimaryBank = $state<ExamBank | null>(null);
+  let loadedBanks = $state<Record<string, ExamBank>>({});
+  let selectedBankId = $state<string | null>(null);
   let generating = $state(false);
   let previewOpen = $state(false);
+  let topicsExpanded = $state(false);
+  let mockBanksLoading = $state(false);
+  let mockBankLoadError = $state<string | null>(null);
   let deleteTarget = $state<SavedMockPaper | null>(null);
+
+  let mockEnabledBankIds = $state<string[]>([]);
+  let mockDisabledTopics = $state<string[]>([]);
 
   let previewDialogEl = $state<HTMLDialogElement | null>(null);
   let deleteDialogEl = $state<HTMLDialogElement | null>(null);
 
-  // Authoritative mock bank (if present) stays #1 per product rules; primary full bank is the main pool.
+  // Authoritative mock bank (if present) stays #1 per product rules.
   let authoritativeMockBank = $derived<CatalogBankEntry | null>(
     subject.banks.find((b) => b.id === AUTHORITATIVE_MOCK_ID) ?? null
   );
-  let primaryBankEntry = $derived<CatalogBankEntry | null>(
-    subject.banks.find((b) => b.id !== AUTHORITATIVE_MOCK_ID) ?? subject.banks[0] ?? null
+  let regularBanks = $derived<CatalogBankEntry[]>(
+    subject.banks.filter((b) => b.id !== AUTHORITATIVE_MOCK_ID)
+  );
+  // Official blueprint holder (defaults to the first `hasExamBlueprint` bank in this subject).
+  let blueprintBankEntry = $derived<CatalogBankEntry | null>(
+    subject.banks.find((b) => b.hasExamBlueprint) ?? regularBanks[0] ?? subject.banks[0] ?? null
+  );
+  // Currently active bank shown on the 题库书架 (allows switching between e.g. sqt-401 & sqt-chapter-supp).
+  let activeBankEntry = $derived<CatalogBankEntry | null>(
+    (selectedBankId ? regularBanks.find((b) => b.id === selectedBankId) : null) ??
+      blueprintBankEntry ??
+      regularBanks[0] ??
+      subject.banks[0] ??
+      null
   );
 
-  // Lazily load the static bank JSON once so each question-type book displays real per-type progress
-  // and the mock generator dialog shows accurate blueprint section breakdowns.
-  $effect(() => {
-    const target = primaryBankEntry;
-    if (!target) {
-      loadedPrimaryBank = null;
-      return;
+  let loadedActiveBank = $derived<ExamBank | null>(
+    activeBankEntry ? (loadedBanks[activeBankEntry.id] ?? null) : null
+  );
+  let loadedBlueprintBank = $derived<ExamBank | null>(
+    blueprintBankEntry ? (loadedBanks[blueprintBankEntry.id] ?? null) : null
+  );
+
+  async function ensureBanksLoaded(bankIds: readonly string[]): Promise<void> {
+    const missing = bankIds.filter((id) => !loadedBanks[id]);
+    if (missing.length === 0) return;
+    mockBanksLoading = true;
+    mockBankLoadError = null;
+    try {
+      const results = await Promise.all(
+        missing.map(async (id) => {
+          const cached = getCachedExamBank(id);
+          return cached ?? (await loadExamBankById(id));
+        })
+      );
+      const next = { ...loadedBanks };
+      for (const b of results) {
+        next[b.id] = b;
+      }
+      loadedBanks = next;
+    } catch (err) {
+      mockBankLoadError = err instanceof Error ? err.message : '题库加载失败，请重试';
+    } finally {
+      mockBanksLoading = false;
     }
+  }
+
+  // Hydrate persisted mock source toggles whenever the active subject changes.
+  $effect(() => {
+    const subj = subject;
+    const pref = loadSubjectMockSourcePref(subj, serverDefaultMockSource);
+    mockEnabledBankIds = pref.enabledBankIds;
+    mockDisabledTopics = pref.disabledTopics;
+    if (selectedBankId && !subj.banks.some((b) => b.id === selectedBankId)) {
+      selectedBankId = null;
+    }
+  });
+
+  // Lazily load active bank + blueprint bank so per-type books & blueprint metadata stay accurate.
+  $effect(() => {
+    const idsToLoad = new Set<string>();
+    if (activeBankEntry) idsToLoad.add(activeBankEntry.id);
+    if (blueprintBankEntry) idsToLoad.add(blueprintBankEntry.id);
+    if (idsToLoad.size === 0) return;
+
     let cancelled = false;
-    void loadExamBankById(target.id)
-      .then((bank) => {
-        if (!cancelled) loadedPrimaryBank = bank;
+    const targets = Array.from(idsToLoad).filter((id) => !loadedBanks[id]);
+    if (targets.length === 0) return;
+
+    void Promise.all(
+      targets.map(async (id) => {
+        const cached = getCachedExamBank(id);
+        return cached ?? (await loadExamBankById(id));
+      })
+    )
+      .then((banks) => {
+        if (cancelled) return;
+        const next = { ...loadedBanks };
+        for (const bank of banks) {
+          next[bank.id] = bank;
+        }
+        loadedBanks = next;
       })
       .catch(() => {
         // Catalog metadata still renders all type books without layout shift even if offline.
       });
+
     return () => {
       cancelled = true;
     };
@@ -105,8 +201,8 @@
     computeSubjectStats(subject, (id) => syncStore.getExamStats(id))
   );
 
-  let primaryStats = $derived.by<ProgressStats>(() => {
-    const entry = primaryBankEntry;
+  let activeBankStats = $derived.by<ProgressStats>(() => {
+    const entry = activeBankEntry;
     if (!entry) return { total: 0, answered: 0, correct: 0, mistakes: 0, mastered: 0, pct: 0 };
     const s = syncStore.getExamStats(entry.id);
     const total = Math.max(1, entry.questionCount);
@@ -122,16 +218,24 @@
   });
 
   let perTypeStats = $derived.by(() => {
-    if (!loadedPrimaryBank || loadedPrimaryBank.id !== primaryBankEntry?.id) return null;
-    return computeBankTypeStats(loadedPrimaryBank, (examId, qid) =>
+    if (!loadedActiveBank || loadedActiveBank.id !== activeBankEntry?.id) return null;
+    return computeBankTypeStats(loadedActiveBank, (examId, qid) =>
       syncStore.getQuestionState(examId, qid)
     );
   });
 
   // Build ordered per-type book descriptors from catalog metadata (immediate, zero CLS) + live stats.
   let typeBooks = $derived.by(() => {
-    const entry = primaryBankEntry;
-    if (!entry) return [] as Array<{ type: QuestionType; title: string; count: number; answered: number; pct: number; color: string }>;
+    const entry = activeBankEntry;
+    if (!entry)
+      return [] as Array<{
+        type: QuestionType;
+        title: string;
+        count: number;
+        answered: number;
+        pct: number;
+        color: string;
+      }>;
     const list: Array<{
       type: QuestionType;
       title: string;
@@ -159,16 +263,56 @@
 
   let hasBlueprint = $derived(
     Boolean(
-      primaryBankEntry?.hasExamBlueprint ||
-        (loadedPrimaryBank?.examBlueprint && loadedPrimaryBank.examBlueprint.sections.length > 0)
+      blueprintBankEntry?.hasExamBlueprint ||
+        (loadedBlueprintBank?.examBlueprint && loadedBlueprintBank.examBlueprint.sections.length > 0)
     )
   );
 
-  let blueprint = $derived(loadedPrimaryBank?.examBlueprint ?? null);
+  let blueprint = $derived(loadedBlueprintBank?.examBlueprint ?? null);
 
   let blueprintQuestionCount = $derived.by(() => {
     if (!blueprint) return 0;
     return blueprint.sections.reduce((acc, s) => acc + s.count, 0);
+  });
+
+  // Preserve catalog bank order (blueprint bank first) so `keepOrder` linked items stay stable.
+  let checkedLoadedBanks = $derived.by(() => {
+    const enabledSet = new Set(mockEnabledBankIds);
+    const out: ExamBank[] = [];
+    for (const entry of subject.banks) {
+      if (!enabledSet.has(entry.id)) continue;
+      const loaded = loadedBanks[entry.id];
+      if (loaded) out.push(loaded);
+    }
+    return out;
+  });
+
+  let hasUnloadedCheckedBank = $derived(
+    mockEnabledBankIds.some((id) => !loadedBanks[id])
+  );
+
+  let availableTopics = $derived(collectTopicsFromBanks(checkedLoadedBanks));
+
+  let disabledTopicSet = $derived(new Set(mockDisabledTopics));
+
+  let enabledTopicCount = $derived(
+    availableTopics.filter((t) => !disabledTopicSet.has(t.topic)).length
+  );
+
+  let poolEvaluation = $derived(
+    evaluateMockPool(blueprint, checkedLoadedBanks, mockDisabledTopics)
+  );
+
+  let typeCountChips = $derived.by(() => {
+    const list: Array<{ type: QuestionType; label: string; count: number }> = [];
+    for (const qType of QUESTION_TYPE_BOOK_ORDER) {
+      const c = poolEvaluation.typeCounts[qType];
+      const neededInBlueprint = blueprint?.sections.some((s) => s.type === qType) ?? false;
+      if (c > 0 || neededInBlueprint) {
+        list.push({ type: qType, label: QUESTION_TYPE_LABELS[qType], count: c });
+      }
+    }
+    return list;
   });
 
   let savedPapers = $derived(mockPaperStore.listBySubject(subject.id));
@@ -185,6 +329,17 @@
     };
   });
 
+  // Pick a bank with mistakes for the hero button (prefer active bank, fall back to any bank with mistakes).
+  let mistakeShortcutBankId = $derived.by(() => {
+    if (activeBankEntry && syncStore.getExamStats(activeBankEntry.id).mistakes > 0) {
+      return activeBankEntry.id;
+    }
+    for (const b of subject.banks) {
+      if (syncStore.getExamStats(b.id).mistakes > 0) return b.id;
+    }
+    return activeBankEntry?.id ?? null;
+  });
+
   function formatShortTime(ts: number): string {
     if (!ts) return '';
     try {
@@ -199,17 +354,56 @@
     }
   }
 
-  async function handleOpenMockPreview() {
-    if (!primaryBankEntry) return;
-    if (!loadedPrimaryBank || loadedPrimaryBank.id !== primaryBankEntry.id) {
-      try {
-        loadedPrimaryBank = await loadExamBankById(primaryBankEntry.id);
-      } catch {
-        showToast('题库加载失败，请重试');
-        return;
-      }
+  function persistMockPrefs(nextBankIds: string[], nextDisabledTopics: string[]) {
+    mockEnabledBankIds = nextBankIds;
+    mockDisabledTopics = nextDisabledTopics;
+    saveSubjectMockSourcePref(subject.id, {
+      enabledBankIds: nextBankIds,
+      disabledTopics: nextDisabledTopics,
+    });
+  }
+
+  function toggleMockBank(bankId: string) {
+    const exists = mockEnabledBankIds.includes(bankId);
+    const nextIds = exists
+      ? mockEnabledBankIds.filter((id) => id !== bankId)
+      : [...mockEnabledBankIds, bankId];
+    persistMockPrefs(nextIds, mockDisabledTopics);
+    if (!exists && !loadedBanks[bankId]) {
+      void ensureBanksLoaded([bankId]);
     }
-    if (!loadedPrimaryBank?.examBlueprint?.sections.length) {
+  }
+
+  function toggleMockTopic(topic: string) {
+    const isDisabled = disabledTopicSet.has(topic);
+    const nextDisabled = isDisabled
+      ? mockDisabledTopics.filter((t) => t !== topic)
+      : [...mockDisabledTopics, topic];
+    persistMockPrefs(mockEnabledBankIds, nextDisabled);
+  }
+
+  function selectAllMockTopics() {
+    persistMockPrefs(mockEnabledBankIds, []);
+  }
+
+  function clearAllMockTopics() {
+    persistMockPrefs(
+      mockEnabledBankIds,
+      availableTopics.map((t) => t.topic)
+    );
+  }
+
+  function resetMockSourcesToDefault() {
+    const def = getDefaultMockSourcePref(subject, serverDefaultMockSource);
+    persistMockPrefs(def.enabledBankIds, def.disabledTopics);
+    void ensureBanksLoaded(def.enabledBankIds);
+  }
+
+  async function handleOpenMockPreview() {
+    if (!blueprintBankEntry) return;
+    const toLoad = Array.from(new Set([blueprintBankEntry.id, ...mockEnabledBankIds]));
+    await ensureBanksLoaded(toLoad);
+    if (!loadedBanks[blueprintBankEntry.id]?.examBlueprint?.sections.length) {
       showToast('当前题库暂未配置模拟卷蓝图');
       return;
     }
@@ -217,13 +411,21 @@
   }
 
   function handleConfirmGenerate() {
-    if (!primaryBankEntry || generating) return;
+    if (!blueprintBankEntry || generating || mockBanksLoading || hasUnloadedCheckedBank) return;
+    if (!poolEvaluation.canGenerate) {
+      showToast('当前题池数量不足，请勾选更多题库或章节');
+      return;
+    }
     generating = true;
     previewOpen = false;
     if (previewDialogEl?.open) {
       void closeDialog(previewDialogEl);
     }
-    onGenerateMockPaper(primaryBankEntry.id);
+    onGenerateMockPaper({
+      blueprintBankId: blueprintBankEntry.id,
+      sourceBanks: checkedLoadedBanks,
+      disabledTopics: [...mockDisabledTopics],
+    });
     generating = false;
   }
 
@@ -270,11 +472,11 @@
             继续上次 →
           </button>
         {/if}
-        {#if primaryBankEntry && subjectStats.mistakes > 0}
+        {#if mistakeShortcutBankId && subjectStats.mistakes > 0}
           <button
             type="button"
             class="btn btn-sm"
-            onclick={() => onOpenFullBank(primaryBankEntry.id, 'wrong')}
+            onclick={() => onOpenFullBank(mistakeShortcutBankId, 'wrong')}
           >
             错题本 <span class="pill-badge">{subjectStats.mistakes}</span>
           </button>
@@ -295,12 +497,31 @@
     </div>
   </header>
 
-  <!-- 书架一：全量题库（首位） + 每个题型独立成书 -->
+  <!-- 书架一：全量题库（首位） + 每个题型独立成书；多题库科目支持切换 -->
   <section class="shelf-group" aria-labelledby="shelf-banks-heading">
     <div class="shelf-group-head">
       <h2 id="shelf-banks-heading" class="shelf-group-title">题库书架</h2>
       <span class="shelf-sub">{1 + typeBooks.length + (authoritativeMockBank ? 1 : 0)} 本</span>
     </div>
+
+    {#if regularBanks.length > 1}
+      <div class="bank-switcher-bar" role="tablist" aria-label="切换当前题库">
+        {#each regularBanks as b (b.id)}
+          {@const isSelected = activeBankEntry?.id === b.id}
+          <button
+            type="button"
+            role="tab"
+            class="bank-switch-pill"
+            class:is-active={isSelected}
+            aria-selected={isSelected}
+            onclick={() => (selectedBankId = b.id)}
+          >
+            <span class="truncate">{b.title}</span>
+            <span class="bank-switch-count">{b.questionCount} 题</span>
+          </button>
+        {/each}
+      </div>
+    {/if}
 
     <div class="bookshelf-grid">
       {#if authoritativeMockBank}
@@ -333,8 +554,8 @@
         </div>
       {/if}
 
-      {#if primaryBankEntry}
-        <!-- 第一本：全量题库 -->
+      {#if activeBankEntry}
+        <!-- 第一本：当前所选题库全量入口 -->
         <div
           class="book-slot book-stagger book-c-sage"
           style={`--stagger-i: ${authoritativeMockBank ? 1 : 0};`}
@@ -342,24 +563,26 @@
           <button
             type="button"
             class="book-cover"
-            onclick={() => onOpenFullBank(primaryBankEntry.id, 'practice')}
+            onclick={() => onOpenFullBank(activeBankEntry.id, 'practice')}
           >
-            <span class="book-ribbon">全量</span>
+            <span class="book-ribbon">{activeBankEntry.hasExamBlueprint ? '主库全量' : '补充全量'}</span>
             <span class="book-cover-rule" aria-hidden="true"></span>
-            <span class="book-cover-title">全量题库</span>
-            <span class="book-cover-meta">
-              {primaryBankEntry.questionCount} 题 · 已掌握 {primaryStats.mastered}
+            <span class="book-cover-title">
+              {regularBanks.length > 1 ? activeBankEntry.title : '全量题库'}
             </span>
-            <span class="visually-hidden">，进度 {primaryStats.pct}%</span>
+            <span class="book-cover-meta">
+              {activeBankEntry.questionCount} 题 · 已掌握 {activeBankStats.mastered}
+            </span>
+            <span class="visually-hidden">，进度 {activeBankStats.pct}%</span>
           </button>
-          <div class="book-prog" title={`已做 ${primaryStats.answered}/${primaryStats.total}`}>
+          <div class="book-prog" title={`已做 ${activeBankStats.answered}/${activeBankStats.total}`}>
             <progress
               class="eh-progress"
               max="100"
-              value={primaryStats.pct}
-              aria-label={`全量题库 进度 ${primaryStats.pct}%`}
+              value={activeBankStats.pct}
+              aria-label={`${activeBankEntry.title} 进度 ${activeBankStats.pct}%`}
             ></progress>
-            <span class="book-prog-pct">{primaryStats.pct}%</span>
+            <span class="book-prog-pct">{activeBankStats.pct}%</span>
           </div>
         </div>
 
@@ -372,7 +595,7 @@
             <button
               type="button"
               class="book-cover"
-              onclick={() => onOpenTypeBook(primaryBankEntry.id, tb.type)}
+              onclick={() => onOpenTypeBook(activeBankEntry.id, tb.type)}
             >
               <span class="book-cover-rule" aria-hidden="true"></span>
               <span class="book-cover-title">{tb.title}</span>
@@ -395,7 +618,7 @@
   </section>
 
   <!-- 书架二：生成模拟卷 + 历次生成的模拟卷书本 -->
-  {#if hasBlueprint && primaryBankEntry}
+  {#if hasBlueprint && blueprintBankEntry}
     <section class="shelf-group" aria-labelledby="shelf-mock-heading">
       <div class="shelf-group-head">
         <h2 id="shelf-mock-heading" class="shelf-group-title">期末模拟卷</h2>
@@ -438,7 +661,7 @@
               {/if}
             </span>
           </button>
-          <div class="book-create-caption">点击预览题型配比并组卷</div>
+          <div class="book-create-caption">自定义题库与章节来源并组卷</div>
         </div>
 
         <!-- 每次生成的模拟卷均以独立书本呈现 -->
@@ -515,10 +738,10 @@
   {/if}
 </main>
 
-<!-- 生成模拟卷蓝图预览弹窗 -->
+<!-- 生成模拟卷自定义来源与蓝图校验弹窗 -->
 <dialog
   bind:this={previewDialogEl}
-  class="eh-dialog"
+  class="eh-dialog eh-dialog-mock-gen"
   closedby="any"
   aria-labelledby="genMockHeading"
   onclose={() => {
@@ -551,20 +774,140 @@
         {blueprint.title} · 满分 {blueprint.totalScore} 分 · 限时 {blueprint.durationMinutes} 分钟
       </p>
 
-      <ul class="gen-paper-sections">
-        {#each blueprint.sections as sec (sec.id)}
-          <li>
-            <span class="truncate">{sec.title}</span>
-            <span class="gen-paper-sec-score">
-              {sec.count} 题 × {sec.scorePerQuestion} 分
-            </span>
-          </li>
-        {/each}
-      </ul>
+      <!-- 1. 题库级开关 -->
+      <div class="mock-src-block">
+        <div class="mock-src-head">
+          <span class="mock-src-title">题库来源</span>
+          <button
+            type="button"
+            class="mock-src-link"
+            onclick={resetMockSourcesToDefault}
+          >
+            恢复默认
+          </button>
+        </div>
 
-      <p class="gen-paper-meta">
-        共 {blueprintQuestionCount} 题，生成后自动保存在当前科目书架中，随时可继续作答或复盘估分。
-      </p>
+        <div class="mock-src-bank-list" role="group" aria-label="模拟卷题库来源">
+          {#each subject.banks as b (b.id)}
+            {@const checked = mockEnabledBankIds.includes(b.id)}
+            <label class="mock-src-check-row" class:is-checked={checked}>
+              <input
+                type="checkbox"
+                checked={checked}
+                onchange={() => toggleMockBank(b.id)}
+              />
+              <span class="mock-src-check-label">
+                <span class="truncate">{b.title}</span>
+                {#if b.hasExamBlueprint}
+                  <span class="mock-src-badge">主库</span>
+                {:else}
+                  <span class="mock-src-badge is-muted">补充</span>
+                {/if}
+              </span>
+              <span class="mock-src-check-count">{b.questionCount} 题</span>
+            </label>
+          {/each}
+        </div>
+      </div>
+
+      <!-- 2. 章节级开关（按 topic 勾选或屏蔽） -->
+      <div class="mock-src-block">
+        <div class="mock-src-head">
+          <button
+            type="button"
+            class="mock-src-collapse-btn"
+            aria-expanded={topicsExpanded}
+            onclick={() => (topicsExpanded = !topicsExpanded)}
+          >
+            <span class="mock-src-title">
+              章节范围（已选 {enabledTopicCount}/{availableTopics.length}）
+            </span>
+            <span class="mock-src-chevron" aria-hidden="true">{topicsExpanded ? '收起' : '展开'}</span>
+          </button>
+
+          {#if availableTopics.length > 0}
+            <div class="mock-src-quick-ops">
+              <button type="button" class="mock-src-link" onclick={selectAllMockTopics}>全选</button>
+              <button type="button" class="mock-src-link" onclick={clearAllMockTopics}>清空</button>
+            </div>
+          {/if}
+        </div>
+
+        {#if topicsExpanded}
+          {#if availableTopics.length === 0}
+            <p class="mock-src-empty">请先勾选至少一个题库以选择章节</p>
+          {:else}
+            <div class="mock-src-topic-list" role="group" aria-label="章节筛选">
+              {#each availableTopics as item (item.topic)}
+                {@const isIncluded = !disabledTopicSet.has(item.topic)}
+                <label class="mock-src-topic-item" class:is-off={!isIncluded}>
+                  <input
+                    type="checkbox"
+                    checked={isIncluded}
+                    onchange={() => toggleMockTopic(item.topic)}
+                  />
+                  <span class="truncate">{item.topic}</span>
+                  <span class="mock-src-check-count">{item.count}</span>
+                </label>
+              {/each}
+            </div>
+          {/if}
+        {/if}
+      </div>
+
+      <!-- 3. 实时各题型可用题数 + 蓝图配比校验 -->
+      <div class="mock-src-block">
+        <div class="mock-src-head">
+          <span class="mock-src-title">当前可用题池（共 {poolEvaluation.totalAvailable} 题）</span>
+        </div>
+
+        <div class="mock-src-type-strip" aria-label="各题型可用题数">
+          {#each typeCountChips as chip (chip.type)}
+            <span class="mock-src-type-pill">
+              <span>{chip.label}</span>
+              <strong>{chip.count}</strong>
+            </span>
+          {/each}
+        </div>
+
+        <ul class="gen-paper-sections">
+          {#each poolEvaluation.sections as sec (sec.sectionId)}
+            {@const bpSec = blueprint.sections.find((s) => s.id === sec.sectionId)}
+            <li class:is-shortage={!sec.ok}>
+              <span class="truncate">{sec.title}</span>
+              <span class="gen-paper-sec-score">
+                {sec.required} 题 × {bpSec?.scorePerQuestion ?? 0} 分
+                <span class="mock-pool-status" class:is-shortage={!sec.ok}>
+                  （可用 {sec.effectiveAvailable}）
+                </span>
+              </span>
+            </li>
+          {/each}
+        </ul>
+      </div>
+
+      {#if mockBanksLoading || hasUnloadedCheckedBank}
+        <p class="gen-paper-meta">正在同步所选题库数据…</p>
+      {:else if mockBankLoadError}
+        <p class="mock-shortage-alert" role="alert">{mockBankLoadError}</p>
+      {:else if !poolEvaluation.canGenerate}
+        <div class="mock-shortage-alert" role="alert">
+          {#if mockEnabledBankIds.length === 0}
+            请至少勾选一个题库后再生成模拟卷。
+          {:else if poolEvaluation.shortages.length > 0}
+            题池不足，禁止空抽：
+            {poolEvaluation.shortages
+              .map((s) => `「${s.title}」需 ${s.required} 题，当前仅 ${s.effectiveAvailable} 题`)
+              .join('；')}。请勾选更多题库或章节。
+          {:else}
+            当前筛选条件下暂无可用题目，请调整题库或章节范围。
+          {/if}
+        </div>
+      {:else}
+        <p class="gen-paper-meta">
+          共抽取 {blueprintQuestionCount} 题，配置已按科目自动记住；生成后保存在科目书架中，随时可继续作答或估分。
+        </p>
+      {/if}
     {/if}
 
     <div class="eh-modal-foot">
@@ -572,7 +915,7 @@
       <button
         type="button"
         class="btn btn-primary"
-        disabled={generating || !blueprint}
+        disabled={generating || !blueprint || mockBanksLoading || hasUnloadedCheckedBank || !poolEvaluation.canGenerate}
         onclick={handleConfirmGenerate}
       >
         {generating ? '生成中…' : '生成并开始'}
