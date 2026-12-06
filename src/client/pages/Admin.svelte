@@ -1,6 +1,7 @@
 <script lang="ts">
   import AdminBanksTab from '../components/admin/AdminBanksTab.svelte';
   import AdminBlueprintTab from '../components/admin/AdminBlueprintTab.svelte';
+  import AdminIcon, { type AdminIconName } from '../components/admin/AdminIcon.svelte';
   import AdminOverviewTab from '../components/admin/AdminOverviewTab.svelte';
   import AdminQuestionsTab from '../components/admin/AdminQuestionsTab.svelte';
   import AdminUsersTab from '../components/admin/AdminUsersTab.svelte';
@@ -15,6 +16,7 @@
     type AdminOverviewResponse,
   } from '../lib/admin-api';
   import { showToast } from '../lib/modern-ui';
+  import '../admin.css';
 
   interface Props {
     themeLabel: string;
@@ -24,21 +26,30 @@
 
   let { themeLabel, onCycleTheme, onExitAdmin }: Props = $props();
 
-  type AdminTab = 'overview' | 'banks' | 'questions' | 'blueprint' | 'users';
+  export type AdminTab = 'overview' | 'banks' | 'questions' | 'blueprint' | 'users';
 
-  const NAV_ITEMS: Array<{ id: AdminTab; label: string }> = [
-    { id: 'overview', label: '概览仪表盘' },
-    { id: 'banks', label: '题库与目录' },
-    { id: 'questions', label: '单题纠错' },
-    { id: 'blueprint', label: '模拟卷蓝图' },
-    { id: 'users', label: '用户与进度' },
+  const VALID_TABS: readonly AdminTab[] = ['overview', 'banks', 'questions', 'blueprint', 'users'];
+
+  const NAV_ITEMS: Array<{ id: AdminTab; label: string; icon: AdminIconName; key: string }> = [
+    { id: 'overview', label: '概览仪表盘', icon: 'dashboard', key: '1' },
+    { id: 'banks', label: '题库与目录', icon: 'books', key: '2' },
+    { id: 'questions', label: '单题纠错', icon: 'edit', key: '3' },
+    { id: 'blueprint', label: '模拟卷蓝图', icon: 'blueprint', key: '4' },
+    { id: 'users', label: '用户与进度', icon: 'users', key: '5' },
   ];
 
-  let activeTab = $state<AdminTab>('overview');
+  function readInitialTab(): AdminTab {
+    if (typeof window === 'undefined') return 'overview';
+    const raw = new URLSearchParams(window.location.search).get('tab');
+    return raw && VALID_TABS.includes(raw as AdminTab) ? (raw as AdminTab) : 'overview';
+  }
+
+  let activeTab = $state<AdminTab>(readInitialTab());
   let checkingAuth = $state(true);
   let me = $state<AdminMeResponse | null>(null);
 
   let secretInput = $state('');
+  let showSecret = $state(false);
   let loginLoading = $state(false);
   let loginError = $state<string | null>(null);
 
@@ -49,7 +60,40 @@
   let catalogData = $state<AdminCatalogResponse | null>(null);
   let catalogLoading = $state(false);
 
-  let questionJump = $state<{ bankId: string; qid: string; seq: number } | null>(null);
+  // 跨页签深度联动信号（用单调递增 seq 区分重复跳转到同一目标）
+  let questionJump = $state<{
+    bankId: string;
+    qid?: string;
+    type?: string;
+    examTag?: string;
+    seq: number;
+  } | null>(null);
+  let blueprintTargetBank = $state<{ bankId: string; seq: number } | null>(null);
+
+  let activeNavItem = $derived(NAV_ITEMS.find((n) => n.id === activeTab) ?? NAV_ITEMS[0]);
+  let identityName = $derived.by(() => {
+    // 严格显示账号用户名，不拼接中文昵称
+    if (me?.admin?.username) return me.admin.username;
+    if (me?.authMode === 'secret') return 'admin';
+    return me?.label || 'admin';
+  });
+  let identityInitial = $derived(Array.from(identityName.trim())[0]?.toUpperCase() || 'A');
+
+  let navCounts = $derived<Partial<Record<AdminTab, string>>>({
+    banks: overview ? String(overview.stats.totalBanks) : undefined,
+    questions: overview ? String(overview.stats.totalQuestions) : undefined,
+    users: overview ? String(overview.stats.totalUsers) : undefined,
+  });
+
+  function switchTab(tab: AdminTab) {
+    activeTab = tab;
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      if (tab === 'overview') url.searchParams.delete('tab');
+      else url.searchParams.set('tab', tab);
+      window.history.replaceState(null, '', `${url.pathname}${url.search}`);
+    }
+  }
 
   async function loadOverview() {
     overviewLoading = true;
@@ -103,6 +147,32 @@
     void checkSession();
   });
 
+  // 键盘数字键 1–5 快速切换后台模块（仅当未聚焦表单控件且无弹窗打开时生效）
+  $effect(() => {
+    if (typeof window === 'undefined' || !me?.authenticated) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (document.querySelector('dialog[open]')) return;
+      const idx = Number(e.key) - 1;
+      if (idx >= 0 && idx < NAV_ITEMS.length) {
+        e.preventDefault();
+        switchTab(NAV_ITEMS[idx].id);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
   async function handleLogin(e: SubmitEvent) {
     e.preventDefault();
     if (!secretInput.trim() || loginLoading) return;
@@ -134,127 +204,224 @@
 
   function handleJumpEditQuestion(bankId: string, qid: string) {
     questionJump = { bankId, qid, seq: (questionJump?.seq ?? 0) + 1 };
-    activeTab = 'questions';
+    switchTab('questions');
+  }
+
+  function handleJumpQuestionsFilter(opts: { bankId: string; type?: string; examTag?: string }) {
+    questionJump = {
+      bankId: opts.bankId,
+      type: opts.type,
+      examTag: opts.examTag,
+      seq: (questionJump?.seq ?? 0) + 1,
+    };
+    switchTab('questions');
+  }
+
+  function handleJumpBlueprint(bankId: string) {
+    blueprintTargetBank = { bankId, seq: (blueprintTargetBank?.seq ?? 0) + 1 };
+    switchTab('blueprint');
   }
 </script>
 
-<header class="topbar">
-  <div class="topbar-inner">
-    <div class="brand-group">
-      <button type="button" class="btn btn-sm" onclick={onExitAdmin}>← 返回前台</button>
-      <span class="topbar-crumb">管理后台</span>
-    </div>
-
-    <nav class="nav-actions" aria-label="后台顶部操作">
-      <button type="button" class="btn btn-sm" onclick={onCycleTheme}>{themeLabel}</button>
-      {#if me?.authenticated}
-        <button type="button" class="btn btn-sm" onclick={() => void handleLogout()}>
-          退出后台
+<div class="adm-root">
+  <header class="topbar adm-topbar">
+    <div class="adm-topbar-inner">
+      <div class="adm-topbar-left">
+        <button type="button" class="adm-btn adm-btn-ghost" onclick={onExitAdmin}>
+          <AdminIcon name="arrow-left" size={15} />
+          <span>返回前台</span>
         </button>
-      {/if}
-    </nav>
-  </div>
-</header>
-
-<main class="admin-main" id="main-content">
-  {#if checkingAuth}
-    <div class="admin-login-box">
-      <p class="admin-muted">正在验证管理员权限…</p>
-    </div>
-  {:else if !me?.authenticated}
-    <section class="admin-login-box" aria-labelledby="admin-login-title">
-      <h1 id="admin-login-title" class="admin-login-title">Exam Hub 管理后台</h1>
-      <p class="admin-muted">请输入 Cloudflare Workers 环境变量 <code>ADMIN_SECRET</code> 进行身份验证。</p>
-
-      {#if me && !me.secretConfigured}
-        <div class="admin-alert is-warn" role="note">
-          当前环境尚未配置 <code>ADMIN_SECRET</code>。请执行 <code>npx wrangler secret put ADMIN_SECRET</code>（本地开发请在 <code>.dev.vars</code> 中设置）后重试。
-        </div>
-      {/if}
-
-      {#if loginError}
-        <div class="admin-alert is-error" role="alert">{loginError}</div>
-      {/if}
-
-      <form class="admin-login-form" onsubmit={(e) => void handleLogin(e)}>
-        <label class="admin-field">
-          <span class="admin-field-label">管理员密钥</span>
-          <input
-            type="password"
-            class="admin-input"
-            autocomplete="current-password"
-            placeholder="输入 ADMIN_SECRET"
-            required
-            bind:value={secretInput}
-          />
-        </label>
-
-        <button type="submit" class="btn btn-primary" disabled={loginLoading || !secretInput.trim()}>
-          {loginLoading ? '验证中…' : '进入后台'}
-        </button>
-      </form>
-    </section>
-  {:else}
-    <div class="admin-layout">
-      <!-- 左侧导航 -->
-      <aside class="admin-sidebar" aria-label="后台导航">
-        <div class="admin-sidebar-identity">
-          <div class="admin-cell-strong">{me.label ?? '管理员'}</div>
-          <div class="admin-cell-sub">
-            {me.authMode === 'secret' ? 'ADMIN_SECRET Cookie' : '管理员账号会话'}
-          </div>
-        </div>
-
-        <div class="admin-nav-list" role="tablist" aria-orientation="vertical">
-          {#each NAV_ITEMS as item (item.id)}
-            <button
-              type="button"
-              role="tab"
-              class="admin-nav-btn"
-              class:is-active={activeTab === item.id}
-              aria-selected={activeTab === item.id}
-              onclick={() => (activeTab = item.id)}
-            >
-              {item.label}
-            </button>
-          {/each}
-        </div>
-      </aside>
-
-      <!-- 右侧工作区 -->
-      <div class="admin-workspace">
-        {#if activeTab === 'overview'}
-          <AdminOverviewTab
-            {overview}
-            loading={overviewLoading}
-            error={overviewError}
-            onRefresh={() => void loadOverview()}
-            onJumpEditQuestion={handleJumpEditQuestion}
-          />
-        {:else if activeTab === 'banks'}
-          <AdminBanksTab
-            {catalogData}
-            loading={catalogLoading}
-            onReload={loadWorkspaceData}
-          />
-        {:else if activeTab === 'questions'}
-          <AdminQuestionsTab
-            {catalogData}
-            jumpTarget={questionJump}
-            onMutated={loadWorkspaceData}
-          />
-        {:else if activeTab === 'blueprint'}
-          <AdminBlueprintTab
-            {catalogData}
-            onMutated={loadWorkspaceData}
-          />
-        {:else}
-          <AdminUsersTab
-            initialUsers={overview?.users ?? []}
-            onMutated={() => void loadOverview()}
-          />
+        <span class="adm-topbar-sep" aria-hidden="true">/</span>
+        <span class="adm-topbar-brand">管理后台</span>
+        {#if me?.authenticated}
+          <span class="adm-topbar-sep adm-hide-sm" aria-hidden="true">/</span>
+          <span class="adm-topbar-crumb adm-hide-sm">{activeNavItem.label}</span>
         {/if}
       </div>
+
+      <nav class="adm-topbar-right" aria-label="后台顶部操作">
+        {#if me?.authenticated}
+          <button
+            type="button"
+            class="adm-btn adm-btn-ghost"
+            disabled={overviewLoading || catalogLoading}
+            onclick={() => void loadWorkspaceData()}
+            title="同步最新统计与目录"
+          >
+            <AdminIcon
+              name="refresh"
+              size={14}
+              class={overviewLoading || catalogLoading ? 'adm-spin' : ''}
+            />
+            <span class="adm-hide-sm">刷新</span>
+          </button>
+        {/if}
+        <button type="button" class="adm-btn adm-btn-subtle" onclick={onCycleTheme}>
+          {themeLabel}
+        </button>
+        {#if me?.authenticated}
+          <button type="button" class="adm-btn adm-btn-subtle" onclick={() => void handleLogout()}>
+            <AdminIcon name="log-out" size={14} />
+            <span class="adm-hide-sm">退出</span>
+          </button>
+        {/if}
+      </nav>
     </div>
-  {/if}
-</main>
+  </header>
+
+  <main class="adm-shell" id="main-content">
+    {#if checkingAuth}
+      <div class="adm-auth-wrap">
+        <div class="adm-auth-card">
+          <div class="adm-skeleton-bar" style="inline-size: 46%; block-size: 20px;"></div>
+          <div class="adm-skeleton-bar" style="inline-size: 82%; block-size: 14px;"></div>
+          <p class="adm-muted">正在验证管理员权限…</p>
+        </div>
+      </div>
+    {:else if !me?.authenticated}
+      <div class="adm-auth-wrap">
+        <section class="adm-auth-card" aria-labelledby="adm-login-title">
+          <div class="adm-auth-badge">
+            <AdminIcon name="shield" size={18} />
+          </div>
+          <div class="adm-auth-head">
+            <h1 id="adm-login-title" class="adm-auth-title">Exam Hub 管理后台</h1>
+            <p class="adm-muted">请输入环境变量 <code>ADMIN_SECRET</code> 或使用管理员账号登录。</p>
+          </div>
+
+          {#if me && !me.secretConfigured}
+            <div class="adm-banner is-warn" role="note">
+              <AdminIcon name="alert" size={16} />
+              <div>
+                尚未配置 <code>ADMIN_SECRET</code>。请执行 <code>npx wrangler secret put ADMIN_SECRET</code>（本地开发写入 <code>.dev.vars</code>）后重试。
+              </div>
+            </div>
+          {/if}
+
+          {#if loginError}
+            <div class="adm-banner is-error" role="alert">
+              <AdminIcon name="alert" size={16} />
+              <div>{loginError}</div>
+            </div>
+          {/if}
+
+          <form class="adm-auth-form" onsubmit={(e) => void handleLogin(e)}>
+            <label class="adm-field">
+              <span class="adm-field-label">管理员密钥</span>
+              <div class="adm-input-wrap">
+                <input
+                  type={showSecret ? 'text' : 'password'}
+                  class="adm-input adm-input-has-trail"
+                  autocomplete="current-password"
+                  placeholder="输入 ADMIN_SECRET"
+                  required
+                  bind:value={secretInput}
+                />
+                <button
+                  type="button"
+                  class="adm-input-trail"
+                  aria-label={showSecret ? '隐藏密钥' : '显示密钥'}
+                  onclick={() => (showSecret = !showSecret)}
+                >
+                  <AdminIcon name={showSecret ? 'eye-off' : 'eye'} size={15} />
+                </button>
+              </div>
+            </label>
+
+            <button
+              type="submit"
+              class="adm-btn adm-btn-primary adm-btn-block"
+              disabled={loginLoading || !secretInput.trim()}
+            >
+              <AdminIcon name="key" size={15} />
+              <span>{loginLoading ? '验证中…' : '进入后台'}</span>
+            </button>
+          </form>
+        </section>
+      </div>
+    {:else}
+      <div class="adm-grid">
+        <!-- 左侧无框导航栏：避免与右侧主面板双框嵌套 -->
+        <aside class="adm-rail" aria-label="后台模块导航">
+          <div class="adm-identity">
+            <div class="adm-avatar" aria-hidden="true">{identityInitial}</div>
+            <div class="adm-identity-text">
+              <div class="adm-identity-name" title={identityName}>{identityName}</div>
+              <div class="adm-identity-role">
+                {me.authMode === 'secret' ? '密钥会话' : '管理员'}
+              </div>
+            </div>
+          </div>
+
+          <div class="adm-nav" role="tablist" aria-orientation="vertical">
+            {#each NAV_ITEMS as item (item.id)}
+              <button
+                type="button"
+                role="tab"
+                class="adm-nav-item"
+                class:is-active={activeTab === item.id}
+                aria-selected={activeTab === item.id}
+                onclick={() => switchTab(item.id)}
+              >
+                <AdminIcon name={item.icon} size={16} />
+                <span class="adm-nav-label">{item.label}</span>
+                {#if navCounts[item.id]}
+                  <span class="adm-nav-count">{navCounts[item.id]}</span>
+                {/if}
+              </button>
+            {/each}
+          </div>
+
+          <div class="adm-rail-foot adm-hide-sm">
+            <span class="adm-kbd-hint">快捷键 <kbd>1</kbd>–<kbd>5</kbd> 切换模块</span>
+          </div>
+        </aside>
+
+        <!-- 右侧单一内容面板 -->
+        <div class="adm-surface" role="tabpanel">
+          {#if activeTab === 'overview'}
+            <AdminOverviewTab
+              {overview}
+              {catalogData}
+              loading={overviewLoading}
+              error={overviewError}
+              onRefresh={() => void loadWorkspaceData()}
+              onJumpEditQuestion={handleJumpEditQuestion}
+              onJumpBlueprint={handleJumpBlueprint}
+              onJumpQuestions={(bankId) => handleJumpQuestionsFilter({ bankId })}
+              onJumpTab={switchTab}
+            />
+          {:else if activeTab === 'banks'}
+            <AdminBanksTab
+              {catalogData}
+              loading={catalogLoading}
+              onReload={loadWorkspaceData}
+              onJumpBlueprint={handleJumpBlueprint}
+              onJumpQuestions={(bankId) => handleJumpQuestionsFilter({ bankId })}
+            />
+          {:else if activeTab === 'questions'}
+            <AdminQuestionsTab
+              {catalogData}
+              jumpTarget={questionJump}
+              onMutated={loadWorkspaceData}
+            />
+          {:else if activeTab === 'blueprint'}
+            <AdminBlueprintTab
+              {catalogData}
+              targetBank={blueprintTargetBank}
+              onMutated={loadWorkspaceData}
+              onInspectPool={(bankId, type, examTag) =>
+                handleJumpQuestionsFilter({ bankId, type, examTag })}
+            />
+          {:else}
+            <AdminUsersTab
+              initialUsers={overview?.users ?? []}
+              currentAdminId={me.admin?.id ?? null}
+              onMutated={() => void loadOverview()}
+            />
+          {/if}
+        </div>
+      </div>
+    {/if}
+  </main>
+</div>

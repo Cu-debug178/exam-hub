@@ -617,6 +617,51 @@ export function validateExamBankPayload(
 // D1 Override Read / Write / History Rollback
 // ---------------------------------------------------------------------------
 
+// 按 D1 实例缓存建表确认，避免每次写操作重复执行 DDL；同时兜底线上未手工执行
+// `0002_admin_tables.sql` 时保存蓝图 / 纠错 / 全局配置直接 500 的问题。
+const ensuredAdminDbs = new WeakSet<object>();
+
+export async function ensureAdminTables(env: WorkerBindings): Promise<void> {
+  if (!env.DB || ensuredAdminDbs.has(env.DB)) return;
+  await env.DB.batch([
+    env.DB.prepare(
+      `CREATE TABLE IF NOT EXISTS admin_banks (
+        bank_id TEXT PRIMARY KEY,
+        subject_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        bank_json TEXT NOT NULL,
+        question_count INTEGER NOT NULL DEFAULT 0,
+        version INTEGER NOT NULL DEFAULT 1,
+        updated_at INTEGER NOT NULL,
+        updated_by TEXT NOT NULL DEFAULT 'admin'
+      )`
+    ),
+    env.DB.prepare(
+      `CREATE TABLE IF NOT EXISTS admin_bank_history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        bank_id TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        bank_json TEXT NOT NULL,
+        question_count INTEGER NOT NULL DEFAULT 0,
+        summary TEXT NOT NULL DEFAULT '',
+        created_at INTEGER NOT NULL
+      )`
+    ),
+    env.DB.prepare(
+      `CREATE INDEX IF NOT EXISTS idx_admin_bank_history_bank_created
+        ON admin_bank_history (bank_id, created_at)`
+    ),
+    env.DB.prepare(
+      `CREATE TABLE IF NOT EXISTS admin_config (
+        key TEXT PRIMARY KEY,
+        value_json TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      )`
+    ),
+  ]);
+  ensuredAdminDbs.add(env.DB);
+}
+
 export async function loadAdminConfigFromD1(env: WorkerBindings): Promise<AdminGlobalConfig> {
   if (!env.DB) return emptyAdminConfig();
   try {
@@ -638,6 +683,7 @@ export async function saveAdminConfigToD1(
   env: WorkerBindings,
   config: AdminGlobalConfig
 ): Promise<AdminGlobalConfig> {
+  await ensureAdminTables(env);
   const clean = sanitizeAdminConfig(config);
   const db = drizzle(env.DB);
   const now = Date.now();
@@ -794,6 +840,7 @@ export async function saveBankOverrideWithHistory(
     previousStaticBank?: ExamBank | null;
   }
 ): Promise<{ version: number; updatedAt: number; history: AdminBankHistoryMeta[] }> {
+  await ensureAdminTables(env);
   const db = drizzle(env.DB);
   const now = Date.now();
   const existing = await db
@@ -828,30 +875,22 @@ export async function saveBankOverrideWithHistory(
   const normalizedBank: ExamBank = { ...bank, version: nextVersion };
   const serialized = JSON.stringify(normalizedBank);
 
-  await db
-    .insert(adminBanks)
-    .values({
-      bankId: bank.id,
-      subjectId: bank.subjectId,
-      title: bank.title,
-      bankJson: serialized,
-      questionCount: normalizedBank.questions.length,
-      version: nextVersion,
-      updatedAt: now,
-      updatedBy: options.updatedBy,
-    })
-    .onConflictDoUpdate({
-      target: adminBanks.bankId,
-      set: {
-        subjectId: bank.subjectId,
-        title: bank.title,
-        bankJson: serialized,
-        questionCount: normalizedBank.questions.length,
-        version: nextVersion,
-        updatedAt: now,
-        updatedBy: options.updatedBy,
-      },
-    });
+  // 不用 onConflictDoUpdate：它会把整本题库 JSON 作为参数绑定两次（insert + set），
+  // 大题库单条语句会超出 D1 限制并触发 500。拆成 UPDATE / INSERT，JSON 只绑定一次。
+  const row = {
+    subjectId: bank.subjectId,
+    title: bank.title,
+    bankJson: serialized,
+    questionCount: normalizedBank.questions.length,
+    version: nextVersion,
+    updatedAt: now,
+    updatedBy: options.updatedBy,
+  };
+  if (existing) {
+    await db.update(adminBanks).set(row).where(eq(adminBanks.bankId, bank.id));
+  } else {
+    await db.insert(adminBanks).values({ bankId: bank.id, ...row });
+  }
 
   const history = await listBankHistoryFromD1(env, bank.id);
   return { version: nextVersion, updatedAt: now, history };
@@ -863,6 +902,7 @@ export async function rollbackBankOverride(
   historyId: number,
   updatedBy: string
 ): Promise<{ ok: true; bank: ExamBank; version: number; history: AdminBankHistoryMeta[] } | { ok: false; error: string }> {
+  await ensureAdminTables(env);
   const db = drizzle(env.DB);
   const target = await db
     .select()

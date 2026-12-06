@@ -140,7 +140,7 @@ export async function resolveAdminPrincipal(
 
   const user = await getAuthUser(request, env);
   if (user && user.role === 'admin' && user.username.toLowerCase() === ADMIN_USERNAME) {
-    return { mode: 'user', label: user.displayName || user.username, user: toPublicUser(user) };
+    return { mode: 'user', label: user.username, user: toPublicUser(user) };
   }
 
   return null;

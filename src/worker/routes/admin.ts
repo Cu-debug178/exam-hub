@@ -12,6 +12,7 @@ import {
   verifyAdminSecretInput,
 } from '../lib/admin-auth';
 import {
+  ensureAdminTables,
   isPlainObject,
   listBankHistoryFromD1,
   normalizeQuestionType,
@@ -39,6 +40,7 @@ interface AdminUserSummaryRow {
   mistake_count: number | null;
   mastered_count: number | null;
   last_sync_at: number | null;
+  active_sessions?: number | null;
 }
 
 interface TopMistakeRow {
@@ -97,15 +99,22 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       totalProgressRows = 0;
     }
 
-    const [topMistakeRows, userRows] = await Promise.all([
+    // 近 14 天活跃度：按北京时间（UTC+8）切日，用户群体在中国大陆，避免凌晨数据被算到前一天。
+    const DAY_MS = 86_400_000;
+    const TZ_OFFSET_MS = 8 * 3_600_000;
+    const ACTIVITY_DAYS = 14;
+    const todayIdx = Math.floor((now + TZ_OFFSET_MS) / DAY_MS);
+    const activitySince = (todayIdx - (ACTIVITY_DAYS - 1)) * DAY_MS - TZ_OFFSET_MS;
+
+    const [topMistakeRows, userRows, activityRows] = await Promise.all([
       c.env.DB.prepare(
         `SELECT exam_id, qid,
                 SUM(CASE WHEN is_mistake = 1 THEN 1 ELSE 0 END) AS mistake_users,
                 COUNT(*) AS total_attempts,
                 MAX(updated_at) AS last_updated
          FROM question_states
-         WHERE is_mistake = 1
          GROUP BY exam_id, qid
+         HAVING mistake_users > 0
          ORDER BY mistake_users DESC, last_updated DESC
          LIMIT 10`
       ).all<TopMistakeRow>(),
@@ -126,7 +135,31 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
          ORDER BY u.id ASC
          LIMIT 200`
       ).all<AdminUserSummaryRow>(),
+      c.env.DB.prepare(
+        `SELECT CAST((updated_at + ?1) / ?2 AS INTEGER) AS day_idx,
+                COUNT(*) AS records,
+                COUNT(DISTINCT user_id) AS active_users
+         FROM question_states
+         WHERE updated_at >= ?3
+         GROUP BY day_idx`
+      )
+        .bind(TZ_OFFSET_MS, DAY_MS, activitySince)
+        .all<{ day_idx: number; records: number; active_users: number }>(),
     ]);
+
+    const activityMap = new Map<number, { records: number; users: number }>();
+    for (const row of activityRows.results || []) {
+      activityMap.set(Number(row.day_idx), {
+        records: Number(row.records || 0),
+        users: Number(row.active_users || 0),
+      });
+    }
+    const activity = Array.from({ length: ACTIVITY_DAYS }, (_, i) => {
+      const idx = todayIdx - (ACTIVITY_DAYS - 1) + i;
+      const hit = activityMap.get(idx);
+      // 返回该日 00:00（UTC+8）对应的 UTC 毫秒，前端按本地时区格式化日期标签。
+      return { dayStart: idx * DAY_MS - TZ_OFFSET_MS, records: hit?.records ?? 0, users: hit?.users ?? 0 };
+    });
 
     let totalBanks = 0;
     let totalQuestions = 0;
@@ -180,6 +213,7 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
           activeSessions: Number(activeSessionsRes[0]?.count || 0),
         },
         topMistakes,
+        activity,
         users: (userRows.results || []).map((row) => {
           const lastSyncAt = Number(row.last_sync_at || 0);
           return {
@@ -321,6 +355,7 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       return c.json({ ok: true, restoredStatic: true, message: '该题库当前已处于静态默认状态' }, 200);
     }
 
+    await ensureAdminTables(c.env);
     const db = drizzle(c.env.DB);
     await db.delete(adminBanks).where(eq(adminBanks.bankId, bankId));
     return c.json(
@@ -338,6 +373,7 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     const bankIdFilter = (c.req.query('bankId') || '').trim();
     const topicFilter = (c.req.query('topic') || '').trim();
     const typeFilter = (c.req.query('type') || '').trim();
+    const examTagFilter = (c.req.query('examTag') || '').trim();
     const tagFilter = (c.req.query('tag') || '').trim();
     const keyword = (c.req.query('q') || '').trim().toLowerCase();
     const limit = Math.min(200, Math.max(10, Number(c.req.query('limit') || 60)));
@@ -358,6 +394,7 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       question: Question;
     }> = [];
     const topicSet = new Set<string>();
+    const examTagSet = new Set<string>();
     const tagSet = new Set<string>();
 
     for (const [bankId, bank] of catalogData.allBanks.entries()) {
@@ -366,12 +403,14 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
 
       for (const q of bank.questions) {
         if (q.topic) topicSet.add(q.topic);
+        if (q.examTag?.trim()) examTagSet.add(q.examTag.trim());
         for (const t of q.tags ?? []) {
           if (t.trim()) tagSet.add(t.trim());
         }
 
         if (topicFilter && q.topic !== topicFilter) continue;
         if (typeFilter && normalizeQuestionType(q.type) !== typeFilter) continue;
+        if (examTagFilter && (q.examTag ?? '').trim() !== examTagFilter) continue;
         if (tagFilter && !(q.tags ?? []).includes(tagFilter)) continue;
 
         if (keyword) {
@@ -407,8 +446,100 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
         items: matches.slice(offset, offset + limit),
         facets: {
           topics: Array.from(topicSet),
+          examTags: Array.from(examTagSet).sort(),
           tags: Array.from(tagSet).sort(),
         },
+      },
+      200
+    );
+  })
+  .post('/banks/:id/questions/bulk', async (c) => {
+    const bankId = c.req.param('id').trim();
+    const principal = c.get('adminPrincipal');
+    const resolved = await resolveRawBankForAdmin(c.req.raw, c.env, bankId);
+    if (!resolved) {
+      return c.json({ error: '未找到指定题库' }, 404);
+    }
+
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
+      return c.json({ error: '请求格式错误' }, 400);
+    }
+    if (!isPlainObject(body)) {
+      return c.json({ error: '请求格式错误' }, 400);
+    }
+
+    const action = typeof body.action === 'string' ? body.action.trim() : '';
+    const rawQids = Array.isArray(body.qids) ? body.qids : [];
+    const qidSet = new Set(
+      rawQids
+        .filter((v): v is string => typeof v === 'string')
+        .map((v) => v.trim())
+        .filter(Boolean)
+    );
+    if (qidSet.size === 0) {
+      return c.json({ error: '请至少选择 1 道题目' }, 400);
+    }
+
+    let nextQuestions: Question[];
+    let affected = 0;
+    let summary = '';
+
+    if (action === 'delete') {
+      nextQuestions = resolved.bank.questions.filter((q) => {
+        if (qidSet.has(q.id)) {
+          affected += 1;
+          return false;
+        }
+        return true;
+      });
+      summary = `批量删除 ${affected} 题`;
+    } else if (action === 'set_exam_tag') {
+      const nextExamTag = typeof body.examTag === 'string' ? body.examTag.trim() : '';
+      nextQuestions = resolved.bank.questions.map((q) => {
+        if (!qidSet.has(q.id)) return q;
+        affected += 1;
+        const copy: Question = { ...q };
+        if (nextExamTag) copy.examTag = nextExamTag;
+        else delete copy.examTag;
+        return copy;
+      });
+      summary = nextExamTag
+        ? `批量设置考点「${nextExamTag}」(${affected} 题)`
+        : `批量清空考点标签 (${affected} 题)`;
+    } else if (action === 'set_topic') {
+      const nextTopic = typeof body.topic === 'string' ? body.topic.trim() : '';
+      if (!nextTopic) {
+        return c.json({ error: '目标章节不能为空' }, 400);
+      }
+      nextQuestions = resolved.bank.questions.map((q) => {
+        if (!qidSet.has(q.id)) return q;
+        affected += 1;
+        return { ...q, topic: nextTopic };
+      });
+      summary = `批量修改章节为「${nextTopic}」(${affected} 题)`;
+    } else {
+      return c.json({ error: '不支持的批量操作类型' }, 400);
+    }
+
+    if (affected === 0) {
+      return c.json({ error: '未在当前题库中匹配到所选题目' }, 404);
+    }
+
+    const updatedBank: ExamBank = { ...resolved.bank, questions: nextQuestions };
+    const saved = await saveBankOverrideWithHistory(c.env, updatedBank, {
+      summary,
+      updatedBy: principal.label,
+      previousStaticBank: resolved.isOverridden ? null : resolved.staticBank,
+    });
+
+    return c.json(
+      {
+        ok: true,
+        affected,
+        version: saved.version,
       },
       200
     );
@@ -618,6 +749,7 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
   .get('/users', async (c) => {
     const rows = await c.env.DB.prepare(
       `SELECT u.id, u.username, u.display_name, u.role, u.created_at,
+              (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id AND s.expires_at > ?1) AS active_sessions,
               COUNT(DISTINCT qs.exam_id) AS synced_exams,
               COUNT(qs.qid) AS question_states,
               SUM(CASE WHEN qs.is_mistake = 1 THEN 1 ELSE 0 END) AS mistake_count,
@@ -631,8 +763,10 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
        LEFT JOIN user_settings us ON us.user_id = u.id
        GROUP BY u.id
        ORDER BY u.id ASC
-       LIMIT 200`
-    ).all<AdminUserSummaryRow>();
+       LIMIT 500`
+    )
+      .bind(Date.now())
+      .all<AdminUserSummaryRow>();
 
     return c.json(
       {
@@ -648,12 +782,137 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
             questionStates: Number(row.question_states || 0),
             mistakeCount: Number(row.mistake_count || 0),
             masteredCount: Number(row.mastered_count || 0),
+            activeSessions: Number(row.active_sessions || 0),
             lastSyncAt: lastSyncAt > 0 ? lastSyncAt : null,
           };
         }),
       },
       200
     );
+  })
+  .get('/users/:id', async (c) => {
+    const userId = Number(c.req.param('id'));
+    if (!Number.isInteger(userId) || userId <= 0) {
+      return c.json({ error: '无效的用户 ID' }, 400);
+    }
+    const db = drizzle(c.env.DB);
+    const now = Date.now();
+    const target = await db
+      .select({
+        id: users.id,
+        username: users.username,
+        displayName: users.displayName,
+        role: users.role,
+        createdAt: users.createdAt,
+      })
+      .from(users)
+      .where(eq(users.id, userId))
+      .get();
+    if (!target) {
+      return c.json({ error: '未找到指定用户' }, 404);
+    }
+
+    const [examRows, settingsRow, sessionRow, catalogData] = await Promise.all([
+      c.env.DB.prepare(
+        `SELECT exam_id,
+                COUNT(*) AS total,
+                SUM(CASE WHEN result = 'correct' THEN 1 ELSE 0 END) AS correct,
+                SUM(CASE WHEN is_mistake = 1 THEN 1 ELSE 0 END) AS mistakes,
+                SUM(CASE WHEN is_mastered = 1 THEN 1 ELSE 0 END) AS mastered,
+                MAX(updated_at) AS last_updated
+         FROM question_states
+         WHERE user_id = ?1
+         GROUP BY exam_id
+         ORDER BY last_updated DESC`
+      )
+        .bind(userId)
+        .all<{
+          exam_id: string;
+          total: number;
+          correct: number;
+          mistakes: number;
+          mastered: number;
+          last_updated: number;
+        }>(),
+      db
+        .select({
+          lastExamId: userSettings.lastExamId,
+          lastMode: userSettings.lastMode,
+          lastQid: userSettings.lastQid,
+          updatedAt: userSettings.updatedAt,
+        })
+        .from(userSettings)
+        .where(eq(userSettings.userId, userId))
+        .get(),
+      c.env.DB.prepare(
+        'SELECT COUNT(*) AS cnt FROM sessions WHERE user_id = ?1 AND expires_at > ?2'
+      )
+        .bind(userId, now)
+        .first<{ cnt: number }>(),
+      resolveAdminFullCatalog(c.req.raw, c.env),
+    ]);
+
+    const bankMeta = new Map<string, { title: string; questionCount: number }>();
+    for (const subj of catalogData.subjects) {
+      for (const b of subj.banks) {
+        bankMeta.set(b.id, { title: `${subj.shortName} · ${b.title}`, questionCount: b.questionCount });
+      }
+    }
+
+    return c.json(
+      {
+        user: { ...target, role: target.role || 'user' },
+        activeSessions: Number(sessionRow?.cnt || 0),
+        resume: settingsRow
+          ? {
+              examId: settingsRow.lastExamId,
+              examTitle: settingsRow.lastExamId
+                ? bankMeta.get(settingsRow.lastExamId)?.title ?? settingsRow.lastExamId
+                : null,
+              mode: settingsRow.lastMode,
+              qid: settingsRow.lastQid,
+              updatedAt: settingsRow.updatedAt,
+            }
+          : null,
+        exams: (examRows.results || []).map((row) => ({
+          examId: row.exam_id,
+          examTitle: bankMeta.get(row.exam_id)?.title ?? row.exam_id,
+          bankQuestionCount: bankMeta.get(row.exam_id)?.questionCount ?? null,
+          total: Number(row.total || 0),
+          correct: Number(row.correct || 0),
+          mistakes: Number(row.mistakes || 0),
+          mastered: Number(row.mastered || 0),
+          lastUpdatedAt: Number(row.last_updated || 0) || null,
+        })),
+      },
+      200
+    );
+  })
+  .post('/users/:id/sessions/revoke', async (c) => {
+    const userId = Number(c.req.param('id'));
+    if (!Number.isInteger(userId) || userId <= 0) {
+      return c.json({ error: '无效的用户 ID' }, 400);
+    }
+    // 防止管理员把自己当前所用的账号会话踢掉，导致后台立刻失去权限。
+    const principal = c.get('adminPrincipal');
+    if (principal.user && principal.user.id === userId) {
+      return c.json({ error: '不能强制下线当前登录的管理员账号' }, 400);
+    }
+    const db = drizzle(c.env.DB);
+    const target = await db
+      .select({ id: users.id, username: users.username })
+      .from(users)
+      .where(eq(users.id, userId))
+      .get();
+    if (!target) {
+      return c.json({ error: '未找到指定用户' }, 404);
+    }
+    const removed = await db
+      .delete(sessions)
+      .where(eq(sessions.userId, userId))
+      .returning({ token: sessions.token })
+      .all();
+    return c.json({ ok: true, userId, username: target.username, revoked: removed.length }, 200);
   })
   .post('/users/:id/reset', async (c) => {
     const userId = Number(c.req.param('id'));

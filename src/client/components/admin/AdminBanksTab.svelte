@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { AdminGlobalConfig, ExamBank } from '../../../shared/types';
+  import type { AdminGlobalConfig, ExamBank, QuestionType } from '../../../shared/types';
   import {
     fetchAdminBankDetail,
     restoreStaticAdminBank,
@@ -10,16 +10,22 @@
     type AdminCatalogBankItem,
     type AdminCatalogResponse,
   } from '../../lib/admin-api';
-  import { QUESTION_TYPE_LABELS } from '../../lib/banks';
+  import { QUESTION_TYPE_BOOK_ORDER, QUESTION_TYPE_LABELS } from '../../lib/banks';
   import { closeDialog, openDialog, showToast, wireDialog } from '../../lib/modern-ui';
+  import AdminIcon from './AdminIcon.svelte';
+  import { formatDateTime, TYPE_BAR_CLASS } from './admin-utils';
 
   interface Props {
     catalogData: AdminCatalogResponse | null;
     loading: boolean;
     onReload: () => Promise<void>;
+    onJumpBlueprint: (bankId: string) => void;
+    onJumpQuestions: (bankId: string) => void;
   }
 
-  let { catalogData, loading, onReload }: Props = $props();
+  let { catalogData, loading, onReload, onJumpBlueprint, onJumpQuestions }: Props = $props();
+
+  type StatusFilter = 'all' | 'overridden' | 'blueprint' | 'hidden';
 
   let draftConfig = $state<AdminGlobalConfig>({
     hiddenSubjects: [],
@@ -30,7 +36,11 @@
   let configDirty = $state(false);
   let savingConfig = $state(false);
 
+  let keyword = $state('');
+  let statusFilter = $state<StatusFilter>('all');
+
   let expandedTopicBankId = $state<string | null>(null);
+  let topicSearch = $state('');
   let historyBankId = $state<string | null>(null);
   let historyList = $state<AdminBankHistoryItem[]>([]);
   let historyLoading = $state(false);
@@ -58,19 +68,46 @@
     else if (!restoreConfirmBank && dlg.open) void closeDialog(dlg);
   });
 
-  function formatTs(ts: number | null): string {
-    if (!ts) return '—';
-    try {
-      const d = new Date(ts);
-      const y = d.getFullYear();
-      const m = String(d.getMonth() + 1).padStart(2, '0');
-      const day = String(d.getDate()).padStart(2, '0');
-      const hh = String(d.getHours()).padStart(2, '0');
-      const mm = String(d.getMinutes()).padStart(2, '0');
-      return `${y}-${m}-${day} ${hh}:${mm}`;
-    } catch {
-      return '—';
+  let filteredSubjects = $derived.by(() => {
+    const kw = keyword.trim().toLowerCase();
+    const out: Array<{
+      subject: AdminCatalogResponse['subjects'][number];
+      banks: AdminCatalogBankItem[];
+    }> = [];
+    for (const subj of catalogData?.subjects ?? []) {
+      const subjHidden = draftConfig.hiddenSubjects.includes(subj.id);
+      const subjMatchesKw =
+        !kw ||
+        subj.name.toLowerCase().includes(kw) ||
+        subj.shortName.toLowerCase().includes(kw) ||
+        subj.id.toLowerCase().includes(kw);
+
+      const banks = subj.banks.filter((b) => {
+        const bankHidden = subjHidden || draftConfig.hiddenBanks.includes(b.id);
+        if (statusFilter === 'overridden' && !b.isOverridden) return false;
+        if (statusFilter === 'blueprint' && !b.hasExamBlueprint) return false;
+        if (statusFilter === 'hidden' && !bankHidden) return false;
+        if (kw && !subjMatchesKw) {
+          return (
+            b.title.toLowerCase().includes(kw) ||
+            b.id.toLowerCase().includes(kw)
+          );
+        }
+        return true;
+      });
+
+      if (banks.length > 0 || (statusFilter === 'hidden' && subjHidden && subjMatchesKw)) {
+        out.push({ subject: subj, banks });
+      }
     }
+    return out;
+  });
+
+  function discardConfigChanges() {
+    if (!catalogData?.config) return;
+    draftConfig = structuredClone($state.snapshot(catalogData.config));
+    configDirty = false;
+    showToast('已恢复未保存的开关修改');
   }
 
   function toggleHiddenSubject(subjectId: string) {
@@ -101,6 +138,14 @@
     const nextList = exists ? current.filter((t) => t !== topic) : [...current, topic];
     const nextMap = { ...draftConfig.hiddenTopics };
     if (nextList.length > 0) nextMap[bankId] = nextList;
+    else delete nextMap[bankId];
+    draftConfig = { ...draftConfig, hiddenTopics: nextMap };
+    configDirty = true;
+  }
+
+  function setAllTopicsHidden(bankId: string, topics: string[], hide: boolean) {
+    const nextMap = { ...draftConfig.hiddenTopics };
+    if (hide && topics.length > 0) nextMap[bankId] = [...topics];
     else delete nextMap[bankId];
     draftConfig = { ...draftConfig, hiddenTopics: nextMap };
     configDirty = true;
@@ -153,7 +198,10 @@
     }
   }
 
-  function validateBankJsonClient(raw: unknown, expectedBankId: string): { ok: true; bank: ExamBank } | { ok: false; error: string } {
+  function validateBankJsonClient(
+    raw: unknown,
+    expectedBankId: string
+  ): { ok: true; bank: ExamBank } | { ok: false; error: string } {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
       return { ok: false, error: 'JSON 根节点必须是对象' };
     }
@@ -252,6 +300,15 @@
     }
   }
 
+  function handleToggleTopics(bankId: string) {
+    if (expandedTopicBankId === bankId) {
+      expandedTopicBankId = null;
+      return;
+    }
+    expandedTopicBankId = bankId;
+    topicSearch = '';
+  }
+
   async function handleToggleHistory(bankId: string) {
     if (historyBankId === bankId) {
       historyBankId = null;
@@ -301,6 +358,13 @@
       busyBankId = null;
     }
   }
+
+  function getOrderedTypeEntries(typeCounts?: Partial<Record<QuestionType, number>>) {
+    if (!typeCounts) return [] as Array<{ type: QuestionType; count: number }>;
+    return QUESTION_TYPE_BOOK_ORDER.map((t) => ({ type: t, count: typeCounts[t] ?? 0 })).filter(
+      (e) => e.count > 0
+    );
+  }
 </script>
 
 <input
@@ -311,255 +375,416 @@
   onchange={(e) => void handleFileSelected(e)}
 />
 
-<section class="admin-section" aria-labelledby="admin-banks-title">
-  <div class="admin-sec-head">
-    <h1 id="admin-banks-title" class="admin-sec-title">题库与目录管理</h1>
-    <div class="admin-head-actions">
+<section class="adm-page" aria-labelledby="adm-banks-title">
+  <header class="adm-page-head">
+    <h1 id="adm-banks-title" class="adm-page-title">题库与目录管理</h1>
+    <div class="adm-head-actions">
       <button
         type="button"
-        class="btn btn-sm"
+        class="adm-btn"
         disabled={uploading}
         onclick={() => triggerUploadForBank('')}
       >
-        {uploading ? '校验上传中…' : '上传新题库 JSON'}
+        <AdminIcon name="upload" size={14} />
+        <span>{uploading ? '校验上传中…' : '上传新题库 JSON'}</span>
       </button>
       <button
         type="button"
-        class="btn btn-primary btn-sm"
+        class="adm-btn adm-btn-primary"
         disabled={!configDirty || savingConfig}
         onclick={() => void handleSaveConfig()}
       >
-        {savingConfig ? '保存中…' : configDirty ? '保存全局开关' : '全局开关已同步'}
+        <AdminIcon name="check" size={14} />
+        <span>{savingConfig ? '保存中…' : configDirty ? '保存全局开关' : '全局开关已同步'}</span>
+      </button>
+    </div>
+  </header>
+
+  {#if configDirty}
+    <div class="adm-banner is-warn adm-dirty-bar" role="status">
+      <div class="adm-inline-gap">
+        <AdminIcon name="alert" size={16} />
+        <span>目录可见性或模拟卷默认勾选有未保存修改。</span>
+      </div>
+      <div class="adm-row-actions">
+        <button type="button" class="adm-btn adm-btn-xs" onclick={discardConfigChanges}>
+          放弃更改
+        </button>
+        <button
+          type="button"
+          class="adm-btn adm-btn-xs adm-btn-primary"
+          disabled={savingConfig}
+          onclick={() => void handleSaveConfig()}
+        >
+          {savingConfig ? '保存中…' : '立即保存'}
+        </button>
+      </div>
+    </div>
+  {/if}
+
+  {#if uploadError}
+    <div class="adm-banner is-error" role="alert">
+      <AdminIcon name="alert" size={16} />
+      <div>校验未通过：{uploadError}</div>
+    </div>
+  {/if}
+
+  <!-- 筛选条 -->
+  <div class="adm-toolbar">
+    <div class="adm-input-wrap adm-toolbar-search">
+      <span class="adm-input-lead" aria-hidden="true">
+        <AdminIcon name="search" size={15} />
+      </span>
+      <input
+        type="search"
+        class="adm-input adm-input-has-lead"
+        aria-label="搜索科目或题库"
+        placeholder="按科目、题库名称或 ID 筛选…"
+        bind:value={keyword}
+      />
+    </div>
+
+    <div class="adm-seg" role="group" aria-label="题库状态筛选">
+      <button
+        type="button"
+        class="adm-seg-btn"
+        class:is-active={statusFilter === 'all'}
+        onclick={() => (statusFilter = 'all')}
+      >
+        全部
+      </button>
+      <button
+        type="button"
+        class="adm-seg-btn"
+        class:is-active={statusFilter === 'overridden'}
+        onclick={() => (statusFilter = 'overridden')}
+      >
+        D1 覆盖
+      </button>
+      <button
+        type="button"
+        class="adm-seg-btn"
+        class:is-active={statusFilter === 'blueprint'}
+        onclick={() => (statusFilter = 'blueprint')}
+      >
+        含蓝图
+      </button>
+      <button
+        type="button"
+        class="adm-seg-btn"
+        class:is-active={statusFilter === 'hidden'}
+        onclick={() => (statusFilter = 'hidden')}
+      >
+        已隐藏
       </button>
     </div>
   </div>
 
-  {#if uploadError}
-    <div class="admin-alert is-error" role="alert">校验未通过：{uploadError}</div>
-  {/if}
-
   {#if catalogData}
-    {#each catalogData.subjects as subj (subj.id)}
-      {@const subjHidden = draftConfig.hiddenSubjects.includes(subj.id)}
-      {@const defaultMockIds = getSubjectDefaultMockBanks(subj.id, subj.banks)}
+    {#if filteredSubjects.length === 0}
+      <p class="adm-empty">没有符合筛选条件的科目或题库</p>
+    {:else}
+      {#each filteredSubjects as entry (entry.subject.id)}
+        {@const subj = entry.subject}
+        {@const subjHidden = draftConfig.hiddenSubjects.includes(subj.id)}
+        {@const defaultMockIds = getSubjectDefaultMockBanks(subj.id, subj.banks)}
 
-      <div class="admin-block">
-        <div class="admin-subj-head">
-          <div>
-            <h2 class="admin-block-title">
-              {subj.name}
-              <span class="admin-code-id">{subj.id}</span>
-              {#if subjHidden}
-                <span class="admin-pill is-warn">已全局隐藏</span>
+        <div class="adm-section">
+          <div class="adm-section-head">
+            <div class="adm-section-title-group">
+              <h2 class="adm-section-title">
+                {subj.name}
+                <span class="adm-mono adm-code-tag">{subj.id}</span>
+                {#if subjHidden}
+                  <span class="adm-pill is-warn">已全局隐藏</span>
+                {/if}
+              </h2>
+              {#if subj.description}
+                <span class="adm-muted">{subj.description}</span>
               {/if}
-            </h2>
-            <p class="admin-muted">{subj.description}</p>
+            </div>
+
+            <label class="adm-switch-row">
+              <input
+                type="checkbox"
+                class="adm-switch"
+                checked={!subjHidden}
+                onchange={() => toggleHiddenSubject(subj.id)}
+              />
+              <span>前台显示该科目</span>
+            </label>
           </div>
 
-          <label class="admin-switch-label">
-            <input
-              type="checkbox"
-              checked={!subjHidden}
-              onchange={() => toggleHiddenSubject(subj.id)}
-            />
-            <span>前台显示该科目</span>
-          </label>
-        </div>
-
-        <div class="admin-table-wrap">
-          <table class="admin-table">
-            <thead>
-              <tr>
-                <th>题库</th>
-                <th>生效来源</th>
-                <th class="is-num">题数与分布</th>
-                <th>前台可见</th>
-                <th>默认模拟卷勾选</th>
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {#each subj.banks as bank (bank.id)}
-                {@const bankHidden = draftConfig.hiddenBanks.includes(bank.id)}
-                {@const hiddenTopicsForBank = draftConfig.hiddenTopics[bank.id] ?? []}
-                {@const isMockDefault = defaultMockIds.includes(bank.id)}
-
+          <div class="adm-table-wrap">
+            <table class="adm-table">
+              <thead>
                 <tr>
-                  <td>
-                    <div class="admin-cell-strong">{bank.title}</div>
-                    <div class="admin-cell-sub">
-                      {bank.id}
-                      {#if bank.hasExamBlueprint}
-                        · 含模拟卷蓝图
-                      {/if}
-                      {#if hiddenTopicsForBank.length > 0}
-                        · 隐藏 {hiddenTopicsForBank.length} 章
-                      {/if}
-                    </div>
-                  </td>
-                  <td>
-                    {#if bank.isOverridden}
-                      <span class="admin-pill is-primary">D1 覆盖 v{bank.overrideVersion}</span>
-                      <div class="admin-cell-sub">{formatTs(bank.overrideUpdatedAt)}</div>
-                    {:else}
-                      <span class="admin-pill">静态默认</span>
-                    {/if}
-                  </td>
-                  <td class="is-num">
-                    <div class="admin-cell-strong">{bank.questionCount} 题</div>
-                    <div class="admin-cell-sub">
-                      {#if bank.typeCounts}
-                        {Object.entries(bank.typeCounts)
-                          .filter(([, c]) => (c ?? 0) > 0)
-                          .map(([t, c]) => `${QUESTION_TYPE_LABELS[t as keyof typeof QUESTION_TYPE_LABELS] ?? t}${c}`)
-                          .join(' / ')}
-                      {/if}
-                    </div>
-                  </td>
-                  <td>
-                    <label class="admin-inline-check">
-                      <input
-                        type="checkbox"
-                        checked={!bankHidden}
-                        onchange={() => toggleHiddenBank(bank.id)}
-                      />
-                      <span>{bankHidden ? '已隐藏' : '启用'}</span>
-                    </label>
-                  </td>
-                  <td>
-                    <label class="admin-inline-check">
-                      <input
-                        type="checkbox"
-                        checked={isMockDefault}
-                        onchange={() => toggleDefaultMockBank(subj.id, bank.id, subj.banks)}
-                      />
-                      <span>{isMockDefault ? '默认勾选' : '默认不选'}</span>
-                    </label>
-                  </td>
-                  <td>
-                    <div class="admin-row-ops">
-                      <button
-                        type="button"
-                        class="btn btn-sm"
-                        disabled={uploading || busyBankId === bank.id}
-                        onclick={() => triggerUploadForBank(bank.id)}
-                      >
-                        覆盖 JSON
-                      </button>
-                      <button
-                        type="button"
-                        class="btn btn-sm"
-                        disabled={busyBankId === bank.id}
-                        onclick={() => void handleExportBank(bank.id)}
-                      >
-                        导出
-                      </button>
-                      <button
-                        type="button"
-                        class="btn btn-sm"
-                        onclick={() =>
-                          (expandedTopicBankId = expandedTopicBankId === bank.id ? null : bank.id)}
-                      >
-                        章节 ({bank.topics.length})
-                      </button>
-                      <button
-                        type="button"
-                        class="btn btn-sm"
-                        onclick={() => void handleToggleHistory(bank.id)}
-                      >
-                        历史 ({bank.historyCount})
-                      </button>
-                      {#if bank.isOverridden}
-                        <button
-                          type="button"
-                          class="btn btn-sm btn-danger"
-                          disabled={busyBankId === bank.id}
-                          onclick={() => (restoreConfirmBank = bank)}
-                        >
-                          恢复静态
-                        </button>
-                      {/if}
-                    </div>
-                  </td>
+                  <th class="adm-col-bank-title">题库</th>
+                  <th>生效来源</th>
+                  <th>题数与题型分布</th>
+                  <th>前台可见</th>
+                  <th>默认模拟卷</th>
+                  <th class="adm-col-bank-ops is-end">操作</th>
                 </tr>
+              </thead>
+              <tbody>
+                {#each entry.banks as bank (bank.id)}
+                  {@const bankHidden = draftConfig.hiddenBanks.includes(bank.id)}
+                  {@const hiddenTopicsForBank = draftConfig.hiddenTopics[bank.id] ?? []}
+                  {@const isMockDefault = defaultMockIds.includes(bank.id)}
+                  {@const typeEntries = getOrderedTypeEntries(bank.typeCounts)}
 
-                {#if expandedTopicBankId === bank.id}
-                  <tr class="admin-expand-row">
-                    <td colspan="6">
-                      <div class="admin-expand-panel">
-                        <div class="admin-expand-head">
-                          <strong>{bank.title} · 章节可见性控制</strong>
-                          <span class="admin-muted">取消勾选后保存全局开关，前台将隐藏该章节题目</span>
-                        </div>
-                        <div class="admin-topic-grid">
-                          {#each bank.topics as topic (topic)}
-                            {@const isTopicHidden = hiddenTopicsForBank.includes(topic)}
-                            <label class="admin-topic-toggle" class:is-hidden={isTopicHidden}>
-                              <input
-                                type="checkbox"
-                                checked={!isTopicHidden}
-                                onchange={() => toggleHiddenTopic(bank.id, topic)}
-                              />
-                              <span class="truncate">{topic}</span>
-                            </label>
-                          {/each}
-                        </div>
+                  <tr class:is-row-muted={subjHidden || bankHidden}>
+                    <td>
+                      <div class="adm-cell-main">
+                        <span>{bank.title}</span>
+                        {#if bank.hasExamBlueprint}
+                          <span class="adm-pill is-ok">蓝图</span>
+                        {/if}
+                      </div>
+                      <div class="adm-cell-sub">
+                        <span class="adm-mono">{bank.id}</span>
+                        {#if hiddenTopicsForBank.length > 0}
+                          · 隐藏 {hiddenTopicsForBank.length} / {bank.topics.length} 章
+                        {/if}
                       </div>
                     </td>
-                  </tr>
-                {/if}
-
-                {#if historyBankId === bank.id}
-                  <tr class="admin-expand-row">
-                    <td colspan="6">
-                      <div class="admin-expand-panel">
-                        <div class="admin-expand-head">
-                          <strong>{bank.title} · 最近历史版本（最多保留 3 个）</strong>
-                        </div>
-                        {#if historyLoading}
-                          <p class="admin-muted">正在加载历史版本…</p>
-                        {:else if historyList.length === 0}
-                          <p class="admin-muted">暂无历史覆盖快照</p>
-                        {:else}
-                          <ul class="admin-history-list">
-                            {#each historyList as hist (hist.id)}
-                              <li>
-                                <div>
-                                  <strong>v{hist.version}</strong>
-                                  <span> · {hist.questionCount} 题 · {hist.summary}</span>
-                                  <span class="admin-muted"> ({formatTs(hist.createdAt)})</span>
-                                </div>
-                                <button
-                                  type="button"
-                                  class="btn btn-sm"
-                                  disabled={busyBankId === bank.id}
-                                  onclick={() => void handleRollback(bank.id, hist)}
-                                >
-                                  回滚此版本
-                                </button>
-                              </li>
+                    <td>
+                      {#if bank.isOverridden}
+                        <span class="adm-pill is-primary">D1 v{bank.overrideVersion}</span>
+                        <div class="adm-cell-sub">{formatDateTime(bank.overrideUpdatedAt)}</div>
+                      {:else}
+                        <span class="adm-pill">静态默认</span>
+                      {/if}
+                    </td>
+                    <td>
+                      <div class="adm-dist-cell">
+                        <div class="adm-cell-main adm-num">{bank.questionCount} 题</div>
+                        {#if typeEntries.length > 0 && bank.questionCount > 0}
+                          <div class="adm-stack-bar" aria-hidden="true">
+                            {#each typeEntries as te (te.type)}
+                              <span
+                                class="adm-stack-seg {TYPE_BAR_CLASS[te.type]}"
+                                style="inline-size: {(te.count / bank.questionCount) * 100}%;"
+                                title="{QUESTION_TYPE_LABELS[te.type]}：{te.count} 题"
+                              ></span>
                             {/each}
-                          </ul>
+                          </div>
+                          <div class="adm-cell-sub">
+                            {typeEntries
+                              .map((te) => `${QUESTION_TYPE_LABELS[te.type]}${te.count}`)
+                              .join(' · ')}
+                          </div>
+                        {/if}
+                      </div>
+                    </td>
+                    <td>
+                      <label class="adm-switch-row">
+                        <input
+                          type="checkbox"
+                          class="adm-switch"
+                          checked={!bankHidden}
+                          onchange={() => toggleHiddenBank(bank.id)}
+                        />
+                        <span>{bankHidden ? '隐藏' : '启用'}</span>
+                      </label>
+                    </td>
+                    <td>
+                      <label class="adm-switch-row">
+                        <input
+                          type="checkbox"
+                          class="adm-switch"
+                          checked={isMockDefault}
+                          onchange={() => toggleDefaultMockBank(subj.id, bank.id, subj.banks)}
+                        />
+                        <span>{isMockDefault ? '默认勾选' : '不选'}</span>
+                      </label>
+                    </td>
+                    <td class="is-end">
+                      <div class="adm-row-actions">
+                        <button
+                          type="button"
+                          class="adm-btn adm-btn-xs"
+                          onclick={() => onJumpQuestions(bank.id)}
+                        >
+                          题目
+                        </button>
+                        <button
+                          type="button"
+                          class="adm-btn adm-btn-xs"
+                          onclick={() => onJumpBlueprint(bank.id)}
+                        >
+                          蓝图
+                        </button>
+                        <button
+                          type="button"
+                          class="adm-btn adm-btn-xs"
+                          class:is-active={expandedTopicBankId === bank.id}
+                          onclick={() => handleToggleTopics(bank.id)}
+                        >
+                          <AdminIcon name="layers" size={13} />
+                          <span>章节 ({bank.topics.length})</span>
+                        </button>
+                        <button
+                          type="button"
+                          class="adm-btn adm-btn-xs"
+                          class:is-active={historyBankId === bank.id}
+                          onclick={() => void handleToggleHistory(bank.id)}
+                        >
+                          <AdminIcon name="history" size={13} />
+                          <span>历史 ({bank.historyCount})</span>
+                        </button>
+                        <button
+                          type="button"
+                          class="adm-btn adm-btn-xs"
+                          disabled={uploading || busyBankId === bank.id}
+                          onclick={() => triggerUploadForBank(bank.id)}
+                          title="上传 JSON 覆盖此题库"
+                        >
+                          <AdminIcon name="upload" size={13} />
+                          <span>覆盖</span>
+                        </button>
+                        <button
+                          type="button"
+                          class="adm-btn adm-btn-xs"
+                          disabled={busyBankId === bank.id}
+                          onclick={() => void handleExportBank(bank.id)}
+                          title="导出完整题库 JSON"
+                        >
+                          <AdminIcon name="download" size={13} />
+                          <span>导出</span>
+                        </button>
+                        {#if bank.isOverridden}
+                          <button
+                            type="button"
+                            class="adm-btn adm-btn-xs adm-btn-danger"
+                            disabled={busyBankId === bank.id}
+                            onclick={() => (restoreConfirmBank = bank)}
+                          >
+                            <AdminIcon name="rotate-ccw" size={13} />
+                            <span>恢复静态</span>
+                          </button>
                         {/if}
                       </div>
                     </td>
                   </tr>
-                {/if}
-              {/each}
-            </tbody>
-          </table>
+
+                  {#if expandedTopicBankId === bank.id}
+                    {@const visibleTopicList = topicSearch.trim()
+                      ? bank.topics.filter((t) =>
+                          t.toLowerCase().includes(topicSearch.trim().toLowerCase())
+                        )
+                      : bank.topics}
+                    <tr class="adm-expand-row">
+                      <td colspan="6">
+                        <div class="adm-expand-body">
+                          <div class="adm-expand-head">
+                            <div>
+                              <strong>{bank.title} · 章节可见性控制</strong>
+                              <span class="adm-muted">
+                                已显示 {bank.topics.length - hiddenTopicsForBank.length} / {bank.topics.length} 章
+                              </span>
+                            </div>
+                            <div class="adm-row-actions">
+                              {#if bank.topics.length > 8}
+                                <input
+                                  type="search"
+                                  class="adm-input adm-input-sm"
+                                  style="inline-size: 180px;"
+                                  placeholder="筛选章节名…"
+                                  bind:value={topicSearch}
+                                />
+                              {/if}
+                              <button
+                                type="button"
+                                class="adm-btn adm-btn-xs"
+                                onclick={() => setAllTopicsHidden(bank.id, bank.topics, false)}
+                              >
+                                全部显示
+                              </button>
+                              <button
+                                type="button"
+                                class="adm-btn adm-btn-xs"
+                                onclick={() => setAllTopicsHidden(bank.id, bank.topics, true)}
+                              >
+                                全部隐藏
+                              </button>
+                            </div>
+                          </div>
+
+                          <div class="adm-topic-grid">
+                            {#each visibleTopicList as topic (topic)}
+                              {@const isTopicHidden = hiddenTopicsForBank.includes(topic)}
+                              <label class="adm-topic-item" class:is-hidden={isTopicHidden}>
+                                <input
+                                  type="checkbox"
+                                  checked={!isTopicHidden}
+                                  onchange={() => toggleHiddenTopic(bank.id, topic)}
+                                />
+                                <span class="truncate" title={topic}>{topic}</span>
+                              </label>
+                            {/each}
+                          </div>
+                        </div>
+                      </td>
+                    </tr>
+                  {/if}
+
+                  {#if historyBankId === bank.id}
+                    <tr class="adm-expand-row">
+                      <td colspan="6">
+                        <div class="adm-expand-body">
+                          <div class="adm-expand-head">
+                            <strong>{bank.title} · 历史覆盖版本（最多保留 3 个快照）</strong>
+                          </div>
+                          {#if historyLoading}
+                            <p class="adm-muted">正在加载历史版本…</p>
+                          {:else if historyList.length === 0}
+                            <p class="adm-muted">暂无历史覆盖快照</p>
+                          {:else}
+                            <ul class="adm-history-list">
+                              {#each historyList as hist (hist.id)}
+                                <li>
+                                  <div class="adm-history-meta">
+                                    <span class="adm-pill">v{hist.version}</span>
+                                    <strong>{hist.summary || '历史备份'}</strong>
+                                    <span class="adm-muted">
+                                      {hist.questionCount} 题 · {formatDateTime(hist.createdAt)}
+                                    </span>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    class="adm-btn adm-btn-xs"
+                                    disabled={busyBankId === bank.id}
+                                    onclick={() => void handleRollback(bank.id, hist)}
+                                  >
+                                    <AdminIcon name="rotate-ccw" size={13} />
+                                    <span>回滚此版本</span>
+                                  </button>
+                                </li>
+                              {/each}
+                            </ul>
+                          {/if}
+                        </div>
+                      </td>
+                    </tr>
+                  {/if}
+                {/each}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
-    {/each}
+      {/each}
+    {/if}
   {:else if loading}
-    <p class="admin-empty">正在加载题库与目录信息…</p>
+    <p class="adm-empty">正在加载题库与目录信息…</p>
   {/if}
 </section>
 
 <!-- 恢复静态默认二次确认弹窗 -->
 <dialog
   bind:this={restoreDialogEl}
-  class="eh-dialog"
+  class="eh-dialog adm-dialog"
   closedby="any"
   aria-labelledby="restoreStaticTitle"
   onclose={() => {
@@ -578,14 +803,14 @@
           if (restoreDialogEl?.open) void closeDialog(restoreDialogEl);
         }}
       >
-        ✕
+        <AdminIcon name="x" size={16} />
       </button>
     </div>
 
-    <p class="gen-paper-lead">
+    <p class="adm-dialog-lead">
       确定删除题库「<strong>{restoreConfirmBank?.title ?? ''}</strong>」在 D1 中的覆盖版本吗？
       {#if restoreConfirmBank?.hasStaticFallback}
-        删除后前台将自动回退读取静态资源 <code>{restoreConfirmBank.file}</code>。
+        删除后前台将自动回退读取静态资源 <code class="adm-mono">{restoreConfirmBank.file}</code>。
       {:else}
         注意：该题库无静态兜底文件，删除覆盖后将不再存在。
       {/if}
@@ -594,7 +819,7 @@
     <div class="eh-modal-foot">
       <button
         type="button"
-        class="btn"
+        class="adm-btn"
         onclick={() => {
           restoreConfirmBank = null;
           if (restoreDialogEl?.open) void closeDialog(restoreDialogEl);
@@ -602,7 +827,11 @@
       >
         取消
       </button>
-      <button type="button" class="btn btn-danger" onclick={() => void confirmRestoreStatic()}>
+      <button
+        type="button"
+        class="adm-btn adm-btn-danger-solid"
+        onclick={() => void confirmRestoreStatic()}
+      >
         确认恢复
       </button>
     </div>

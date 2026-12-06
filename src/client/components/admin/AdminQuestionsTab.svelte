@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Question, QuestionType } from '../../../shared/types';
   import {
+    bulkUpdateAdminQuestions,
     createAdminQuestion,
     deleteAdminQuestion,
     searchAdminQuestions,
@@ -8,30 +9,53 @@
     type AdminCatalogResponse,
     type AdminQuestionSearchItem,
   } from '../../lib/admin-api';
-  import { QUESTION_TYPE_BOOK_ORDER, QUESTION_TYPE_FULL_LABELS, QUESTION_TYPE_LABELS } from '../../lib/banks';
+  import {
+    QUESTION_TYPE_BOOK_ORDER,
+    QUESTION_TYPE_FULL_LABELS,
+    QUESTION_TYPE_LABELS,
+  } from '../../lib/banks';
   import { closeDialog, openDialog, showToast, wireDialog } from '../../lib/modern-ui';
   import RichText from '../RichText.svelte';
+  import AdminIcon from './AdminIcon.svelte';
 
   interface Props {
     catalogData: AdminCatalogResponse | null;
-    jumpTarget?: { bankId: string; qid: string; seq: number } | null;
+    jumpTarget?: {
+      bankId: string;
+      qid?: string;
+      type?: string;
+      examTag?: string;
+      seq: number;
+    } | null;
     onMutated: () => Promise<void>;
   }
 
   let { catalogData, jumpTarget = null, onMutated }: Props = $props();
 
+  const PAGE_SIZE = 50;
+
   let filterBankId = $state('');
   let filterTopic = $state('');
   let filterType = $state('');
+  let filterExamTag = $state('');
   let filterTag = $state('');
   let filterKeyword = $state('');
+  let page = $state(1);
 
   let results = $state<AdminQuestionSearchItem[]>([]);
   let totalCount = $state(0);
   let facetTopics = $state<string[]>([]);
+  let facetExamTags = $state<string[]>([]);
   let facetTags = $state<string[]>([]);
   let searching = $state(false);
   let searchError = $state<string | null>(null);
+
+  // Bulk selection state (key = `${bankId}\u001f${qid}`)
+  let selectedKeys = $state<string[]>([]);
+  let bulkPanel = $state<'none' | 'examTag' | 'topic'>('none');
+  let bulkInputValue = $state('');
+  let bulkBusy = $state(false);
+  let bulkDeleteConfirmOpen = $state(false);
 
   // Editor modal state
   let editorOpen = $state(false);
@@ -39,6 +63,7 @@
   let editorBankId = $state('');
   let editorOriginalQid = $state('');
   let saving = $state(false);
+  let formErrors = $state<Record<string, string>>({});
 
   let formId = $state('');
   let formType = $state<QuestionType>('single');
@@ -58,6 +83,7 @@
 
   let editorDialogEl = $state<HTMLDialogElement | null>(null);
   let deleteDialogEl = $state<HTMLDialogElement | null>(null);
+  let bulkDeleteDialogEl = $state<HTMLDialogElement | null>(null);
 
   let allBanksList = $derived.by(() => {
     const out: Array<{ id: string; title: string }> = [];
@@ -69,7 +95,31 @@
     return out;
   });
 
-  async function runSearch() {
+  let hasActiveFilters = $derived(
+    Boolean(
+      filterBankId ||
+        filterTopic ||
+        filterType ||
+        filterExamTag ||
+        filterTag ||
+        filterKeyword.trim()
+    )
+  );
+
+  let totalPages = $derived(Math.max(1, Math.ceil(totalCount / PAGE_SIZE)));
+  let rangeStart = $derived(totalCount === 0 ? 0 : (page - 1) * PAGE_SIZE + 1);
+  let rangeEnd = $derived(Math.min(totalCount, (page - 1) * PAGE_SIZE + results.length));
+
+  function rowKey(item: AdminQuestionSearchItem): string {
+    return `${item.bankId}\u001f${item.question.id}`;
+  }
+
+  let selectedKeySet = $derived(new Set(selectedKeys));
+  let allOnPageSelected = $derived(
+    results.length > 0 && results.every((it) => selectedKeySet.has(rowKey(it)))
+  );
+
+  async function runSearch(targetPage = page) {
     searching = true;
     searchError = null;
     try {
@@ -77,13 +127,16 @@
         bankId: filterBankId || undefined,
         topic: filterTopic || undefined,
         type: filterType || undefined,
+        examTag: filterExamTag || undefined,
         tag: filterTag || undefined,
         q: filterKeyword.trim() || undefined,
-        limit: 80,
+        limit: PAGE_SIZE,
+        offset: (targetPage - 1) * PAGE_SIZE,
       });
       results = res.items;
       totalCount = res.total;
       facetTopics = res.facets.topics;
+      facetExamTags = res.facets.examTags ?? [];
       facetTags = res.facets.tags;
     } catch (err) {
       searchError = err instanceof Error ? err.message : '检索题目失败';
@@ -92,35 +145,57 @@
     }
   }
 
+  // Trigger search whenever dropdown filters change; reset to page 1.
+  let skipNextAutoSearch = false;
   $effect(() => {
     void filterBankId;
     void filterTopic;
     void filterType;
+    void filterExamTag;
     void filterTag;
-    void runSearch();
+    if (skipNextAutoSearch) {
+      skipNextAutoSearch = false;
+      return;
+    }
+    page = 1;
+    selectedKeys = [];
+    void runSearch(1);
   });
 
-  // Handle jump from Overview Top 10 Mistakes ("去纠错").
+  // Handle cross-tab deep jumps (Overview Top-10 Mistake / Banks / Blueprint pool inspect).
   let lastHandledJumpSeq = 0;
   $effect(() => {
     const target = jumpTarget;
     if (!target || target.seq === lastHandledJumpSeq) return;
     lastHandledJumpSeq = target.seq;
-    filterBankId = target.bankId;
+    skipNextAutoSearch = true;
+    filterBankId = target.bankId || '';
     filterTopic = '';
-    filterType = '';
+    filterType = target.type || '';
+    filterExamTag = target.examTag || '';
     filterTag = '';
-    filterKeyword = target.qid;
-    void searchAdminQuestions({ bankId: target.bankId, q: target.qid, limit: 20 }).then((res) => {
+    filterKeyword = target.qid || '';
+    page = 1;
+    selectedKeys = [];
+
+    void searchAdminQuestions({
+      bankId: filterBankId || undefined,
+      type: filterType || undefined,
+      examTag: filterExamTag || undefined,
+      q: filterKeyword || undefined,
+      limit: PAGE_SIZE,
+      offset: 0,
+    }).then((res) => {
       results = res.items;
       totalCount = res.total;
       facetTopics = res.facets.topics;
+      facetExamTags = res.facets.examTags ?? [];
       facetTags = res.facets.tags;
-      const exact = res.items.find(
-        (it) => it.bankId === target.bankId && it.question.id === target.qid
-      );
-      if (exact) {
-        openEditModal(exact);
+      if (target.qid) {
+        const exact = res.items.find(
+          (it) => it.bankId === target.bankId && it.question.id === target.qid
+        );
+        if (exact) openEditModal(exact);
       }
     });
   });
@@ -141,29 +216,151 @@
     else if (!deleteTarget && dlg.open) void closeDialog(dlg);
   });
 
+  $effect(() => {
+    const dlg = bulkDeleteDialogEl;
+    if (!dlg) return;
+    wireDialog(dlg);
+    if (bulkDeleteConfirmOpen && !dlg.open) openDialog(dlg);
+    else if (!bulkDeleteConfirmOpen && dlg.open) void closeDialog(dlg);
+  });
+
+  function resetAllFilters() {
+    skipNextAutoSearch = true;
+    filterBankId = '';
+    filterTopic = '';
+    filterType = '';
+    filterExamTag = '';
+    filterTag = '';
+    filterKeyword = '';
+    page = 1;
+    selectedKeys = [];
+    void runSearch(1);
+  }
+
+  function goToPage(nextPage: number) {
+    const clamped = Math.max(1, Math.min(totalPages, nextPage));
+    if (clamped === page) return;
+    page = clamped;
+    selectedKeys = [];
+    void runSearch(clamped);
+  }
+
+  function toggleRowSelection(item: AdminQuestionSearchItem) {
+    const k = rowKey(item);
+    if (selectedKeySet.has(k)) {
+      selectedKeys = selectedKeys.filter((x) => x !== k);
+    } else {
+      selectedKeys = [...selectedKeys, k];
+    }
+  }
+
+  function toggleSelectAllPage() {
+    if (allOnPageSelected) {
+      const pageKeys = new Set(results.map(rowKey));
+      selectedKeys = selectedKeys.filter((k) => !pageKeys.has(k));
+    } else {
+      const merged = new Set(selectedKeys);
+      for (const it of results) merged.add(rowKey(it));
+      selectedKeys = Array.from(merged);
+    }
+  }
+
+  function groupSelectedByBank(): Map<string, string[]> {
+    const map = new Map<string, string[]>();
+    for (const k of selectedKeys) {
+      const sep = k.indexOf('\u001f');
+      if (sep <= 0) continue;
+      const bId = k.slice(0, sep);
+      const qid = k.slice(sep + 1);
+      const arr = map.get(bId) ?? [];
+      arr.push(qid);
+      map.set(bId, arr);
+    }
+    return map;
+  }
+
+  async function executeBulkMutation(kind: 'delete' | 'set_exam_tag' | 'set_topic') {
+    if (bulkBusy || selectedKeys.length === 0) return;
+    if (kind === 'set_topic' && !bulkInputValue.trim()) {
+      showToast('请输入目标章节名称');
+      return;
+    }
+    const grouped = groupSelectedByBank();
+    if (grouped.size === 0) return;
+
+    bulkBusy = true;
+    let totalAffected = 0;
+    try {
+      for (const [bId, qids] of grouped.entries()) {
+        const res =
+          kind === 'delete'
+            ? await bulkUpdateAdminQuestions(bId, { action: 'delete', qids })
+            : kind === 'set_exam_tag'
+              ? await bulkUpdateAdminQuestions(bId, {
+                  action: 'set_exam_tag',
+                  qids,
+                  examTag: bulkInputValue.trim(),
+                })
+              : await bulkUpdateAdminQuestions(bId, {
+                  action: 'set_topic',
+                  qids,
+                  topic: bulkInputValue.trim(),
+                });
+        totalAffected += res.affected;
+      }
+
+      const label =
+        kind === 'delete'
+          ? `已批量删除 ${totalAffected} 题`
+          : kind === 'set_exam_tag'
+            ? bulkInputValue.trim()
+              ? `已为 ${totalAffected} 题设置考点「${bulkInputValue.trim()}」`
+              : `已清空 ${totalAffected} 题的考点标签`
+            : `已将 ${totalAffected} 题移动至章节「${bulkInputValue.trim()}」`;
+
+      showToast(label, 3200);
+      selectedKeys = [];
+      bulkPanel = 'none';
+      bulkInputValue = '';
+      bulkDeleteConfirmOpen = false;
+      await Promise.all([runSearch(page), onMutated()]);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '批量操作失败', 3400);
+    } finally {
+      bulkBusy = false;
+    }
+  }
+
   function openCreateModal() {
     const defaultBank = filterBankId || allBanksList[0]?.id || '';
     if (!defaultBank) {
       showToast('请先在目录中确保至少存在一个题库');
       return;
     }
+    formErrors = {};
     editorMode = 'create';
     editorBankId = defaultBank;
     editorOriginalQid = '';
     formId = `${defaultBank}-${Date.now().toString(36).slice(-4)}`;
-    formType = 'single';
+    formType = (filterType as QuestionType) || 'single';
     formTopic = filterTopic || facetTopics[0] || '';
-    formExamTag = '';
+    formExamTag = filterExamTag || '';
     formSource = '';
     formTagsText = '';
     formStem = '';
-    formOptions = [
-      { key: 'A', text: '' },
-      { key: 'B', text: '' },
-      { key: 'C', text: '' },
-      { key: 'D', text: '' },
-    ];
-    formCorrectAnswer = 'A';
+    formOptions =
+      formType === 'judge'
+        ? [
+            { key: 'T', text: '正确' },
+            { key: 'F', text: '错误' },
+          ]
+        : [
+            { key: 'A', text: '' },
+            { key: 'B', text: '' },
+            { key: 'C', text: '' },
+            { key: 'D', text: '' },
+          ];
+    formCorrectAnswer = formType === 'judge' ? 'T' : 'A';
     formPointsText = '';
     formBrief = '';
     formDetail = '';
@@ -172,6 +369,7 @@
 
   function openEditModal(item: AdminQuestionSearchItem) {
     const q = item.question;
+    formErrors = {};
     editorMode = 'edit';
     editorBankId = item.bankId;
     editorOriginalQid = q.id;
@@ -192,6 +390,13 @@
     editorOpen = true;
   }
 
+  function openDuplicateModal(item: AdminQuestionSearchItem) {
+    openEditModal(item);
+    editorMode = 'create';
+    editorOriginalQid = '';
+    formId = `${item.question.id}-copy-${Date.now().toString(36).slice(-3)}`;
+  }
+
   function closeEditorModal() {
     editorOpen = false;
     if (editorDialogEl?.open) void closeDialog(editorDialogEl);
@@ -204,6 +409,40 @@
 
   function removeOptionRow(idx: number) {
     formOptions = formOptions.filter((_, i) => i !== idx);
+  }
+
+  function isOptionMarkedCorrect(optKey: string): boolean {
+    const k = optKey.trim().toUpperCase();
+    if (!k) return false;
+    if (formType === 'multi') {
+      const set = new Set(
+        formCorrectAnswer
+          .split(/[,，、\s]+/)
+          .map((s) => s.trim().toUpperCase())
+          .filter(Boolean)
+      );
+      return set.has(k);
+    }
+    return formCorrectAnswer.trim().toUpperCase() === k;
+  }
+
+  function toggleOptionCorrect(optKey: string) {
+    const k = optKey.trim().toUpperCase();
+    if (!k) return;
+    if (formType === 'multi') {
+      const list = formCorrectAnswer
+        .split(/[,，、\s]+/)
+        .map((s) => s.trim().toUpperCase())
+        .filter(Boolean);
+      const exists = list.includes(k);
+      const next = exists ? list.filter((x) => x !== k) : [...list, k];
+      // 按选项表顺序排列多选答案字母，避免顺序错乱
+      const order = new Map(formOptions.map((o, i) => [o.key.trim().toUpperCase(), i]));
+      next.sort((a, b) => (order.get(a) ?? 99) - (order.get(b) ?? 99));
+      formCorrectAnswer = next.join(',');
+    } else {
+      formCorrectAnswer = k;
+    }
   }
 
   function handleTypeChange(nextType: QuestionType) {
@@ -273,14 +512,19 @@
     };
   }
 
-  async function handleSaveQuestion(e: SubmitEvent) {
-    e.preventDefault();
+  function validateForm(): boolean {
+    const errs: Record<string, string> = {};
+    if (!formId.trim()) errs.id = '请填写题目 ID';
+    if (!formTopic.trim()) errs.topic = '请填写章节 / 专题';
+    if (!formStem.trim()) errs.stem = '请填写题干内容';
+    formErrors = errs;
+    return Object.keys(errs).length === 0;
+  }
+
+  async function saveQuestionInternal() {
     if (saving || !editorBankId) return;
+    if (!validateForm()) return;
     const payload = buildQuestionFromForm();
-    if (!payload.id || !payload.topic || !payload.stem) {
-      showToast('请填写题目 ID、章节和题干');
-      return;
-    }
 
     saving = true;
     try {
@@ -292,11 +536,23 @@
         showToast(`已保存题目 ${payload.id} 并立即生效`);
       }
       closeEditorModal();
-      await Promise.all([runSearch(), onMutated()]);
+      await Promise.all([runSearch(page), onMutated()]);
     } catch (err) {
       showToast(err instanceof Error ? err.message : '保存题目失败', 3400);
     } finally {
       saving = false;
+    }
+  }
+
+  async function handleSaveQuestion(e: SubmitEvent) {
+    e.preventDefault();
+    await saveQuestionInternal();
+  }
+
+  function handleEditorKeydown(e: KeyboardEvent) {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      void saveQuestionInternal();
     }
   }
 
@@ -309,7 +565,7 @@
       deleteTarget = null;
       if (deleteDialogEl?.open) void closeDialog(deleteDialogEl);
       showToast(`已删除题目 ${target.question.id}`);
-      await Promise.all([runSearch(), onMutated()]);
+      await Promise.all([runSearch(page), onMutated()]);
     } catch (err) {
       showToast(err instanceof Error ? err.message : '删除失败', 3200);
     } finally {
@@ -331,124 +587,302 @@
   );
 </script>
 
-<section class="admin-section" aria-labelledby="admin-questions-title">
-  <div class="admin-sec-head">
-    <h1 id="admin-questions-title" class="admin-sec-title">单题检索与在线纠错</h1>
-    <button type="button" class="btn btn-primary btn-sm" onclick={openCreateModal}>
-      + 新增题目
-    </button>
-  </div>
+<datalist id="adm-q-topics-list">
+  {#each facetTopics as t (t)}
+    <option value={t}></option>
+  {/each}
+</datalist>
 
-  <!-- 筛选工具栏 -->
+<datalist id="adm-q-examtags-list">
+  {#each facetExamTags as et (et)}
+    <option value={et}></option>
+  {/each}
+</datalist>
+
+<section class="adm-page" aria-labelledby="adm-questions-title">
+  <header class="adm-page-head">
+    <h1 id="adm-questions-title" class="adm-page-title">单题检索与在线纠错</h1>
+    <div class="adm-head-actions">
+      <button type="button" class="adm-btn adm-btn-primary" onclick={openCreateModal}>
+        <AdminIcon name="plus" size={15} />
+        <span>新增题目</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- 多维度筛选栏 -->
   <form
-    class="admin-filter-grid"
+    class="adm-filter-panel"
     onsubmit={(e) => {
       e.preventDefault();
-      void runSearch();
+      page = 1;
+      void runSearch(1);
     }}
   >
-    <select class="admin-select" aria-label="选择题库" bind:value={filterBankId}>
-      <option value="">全部题库</option>
-      {#each allBanksList as b (b.id)}
-        <option value={b.id}>{b.title}</option>
-      {/each}
-    </select>
+    <div class="adm-filter-selects">
+      <select class="adm-select" aria-label="选择题库" bind:value={filterBankId}>
+        <option value="">全部题库</option>
+        {#each allBanksList as b (b.id)}
+          <option value={b.id}>{b.title}</option>
+        {/each}
+      </select>
 
-    <select class="admin-select" aria-label="选择章节" bind:value={filterTopic}>
-      <option value="">全部章节</option>
-      {#each facetTopics as topic (topic)}
-        <option value={topic}>{topic}</option>
-      {/each}
-    </select>
+      <select class="adm-select" aria-label="选择章节" bind:value={filterTopic}>
+        <option value="">全部章节</option>
+        {#each facetTopics as topic (topic)}
+          <option value={topic}>{topic}</option>
+        {/each}
+      </select>
 
-    <select class="admin-select" aria-label="选择题型" bind:value={filterType}>
-      <option value="">全部题型</option>
-      {#each QUESTION_TYPE_BOOK_ORDER as t (t)}
-        <option value={t}>{QUESTION_TYPE_FULL_LABELS[t]}</option>
-      {/each}
-    </select>
+      <select class="adm-select" aria-label="选择题型" bind:value={filterType}>
+        <option value="">全部题型</option>
+        {#each QUESTION_TYPE_BOOK_ORDER as t (t)}
+          <option value={t}>{QUESTION_TYPE_FULL_LABELS[t]}</option>
+        {/each}
+      </select>
 
-    <select class="admin-select" aria-label="选择标签" bind:value={filterTag}>
-      <option value="">全部标签</option>
-      {#each facetTags as tag (tag)}
-        <option value={tag}>{tag}</option>
-      {/each}
-    </select>
+      <select class="adm-select" aria-label="选择期末考点" bind:value={filterExamTag}>
+        <option value="">全部考点</option>
+        {#each facetExamTags as et (et)}
+          <option value={et}>{et}</option>
+        {/each}
+      </select>
 
-    <div class="admin-search-inline">
-      <input
-        type="search"
-        class="admin-input"
-        placeholder="按题号 / 题干 / 解析 / 标签搜索…"
-        bind:value={filterKeyword}
-      />
-      <button type="submit" class="btn btn-sm" disabled={searching}>
+      <select class="adm-select" aria-label="选择标签" bind:value={filterTag}>
+        <option value="">全部标签</option>
+        {#each facetTags as tag (tag)}
+          <option value={tag}>{tag}</option>
+        {/each}
+      </select>
+    </div>
+
+    <div class="adm-filter-search-row">
+      <div class="adm-input-wrap adm-flex-1">
+        <span class="adm-input-lead" aria-hidden="true">
+          <AdminIcon name="search" size={15} />
+        </span>
+        <input
+          type="search"
+          class="adm-input adm-input-has-lead"
+          placeholder="按题号 / 题干 / 选项 / 解析 / 标签检索…"
+          bind:value={filterKeyword}
+        />
+      </div>
+      <button type="submit" class="adm-btn" disabled={searching}>
         {searching ? '检索中…' : '搜索'}
       </button>
+      {#if hasActiveFilters}
+        <button type="button" class="adm-btn adm-btn-ghost" onclick={resetAllFilters}>
+          <AdminIcon name="x" size={14} />
+          <span>重置</span>
+        </button>
+      {/if}
     </div>
   </form>
 
   {#if searchError}
-    <div class="admin-alert is-error" role="alert">{searchError}</div>
+    <div class="adm-banner is-error" role="alert">
+      <AdminIcon name="alert" size={16} />
+      <div>{searchError}</div>
+    </div>
   {/if}
 
-  <div class="admin-block">
-    <div class="admin-block-head">
-      <span class="admin-muted">
-        共匹配 <strong>{totalCount}</strong> 题（当前展示前 {results.length} 题）
+  <!-- 批量操作栏 -->
+  {#if selectedKeys.length > 0}
+    <div class="adm-bulk-bar" role="region" aria-label="批量操作栏">
+      <div class="adm-bulk-info">
+        <strong>已选 {selectedKeys.length} 题</strong>
+        <button
+          type="button"
+          class="adm-link-btn"
+          onclick={() => {
+            selectedKeys = [];
+            bulkPanel = 'none';
+          }}
+        >
+          取消选择
+        </button>
+      </div>
+
+      {#if bulkPanel === 'none'}
+        <div class="adm-row-actions">
+          <button
+            type="button"
+            class="adm-btn adm-btn-xs"
+            onclick={() => {
+              bulkPanel = 'examTag';
+              bulkInputValue = '';
+            }}
+          >
+            <AdminIcon name="tag" size={13} />
+            <span>批量设考点</span>
+          </button>
+          <button
+            type="button"
+            class="adm-btn adm-btn-xs"
+            onclick={() => {
+              bulkPanel = 'topic';
+              bulkInputValue = '';
+            }}
+          >
+            <AdminIcon name="layers" size={13} />
+            <span>批量改章节</span>
+          </button>
+          <button
+            type="button"
+            class="adm-btn adm-btn-xs adm-btn-danger"
+            onclick={() => (bulkDeleteConfirmOpen = true)}
+          >
+            <AdminIcon name="trash" size={13} />
+            <span>批量删除</span>
+          </button>
+        </div>
+      {:else}
+        <div class="adm-bulk-inline-form">
+          <input
+            type="text"
+            class="adm-input adm-input-sm"
+            list={bulkPanel === 'examTag' ? 'adm-q-examtags-list' : 'adm-q-topics-list'}
+            placeholder={bulkPanel === 'examTag' ? '输入考点名（留空则清空考点）' : '输入目标章节名称'}
+            bind:value={bulkInputValue}
+          />
+          <button
+            type="button"
+            class="adm-btn adm-btn-xs adm-btn-primary"
+            disabled={bulkBusy}
+            onclick={() =>
+              void executeBulkMutation(bulkPanel === 'examTag' ? 'set_exam_tag' : 'set_topic')}
+          >
+            {bulkBusy ? '执行中…' : '应用'}
+          </button>
+          <button
+            type="button"
+            class="adm-btn adm-btn-xs"
+            onclick={() => {
+              bulkPanel = 'none';
+              bulkInputValue = '';
+            }}
+          >
+            取消
+          </button>
+        </div>
+      {/if}
+    </div>
+  {/if}
+
+  <div class="adm-section">
+    <div class="adm-section-head">
+      <span class="adm-muted">
+        {#if totalCount > 0}
+          显示第 <strong class="adm-num">{rangeStart}–{rangeEnd}</strong> 题，共
+          <strong class="adm-num">{totalCount}</strong> 题
+        {:else}
+          共 <strong>0</strong> 题
+        {/if}
       </span>
+
+      {#if totalPages > 1}
+        <div class="adm-pager">
+          <button
+            type="button"
+            class="adm-btn adm-btn-xs"
+            disabled={page <= 1 || searching}
+            onclick={() => goToPage(page - 1)}
+          >
+            <AdminIcon name="chevron-left" size={14} />
+            <span>上一页</span>
+          </button>
+          <span class="adm-pager-info adm-num">{page} / {totalPages}</span>
+          <button
+            type="button"
+            class="adm-btn adm-btn-xs"
+            disabled={page >= totalPages || searching}
+            onclick={() => goToPage(page + 1)}
+          >
+            <span>下一页</span>
+            <AdminIcon name="chevron-right" size={14} />
+          </button>
+        </div>
+      {/if}
     </div>
 
     {#if results.length === 0}
-      <p class="admin-empty">{searching ? '正在检索题库…' : '没有符合条件的题目'}</p>
+      <p class="adm-empty">{searching ? '正在检索题库…' : '没有符合条件的题目'}</p>
     {:else}
-      <div class="admin-table-wrap">
-        <table class="admin-table">
+      <div class="adm-table-wrap">
+        <table class="adm-table">
           <thead>
             <tr>
+              <th class="adm-col-check">
+                <input
+                  type="checkbox"
+                  aria-label="全选当前页题目"
+                  checked={allOnPageSelected}
+                  onchange={toggleSelectAllPage}
+                />
+              </th>
               <th>题号 / 题库</th>
               <th>题型</th>
-              <th>章节与标签</th>
+              <th>章节与考点</th>
               <th>题干</th>
-              <th>操作</th>
+              <th class="is-end">操作</th>
             </tr>
           </thead>
           <tbody>
             {#each results as item (`${item.bankId}:${item.question.id}`)}
-              <tr>
-                <td>
-                  <div class="admin-cell-strong">{item.question.id}</div>
-                  <div class="admin-cell-sub">{item.bankId}</div>
+              {@const checked = selectedKeySet.has(rowKey(item))}
+              <tr class:is-row-selected={checked}>
+                <td class="adm-col-check">
+                  <input
+                    type="checkbox"
+                    aria-label="选择题目 {item.question.id}"
+                    {checked}
+                    onchange={() => toggleRowSelection(item)}
+                  />
                 </td>
                 <td>
-                  <span class="admin-pill">{QUESTION_TYPE_LABELS[item.question.type]}</span>
+                  <div class="adm-cell-main adm-mono">{item.question.id}</div>
+                  <div class="adm-cell-sub">{item.bankId}</div>
                 </td>
-                <td class="admin-cell-topic">
-                  <div>{item.question.topic}</div>
+                <td>
+                  <span class="adm-pill">{QUESTION_TYPE_LABELS[item.question.type]}</span>
+                </td>
+                <td class="adm-cell-topic">
+                  <div class="adm-cell-main">{item.question.topic}</div>
                   {#if item.question.examTag}
-                    <div class="admin-cell-sub">考点：{item.question.examTag}</div>
+                    <div class="adm-cell-sub">
+                      <span class="adm-pill is-primary">{item.question.examTag}</span>
+                    </div>
                   {/if}
                   {#if item.question.tags?.length}
-                    <div class="admin-mini-tags">
-                      {#each item.question.tags as tg (tg)}
-                        <span class="admin-mini-tag">{tg}</span>
+                    <div class="adm-mini-tags">
+                      {#each item.question.tags.slice(0, 4) as tg (tg)}
+                        <span class="adm-mini-tag">{tg}</span>
                       {/each}
                     </div>
                   {/if}
                 </td>
-                <td class="admin-cell-stem">{item.question.stem.slice(0, 140)}</td>
-                <td>
-                  <div class="admin-row-ops">
+                <td class="adm-cell-stem">{item.question.stem.slice(0, 150)}</td>
+                <td class="is-end">
+                  <div class="adm-row-actions">
                     <button
                       type="button"
-                      class="btn btn-sm"
+                      class="adm-btn adm-btn-xs"
                       onclick={() => openEditModal(item)}
                     >
                       编辑
                     </button>
                     <button
                       type="button"
-                      class="btn btn-sm btn-danger"
+                      class="adm-btn adm-btn-xs"
+                      title="复制为新题"
+                      onclick={() => openDuplicateModal(item)}
+                    >
+                      <AdminIcon name="copy" size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      class="adm-btn adm-btn-xs adm-btn-danger"
                       onclick={() => (deleteTarget = item)}
                     >
                       删除
@@ -460,38 +894,65 @@
           </tbody>
         </table>
       </div>
+
+      {#if totalPages > 1}
+        <div class="adm-pager-foot">
+          <button
+            type="button"
+            class="adm-btn adm-btn-xs"
+            disabled={page <= 1 || searching}
+            onclick={() => goToPage(page - 1)}
+          >
+            <AdminIcon name="chevron-left" size={14} />
+            <span>上一页</span>
+          </button>
+          <span class="adm-pager-info adm-num">第 {page} / {totalPages} 页</span>
+          <button
+            type="button"
+            class="adm-btn adm-btn-xs"
+            disabled={page >= totalPages || searching}
+            onclick={() => goToPage(page + 1)}
+          >
+            <span>下一页</span>
+            <AdminIcon name="chevron-right" size={14} />
+          </button>
+        </div>
+      {/if}
     {/if}
   </div>
 </section>
 
-<!-- 单题编辑 / 新增弹窗（左侧表单 + 右侧 RichText 实时预览图片与代码） -->
+<!-- 单题编辑 / 新增弹窗（左侧表单 + 右侧实时 RichText 预览） -->
 <dialog
   bind:this={editorDialogEl}
-  class="eh-dialog eh-dialog-admin-editor"
+  class="eh-dialog adm-dialog-editor"
   closedby="any"
   aria-labelledby="qEditorHeading"
   onclose={() => {
     if (editorOpen) editorOpen = false;
   }}
+  onkeydown={handleEditorKeydown}
 >
   <div class="eh-dialog-inner">
     <div class="eh-modal-head">
-      <h2 id="qEditorHeading" class="eh-modal-title">
-        {editorMode === 'create' ? '新增题目' : `在线纠错 · ${editorOriginalQid}`}
-      </h2>
+      <div>
+        <h2 id="qEditorHeading" class="eh-modal-title">
+          {editorMode === 'create' ? '新增题目' : `在线纠错 · ${editorOriginalQid}`}
+        </h2>
+        <span class="adm-cell-sub">按 Ctrl / ⌘ + S 可快捷保存</span>
+      </div>
       <button type="button" class="eh-icon-close" aria-label="关闭" onclick={closeEditorModal}>
-        ✕
+        <AdminIcon name="x" size={16} />
       </button>
     </div>
 
-    <form class="admin-editor-split" onsubmit={(e) => void handleSaveQuestion(e)}>
-      <!-- 左侧表单 -->
-      <div class="admin-editor-form">
-        <div class="admin-form-row-2">
-          <label class="admin-field">
-            <span class="admin-field-label">所属题库</span>
+    <form class="adm-editor-split" onsubmit={(e) => void handleSaveQuestion(e)} novalidate>
+      <div class="adm-editor-form">
+        <div class="adm-form-2">
+          <label class="adm-field">
+            <span class="adm-field-label">所属题库</span>
             <select
-              class="admin-select"
+              class="adm-select"
               disabled={editorMode === 'edit'}
               bind:value={editorBankId}
             >
@@ -501,17 +962,31 @@
             </select>
           </label>
 
-          <label class="admin-field">
-            <span class="admin-field-label">题目 ID</span>
-            <input type="text" class="admin-input" required bind:value={formId} />
+          <label class="adm-field">
+            <span class="adm-field-label">题目 ID</span>
+            <input
+              type="text"
+              class="adm-input adm-mono"
+              class:is-invalid={Boolean(formErrors.id)}
+              aria-invalid={Boolean(formErrors.id)}
+              aria-describedby={formErrors.id ? 'err-q-id' : undefined}
+              required
+              bind:value={formId}
+              oninput={() => {
+                if (formErrors.id) formErrors = { ...formErrors, id: '' };
+              }}
+            />
+            {#if formErrors.id}
+              <span id="err-q-id" class="adm-field-err">{formErrors.id}</span>
+            {/if}
           </label>
         </div>
 
-        <div class="admin-form-row-2">
-          <label class="admin-field">
-            <span class="admin-field-label">题型</span>
+        <div class="adm-form-2">
+          <label class="adm-field">
+            <span class="adm-field-label">题型</span>
             <select
-              class="admin-select"
+              class="adm-select"
               value={formType}
               onchange={(e) => handleTypeChange(e.currentTarget.value as QuestionType)}
             >
@@ -521,46 +996,95 @@
             </select>
           </label>
 
-          <label class="admin-field">
-            <span class="admin-field-label">期末考点 (examTag)</span>
-            <input type="text" class="admin-input" placeholder="如：单选 / 客观高频考点" bind:value={formExamTag} />
+          <label class="adm-field">
+            <span class="adm-field-label">期末考点 (examTag)</span>
+            <input
+              type="text"
+              class="adm-input"
+              list="adm-q-examtags-list"
+              placeholder="如：单选 / 客观高频考点"
+              bind:value={formExamTag}
+            />
           </label>
         </div>
 
-        <label class="admin-field">
-          <span class="admin-field-label">章节 / 专题 (topic)</span>
-          <input type="text" class="admin-input" required bind:value={formTopic} />
+        <label class="adm-field">
+          <span class="adm-field-label">章节 / 专题 (topic)</span>
+          <input
+            type="text"
+            class="adm-input"
+            list="adm-q-topics-list"
+            class:is-invalid={Boolean(formErrors.topic)}
+            aria-invalid={Boolean(formErrors.topic)}
+            aria-describedby={formErrors.topic ? 'err-q-topic' : undefined}
+            required
+            bind:value={formTopic}
+            oninput={() => {
+              if (formErrors.topic) formErrors = { ...formErrors, topic: '' };
+            }}
+          />
+          {#if formErrors.topic}
+            <span id="err-q-topic" class="adm-field-err">{formErrors.topic}</span>
+          {/if}
         </label>
 
-        <div class="admin-form-row-2">
-          <label class="admin-field">
-            <span class="admin-field-label">知识点标签 (tags，逗号分隔)</span>
-            <input type="text" class="admin-input" placeholder="缺陷管理, 边界值" bind:value={formTagsText} />
+        <div class="adm-form-2">
+          <label class="adm-field">
+            <span class="adm-field-label">知识点标签 (tags，逗号分隔)</span>
+            <input type="text" class="adm-input" placeholder="缺陷管理, 边界值" bind:value={formTagsText} />
           </label>
 
-          <label class="admin-field">
-            <span class="admin-field-label">来源 (source，可选)</span>
-            <input type="text" class="admin-input" placeholder="章节测验 / 教材原题" bind:value={formSource} />
+          <label class="adm-field">
+            <span class="adm-field-label">来源 (source，可选)</span>
+            <input type="text" class="adm-input" placeholder="章节测验 / 教材原题" bind:value={formSource} />
           </label>
         </div>
 
-        <label class="admin-field">
-          <span class="admin-field-label">题干（支持 Markdown 图片 `![说明](/images/...)` 与代码块）</span>
-          <textarea class="admin-textarea" rows="4" required bind:value={formStem}></textarea>
+        <label class="adm-field">
+          <span class="adm-field-label">题干（支持 Markdown 图片与代码块）</span>
+          <textarea
+            class="adm-textarea"
+            rows="4"
+            class:is-invalid={Boolean(formErrors.stem)}
+            aria-invalid={Boolean(formErrors.stem)}
+            aria-describedby={formErrors.stem ? 'err-q-stem' : undefined}
+            required
+            bind:value={formStem}
+            oninput={() => {
+              if (formErrors.stem) formErrors = { ...formErrors, stem: '' };
+            }}
+          ></textarea>
+          {#if formErrors.stem}
+            <span id="err-q-stem" class="adm-field-err">{formErrors.stem}</span>
+          {/if}
         </label>
 
         {#if formType === 'single' || formType === 'multi' || formType === 'judge'}
-          <div class="admin-field">
-            <div class="admin-field-head">
-              <span class="admin-field-label">选项</span>
-              <button type="button" class="mock-src-link" onclick={addOptionRow}>+ 添加选项</button>
+          <div class="adm-field">
+            <div class="adm-field-head">
+              <span class="adm-field-label">选项（点击左侧对勾可直选标准答案）</span>
+              <button type="button" class="adm-link-btn" onclick={addOptionRow}>
+                <AdminIcon name="plus" size={13} />
+                <span>添加选项</span>
+              </button>
             </div>
-            <div class="admin-opt-editor">
+            <div class="adm-opt-list">
               {#each formOptions as opt, idx (idx)}
-                <div class="admin-opt-row">
+                {@const isCorrect = isOptionMarkedCorrect(opt.key)}
+                <div class="adm-opt-row">
+                  <button
+                    type="button"
+                    class="adm-opt-mark"
+                    class:is-correct={isCorrect}
+                    aria-label="将选项 {opt.key} 设为正确答案"
+                    aria-pressed={isCorrect}
+                    onclick={() => toggleOptionCorrect(opt.key)}
+                  >
+                    <AdminIcon name="check" size={13} />
+                  </button>
                   <input
                     type="text"
-                    class="admin-input admin-opt-key"
+                    class="adm-input adm-opt-key"
                     value={opt.key}
                     oninput={(e) => {
                       const next = [...formOptions];
@@ -570,7 +1094,7 @@
                   />
                   <input
                     type="text"
-                    class="admin-input"
+                    class="adm-input"
                     value={opt.text}
                     placeholder="选项内容"
                     oninput={(e) => {
@@ -581,11 +1105,11 @@
                   />
                   <button
                     type="button"
-                    class="btn btn-sm"
+                    class="adm-btn adm-btn-xs"
                     aria-label="删除选项"
                     onclick={() => removeOptionRow(idx)}
                   >
-                    删
+                    <AdminIcon name="trash" size={13} />
                   </button>
                 </div>
               {/each}
@@ -593,57 +1117,87 @@
           </div>
         {/if}
 
-        <label class="admin-field">
-          <span class="admin-field-label">
+        <label class="adm-field">
+          <span class="adm-field-label">
             标准答案
             {#if formType === 'multi'}（逗号分隔，如 A,C）{:else if formType === 'blank'}（每空一行）{:else if formType === 'judge'}（T 或 F）{/if}
           </span>
           {#if formType === 'blank'}
-            <textarea class="admin-textarea" rows="2" bind:value={formCorrectAnswer}></textarea>
+            <textarea class="adm-textarea" rows="2" bind:value={formCorrectAnswer}></textarea>
           {:else}
-            <input type="text" class="admin-input" bind:value={formCorrectAnswer} />
+            <input type="text" class="adm-input" bind:value={formCorrectAnswer} />
           {/if}
         </label>
 
-        <label class="admin-field">
-          <span class="admin-field-label">分点要点 (points，每行一条)</span>
-          <textarea class="admin-textarea" rows="3" bind:value={formPointsText}></textarea>
+        <label class="adm-field">
+          <span class="adm-field-label">分点要点 (points，每行一条)</span>
+          <textarea class="adm-textarea" rows="3" bind:value={formPointsText}></textarea>
         </label>
 
-        <label class="admin-field">
-          <span class="admin-field-label">核心速记 (brief)</span>
-          <input type="text" class="admin-input" bind:value={formBrief} />
+        <label class="adm-field">
+          <span class="adm-field-label">核心速记 (brief)</span>
+          <input type="text" class="adm-input" bind:value={formBrief} />
         </label>
 
-        <label class="admin-field">
-          <span class="admin-field-label">完整解析 (detail，支持图片与代码块)</span>
-          <textarea class="admin-textarea" rows="5" bind:value={formDetail}></textarea>
+        <label class="adm-field">
+          <span class="adm-field-label">完整解析 (detail，支持图片与代码块)</span>
+          <textarea class="adm-textarea" rows="5" bind:value={formDetail}></textarea>
         </label>
 
         <div class="eh-modal-foot">
-          <button type="button" class="btn" onclick={closeEditorModal}>取消</button>
-          <button type="submit" class="btn btn-primary" disabled={saving}>
+          <button type="button" class="adm-btn" onclick={closeEditorModal}>取消</button>
+          <button type="submit" class="adm-btn adm-btn-primary" disabled={saving}>
             {saving ? '保存中…' : '保存并立即生效'}
           </button>
         </div>
       </div>
 
-      <!-- 右侧实时 RichText 预览 -->
-      <aside class="admin-editor-preview" aria-label="实时预览">
-        <div class="admin-preview-label">实时渲染预览（RichText）</div>
+      <!-- 右侧实时渲染预览 -->
+      <aside class="adm-editor-preview" aria-label="实时预览">
+        <div class="adm-preview-head">
+          <span>实时预览</span>
+          <span class="adm-pill">{QUESTION_TYPE_FULL_LABELS[formType]}</span>
+        </div>
 
-        <div class="admin-preview-block">
-          <div class="ans-section-label">题干预览</div>
+        <div class="adm-preview-block">
+          <div class="adm-preview-sub">题干</div>
           {#if formStem.trim()}
             <RichText text={formStem} />
           {:else}
-            <p class="admin-muted">输入题干后在此实时预览图片与代码块…</p>
+            <p class="adm-muted">输入题干后在此实时预览图片与代码块…</p>
           {/if}
         </div>
 
+        {#if (formType === 'single' || formType === 'multi' || formType === 'judge') && formOptions.length > 0}
+          <div class="adm-preview-block">
+            <div class="adm-preview-sub">选项与标准答案</div>
+            <ul class="adm-preview-opts">
+              {#each formOptions as opt, idx (idx)}
+                {@const ok = isOptionMarkedCorrect(opt.key)}
+                <li class:is-correct={ok}>
+                  <span class="adm-mono adm-preview-opt-k">{opt.key}.</span>
+                  <span>{opt.text || '（未填写）'}</span>
+                </li>
+              {/each}
+            </ul>
+          </div>
+        {:else if formCorrectAnswer.trim()}
+          <div class="adm-preview-block">
+            <div class="adm-preview-sub">标准答案</div>
+            <div class="adm-preview-ans">{formCorrectAnswer}</div>
+          </div>
+        {/if}
+
+        {#if formBrief.trim()}
+          <div class="adm-preview-block">
+            <div class="adm-preview-sub">核心速记</div>
+            <p class="adm-preview-brief">{formBrief}</p>
+          </div>
+        {/if}
+
         {#if previewPoints.length > 0}
-          <div class="admin-preview-block">
-            <div class="ans-section-label">分点预览</div>
+          <div class="adm-preview-block">
+            <div class="adm-preview-sub">分点要点</div>
             <ul class="eh-points-list">
               {#each previewPoints as pt, i (i)}
                 <li class="eh-point-item">
@@ -656,17 +1210,17 @@
         {/if}
 
         {#if formDetail.trim()}
-          <div class="admin-preview-block">
-            <div class="ans-section-label">完整解析预览</div>
+          <div class="adm-preview-block">
+            <div class="adm-preview-sub">完整解析</div>
             <RichText text={formDetail} />
           </div>
         {/if}
 
         {#if previewTags.length > 0}
-          <div class="admin-preview-block">
-            <div class="ans-tags-row">
+          <div class="adm-preview-block">
+            <div class="adm-mini-tags">
               {#each previewTags as tg (tg)}
-                <span class="ans-tag-chip">{tg}</span>
+                <span class="adm-mini-tag">{tg}</span>
               {/each}
             </div>
           </div>
@@ -679,7 +1233,7 @@
 <!-- 删除单题确认弹窗 -->
 <dialog
   bind:this={deleteDialogEl}
-  class="eh-dialog"
+  class="eh-dialog adm-dialog"
   closedby="any"
   aria-labelledby="delQHeading"
   onclose={() => {
@@ -698,18 +1252,18 @@
           if (deleteDialogEl?.open) void closeDialog(deleteDialogEl);
         }}
       >
-        ✕
+        <AdminIcon name="x" size={16} />
       </button>
     </div>
 
-    <p class="gen-paper-lead">
-      确定从题库 <code>{deleteTarget?.bankId ?? ''}</code> 中永久删除题目 <strong>{deleteTarget?.question.id ?? ''}</strong> 吗？删除前将自动保存一份历史版本快照。
+    <p class="adm-dialog-lead">
+      确定从题库 <code class="adm-mono">{deleteTarget?.bankId ?? ''}</code> 中删除题目 <strong class="adm-mono">{deleteTarget?.question.id ?? ''}</strong> 吗？删除前将自动保存一份历史版本快照。
     </p>
 
     <div class="eh-modal-foot">
       <button
         type="button"
-        class="btn"
+        class="adm-btn"
         onclick={() => {
           deleteTarget = null;
           if (deleteDialogEl?.open) void closeDialog(deleteDialogEl);
@@ -719,11 +1273,54 @@
       </button>
       <button
         type="button"
-        class="btn btn-danger"
+        class="adm-btn adm-btn-danger-solid"
         disabled={deleting}
         onclick={() => void confirmDeleteQuestion()}
       >
         {deleting ? '删除中…' : '确认删除'}
+      </button>
+    </div>
+  </div>
+</dialog>
+
+<!-- 批量删除确认弹窗 -->
+<dialog
+  bind:this={bulkDeleteDialogEl}
+  class="eh-dialog adm-dialog"
+  closedby="any"
+  aria-labelledby="bulkDelHeading"
+  onclose={() => {
+    if (bulkDeleteConfirmOpen) bulkDeleteConfirmOpen = false;
+  }}
+>
+  <div class="eh-dialog-inner">
+    <div class="eh-modal-head">
+      <h2 id="bulkDelHeading" class="eh-modal-title">确认批量删除</h2>
+      <button
+        type="button"
+        class="eh-icon-close"
+        aria-label="关闭"
+        onclick={() => (bulkDeleteConfirmOpen = false)}
+      >
+        <AdminIcon name="x" size={16} />
+      </button>
+    </div>
+
+    <p class="adm-dialog-lead">
+      即将永久删除已选中的 <strong>{selectedKeys.length}</strong> 道题目。每个涉及的题库会在删除前自动保存一份历史版本快照以支持回滚。
+    </p>
+
+    <div class="eh-modal-foot">
+      <button type="button" class="adm-btn" onclick={() => (bulkDeleteConfirmOpen = false)}>
+        取消
+      </button>
+      <button
+        type="button"
+        class="adm-btn adm-btn-danger-solid"
+        disabled={bulkBusy}
+        onclick={() => void executeBulkMutation('delete')}
+      >
+        {bulkBusy ? '删除中…' : `删除 ${selectedKeys.length} 题`}
       </button>
     </div>
   </div>

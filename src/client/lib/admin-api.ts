@@ -50,13 +50,47 @@ export interface AdminUserRow {
   questionStates: number;
   mistakeCount: number;
   masteredCount: number;
+  /** 仅 `/api/admin/users` 返回；概览接口中的用户列表不含此字段。 */
+  activeSessions?: number;
   lastSyncAt: number | null;
+}
+
+export interface AdminActivityDay {
+  /** 当日 00:00（UTC+8）对应的毫秒时间戳 */
+  dayStart: number;
+  records: number;
+  users: number;
+}
+
+export interface AdminUserExamBreakdown {
+  examId: string;
+  examTitle: string;
+  bankQuestionCount: number | null;
+  total: number;
+  correct: number;
+  mistakes: number;
+  mastered: number;
+  lastUpdatedAt: number | null;
+}
+
+export interface AdminUserDetailResponse {
+  user: { id: number; username: string; displayName: string; role: string; createdAt: string };
+  activeSessions: number;
+  resume: {
+    examId: string | null;
+    examTitle: string | null;
+    mode: string | null;
+    qid: string | null;
+    updatedAt: number;
+  } | null;
+  exams: AdminUserExamBreakdown[];
 }
 
 export interface AdminOverviewResponse {
   authMode: 'secret' | 'user';
   stats: AdminOverviewStats;
   topMistakes: AdminTopMistakeItem[];
+  activity?: AdminActivityDay[];
   users: AdminUserRow[];
 }
 
@@ -124,6 +158,7 @@ export interface AdminQuestionSearchResponse {
   items: AdminQuestionSearchItem[];
   facets: {
     topics: string[];
+    examTags: string[];
     tags: string[];
   };
 }
@@ -244,6 +279,7 @@ export function searchAdminQuestions(params: {
   bankId?: string;
   topic?: string;
   type?: string;
+  examTag?: string;
   tag?: string;
   q?: string;
   limit?: number;
@@ -253,12 +289,33 @@ export function searchAdminQuestions(params: {
   if (params.bankId) qs.set('bankId', params.bankId);
   if (params.topic) qs.set('topic', params.topic);
   if (params.type) qs.set('type', params.type);
+  if (params.examTag) qs.set('examTag', params.examTag);
   if (params.tag) qs.set('tag', params.tag);
   if (params.q) qs.set('q', params.q);
   if (params.limit) qs.set('limit', String(params.limit));
   if (params.offset) qs.set('offset', String(params.offset));
   const suffix = qs.toString() ? `?${qs.toString()}` : '';
   return requestJson<AdminQuestionSearchResponse>(`/api/admin/questions${suffix}`);
+}
+
+export type AdminQuestionBulkAction =
+  | { action: 'delete'; qids: string[] }
+  | { action: 'set_exam_tag'; qids: string[]; examTag: string }
+  | { action: 'set_topic'; qids: string[]; topic: string };
+
+export async function bulkUpdateAdminQuestions(
+  bankId: string,
+  payload: AdminQuestionBulkAction
+): Promise<{ ok: boolean; affected: number; version: number }> {
+  const res = await requestJson<{ ok: boolean; affected: number; version: number }>(
+    `/api/admin/banks/${encodeURIComponent(bankId)}/questions/bulk`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }
+  );
+  invalidateBankCache(bankId);
+  return res;
 }
 
 export async function createAdminQuestion(
@@ -327,6 +384,18 @@ export function resetAdminUserProgress(
   userId: number
 ): Promise<{ ok: boolean; userId: number; username: string; clearedStates: number }> {
   return requestJson(`/api/admin/users/${encodeURIComponent(String(userId))}/reset`, {
+    method: 'POST',
+  });
+}
+
+export function fetchAdminUserDetail(userId: number): Promise<AdminUserDetailResponse> {
+  return requestJson<AdminUserDetailResponse>(`/api/admin/users/${encodeURIComponent(String(userId))}`);
+}
+
+export function revokeAdminUserSessions(
+  userId: number
+): Promise<{ ok: boolean; userId: number; username: string; revoked: number }> {
+  return requestJson(`/api/admin/users/${encodeURIComponent(String(userId))}/sessions/revoke`, {
     method: 'POST',
   });
 }
