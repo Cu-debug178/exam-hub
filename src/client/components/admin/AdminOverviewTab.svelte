@@ -7,7 +7,7 @@
   import AdminIcon from './AdminIcon.svelte';
   import { formatDateTime, formatPercent, formatShortDate } from './admin-utils';
 
-  type AdminTab = 'overview' | 'banks' | 'questions' | 'blueprint' | 'users';
+  type AdminTab = 'overview' | 'banks' | 'questions' | 'blueprint' | 'announcements' | 'users';
 
   interface Props {
     overview: AdminOverviewResponse | null;
@@ -92,6 +92,16 @@
       <h1 id="adm-overview-title" class="adm-page-title">概览仪表盘</h1>
     </div>
     <div class="adm-head-actions">
+      <button
+        type="button"
+        class="adm-btn"
+        onclick={() => onJumpTab('announcements')}
+      >
+        <AdminIcon name="megaphone" size={14} />
+        <span>
+          发布公告{#if (overview?.stats.activeAnnouncements ?? 0) > 0}（{overview?.stats.activeAnnouncements}）{/if}
+        </span>
+      </button>
       <button type="button" class="adm-btn" disabled={loading} onclick={onRefresh}>
         <AdminIcon name="refresh" size={14} class={loading ? 'adm-spin' : ''} />
         <span>{loading ? '刷新中…' : '刷新统计'}</span>

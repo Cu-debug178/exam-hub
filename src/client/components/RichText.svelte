@@ -1,5 +1,6 @@
 <script lang="ts">
   import { parseInlineSegments, parseRichBlocks } from '../lib/text-blocks';
+  import WidgetRenderer from './WidgetRenderer.svelte';
 
   interface Props {
     text: string;
@@ -29,6 +30,8 @@
       <div class="eh-code-wrap">
         {#if block.lang}<span class="eh-code-lang" aria-hidden="true">{block.lang}</span>{/if}<pre class="eh-code-block"><code>{block.code}</code></pre>
       </div>
+    {:else if block.type === 'widget'}
+      <WidgetRenderer spec={block.spec} error={block.error} raw={block.raw} />
     {:else if block.type === 'image'}
       {@const imgKey = `${i}:${block.src}`}
       {#if failedImages[imgKey]}

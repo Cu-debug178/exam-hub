@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { listActivePublicAnnouncements } from '../lib/announcements';
 import { resolvePublicBank, resolvePublicCatalog } from '../lib/bank-store';
 import type { WorkerAppEnv } from '../types';
 
@@ -6,12 +7,19 @@ import type { WorkerAppEnv } from '../types';
  * Public content routes with D1 override priority and automatic static asset fallback:
  * - `GET /api/catalog`: returns merged catalog after applying `admin_config` visibility switches
  * - `GET /api/banks/:id`: returns D1 override (filtered by hidden topics) or static `/banks/:id.json`
+ * - `GET /api/announcements`: returns active published site announcements & notices
  */
 export const contentRoutes = new Hono<WorkerAppEnv>()
   .get('/catalog', async (c) => {
     const catalog = await resolvePublicCatalog(c.req.raw, c.env);
     c.header('Cache-Control', 'no-cache');
     return c.json(catalog, 200);
+  })
+  .get('/announcements', async (c) => {
+    const now = Date.now();
+    const announcements = await listActivePublicAnnouncements(c.env, now);
+    c.header('Cache-Control', 'no-cache');
+    return c.json({ serverTime: now, announcements }, 200);
   })
   .get('/banks/:id', async (c) => {
     const bankId = c.req.param('id').trim();

@@ -3,9 +3,11 @@
   import { formatCorrectAnswerText } from '../lib/banks';
   import { showToast } from '../lib/modern-ui';
   import { formatShortcutKey } from '../lib/shortcuts';
+  import { extractWidgetSpecs, stripWidgetBlocks } from '../lib/widgets';
   import { isSubjectiveType, normalizeQuestionType, quizStore } from '../stores/quiz.svelte';
   import { syncStore } from '../stores/sync.svelte';
   import RichText from './RichText.svelte';
+  import WidgetRenderer from './WidgetRenderer.svelte';
 
   interface Props {
     question: Question;
@@ -58,6 +60,14 @@
   let briefText = $derived(
     question.answerFormats?.brief?.trim() || pointsList[0] || rawDetail || refKey
   );
+  let detailWidgets = $derived(extractWidgetSpecs(rawDetail));
+  let pointsAlreadyHasWidget = $derived(pointsList.some((p) => p.includes('eh-widget')));
+  let briefWidgetOpen = $state(false);
+
+  $effect(() => {
+    void question.id;
+    briefWidgetOpen = false;
+  });
 
   // Objective questions show standard answer + clean analysis without repeating the key.
   let objectiveAnalysis = $derived.by(() => {
@@ -80,8 +90,9 @@
   }
 
   function isSubstantiallyDuplicated(refText: string, detailText: string): boolean {
-    const a = normalizeForOverlap(refText);
-    const b = normalizeForOverlap(detailText);
+    // Strip declarative widget JSON before comparing prose overlap so diagram specs don't skew similarity.
+    const a = normalizeForOverlap(stripWidgetBlocks(refText));
+    const b = normalizeForOverlap(stripWidgetBlocks(detailText));
     if (!a || !b) return false;
     if (a === b || b.includes(a) || a.includes(b)) return true;
     const shorter = a.length <= b.length ? a : b;
@@ -236,12 +247,41 @@
           <RichText text={subjectiveContent.primary} class="ans-detail-text" />
         {/if}
       </div>
+
+      {#if detailWidgets.length > 0 && !pointsAlreadyHasWidget}
+        <div class="ans-section ans-section-analysis">
+          <div class="ans-section-label">交互图解</div>
+          {#each detailWidgets as widgetSpec, idx (idx)}
+            <WidgetRenderer spec={widgetSpec} />
+          {/each}
+        </div>
+      {/if}
     {:else if activeFormat === 'brief'}
-      <!-- 简答 / 应用题 · 速记模式：仅保留高密度核心速记 -->
+      <!-- 简答 / 应用题 · 速记模式：仅保留高密度核心速记；含交互图解时支持按需展开 -->
       <div class="ans-section">
         <div class="ans-section-label">核心速记</div>
         <RichText text={briefText} class="ans-brief-text" />
       </div>
+
+      {#if detailWidgets.length > 0}
+        <div class="mt-2">
+          <button
+            type="button"
+            class="btn btn-sm"
+            aria-expanded={briefWidgetOpen}
+            onclick={() => (briefWidgetOpen = !briefWidgetOpen)}
+          >
+            {briefWidgetOpen ? '收起交互图解' : '展开交互图解'}
+          </button>
+        </div>
+        {#if briefWidgetOpen}
+          <div class="ans-section ans-section-analysis">
+            {#each detailWidgets as widgetSpec, idx (idx)}
+              <WidgetRenderer spec={widgetSpec} />
+            {/each}
+          </div>
+        {/if}
+      {/if}
     {:else}
       <!-- 简答 / 应用题 · 完整模式：展示原题完整作答，并去重避免与标准答案重复堆砌 -->
       <div class="ans-section">

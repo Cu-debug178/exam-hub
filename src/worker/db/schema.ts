@@ -90,3 +90,30 @@ export const adminConfig = sqliteTable('admin_config', {
   valueJson: text('value_json').notNull(),
   updatedAt: integer('updated_at').notNull(),
 });
+
+// 阶段 4：管理员通知与公告（支持顶部横幅 / 重要弹窗、定时生效/过期、定向科目、重推版本）
+export const adminAnnouncements = sqliteTable(
+  'admin_announcements',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    title: text('title').notNull(),
+    content: text('content').notNull(),
+    kind: text('kind').notNull().default('banner'), // 'banner' | 'modal'
+    level: text('level').notNull().default('info'), // 'info' | 'success' | 'warning' | 'urgent'
+    targetScope: text('target_scope').notNull().default('all'), // 'all' | 'home' | 'subject:<id>'
+    status: text('status').notNull().default('published'), // 'draft' | 'published' | 'archived'
+    pinned: integer('pinned').notNull().default(0), // 0 | 1
+    dismissible: integer('dismissible').notNull().default(1), // 0 | 1
+    actionLabel: text('action_label'),
+    actionUrl: text('action_url'),
+    startsAt: integer('starts_at'),
+    expiresAt: integer('expires_at'),
+    version: integer('version').notNull().default(1),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+    createdBy: text('created_by').notNull().default('admin'),
+  },
+  (table) => [
+    index('idx_admin_announcements_status_pinned').on(table.status, table.pinned, table.updatedAt),
+  ]
+);

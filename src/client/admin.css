@@ -1185,6 +1185,11 @@
     color: var(--red);
   }
 
+  .adm-pill.is-amber {
+    background: var(--amber-soft);
+    color: var(--amber);
+  }
+
   .adm-pill-btn {
     border: 1px solid transparent;
     cursor: pointer;
@@ -1582,6 +1587,22 @@
     font-size: 0.875rem;
     color: var(--text);
     line-height: 1.55;
+  }
+
+  .adm-ann-switches {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 18px;
+    padding-block: 4px;
+  }
+
+  .adm-ann-modal-preview {
+    padding: 16px;
+    border-radius: 10px;
+    background: var(--surface);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
   }
 
   /* User Detail & Sample Preview Modals */

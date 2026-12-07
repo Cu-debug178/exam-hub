@@ -15,6 +15,7 @@
     QUESTION_TYPE_LABELS,
   } from '../../lib/banks';
   import { closeDialog, openDialog, showToast, wireDialog } from '../../lib/modern-ui';
+  import { CFG_AI_PROMPT_SPEC, CFG_WIDGET_TEMPLATE } from '../../lib/widgets';
   import RichText from '../RichText.svelte';
   import AdminIcon from './AdminIcon.svelte';
 
@@ -570,6 +571,21 @@
       showToast(err instanceof Error ? err.message : '删除失败', 3200);
     } finally {
       deleting = false;
+    }
+  }
+
+  function insertCfgWidgetTemplate() {
+    const base = formDetail.trim();
+    formDetail = base ? `${base}\n\n${CFG_WIDGET_TEMPLATE}` : CFG_WIDGET_TEMPLATE;
+    showToast('已插入控制流图模板，右侧可实时交互预览');
+  }
+
+  async function copyWidgetAiSpec() {
+    try {
+      await navigator.clipboard.writeText(CFG_AI_PROMPT_SPEC);
+      showToast('已复制 AI 生成规范提示词，可直接发给 AI 生成图解', 3200);
+    } catch {
+      showToast('复制失败，请检查浏览器剪贴板权限', 2800);
     }
   }
 
@@ -1139,10 +1155,29 @@
           <input type="text" class="adm-input" bind:value={formBrief} />
         </label>
 
-        <label class="adm-field">
-          <span class="adm-field-label">完整解析 (detail，支持图片与代码块)</span>
-          <textarea class="adm-textarea" rows="5" bind:value={formDetail}></textarea>
-        </label>
+        <div class="adm-field">
+          <div class="adm-field-head">
+            <label for="adm-q-detail" class="adm-field-label">
+              完整解析 (detail，支持图片、代码块与 eh-widget 交互图解)
+            </label>
+            <div class="adm-inline-gap">
+              <button type="button" class="adm-link-btn" onclick={insertCfgWidgetTemplate}>
+                <AdminIcon name="plus" size={13} />
+                <span>插入控制流图模板</span>
+              </button>
+              <button type="button" class="adm-link-btn" onclick={() => void copyWidgetAiSpec()}>
+                <AdminIcon name="copy" size={13} />
+                <span>复制 AI 规范</span>
+              </button>
+            </div>
+          </div>
+          <textarea
+            id="adm-q-detail"
+            class="adm-textarea adm-mono"
+            rows="6"
+            bind:value={formDetail}
+          ></textarea>
+        </div>
 
         <div class="eh-modal-foot">
           <button type="button" class="adm-btn" onclick={closeEditorModal}>取消</button>

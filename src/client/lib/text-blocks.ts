@@ -1,7 +1,11 @@
+import type { EhWidgetSpec } from '../../shared/types';
+import { parseWidgetSpec, WIDGET_FENCE_LANG } from './widgets';
+
 export type RichBlock =
   | { kind: 'text'; type: 'text'; text: string }
   | { kind: 'code'; type: 'code'; lang: string; code: string }
-  | { kind: 'image'; type: 'image'; alt: string; src: string };
+  | { kind: 'image'; type: 'image'; alt: string; src: string }
+  | { kind: 'widget'; type: 'widget'; raw: string; spec: EhWidgetSpec | null; error: string | null };
 
 export type InlineSegment =
   | { kind: 'text'; text: string }
@@ -112,7 +116,16 @@ export function parseRichBlocks(raw: string): RichBlock[] {
     }
     const lang = (match[1] ?? '').trim();
     const code = (match[2] ?? '').replace(/\r\n/g, '\n').replace(/^\n+|\n+$/g, '');
-    blocks.push({ kind: 'code', type: 'code', lang, code });
+    if (lang.toLowerCase() === WIDGET_FENCE_LANG) {
+      const parsed = parseWidgetSpec(code);
+      if (parsed.ok) {
+        blocks.push({ kind: 'widget', type: 'widget', raw: code, spec: parsed.spec, error: null });
+      } else {
+        blocks.push({ kind: 'widget', type: 'widget', raw: code, spec: null, error: parsed.error });
+      }
+    } else {
+      blocks.push({ kind: 'code', type: 'code', lang, code });
+    }
     cursor = match.index + match[0].length;
   }
 

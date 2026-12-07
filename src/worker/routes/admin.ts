@@ -12,6 +12,16 @@ import {
   verifyAdminSecretInput,
 } from '../lib/admin-auth';
 import {
+  createAnnouncement,
+  deleteAnnouncement,
+  isAnnouncementLiveAt,
+  listActivePublicAnnouncements,
+  listAllAdminAnnouncements,
+  repushAnnouncement,
+  updateAnnouncement,
+  validateAnnouncementPayload,
+} from '../lib/announcements';
+import {
   ensureAdminTables,
   isPlainObject,
   listBankHistoryFromD1,
@@ -61,7 +71,7 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     const db = drizzle(c.env.DB);
     const now = Date.now();
 
-    const [catalogData, dbStats] = await Promise.all([
+    const [catalogData, dbStats, activeAnnouncements] = await Promise.all([
       resolveAdminFullCatalog(c.req.raw, c.env),
       db.batch([
         db.select({ count: sql<number>`count(*)` }).from(users),
@@ -79,6 +89,7 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
           .from(questionStates)
           .where(eq(questionStates.isMastered, 1)),
       ]),
+      listActivePublicAnnouncements(c.env, now),
     ]);
 
     const [
@@ -211,6 +222,7 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
           totalMistakeMarks: Number(totalMistakeMarksRes[0]?.count || 0),
           totalMasteredMarks: Number(totalMasteredMarksRes[0]?.count || 0),
           activeSessions: Number(activeSessionsRes[0]?.count || 0),
+          activeAnnouncements: activeAnnouncements.length,
         },
         topMistakes,
         activity,
@@ -963,6 +975,73 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       },
       200
     );
+  })
+  // -------------------------------------------------------------------------
+  // 6. Announcements & Site Notifications CRUD + Re-push
+  // -------------------------------------------------------------------------
+  .get('/announcements', async (c) => {
+    const now = Date.now();
+    const announcements = await listAllAdminAnnouncements(c.env);
+    const activeCount = announcements.filter((a) => isAnnouncementLiveAt(a, now)).length;
+    return c.json({ serverTime: now, announcements, activeCount }, 200);
+  })
+  .post('/announcements', async (c) => {
+    const principal = c.get('adminPrincipal');
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
+      return c.json({ error: '请求格式错误' }, 400);
+    }
+    const validated = validateAnnouncementPayload(body);
+    if (!validated.ok) {
+      return c.json({ error: validated.error }, 400);
+    }
+    const created = await createAnnouncement(c.env, validated.data, principal.label);
+    return c.json({ ok: true, announcement: created }, 201);
+  })
+  .put('/announcements/:id', async (c) => {
+    const id = Number(c.req.param('id'));
+    if (!Number.isInteger(id) || id <= 0) {
+      return c.json({ error: '无效的公告 ID' }, 400);
+    }
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
+      return c.json({ error: '请求格式错误' }, 400);
+    }
+    const validated = validateAnnouncementPayload(body);
+    if (!validated.ok) {
+      return c.json({ error: validated.error }, 400);
+    }
+    const updated = await updateAnnouncement(c.env, id, validated.data, validated.repush);
+    if (!updated) {
+      return c.json({ error: '未找到指定公告' }, 404);
+    }
+    return c.json({ ok: true, announcement: updated }, 200);
+  })
+  .post('/announcements/:id/repush', async (c) => {
+    const id = Number(c.req.param('id'));
+    if (!Number.isInteger(id) || id <= 0) {
+      return c.json({ error: '无效的公告 ID' }, 400);
+    }
+    const updated = await repushAnnouncement(c.env, id);
+    if (!updated) {
+      return c.json({ error: '未找到指定公告' }, 404);
+    }
+    return c.json({ ok: true, announcement: updated }, 200);
+  })
+  .delete('/announcements/:id', async (c) => {
+    const id = Number(c.req.param('id'));
+    if (!Number.isInteger(id) || id <= 0) {
+      return c.json({ error: '无效的公告 ID' }, 400);
+    }
+    const removed = await deleteAnnouncement(c.env, id);
+    if (!removed) {
+      return c.json({ error: '未找到指定公告' }, 404);
+    }
+    return c.json({ ok: true, deletedId: id }, 200);
   });
 
 export const adminRoutes = new Hono<WorkerAppEnv>()

@@ -1,5 +1,9 @@
 import type {
   AdminGlobalConfig,
+  AnnouncementKind,
+  AnnouncementLevel,
+  AnnouncementRecord,
+  AnnouncementStatus,
   ExamBank,
   ExamBlueprint,
   Question,
@@ -26,6 +30,7 @@ export interface AdminOverviewStats {
   totalMistakeMarks: number;
   totalMasteredMarks: number;
   activeSessions: number;
+  activeAnnouncements?: number;
 }
 
 export interface AdminTopMistakeItem {
@@ -397,5 +402,66 @@ export function revokeAdminUserSessions(
 ): Promise<{ ok: boolean; userId: number; username: string; revoked: number }> {
   return requestJson(`/api/admin/users/${encodeURIComponent(String(userId))}/sessions/revoke`, {
     method: 'POST',
+  });
+}
+
+export interface AdminAnnouncementPayload {
+  title: string;
+  content: string;
+  kind: AnnouncementKind;
+  level: AnnouncementLevel;
+  targetScope: string;
+  status: AnnouncementStatus;
+  pinned: boolean;
+  dismissible: boolean;
+  actionLabel?: string | null;
+  actionUrl?: string | null;
+  startsAt?: number | null;
+  expiresAt?: number | null;
+  repush?: boolean;
+}
+
+export interface AdminAnnouncementsResponse {
+  serverTime: number;
+  announcements: AnnouncementRecord[];
+  activeCount: number;
+}
+
+export function fetchAdminAnnouncements(): Promise<AdminAnnouncementsResponse> {
+  return requestJson<AdminAnnouncementsResponse>('/api/admin/announcements');
+}
+
+export function createAdminAnnouncement(
+  payload: AdminAnnouncementPayload
+): Promise<{ ok: boolean; announcement: AnnouncementRecord }> {
+  return requestJson('/api/admin/announcements', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateAdminAnnouncement(
+  id: number,
+  payload: AdminAnnouncementPayload
+): Promise<{ ok: boolean; announcement: AnnouncementRecord }> {
+  return requestJson(`/api/admin/announcements/${encodeURIComponent(String(id))}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function repushAdminAnnouncement(
+  id: number
+): Promise<{ ok: boolean; announcement: AnnouncementRecord }> {
+  return requestJson(`/api/admin/announcements/${encodeURIComponent(String(id))}/repush`, {
+    method: 'POST',
+  });
+}
+
+export function deleteAdminAnnouncement(
+  id: number
+): Promise<{ ok: boolean; deletedId: number }> {
+  return requestJson(`/api/admin/announcements/${encodeURIComponent(String(id))}`, {
+    method: 'DELETE',
   });
 }

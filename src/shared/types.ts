@@ -182,3 +182,115 @@ export interface IncrementalSyncResponse {
   settings: UserSettingsRecord | null;
   changes: QuestionStateRecord[];
 }
+
+// ---------------------------------------------------------------------------
+// Declarative Interactive Explanation Widgets (```eh-widget ... ```)
+// ---------------------------------------------------------------------------
+
+export type CfgNodeShape = 'rect' | 'diamond';
+export type CfgEdgePort = 'auto' | 'top' | 'bottom' | 'left' | 'right';
+export type CfgEdgeTone = 'default' | 'true' | 'false';
+
+export interface CfgWidgetMetric {
+  label: string;
+  value: string;
+  accent?: boolean;
+}
+
+export interface CfgWidgetNode {
+  /** 唯一节点标识（通常对应源码行号，如 "2", "3", "15"） */
+  id: string;
+  /** 节点内展示的简短文案 */
+  label: string;
+  /** 节点形状：'diamond' 为菱形判定节点，默认 'rect' 为圆角矩形 */
+  shape?: CfgNodeShape;
+  /** 悬停或点击节点时展示的完整代码 / 详细说明 */
+  code?: string;
+  /** 可选节点尺寸覆盖 */
+  width?: number;
+  height?: number;
+  /** 可选显式画布坐标；留空时支持 row/col 或自动拓扑布局 */
+  x?: number;
+  y?: number;
+  /** 可选简化网格行/列坐标（方便 AI 生成而无需手算像素） */
+  row?: number;
+  col?: number;
+}
+
+export interface CfgWidgetEdge {
+  from: string;
+  to: string;
+  /** 分支标签（如 "真" / "假"） */
+  label?: string;
+  /** 语义色调：'true' | 'false' | 'default' */
+  tone?: CfgEdgeTone;
+  /** 可选显式锚点方向 */
+  fromPort?: CfgEdgePort;
+  toPort?: CfgEdgePort;
+  /** 可选经过的拐点 / 控制点坐标 */
+  via?: [number, number][];
+  /** 可选标签显式坐标 */
+  labelPos?: [number, number];
+}
+
+export interface CfgWidgetPath {
+  id: string;
+  /** 切换按钮文案，如 "路径 1" */
+  label: string;
+  /** 简短摘要，如 "未出勤" */
+  subtitle?: string;
+  /** 路径触发条件说明 */
+  condition?: string;
+  /** 经过的节点 ID 序列（自动推导高亮边） */
+  nodes: string[];
+  /** 可选自定义序列展示文本（默认由 nodes 自动拼接） */
+  sequence?: string;
+}
+
+export interface CfgWidgetSpec {
+  kind: 'cfg';
+  title?: string;
+  /** 顶部指标栏（如 N / E / 判定节点 / V(G)） */
+  metrics?: CfgWidgetMetric[];
+  /** 可选自定义 SVG viewBox 宽高 [width, height] */
+  viewBox?: [number, number];
+  /** 底部代码检视栏语言标签，默认 "Java" */
+  codeLang?: string;
+  nodes: CfgWidgetNode[];
+  edges: CfgWidgetEdge[];
+  paths?: CfgWidgetPath[];
+  /** 默认选中的路径 ID（'all' 表示全部显示） */
+  defaultPath?: string;
+}
+
+export type EhWidgetSpec = CfgWidgetSpec;
+
+// ---------------------------------------------------------------------------
+// Admin Announcements & Site Notifications
+// ---------------------------------------------------------------------------
+
+export type AnnouncementKind = 'banner' | 'modal';
+export type AnnouncementLevel = 'info' | 'success' | 'warning' | 'urgent';
+export type AnnouncementStatus = 'draft' | 'published' | 'archived';
+
+export interface AnnouncementRecord {
+  id: number;
+  title: string;
+  content: string;
+  kind: AnnouncementKind;
+  level: AnnouncementLevel;
+  /** 投放范围：'all' | 'home' | 'subject:<subjectId>' */
+  targetScope: string;
+  status: AnnouncementStatus;
+  pinned: boolean;
+  dismissible: boolean;
+  actionLabel: string | null;
+  actionUrl: string | null;
+  startsAt: number | null;
+  expiresAt: number | null;
+  /** 管理员“重新推送”时自增，前端据此判定是否再次展示给已读用户 */
+  version: number;
+  createdAt: number;
+  updatedAt: number;
+  createdBy: string;
+}

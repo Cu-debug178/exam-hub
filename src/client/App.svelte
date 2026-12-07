@@ -1,8 +1,19 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import type { QuestionType, StudyMode, UserSettingsRecord } from '../shared/types';
+  import type { AnnouncementRecord, QuestionType, StudyMode, UserSettingsRecord } from '../shared/types';
+  import AnnouncementModals from './components/AnnouncementModals.svelte';
   import GuideModal, { shouldAutoShowGuide } from './components/GuideModal.svelte';
   import SettingsModal, { type SettingsSection } from './components/SettingsModal.svelte';
+  import {
+    ANNOUNCEMENT_LEVEL_LABELS,
+    formatAnnouncementExcerpt,
+    isAnnouncementSeen,
+    loadActiveAnnouncements,
+    matchesAnnouncementScope,
+    readSeenAnnouncements,
+    writeSeenAnnouncements,
+    type SeenAnnouncementMap,
+  } from './lib/announcements';
   import {
     findSubjectById,
     findSubjectForBank,
@@ -52,6 +63,13 @@
   let settingsSection = $state<SettingsSection>('account');
   let guideOpen = $state(false);
 
+  // Active site announcements & per-browser seen version map (`id -> version`).
+  let announcements = $state<AnnouncementRecord[]>([]);
+  let seenAnnouncements = $state<SeenAnnouncementMap>(readSeenAnnouncements());
+  let noticeCenterOpen = $state(false);
+  let noticeCenterFocusId = $state<number | null>(null);
+  let lastAnnouncementsFetchAt = 0;
+
   const THEME_CYCLE: UserSettingsRecord['theme'][] = ['light', 'dark', 'eink'];
   const THEME_LABEL_MAP: Record<UserSettingsRecord['theme'], string> = {
     light: '浅色',
@@ -85,6 +103,59 @@
       return null;
     } finally {
       catalogLoading = false;
+    }
+  }
+
+  async function fetchAnnouncements(force = false): Promise<void> {
+    const now = Date.now();
+    if (!force && now - lastAnnouncementsFetchAt < 60_000) return;
+    lastAnnouncementsFetchAt = now;
+    try {
+      announcements = await loadActiveAnnouncements();
+    } catch {
+      // Non-critical: keep existing announcement list silently on transient network error.
+    }
+  }
+
+  function markAnnouncementSeen(item: AnnouncementRecord) {
+    const key = String(item.id);
+    if ((seenAnnouncements[key] ?? 0) >= item.version) return;
+    const next: SeenAnnouncementMap = { ...seenAnnouncements, [key]: item.version };
+    seenAnnouncements = next;
+    writeSeenAnnouncements(next);
+  }
+
+  function markAllAnnouncementsSeen() {
+    if (announcements.length === 0) return;
+    const next: SeenAnnouncementMap = { ...seenAnnouncements };
+    let changed = false;
+    for (const item of announcements) {
+      const key = String(item.id);
+      if ((next[key] ?? 0) < item.version) {
+        next[key] = item.version;
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    seenAnnouncements = next;
+    writeSeenAnnouncements(next);
+  }
+
+  function openNoticeCenter(focusId: number | null = null) {
+    noticeCenterFocusId = focusId;
+    noticeCenterOpen = true;
+  }
+
+  function handleAnnouncementAction(item: AnnouncementRecord) {
+    const url = (item.actionUrl ?? '').trim();
+    if (!url || typeof window === 'undefined') return;
+    if (url.startsWith('/') && !url.startsWith('//')) {
+      window.history.pushState(null, '', url);
+      void applyRouteFromUrl(true);
+      return;
+    }
+    if (/^https?:\/\//i.test(url)) {
+      window.open(url, '_blank', 'noopener,noreferrer');
     }
   }
 
@@ -432,7 +503,7 @@
     activeSubjectId = null;
     activeExamId = null;
     syncUrl({ pathname: '/' }, true);
-    await fetchCatalog(true);
+    await Promise.all([fetchCatalog(true), fetchAnnouncements(true)]);
     if (typeof window !== 'undefined') window.scrollTo({ top: 0 });
   }
 
@@ -497,6 +568,8 @@
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
         quizStore.flushPendingMockPersist();
+      } else if (document.visibilityState === 'visible' && view !== 'admin') {
+        void fetchAnnouncements(false);
       }
     };
     window.addEventListener('popstate', onPopState);
@@ -504,6 +577,7 @@
     document.addEventListener('visibilitychange', onVisibilityChange);
 
     void syncStore.checkSession();
+    void fetchAnnouncements(true);
     void fetchCatalog().then(() => {
       // If deep-linked to an exam without `?subject=`, resolve its parent subject cleanly.
       if (activeExamId && !activeSubjectId) {
@@ -561,9 +635,92 @@
   });
 
   let quizBackLabel = $derived(activeSubject?.name ?? '书架');
+
+  // Scope-matched active announcements for current page view.
+  let scopedAnnouncements = $derived(
+    announcements.filter((a) => matchesAnnouncementScope(a, view, activeSubjectId))
+  );
+  let visibleBannerAnnouncement = $derived(
+    scopedAnnouncements.find(
+      (a) => a.kind === 'banner' && (!a.dismissible || !isAnnouncementSeen(a, seenAnnouncements))
+    ) ?? null
+  );
+  // Suppress auto-modal while onboarding guide, settings, or notice center is open.
+  let activeModalAnnouncement = $derived(
+    view === 'admin' || guideOpen || settingsOpen || noticeCenterOpen
+      ? null
+      : (scopedAnnouncements.find(
+          (a) => a.kind === 'modal' && !isAnnouncementSeen(a, seenAnnouncements)
+        ) ?? null)
+  );
+  let unreadAnnouncementCount = $derived(
+    announcements.filter((a) => !isAnnouncementSeen(a, seenAnnouncements)).length
+  );
 </script>
 
 {#snippet resumeBanner()}
+  {#if visibleBannerAnnouncement}
+    {@const ann = visibleBannerAnnouncement}
+    <aside
+      class={`eh-ann-banner is-level-${ann.level}`}
+      role={ann.level === 'urgent' ? 'alert' : 'status'}
+      aria-live="polite"
+    >
+      <div class="eh-ann-banner-inner">
+        <div class="eh-ann-banner-copy">
+          <span class={`eh-ann-level-tag is-level-${ann.level}`}>
+            {ANNOUNCEMENT_LEVEL_LABELS[ann.level]}
+          </span>
+          <button
+            type="button"
+            class="eh-ann-banner-trigger"
+            onclick={() => openNoticeCenter(ann.id)}
+          >
+            <strong class="eh-ann-banner-title">{ann.title}</strong>
+            {#if ann.content}
+              <span class="eh-ann-banner-excerpt">
+                {formatAnnouncementExcerpt(ann.content, 80)}
+              </span>
+            {/if}
+          </button>
+        </div>
+
+        <div class="eh-ann-banner-actions">
+          {#if ann.actionLabel && ann.actionUrl}
+            <button
+              type="button"
+              class="btn btn-primary btn-sm"
+              onclick={() => {
+                markAnnouncementSeen(ann);
+                handleAnnouncementAction(ann);
+              }}
+            >
+              {ann.actionLabel}
+            </button>
+          {/if}
+          {#if announcements.length > 1}
+            <button
+              type="button"
+              class="btn btn-ghost btn-sm"
+              onclick={() => openNoticeCenter(null)}
+            >
+              全部 ({announcements.length})
+            </button>
+          {/if}
+          {#if ann.dismissible}
+            <button
+              type="button"
+              class="btn btn-ghost btn-sm eh-ann-dismiss-btn"
+              aria-label="关闭此公告"
+              onclick={() => markAnnouncementSeen(ann)}
+            >
+              ×
+            </button>
+          {/if}
+        </div>
+      </div>
+    </aside>
+  {/if}
   {#if pendingResume}
     <aside class="remote-resume-banner" role="status" aria-live="polite">
       <div class="remote-resume-inner">
@@ -596,6 +753,34 @@
 
 {#snippet topbarRightNav()}
   <nav class="nav-actions" aria-label="主导航">
+    {#if announcements.length > 0}
+      <button
+        type="button"
+        class="btn btn-sm eh-ann-bell-btn"
+        title={unreadAnnouncementCount > 0 ? `查看公告（${unreadAnnouncementCount} 条未读）` : '查看站点公告'}
+        aria-label={unreadAnnouncementCount > 0 ? `查看公告，${unreadAnnouncementCount} 条未读` : '查看站点公告'}
+        onclick={() => openNoticeCenter(null)}
+      >
+        <svg
+          width="15"
+          height="15"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+          <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+        </svg>
+        <span class="eh-ann-bell-label">公告</span>
+        {#if unreadAnnouncementCount > 0}
+          <span class="eh-ann-bell-dot" aria-hidden="true"></span>
+        {/if}
+      </button>
+    {/if}
     <button
       type="button"
       class="btn btn-sm"
@@ -742,6 +927,21 @@
 />
 
 <GuideModal open={guideOpen} onClose={() => (guideOpen = false)} />
+
+<AnnouncementModals
+  activeModal={activeModalAnnouncement}
+  centerOpen={noticeCenterOpen}
+  focusAnnouncementId={noticeCenterFocusId}
+  allAnnouncements={announcements}
+  seenMap={seenAnnouncements}
+  onAcknowledge={markAnnouncementSeen}
+  onAcknowledgeAll={markAllAnnouncementsSeen}
+  onCloseCenter={() => {
+    noticeCenterOpen = false;
+    noticeCenterFocusId = null;
+  }}
+  onTriggerAction={handleAnnouncementAction}
+/>
 
 <div class="eh-toast-region" role="region" aria-label="状态提示">
   <div class="eh-toast" id="ehToast" popover="manual"></div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AdminAnnouncementsTab from '../components/admin/AdminAnnouncementsTab.svelte';
   import AdminBanksTab from '../components/admin/AdminBanksTab.svelte';
   import AdminBlueprintTab from '../components/admin/AdminBlueprintTab.svelte';
   import AdminIcon, { type AdminIconName } from '../components/admin/AdminIcon.svelte';
@@ -26,16 +27,30 @@
 
   let { themeLabel, onCycleTheme, onExitAdmin }: Props = $props();
 
-  export type AdminTab = 'overview' | 'banks' | 'questions' | 'blueprint' | 'users';
+  export type AdminTab =
+    | 'overview'
+    | 'banks'
+    | 'questions'
+    | 'blueprint'
+    | 'announcements'
+    | 'users';
 
-  const VALID_TABS: readonly AdminTab[] = ['overview', 'banks', 'questions', 'blueprint', 'users'];
+  const VALID_TABS: readonly AdminTab[] = [
+    'overview',
+    'banks',
+    'questions',
+    'blueprint',
+    'announcements',
+    'users',
+  ];
 
   const NAV_ITEMS: Array<{ id: AdminTab; label: string; icon: AdminIconName; key: string }> = [
     { id: 'overview', label: '概览仪表盘', icon: 'dashboard', key: '1' },
     { id: 'banks', label: '题库与目录', icon: 'books', key: '2' },
     { id: 'questions', label: '单题纠错', icon: 'edit', key: '3' },
     { id: 'blueprint', label: '模拟卷蓝图', icon: 'blueprint', key: '4' },
-    { id: 'users', label: '用户与进度', icon: 'users', key: '5' },
+    { id: 'announcements', label: '通知与公告', icon: 'megaphone', key: '5' },
+    { id: 'users', label: '用户与进度', icon: 'users', key: '6' },
   ];
 
   function readInitialTab(): AdminTab {
@@ -82,6 +97,10 @@
   let navCounts = $derived<Partial<Record<AdminTab, string>>>({
     banks: overview ? String(overview.stats.totalBanks) : undefined,
     questions: overview ? String(overview.stats.totalQuestions) : undefined,
+    announcements:
+      overview && (overview.stats.activeAnnouncements ?? 0) > 0
+        ? String(overview.stats.activeAnnouncements)
+        : undefined,
     users: overview ? String(overview.stats.totalUsers) : undefined,
   });
 
@@ -373,7 +392,7 @@
           </div>
 
           <div class="adm-rail-foot adm-hide-sm">
-            <span class="adm-kbd-hint">快捷键 <kbd>1</kbd>–<kbd>5</kbd> 切换模块</span>
+            <span class="adm-kbd-hint">快捷键 <kbd>1</kbd>–<kbd>6</kbd> 切换模块</span>
           </div>
         </aside>
 
@@ -413,6 +432,8 @@
               onInspectPool={(bankId, type, examTag) =>
                 handleJumpQuestionsFilter({ bankId, type, examTag })}
             />
+          {:else if activeTab === 'announcements'}
+            <AdminAnnouncementsTab {catalogData} onMutated={loadOverview} />
           {:else}
             <AdminUsersTab
               initialUsers={overview?.users ?? []}
