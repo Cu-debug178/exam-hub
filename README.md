@@ -1,53 +1,56 @@
-# Exam Hub · 多科目复习刷题与云端错题本平台
+# Exam Hub
 
-基于 **Cloudflare Pages + Cloudflare D1** 构建的轻量级多科目在线刷题平台，**免备案、无外部海外依赖、GitHub 自动同步部署**。
+**Live: https://exam.zhoushoutong.us.ci**
 
-## 核心特性
+Exam Hub is a multi-subject exam review platform with mock exams and a cloud-synced mistake notebook. Students across five classes use it to prepare for finals. It currently serves **623 questions** across software quality testing and computer organization, and ships new features weekly.
 
-1. **清晰复习动线（主页 → 课程大厅 → 模拟卷 / 分类题库 / 综合练习 / 导图手册）**：
-   - **平台主页 (`index.html`)**：总览统计、云同步状态与课程入口列表（权威模拟卷优先置顶）。
-   - **课程大厅 (`course.html`)**：按优先级提供「41 题权威综合模拟卷」、「721 题全量分类题库」、「109 题简答题库」、「871 题跨库综合练习」、「在线 PDF 思维导图与知识点手册」及「错题集」。
-   - **在线导图与考点手册 (`guide.html`)**：直接在线浏览两份完整 PDF 手册（431 题综合手册 + 290 题填空判断手册），支持高清矢量思维导图缩放、100 个高频考点检索、论述题 3 步采分模板与判断题避坑清单，随时一键直达模拟卷与刷题/背题。
-2. **三套通用复习模式（全部题库通用）**：
-   - **做题模式（默认）**：整卷/成组作答，不剧透答案，点「交卷核对」统一判分并自动收录错题。
-   - **背题模式**：直接展开所有正确答案、解析与论述题 3 步采分要点。
-   - **刷题模式（继承 QuizDesk 设计理念）**：逐题聚焦、即答即出答案解析；**电脑端全键盘操作**（`A-D`/`1-4` 选答案、`Enter` 提交/下一题、`J`/`K` 切题、`R` 看答案、`C`/`X` 手动判分、`M`/`E` 掌握/错题、`?` 快捷键帮助），**手机端大按钮直点与底部拇指操作栏优化**。
-3. **账户登录、管理员权限与云端错题同步（Cloudflare D1）**：
-   - 支持用户名密码注册/登录（PBKDF2-SHA256 加盐哈希 + HttpOnly Session Cookie）。
-   - 内置 `user` / `admin` 角色权限体系与 `/api/admin/*` 鉴权框架；不同用户账号与游客空间严格隔离，跨手机/电脑自动同步刷题进度、标记与错题集。
+## Highlights
 
-## 目录结构
+- **Interactive diagrams, not just text** — questions can embed step-by-step widgets: control-flow graphs for CPU datapaths, multi-module memory addressing grids, and interrupt-mask matrices, with mode switching, step highlighting, and dark/light themes.
+- **Three study modes** — practice (answer first, reveal after), recite (answers expanded for memorization), and mock exams (blueprint-based random papers with auto-scored objective items and live 100-point self-scoring for subjective ones).
+- **Mistake notebook with cloud sync** — per-question mastery tracking, mistake collection, and progress sync across phone and desktop (Cloudflare D1, local-first).
+- **Fast bank loading** — question banks are static JSON assets with content-hash caching. An admin-configurable preload scheduler loads the entry bank immediately and the rest during browser idle time, so opening a bank feels instant even as banks grow.
+- **Built for real exam prep** — full keyboard operation on desktop, thumb-friendly layout on mobile, e-ink friendly theme, and zero external CDN dependencies for fast direct access.
+
+## Tech stack
+
+- **Frontend**: Svelte 5 (Runes) + TypeScript + Vite + Tailwind CSS v4
+- **Backend**: Hono + Drizzle ORM on Cloudflare Workers, Cloudflare D1 for accounts and sync
+- **Content**: static question-bank JSON under `public/banks/`, validated and hash-manifested at build time (`npm run verify:banks`)
+- **Auth**: PBKDF2-SHA256 salted hashing, HttpOnly session cookies, `user` / `admin` roles
+
+## Repository layout
 
 ```text
 exam-hub/
-├── index.html                   # 平台主页：学习动线引导、课程卡片、账号云同步
-├── course.html                  # 课程大厅：权威模拟卷 / 721 全量题库 / PDF 导图手册 / 错题集
-├── guide.html                   # 在线 PDF 知识点与矢量思维导图阅读器（431 + 290 双手册）
-├── exam.html                    # 通用三模式刷题引擎（做题 / 背题 / 全键盘+手机刷题）
-├── mistakes.html                # 跨题库错题集与重点标记本
-├── _routes.json                 # 仅将 /api/* 路由至 Pages Functions，静态文件走无限免费额度
-├── HANDOVER.md                  # 独立项目完整交接手册
-├── AGENTS.md                    # Antigravity 工作区自动加载规则
-├── assets/
-│   ├── tokens.css                 # 共享设计变量（浅色 / 护眼 / 深色主题与大字号）
-│   └── account.js                 # 前端账号、mix 跨库路由、隔离存储、云端同步与统一判分引擎
-├── functions/
-│   ├── _auth.js                   # PBKDF2 密码哈希、Session 与管理员权限校验
-│   └── api/
-│       ├── auth/{register,login,logout,me}.js
-│       ├── admin/overview.js      # 管理员全站概览接口（requireAdmin 鉴权）
-│       └── sync.js                # Cloudflare D1 进度/错题读写同步 API
-├── subjects/llm/
-│   ├── mock-01.html               # 旧链接兼容跳转至模拟卷
-│   └── bank.html                  # 旧链接兼容跳转至 721 全量题库
-└── data/
-    ├── catalog.js                 # 科目与题库注册表（权威模拟卷首位，含跨库综合 llm-all）
-    ├── llm-mock-01.js             # 大模型权威模拟卷（41 题 / 100 分）
-    ├── llm-721-bank.js            # 大模型 721 题分类题库（单选/多选/填空/判断/论述）
-    ├── llm-short-109.js           # 大模型简答题 109 题（M1–M7）
-    └── llm-guide-data.js          # 两份 PDF 手册的结构化知识点与 16 张高清矢量思维导图
+├── src/
+│   ├── client/          # Svelte 5 app: pages, components, stores, widget renderers
+│   ├── worker/          # Hono API: auth, sync, admin, bank store (D1)
+│   └── shared/          # Shared domain types
+├── public/
+│   ├── banks/           # Static question-bank JSON + catalog
+│   └── images/          # Question figures
+├── scripts/             # Bank validation & hash-manifest tooling
+├── drizzle/             # D1 migrations
+└── wrangler.jsonc       # Cloudflare Workers + D1 configuration
 ```
 
-## 访问地址
+## Development
 
-- https://exam.zhoushoutong.us.ci/
+```bash
+npm run check         # svelte-check + TypeScript, zero errors expected
+npm run verify:banks  # validate bank JSON, widget references, hash manifest
+npm run build         # production build
+```
+
+Pushes to `main` deploy automatically to Cloudflare.
+
+---
+
+## 中文说明
+
+Exam Hub 是多科目复习刷题与云端错题本平台，五个班的同学在用它备考期末。当前题库共 **623 题**（软件质量测试 + 计算机组成原理），支持做题 / 背题 / 模拟卷三种模式、错题本云同步、交互式图解（流程图、交叉编址网格、屏蔽字矩阵等步进组件）、全键盘操作与墨水屏主题。
+
+技术栈：Svelte 5 + TypeScript + Hono + Drizzle ORM，部署于 Cloudflare Workers + D1；题库为静态 JSON 资产，带内容 hash 缓存与管理员可配置的预加载调度（入口题库优先、其余空闲加载），题库变大也不拖慢打开速度。推送 `main` 分支即自动部署。
+
+访问地址：https://exam.zhoushoutong.us.ci/
