@@ -72,6 +72,17 @@
     return [...dimmed, ...lit];
   });
 
+  /**
+   * Edge-tag pill width estimated from label text (10.5px bold UI font:
+   * CJK glyphs ~10.5px, ASCII ~6px) so long labels like `1→W 写主存`
+   * stay inside their pill instead of spilling over the edge line.
+   */
+  function edgeTagWidth(label: string): number {
+    let w = 14;
+    for (const ch of label) w += ch.charCodeAt(0) > 0x2e7f ? 10.5 : 6;
+    return Math.max(26, Math.ceil(w));
+  }
+
   function isNodeHighlighted(id: string): boolean {
     return activeNodeSet === null || activeNodeSet.has(id);
   }
@@ -241,8 +252,9 @@
               class="eh-cfg-edge-path"
             />
             {#if edge.label}
+              {@const tagW = edgeTagWidth(edge.label)}
               <g class="eh-cfg-edge-tag" transform={`translate(${edge.labelX.toFixed(1)}, ${edge.labelY.toFixed(1)})`}>
-                <rect x="-13" y="-9.5" width="26" height="19" rx="9.5" class="eh-cfg-edge-tag-bg" />
+                <rect x={-tagW / 2} y="-9.5" width={tagW} height="19" rx="9.5" class="eh-cfg-edge-tag-bg" />
                 <text x="0" y="0.5" text-anchor="middle" dominant-baseline="central" class="eh-cfg-edge-tag-txt">
                   {edge.label}
                 </text>
