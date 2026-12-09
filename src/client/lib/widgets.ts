@@ -1003,7 +1003,52 @@ export function layoutCfgSpec(spec: CfgWidgetSpec): LaidOutCfgGraph {
     });
   }
 
+  deoverlapEdgeLabels(laidEdges, width, height);
+
   return { width, height, nodes: laidNodes, edges: laidEdges };
+}
+
+/**
+ * Edge labels default to curve midpoints, so branches fanning out of one
+ * decision node can land on nearly the same spot and collide (e.g. the two
+ * arms of a diamond). Relax label centers apart vertically — labels are wide
+ * and short, so vertical separation reads best — while respecting explicit
+ * `labelPos` placements from the spec author.
+ */
+function deoverlapEdgeLabels(edges: LaidOutCfgEdge[], width: number, height: number): void {
+  const labeled = edges.filter((e) => e.label);
+  if (labeled.length < 2) return;
+  const halfW = (e: LaidOutCfgEdge) => {
+    let w = 12;
+    for (const ch of e.label ?? '') w += ch.charCodeAt(0) > 0x2e7f ? 11 : 6.5;
+    return w / 2;
+  };
+  const MIN_DY = 19;
+  for (let pass = 0; pass < 3; pass++) {
+    let moved = false;
+    for (let i = 0; i < labeled.length; i++) {
+      for (let j = i + 1; j < labeled.length; j++) {
+        const a = labeled[i];
+        const b = labeled[j];
+        const dx = Math.abs(a.labelX - b.labelX);
+        const dy = Math.abs(a.labelY - b.labelY);
+        if (dx >= halfW(a) + halfW(b) + 4 || dy >= MIN_DY) continue;
+        const need = (MIN_DY - dy) / 2 + 1;
+        const aFixed = Boolean(a.raw.labelPos);
+        const bFixed = Boolean(b.raw.labelPos);
+        if (aFixed && bFixed) continue;
+        const dir = a.labelY <= b.labelY ? 1 : -1;
+        if (!aFixed) a.labelY -= dir * (bFixed ? need * 2 : need);
+        if (!bFixed) b.labelY += dir * (aFixed ? need * 2 : need);
+        moved = true;
+      }
+    }
+    if (!moved) break;
+  }
+  for (const e of labeled) {
+    e.labelX = Math.max(10, Math.min(width - 10, e.labelX));
+    e.labelY = Math.max(12, Math.min(height - 8, e.labelY));
+  }
 }
 
 // ---------------------------------------------------------------------------

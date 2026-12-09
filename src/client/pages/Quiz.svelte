@@ -365,13 +365,33 @@
 
   function scrollAndFlashElement(elementId: string, qid: string) {
     flashQid = qid;
-    requestAnimationFrame(() => {
+    // The recite list is windowed: after a search jump raises reciteLimit, the
+    // target row may need a few frames to mount and settle. Retry the scroll
+    // across frames (and once more after layout settles) so the jump lands on
+    // the question instead of stopping short.
+    let frames = 0;
+    const attempt = () => {
       const target = document.getElementById(elementId);
       if (target && typeof window !== 'undefined') {
         const top = Math.max(0, target.getBoundingClientRect().top + window.scrollY - 72);
         window.scrollTo({ top, behavior: isMotionSuppressed() ? 'auto' : 'smooth' });
+        setTimeout(() => {
+          const settled = document.getElementById(elementId);
+          if (settled) {
+            const drift = settled.getBoundingClientRect().top - 72;
+            if (Math.abs(drift) > 80) {
+              window.scrollTo({
+                top: Math.max(0, settled.getBoundingClientRect().top + window.scrollY - 72),
+                behavior: 'auto',
+              });
+            }
+          }
+        }, 380);
+        return;
       }
-    });
+      if (++frames < 20) requestAnimationFrame(attempt);
+    };
+    requestAnimationFrame(attempt);
     setTimeout(() => {
       if (flashQid === qid) flashQid = null;
     }, 1200);

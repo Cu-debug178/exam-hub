@@ -34,6 +34,35 @@
       </div>
     {:else if block.type === 'widget'}
       <WidgetRenderer spec={block.spec} error={block.error} raw={block.raw} />
+    {:else if block.type === 'table'}
+      <div class="eh-table-wrap">
+        <table class="eh-table">
+          <thead>
+            <tr>
+              {#each block.header as cell, ci (ci)}
+                <th style={`text-align: ${block.aligns[ci] ?? 'left'}`}>
+                  {#each parseInlineSegments(cell) as seg, j (j)}
+                    {#if seg.kind === 'inlineCode'}<code class="eh-inline-code">{seg.code}</code>{:else if seg.kind === 'bold'}<strong>{seg.text}</strong>{:else}{seg.text}{/if}
+                  {/each}
+                </th>
+              {/each}
+            </tr>
+          </thead>
+          <tbody>
+            {#each block.rows as row, ri (ri)}
+              <tr>
+                {#each row as cell, ci (ci)}
+                  <td style={`text-align: ${block.aligns[ci] ?? 'left'}`}>
+                    {#each parseInlineSegments(cell) as seg, j (j)}
+                      {#if seg.kind === 'inlineCode'}<code class="eh-inline-code">{seg.code}</code>{:else if seg.kind === 'bold'}<strong>{seg.text}</strong>{:else}{seg.text}{/if}
+                    {/each}
+                  </td>
+                {/each}
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
     {:else if block.type === 'image'}
       {@const imgKey = `${i}:${block.src}`}
       {#if failedImages[imgKey]}

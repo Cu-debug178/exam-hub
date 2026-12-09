@@ -4005,7 +4005,43 @@
   }
 
   [data-theme="dark"]:not([data-eink="on"]) .eh-rich-img {
-    filter: brightness(0.94) contrast(1.03);
+    /* Bank figures are line diagrams on white; inverting keeps them readable
+       on dark surfaces instead of glaring as bright white boxes. */
+    filter: invert(0.92) hue-rotate(180deg) brightness(0.97) contrast(1.02);
+    background: transparent;
+  }
+
+  .eh-table-wrap {
+    overflow-x: auto;
+    margin: 8px 0;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+  }
+
+  .eh-table {
+    border-collapse: collapse;
+    inline-size: 100%;
+    font-size: 0.85em;
+    line-height: 1.5;
+  }
+
+  .eh-table th,
+  .eh-table td {
+    padding: 6px 10px;
+    border-block-end: 1px solid var(--border);
+    vertical-align: top;
+    white-space: nowrap;
+  }
+
+  .eh-table thead th {
+    background: var(--surface-2);
+    font-weight: 700;
+    color: var(--text);
+  }
+
+  .eh-table tbody tr:last-child td {
+    border-block-end: none;
   }
 
   .eh-rich-figcaption {

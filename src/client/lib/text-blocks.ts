@@ -5,6 +5,7 @@ export type RichBlock =
   | { kind: 'text'; type: 'text'; text: string }
   | { kind: 'code'; type: 'code'; lang: string; code: string }
   | { kind: 'image'; type: 'image'; alt: string; src: string }
+  | { kind: 'table'; type: 'table'; header: string[]; aligns: Array<'left' | 'center' | 'right'>; rows: string[][] }
   | { kind: 'widget'; type: 'widget'; raw: string; spec: EhWidgetSpec | null; error: string | null };
 
 export type InlineSegment =
@@ -40,6 +41,83 @@ function setBoundedCache<V>(cache: Map<string, V>, key: string, value: V): void 
   cache.set(key, value);
 }
 
+// ---------------------------------------------------------------------------
+// GitHub-flavored Markdown tables
+//
+// Bank answers write comparison/mask tables as GFM pipe tables. Without a
+// dedicated block they would render as raw `| a | b |` prose, so prose chunks
+// are scanned line-by-line for a header row followed by a `| --- |` separator
+// row. Detection is deliberately conservative (separator required, column
+// counts must agree) so prose that merely contains `|` (e.g. `[ OP | X | D ]`)
+// stays plain text.
+// ---------------------------------------------------------------------------
+
+const TABLE_SEPARATOR_CELL_RE = /^:?-{3,}:?$/;
+
+function splitTableRow(line: string): string[] {
+  const trimmed = line.trim();
+  const inner = trimmed.replace(/^\|/, '').replace(/\|$/, '');
+  return inner.split('|').map((c) => c.trim());
+}
+
+function parseTableSeparator(line: string): Array<'left' | 'center' | 'right'> | null {
+  if (!line.includes('-') || !line.includes('|')) return null;
+  const cells = splitTableRow(line);
+  if (cells.length === 0) return null;
+  const aligns: Array<'left' | 'center' | 'right'> = [];
+  for (const cell of cells) {
+    if (!TABLE_SEPARATOR_CELL_RE.test(cell)) return null;
+    aligns.push(cell.startsWith(':') && cell.endsWith(':') ? 'center' : cell.endsWith(':') ? 'right' : 'left');
+  }
+  return aligns;
+}
+
+/**
+ * Splits a prose chunk into text/table blocks. Text outside tables is kept
+ * verbatim (only blank lines hugging a table are trimmed so the table's own
+ * margins provide the spacing).
+ */
+function splitTableBlocks(chunk: string): RichBlock[] {
+  if (!chunk.includes('|')) return [{ kind: 'text', type: 'text', text: chunk }];
+  const lines = chunk.split('\n');
+  const blocks: RichBlock[] = [];
+  let textBuf: string[] = [];
+
+  const flushText = () => {
+    const text = textBuf.join('\n').replace(/^\n+|\n+$/g, '');
+    if (text.trim().length > 0) blocks.push({ kind: 'text', type: 'text', text });
+    textBuf = [];
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const headerLine = lines[i];
+    const aligns = i + 1 < lines.length ? parseTableSeparator(lines[i + 1]) : null;
+    const header = aligns ? splitTableRow(headerLine) : null;
+    if (!aligns || !header || header.length !== aligns.length || !headerLine.includes('|')) {
+      textBuf.push(headerLine);
+      continue;
+    }
+    flushText();
+    const rows: string[][] = [];
+    let j = i + 2;
+    for (; j < lines.length; j++) {
+      const rowLine = lines[j];
+      if (!rowLine.includes('|') || rowLine.trim().length === 0) break;
+      const cells = splitTableRow(rowLine);
+      while (cells.length < header.length) cells.push('');
+      rows.push(cells.slice(0, header.length));
+    }
+    blocks.push({ kind: 'table', type: 'table', header, aligns, rows });
+    i = j - 1;
+  }
+  flushText();
+  return blocks.length > 0 ? blocks : [{ kind: 'text', type: 'text', text: chunk }];
+}
+
+function pushProseBlocks(chunk: string, blocks: RichBlock[]): void {
+  for (const b of splitTableBlocks(chunk)) blocks.push(b);
+}
+
 /**
  * Only allow relative static paths or explicit http(s) URLs so untrusted bank edits
  * cannot smuggle `javascript:` or arbitrary data URIs into rendered `<img>` tags.
@@ -62,7 +140,7 @@ function pushTextAndImageBlocks(rawChunk: string, blocks: RichBlock[], trimEdges
   if (!rawChunk.includes('![')) {
     const normalized = trimEdges ? rawChunk.trim() : rawChunk;
     if (normalized.length > 0 || (!trimEdges && blocks.length === 0)) {
-      blocks.push({ kind: 'text', type: 'text', text: normalized });
+      pushProseBlocks(normalized, blocks);
     }
     return;
   }
@@ -80,7 +158,7 @@ function pushTextAndImageBlocks(rawChunk: string, blocks: RichBlock[], trimEdges
     if (match.index > cursor) {
       const before = rawChunk.slice(cursor, match.index).replace(/^\n+|\n+$/g, '').trim();
       if (before.length > 0) {
-        blocks.push({ kind: 'text', type: 'text', text: before });
+        pushProseBlocks(before, blocks);
       }
     }
 
@@ -93,7 +171,7 @@ function pushTextAndImageBlocks(rawChunk: string, blocks: RichBlock[], trimEdges
     const tail = rawChunk.slice(cursor);
     const cleaned = emittedImage || trimEdges ? tail.replace(/^\n+|\n+$/g, '').trim() : tail;
     if (cleaned.length > 0) {
-      blocks.push({ kind: 'text', type: 'text', text: cleaned });
+      pushProseBlocks(cleaned, blocks);
     }
   }
 }
@@ -110,7 +188,7 @@ export function parseRichBlocks(
 ): RichBlock[] {
   if (!raw) return [];
   if (!raw.includes('```') && !raw.includes('![')) {
-    return [{ kind: 'text', type: 'text', text: raw }];
+    return splitTableBlocks(raw);
   }
   const cache = getBlockCache(bankWidgets);
   const cached = cache.get(raw);
