@@ -1,60 +1,60 @@
 {
-  "version": 2,
   "subjects": [
     {
-      "id": "sqt",
-      "name": "软件质量测试",
-      "shortName": "软测",
-      "description": "含主库 406 题（支持期末真题配比随机组卷）+ 章节测试补充 83 题（单选11 / 判断14 / 简答58）",
       "banks": [
         {
-          "id": "sqt-401",
-          "title": "软件质量测试 · 全题型精选题库（406题）",
           "file": "/banks/sqt-401.json",
+          "hasExamBlueprint": true,
+          "id": "sqt-401",
           "questionCount": 406,
+          "title": "软件质量测试 · 全题型精选题库（406题）",
           "typeCounts": {
-            "single": 139,
-            "multi": 74,
+            "application": 5,
             "judge": 96,
+            "multi": 74,
             "short": 92,
-            "application": 5
-          },
-          "hasExamBlueprint": true
+            "single": 139
+          }
         },
         {
-          "id": "sqt-chapter-supp",
-          "title": "SQT 章节测试补充",
           "file": "/banks/sqt-chapter-supp.json",
+          "hasExamBlueprint": false,
+          "id": "sqt-chapter-supp",
           "questionCount": 83,
+          "title": "SQT 章节测试补充",
           "typeCounts": {
-            "single": 11,
             "judge": 14,
-            "short": 58
-          },
-          "hasExamBlueprint": false
+            "short": 58,
+            "single": 11
+          }
         }
-      ]
+      ],
+      "description": "含主库 406 题（支持期末真题配比随机组卷）+ 章节测试补充 83 题（单选11 / 判断14 / 简答58）",
+      "id": "sqt",
+      "name": "软件质量测试",
+      "shortName": "软测"
     },
     {
-      "id": "coa",
-      "name": "计算机组成原理",
-      "shortName": "计组",
-      "description": "66题期末考纲精选题库（单选22 / 判断14 / 简答18 / 计算应用12 · 支持考纲二选一/五选一随机组卷）",
       "banks": [
         {
-          "id": "coa-exam",
-          "title": "计算机组成原理 · 期末考纲精选题库（66题）",
           "file": "/banks/coa-exam.json",
-          "questionCount": 66,
+          "hasExamBlueprint": true,
+          "id": "coa-exam",
+          "questionCount": 134,
+          "title": "计算机组成原理 · 期末考纲与模拟真题库（134题）",
           "typeCounts": {
-            "single": 22,
-            "judge": 14,
-            "short": 18,
-            "application": 12
-          },
-          "hasExamBlueprint": true
+            "application": 18,
+            "judge": 34,
+            "short": 22,
+            "single": 60
+          }
         }
-      ]
+      ],
+      "description": "134题期末考纲+双模拟卷精选题库（单选60 / 判断34 / 简答22 / 计算应用18 · 含11张交互讲解图与随机组卷）",
+      "id": "coa",
+      "name": "计算机组成原理",
+      "shortName": "计组"
     }
-  ]
+  ],
+  "version": 2
 }

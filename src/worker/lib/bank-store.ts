@@ -103,6 +103,7 @@ export function emptyAdminConfig(): AdminGlobalConfig {
     hiddenBanks: [],
     hiddenTopics: {},
     defaultMockSources: {},
+    preloadBankId: null,
   };
 }
 
@@ -184,7 +185,12 @@ export function sanitizeAdminConfig(raw: unknown): AdminGlobalConfig {
     }
   }
 
-  return { hiddenSubjects, hiddenBanks, hiddenTopics, defaultMockSources };
+  const preloadBankId =
+    typeof raw.preloadBankId === 'string' && raw.preloadBankId.trim()
+      ? raw.preloadBankId.trim()
+      : null;
+
+  return { hiddenSubjects, hiddenBanks, hiddenTopics, defaultMockSources, preloadBankId };
 }
 
 export function sortCatalogBanks<T extends { id: string }>(banks: readonly T[]): T[] {
@@ -942,7 +948,7 @@ export async function rollbackBankOverride(
  * Resolves the public catalog for `/api/catalog`:
  * - Merges D1 `admin_banks` overrides on top of static `/banks/catalog.json`
  * - Applies global visibility rules (`hiddenSubjects`, `hiddenBanks`, `hiddenTopics`)
- * - Exposes `defaultMockSources` from `admin_config`
+ * - Exposes `defaultMockSources` and the entry `preloadBankId` from `admin_config`
  */
 export async function resolvePublicCatalog(
   request: Request,
@@ -1064,10 +1070,18 @@ export async function resolvePublicCatalog(
     }));
 
   const hasDefaultMock = Object.keys(config.defaultMockSources).length > 0;
+  // Only expose the entry preload bank while it is still publicly visible; a hidden or
+  // removed bank must never make clients fetch a bank they cannot open.
+  const preloadBankId =
+    config.preloadBankId &&
+    subjects.some((s) => s.banks.some((b) => b.id === config.preloadBankId))
+      ? config.preloadBankId
+      : null;
   return {
     version: staticCatalog.version,
     subjects,
     ...(hasDefaultMock ? { defaultMockSources: config.defaultMockSources } : {}),
+    ...(preloadBankId ? { preloadBankId } : {}),
   };
 }
 

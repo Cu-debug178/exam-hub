@@ -32,6 +32,7 @@
     hiddenBanks: [],
     hiddenTopics: {},
     defaultMockSources: {},
+    preloadBankId: null,
   });
   let configDirty = $state(false);
   let savingConfig = $state(false);
@@ -175,13 +176,18 @@
     configDirty = true;
   }
 
+  function setPreloadBank(bankId: string) {
+    draftConfig = { ...draftConfig, preloadBankId: bankId ? bankId : null };
+    configDirty = true;
+  }
+
   async function handleSaveConfig() {
     savingConfig = true;
     try {
       await saveAdminConfig(draftConfig);
       configDirty = false;
       await onReload();
-      showToast('全局目录与默认模拟卷配置已生效');
+      showToast('全局目录、模拟卷与预加载配置已生效');
     } catch (err) {
       showToast(err instanceof Error ? err.message : '保存配置失败', 3200);
     } finally {
@@ -404,7 +410,7 @@
     <div class="adm-banner is-warn adm-dirty-bar" role="status">
       <div class="adm-inline-gap">
         <AdminIcon name="alert" size={16} />
-        <span>目录可见性或模拟卷默认勾选有未保存修改。</span>
+        <span>目录可见性、模拟卷默认勾选或预加载设置有未保存修改。</span>
       </div>
       <div class="adm-row-actions">
         <button type="button" class="adm-btn adm-btn-xs" onclick={discardConfigChanges}>
@@ -481,6 +487,41 @@
   </div>
 
   {#if catalogData}
+    <!-- 入口预加载：选中的题库在打开网页后立即加载，其余空闲时依次加载或点开时按需加载 -->
+    <div class="adm-section">
+      <div class="adm-section-head">
+        <div class="adm-section-title-group">
+          <h2 class="adm-section-title">进入网页时预加载</h2>
+          <span class="adm-muted">
+            选中的题库在目录加载后立即预加载，其余题库在浏览器空闲时依次加载；直接点开未加载的题库时按需加载。省流量模式下自动跳过预加载。
+          </span>
+        </div>
+        <label class="adm-switch-row">
+          <span>预加载题库</span>
+          <select
+            class="adm-select"
+            aria-label="选择进入网页时预加载的题库"
+            value={draftConfig.preloadBankId ?? ''}
+            onchange={(e) => setPreloadBank(e.currentTarget.value)}
+          >
+            <option value="">不预加载（全部按需加载）</option>
+            {#each catalogData.subjects as subj (subj.id)}
+              <optgroup label={subj.name}>
+                {#each subj.banks as bank (bank.id)}
+                  {@const bankHidden =
+                    draftConfig.hiddenSubjects.includes(subj.id) ||
+                    draftConfig.hiddenBanks.includes(bank.id)}
+                  <option value={bank.id}>
+                    {bank.title}（{bank.questionCount} 题）{bankHidden ? ' · 已隐藏' : ''}
+                  </option>
+                {/each}
+              </optgroup>
+            {/each}
+          </select>
+        </label>
+      </div>
+    </div>
+
     {#if filteredSubjects.length === 0}
       <p class="adm-empty">没有符合筛选条件的科目或题库</p>
     {:else}

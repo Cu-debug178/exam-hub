@@ -78,6 +78,11 @@ export interface BankCatalog {
   subjects: CatalogSubject[];
   /** Optional server-provided default mock source overrides from admin_config. */
   defaultMockSources?: Record<string, MockSourceConfig>;
+  /**
+   * Bank the client should preload right after the catalog arrives (admin_config).
+   * Remaining banks load during idle time or on first open. Null/absent = no entry preload.
+   */
+  preloadBankId?: string | null;
 }
 
 export interface MockSourceConfig {
@@ -94,6 +99,11 @@ export interface AdminGlobalConfig {
   hiddenTopics: Record<string, string[]>;
   /** Per-subject default mock source toggles configured by admin. */
   defaultMockSources: Record<string, MockSourceConfig>;
+  /**
+   * Bank preloaded on page entry so the most-used bank opens instantly.
+   * Other banks load in idle time / on demand. Null = no entry preload.
+   */
+  preloadBankId: string | null;
 }
 
 export interface ExamBlueprintSection {

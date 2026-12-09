@@ -15,12 +15,14 @@
     type SeenAnnouncementMap,
   } from './lib/announcements';
   import {
+    cancelBankPreload,
     findSubjectById,
     findSubjectForBank,
     getCachedExamBank,
     invalidateBankCache,
     loadCatalog,
     loadExamBankById,
+    scheduleBankPreload,
     QUESTION_TYPE_BOOK_ORDER,
     resolveBankTitleFromCatalog,
     STUDY_MODE_LABELS,
@@ -97,6 +99,9 @@
     catalogError = null;
     try {
       catalog = await loadCatalog(undefined, { forceRefresh });
+      // Warm the bank cache in the background: admin-chosen entry bank first,
+      // the rest during idle time, so first opens stop waiting on downloads.
+      if (view !== 'admin') scheduleBankPreload(catalog);
       return catalog;
     } catch (err) {
       catalogError = err instanceof Error ? err.message : '加载目录失败';
@@ -490,6 +495,8 @@
 
   function openAdminPortal() {
     settingsOpen = false;
+    // Admin work edits banks; background preloads would only fetch stale copies.
+    cancelBankPreload();
     view = 'admin';
     activeSubjectId = null;
     activeExamId = null;
