@@ -7,15 +7,18 @@
   } from '../../shared/types';
   import {
     AUTHORITATIVE_MOCK_ID,
+    cancelBankIntentPrefetch,
     computeBankTypeStats,
     computeSubjectStats,
     getCachedExamBank,
     loadExamBankById,
     pickBookColor,
+    prefetchBankOnIntent,
     QUESTION_TYPE_BOOK_COLORS,
     QUESTION_TYPE_BOOK_ORDER,
     QUESTION_TYPE_FULL_LABELS,
     QUESTION_TYPE_LABELS,
+    scheduleIdleSubjectPreload,
     type CatalogBankEntry,
     type CatalogSubject,
     type ProgressStats,
@@ -139,8 +142,10 @@
     }
   });
 
-  // Lazily load active bank + blueprint bank so per-type books & blueprint metadata stay accurate.
+  // Lazily load active bank + blueprint bank so per-type books & blueprint metadata stay accurate,
+  // then schedule P3 idle serial preloading for remaining sibling banks in this subject.
   $effect(() => {
+    const subj = subject;
     const idsToLoad = new Set<string>();
     if (activeBankEntry) idsToLoad.add(activeBankEntry.id);
     if (blueprintBankEntry) idsToLoad.add(blueprintBankEntry.id);
@@ -148,12 +153,15 @@
 
     let cancelled = false;
     const targets = Array.from(idsToLoad).filter((id) => !loadedBanks[id]);
-    if (targets.length === 0) return;
+    if (targets.length === 0) {
+      scheduleIdleSubjectPreload(subj, Array.from(idsToLoad));
+      return;
+    }
 
     void Promise.all(
       targets.map(async (id) => {
         const cached = getCachedExamBank(id);
-        return cached ?? (await loadExamBankById(id));
+        return cached ?? (await loadExamBankById(id, undefined, { isPreload: true }));
       })
     )
       .then((banks) => {
@@ -163,6 +171,7 @@
           next[bank.id] = bank;
         }
         loadedBanks = next;
+        scheduleIdleSubjectPreload(subj, Array.from(idsToLoad));
       })
       .catch(() => {
         // Catalog metadata still renders all type books without layout shift even if offline.
@@ -462,6 +471,11 @@
           <button
             type="button"
             class="btn btn-sm"
+            onpointerenter={(e) => {
+              if (e.pointerType === 'mouse') prefetchBankOnIntent(subjectResumeAnchor.examId, 'hover');
+            }}
+            onpointerleave={() => cancelBankIntentPrefetch(subjectResumeAnchor.examId)}
+            onpointerdown={() => prefetchBankOnIntent(subjectResumeAnchor.examId, 'press')}
             onclick={() =>
               onResumeLast(
                 subjectResumeAnchor.examId,
@@ -476,6 +490,11 @@
           <button
             type="button"
             class="btn btn-sm"
+            onpointerenter={(e) => {
+              if (e.pointerType === 'mouse') prefetchBankOnIntent(mistakeShortcutBankId, 'hover');
+            }}
+            onpointerleave={() => cancelBankIntentPrefetch(mistakeShortcutBankId)}
+            onpointerdown={() => prefetchBankOnIntent(mistakeShortcutBankId, 'press')}
             onclick={() => onOpenFullBank(mistakeShortcutBankId, 'wrong')}
           >
             错题本 <span class="pill-badge">{subjectStats.mistakes}</span>
@@ -514,6 +533,11 @@
             class="bank-switch-pill"
             class:is-active={isSelected}
             aria-selected={isSelected}
+            onpointerenter={(e) => {
+              if (e.pointerType === 'mouse') prefetchBankOnIntent(b.id, 'hover');
+            }}
+            onpointerleave={() => cancelBankIntentPrefetch(b.id)}
+            onpointerdown={() => prefetchBankOnIntent(b.id, 'press')}
             onclick={() => (selectedBankId = b.id)}
           >
             <span class="truncate">{b.title}</span>
@@ -534,6 +558,11 @@
           <button
             type="button"
             class="book-cover"
+            onpointerenter={(e) => {
+              if (e.pointerType === 'mouse') prefetchBankOnIntent(authoritativeMockBank.id, 'hover');
+            }}
+            onpointerleave={() => cancelBankIntentPrefetch(authoritativeMockBank.id)}
+            onpointerdown={() => prefetchBankOnIntent(authoritativeMockBank.id, 'press')}
             onclick={() => onOpenFullBank(authoritativeMockBank.id, 'practice')}
           >
             <span class="book-ribbon">权威模拟</span>
@@ -563,6 +592,11 @@
           <button
             type="button"
             class="book-cover"
+            onpointerenter={(e) => {
+              if (e.pointerType === 'mouse') prefetchBankOnIntent(activeBankEntry.id, 'hover');
+            }}
+            onpointerleave={() => cancelBankIntentPrefetch(activeBankEntry.id)}
+            onpointerdown={() => prefetchBankOnIntent(activeBankEntry.id, 'press')}
             onclick={() => onOpenFullBank(activeBankEntry.id, 'practice')}
           >
             <span class="book-ribbon">{activeBankEntry.hasExamBlueprint ? '主库全量' : '补充全量'}</span>
@@ -595,6 +629,11 @@
             <button
               type="button"
               class="book-cover"
+              onpointerenter={(e) => {
+                if (e.pointerType === 'mouse') prefetchBankOnIntent(activeBankEntry.id, 'hover');
+              }}
+              onpointerleave={() => cancelBankIntentPrefetch(activeBankEntry.id)}
+              onpointerdown={() => prefetchBankOnIntent(activeBankEntry.id, 'press')}
               onclick={() => onOpenTypeBook(activeBankEntry.id, tb.type)}
             >
               <span class="book-cover-rule" aria-hidden="true"></span>
@@ -639,6 +678,11 @@
           <button
             type="button"
             class="book-cover book-cover-create eh-glow-surface"
+            onpointerenter={(e) => {
+              if (e.pointerType === 'mouse') prefetchBankOnIntent(blueprintBankEntry.id, 'hover');
+            }}
+            onpointerleave={() => cancelBankIntentPrefetch(blueprintBankEntry.id)}
+            onpointerdown={() => prefetchBankOnIntent(blueprintBankEntry.id, 'press')}
             onclick={() => void handleOpenMockPreview()}
           >
             <span class="book-create-plus" aria-hidden="true">
@@ -676,6 +720,16 @@
             <button
               type="button"
               class="book-cover"
+              onpointerenter={(e) => {
+                if (e.pointerType === 'mouse') prefetchBankOnIntent(paper.bankId, 'hover');
+              }}
+              onpointerleave={() => cancelBankIntentPrefetch(paper.bankId)}
+              onpointerdown={() => {
+                prefetchBankOnIntent(paper.bankId, 'press');
+                for (const sid of paper.sourceBankIds ?? []) {
+                  if (sid !== paper.bankId) prefetchBankOnIntent(sid, 'press');
+                }
+              }}
               onclick={() => onOpenSavedMockPaper(paper)}
             >
               <span class="book-ribbon">

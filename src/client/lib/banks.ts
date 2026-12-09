@@ -1,5 +1,7 @@
 import type {
   BankCatalog,
+  BankLoadMode,
+  BankLoadSource,
   CatalogBankEntry,
   CatalogSubject,
   ExamBank,
@@ -9,8 +11,9 @@ import type {
   StudyMode,
 } from '../../shared/types';
 import { normalizeQuestionType } from '../stores/quiz.svelte';
+import { deleteCachedBank, readCachedBank, writeCachedBank } from './bank-cache';
 
-export type { BankCatalog, CatalogBankEntry, CatalogSubject };
+export type { BankCatalog, BankLoadMode, BankLoadSource, CatalogBankEntry, CatalogSubject };
 
 export const AUTHORITATIVE_MOCK_ID = 'llm-mock-01';
 
@@ -167,6 +170,18 @@ export function findSubjectForBank(
   return catalog.subjects.find((s) => s.banks.some((b) => b.id === examId)) ?? null;
 }
 
+export function findCatalogBankEntry(
+  examId: string | null,
+  catalog: BankCatalog | null
+): CatalogBankEntry | null {
+  if (!examId || !catalog) return null;
+  for (const subj of catalog.subjects) {
+    const found = subj.banks.find((b) => b.id === examId);
+    if (found) return found;
+  }
+  return null;
+}
+
 /**
  * Ranks banks so the 41-question authoritative mock exam (`llm-mock-01`) always sits #1
  * ahead of larger banks whenever present in `catalog.json`.
@@ -179,44 +194,199 @@ export function sortCatalogBanks(banks: readonly CatalogBankEntry[]): CatalogBan
   });
 }
 
-let cachedCatalog: BankCatalog | null = null;
-const cachedBanks = new Map<string, ExamBank>();
+// ---------------------------------------------------------------------------
+// 3-Tier Cache (Memory Map -> IndexedDB -> Static/API Network) + In-Flight Dedupe
+// ---------------------------------------------------------------------------
 
-export function invalidateBankCache(bankId?: string): void {
-  cachedCatalog = null;
-  // Pending idle preloads target the old catalog; the caller re-schedules after refetch.
-  cancelBankPreload();
-  if (bankId) {
-    cachedBanks.delete(bankId);
+interface MemoryBankEntry {
+  bank: ExamBank;
+  contentVersion: string;
+}
+
+export interface LoadedBankResult {
+  bank: ExamBank;
+  loadSource: BankLoadSource;
+  waitMs: number;
+  preloadHit: boolean;
+}
+
+interface InFlightLoad {
+  promise: Promise<{ bank: ExamBank; loadSource: Exclude<BankLoadSource, 'memory'> }>;
+  controller: AbortController | null;
+  isBackground: boolean;
+  promoted: boolean;
+  startedByPreload: boolean;
+}
+
+const SYNC_STORE_STORAGE_KEY = 'exam_hub_v2_sync_store';
+const HOVER_PREFETCH_DEBOUNCE_MS = 80;
+
+let cachedCatalog: BankCatalog | null = null;
+const cachedBanks = new Map<string, MemoryBankEntry>();
+const inFlightLoads = new Map<string, InFlightLoad>();
+/** Tracks bank IDs warmed by background preload before the user explicitly opened them. */
+const preloadedBankIds = new Set<string>();
+const hoverPrefetchTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+let activeForegroundLoads = 0;
+let idleQueueToken = 0;
+let idleHandleId: number | null = null;
+let idleUsesTimeout = false;
+let visibilityListenerInstalled = false;
+
+function nowPerf(): number {
+  return typeof performance !== 'undefined' && typeof performance.now === 'function'
+    ? performance.now()
+    : Date.now();
+}
+
+function isValidExamBank(v: unknown): v is ExamBank {
+  return (
+    typeof v === 'object' &&
+    v !== null &&
+    typeof (v as ExamBank).id === 'string' &&
+    Array.isArray((v as ExamBank).questions)
+  );
+}
+
+function buildStaticBankUrl(
+  entry: CatalogBankEntry | null,
+  examId: string,
+  contentVersion: string
+): string {
+  const rawFile = entry?.file?.trim() || '';
+  const basePath = rawFile.startsWith('/banks/')
+    ? rawFile
+    : rawFile && !rawFile.startsWith('/api/') && !rawFile.startsWith('/')
+      ? `/banks/${rawFile}`
+      : `/banks/${encodeURIComponent(examId)}.json`;
+  return contentVersion ? `${basePath}?v=${encodeURIComponent(contentVersion)}` : basePath;
+}
+
+function buildApiBankUrl(examId: string, contentVersion: string): string {
+  const base = `/api/banks/${encodeURIComponent(examId)}`;
+  return contentVersion ? `${base}?v=${encodeURIComponent(contentVersion)}` : base;
+}
+
+function isAbortError(err: unknown): boolean {
+  return err instanceof DOMException && err.name === 'AbortError';
+}
+
+function getNetworkConnection(): { saveData?: boolean; effectiveType?: string } | null {
+  if (typeof navigator === 'undefined') return null;
+  const nav = navigator as Navigator & {
+    connection?: { saveData?: boolean; effectiveType?: string };
+  };
+  return nav.connection ?? null;
+}
+
+function isSlowOrSaveDataNetwork(): boolean {
+  const conn = getNetworkConnection();
+  if (!conn) return false;
+  if (conn.saveData) return true;
+  const eff = (conn.effectiveType ?? '').toLowerCase();
+  return eff === 'slow-2g' || eff === '2g';
+}
+
+function isDocumentHidden(): boolean {
+  return typeof document !== 'undefined' && document.visibilityState === 'hidden';
+}
+
+function cancelIdleHandle(): void {
+  if (idleHandleId === null) return;
+  if (typeof window !== 'undefined') {
+    if (!idleUsesTimeout && typeof window.cancelIdleCallback === 'function') {
+      window.cancelIdleCallback(idleHandleId);
+    } else {
+      clearTimeout(idleHandleId);
+    }
+  }
+  idleHandleId = null;
+}
+
+function scheduleIdleCallback(cb: () => void, timeoutMs = 1500): void {
+  cancelIdleHandle();
+  if (typeof window === 'undefined') return;
+  if (typeof window.requestIdleCallback === 'function') {
+    idleUsesTimeout = false;
+    idleHandleId = window.requestIdleCallback(() => {
+      idleHandleId = null;
+      cb();
+    }, { timeout: timeoutMs });
   } else {
-    cachedBanks.clear();
+    idleUsesTimeout = true;
+    idleHandleId = window.setTimeout(() => {
+      idleHandleId = null;
+      cb();
+    }, Math.min(timeoutMs, 1200));
   }
 }
 
-async function fetchJsonSafe<T>(
-  url: string,
-  signal?: AbortSignal,
-  priority?: RequestPriority
-): Promise<T | null> {
+/**
+ * Cancels pending/running background preloads (hover timers, P3 idle queue, unpromoted fetches).
+ * Foreground user-initiated loads and press-promoted loads are never aborted.
+ */
+export function cancelBackgroundPreloads(): void {
+  idleQueueToken += 1;
+  cancelIdleHandle();
+
+  for (const timer of hoverPrefetchTimers.values()) {
+    clearTimeout(timer);
+  }
+  hoverPrefetchTimers.clear();
+
+  for (const [bankId, entry] of inFlightLoads.entries()) {
+    if (entry.isBackground && !entry.promoted && entry.controller) {
+      entry.controller.abort();
+      inFlightLoads.delete(bankId);
+    }
+  }
+}
+
+function ensureVisibilityPreloadGuard(): void {
+  if (visibilityListenerInstalled || typeof document === 'undefined') return;
+  visibilityListenerInstalled = true;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      cancelBackgroundPreloads();
+    }
+  });
+}
+
+export function invalidateBankCache(bankId?: string): void {
+  cachedCatalog = null;
+  cancelBackgroundPreloads();
+  if (bankId) {
+    cachedBanks.delete(bankId);
+    preloadedBankIds.delete(bankId);
+    void deleteCachedBank(bankId);
+  } else {
+    cachedBanks.clear();
+    preloadedBankIds.clear();
+    void deleteCachedBank();
+  }
+}
+
+async function fetchJsonSafe<T>(url: string, signal?: AbortSignal): Promise<T | null> {
   try {
     const res = await fetch(url, {
       headers: { Accept: 'application/json' },
       signal,
-      ...(priority ? { priority } : {}),
     });
     if (!res.ok) return null;
     const ct = res.headers.get('content-type') || '';
     if (!ct.includes('json')) return null;
     return (await res.json()) as T;
   } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') throw err;
+    if (isAbortError(err)) throw err;
     return null;
   }
 }
 
 /**
- * Loads the active bank catalog, preferring `/api/catalog` (which merges D1 admin overrides
- * and global visibility switches) and automatically falling back to static `/banks/catalog.json`.
+ * Loads the active bank catalog, preferring `/api/catalog` (which merges D1 admin overrides,
+ * visibility switches, `loadMode`, `contentVersion`, and `preloadBankId`) and falling back to
+ * static `/banks/catalog.json` when running standalone without the Worker.
  */
 export async function loadCatalog(
   signal?: AbortSignal,
@@ -225,7 +395,8 @@ export async function loadCatalog(
   if (cachedCatalog && !options.forceRefresh) return cachedCatalog;
 
   let raw = await fetchJsonSafe<BankCatalog>('/api/catalog', signal);
-  if (!raw || !Array.isArray(raw.subjects)) {
+  const fromWorkerApi = Boolean(raw && Array.isArray(raw.subjects));
+  if (!fromWorkerApi) {
     const res = await fetch('/banks/catalog.json', {
       headers: { Accept: 'application/json' },
       signal,
@@ -236,200 +407,429 @@ export async function loadCatalog(
     raw = (await res.json()) as BankCatalog;
   }
 
-  const subjects = (raw.subjects ?? []).map((subj) => ({
+  const version = raw?.version ?? 2;
+  const subjects: CatalogSubject[] = (raw?.subjects ?? []).map((subj) => ({
     ...subj,
-    banks: sortCatalogBanks(subj.banks ?? []),
+    banks: sortCatalogBanks(
+      (subj.banks ?? []).map((b) => ({
+        ...b,
+        loadMode: b.loadMode === 'api' ? 'api' : 'static',
+        contentVersion: typeof b.contentVersion === 'string' ? b.contentVersion : '',
+      }))
+    ),
   }));
+
   cachedCatalog = {
-    version: raw.version ?? 2,
+    version,
     subjects,
-    ...(raw.defaultMockSources ? { defaultMockSources: raw.defaultMockSources } : {}),
-    ...(raw.preloadBankId ? { preloadBankId: raw.preloadBankId } : {}),
+    ...(raw?.defaultMockSources ? { defaultMockSources: raw.defaultMockSources } : {}),
+    ...(raw?.preloadBankId ? { preloadBankId: raw.preloadBankId } : {}),
   };
   return cachedCatalog;
 }
 
 export async function loadExamBankByFile(
   fileUrl: string,
-  signal?: AbortSignal,
-  priority?: RequestPriority
+  signal?: AbortSignal
 ): Promise<ExamBank> {
   const res = await fetch(fileUrl, {
     headers: { Accept: 'application/json' },
     signal,
-    ...(priority ? { priority } : {}),
   });
   if (!res.ok) {
     throw new Error(`加载题库失败 (HTTP ${res.status})`);
   }
   const bank = (await res.json()) as ExamBank;
-  cachedBanks.set(bank.id, bank);
+  cachedBanks.set(bank.id, { bank, contentVersion: '' });
   return bank;
 }
 
 export function getCachedExamBank(examId: string): ExamBank | null {
-  return cachedBanks.get(examId) ?? null;
+  const mem = cachedBanks.get(examId);
+  if (!mem) return null;
+  const entry = findCatalogBankEntry(examId, cachedCatalog);
+  if (entry?.contentVersion && mem.contentVersion && mem.contentVersion !== entry.contentVersion) {
+    return null;
+  }
+  return mem.bank;
 }
 
 /**
- * In-flight bank loads keyed by examId. Preload and an explicit user open of the same
- * bank share one fetch instead of downloading the JSON twice; only signal-less calls
- * join the shared promise so per-call abort semantics stay intact.
+ * Returns whether an already-cached memory bank was warmed by background preloading,
+ * consuming the one-shot preload flag so subsequent re-opens count as regular memory hits.
  */
-const inFlightBanks = new Map<string, Promise<ExamBank>>();
+export function consumeMemoryHitPreloadFlag(examId: string): boolean {
+  if (!preloadedBankIds.has(examId)) return false;
+  preloadedBankIds.delete(examId);
+  return true;
+}
+
+function getMemoryHit(examId: string, expectedVersion: string): ExamBank | null {
+  const mem = cachedBanks.get(examId);
+  if (!mem) return null;
+  if (expectedVersion && mem.contentVersion !== expectedVersion) {
+    return null;
+  }
+  return mem.bank;
+}
+
+async function fetchBankFromNetwork(
+  examId: string,
+  entry: CatalogBankEntry | null,
+  signal?: AbortSignal
+): Promise<{ bank: ExamBank; loadSource: 'static' | 'api' }> {
+  const contentVersion = entry?.contentVersion ?? '';
+  const loadMode: BankLoadMode = entry?.loadMode === 'api' ? 'api' : 'static';
+
+  if (loadMode === 'static') {
+    const staticUrl = buildStaticBankUrl(entry, examId, contentVersion);
+    const staticBank = await fetchJsonSafe<ExamBank>(staticUrl, signal);
+    if (isValidExamBank(staticBank)) {
+      return { bank: staticBank, loadSource: 'static' };
+    }
+    // Fallback to Worker API if static asset path missed (e.g. newly uploaded D1-only bank).
+    const apiBank = await fetchJsonSafe<ExamBank>(buildApiBankUrl(examId, contentVersion), signal);
+    if (isValidExamBank(apiBank)) {
+      return { bank: apiBank, loadSource: 'api' };
+    }
+    throw new Error(`加载题库失败 (${examId})`);
+  }
+
+  // `loadMode === 'api'` (D1 override or hidden-topic filtering).
+  const apiBank = await fetchJsonSafe<ExamBank>(buildApiBankUrl(examId, contentVersion), signal);
+  if (isValidExamBank(apiBank)) {
+    return { bank: apiBank, loadSource: 'api' };
+  }
+  // Standalone `vite dev` fallback when Worker API is not running.
+  const fallbackBank = await fetchJsonSafe<ExamBank>(
+    buildStaticBankUrl(entry, examId, contentVersion),
+    signal
+  );
+  if (isValidExamBank(fallbackBank)) {
+    return { bank: fallbackBank, loadSource: 'static' };
+  }
+  throw new Error(`加载题库失败 (${examId})`);
+}
 
 /**
- * Loads an ExamBank by ID, preferring `/api/banks/:id` (D1 override + hidden-topic filtering
- * with server-side static fallback) and falling back directly to static `/banks/*.json` if
- * running without the Worker API (e.g. standalone `vite dev`).
+ * Loads an ExamBank using the 3-tier pipeline:
+ * 1. Memory Map (verified against `contentVersion`)
+ * 2. IndexedDB structured-clone cache (verified against `contentVersion`)
+ * 3. Routed network fetch (`static` -> `/banks/<file>?v=<hash>`, `api` -> `/api/banks/:id?v=<ver>`)
+ *    followed by non-blocking background write-back to IndexedDB.
+ *
+ * Returns `{ bank, loadSource, waitMs, preloadHit }` for accurate client telemetry.
+ */
+export async function loadExamBankWithMeta(
+  examId: string,
+  signal?: AbortSignal,
+  options: { forceRefresh?: boolean; isPreload?: boolean } = {}
+): Promise<LoadedBankResult> {
+  const start = nowPerf();
+  const isPreload = Boolean(options.isPreload);
+  const forceRefresh = Boolean(options.forceRefresh);
+
+  let catalog = cachedCatalog;
+  if (!catalog) {
+    try {
+      catalog = await loadCatalog(signal);
+    } catch {
+      catalog = null;
+    }
+  }
+  const entry = findCatalogBankEntry(examId, catalog);
+  const expectedVersion = entry?.contentVersion ?? '';
+
+  // Tier 1: Memory Map
+  if (!forceRefresh) {
+    const memBank = getMemoryHit(examId, expectedVersion);
+    if (memBank) {
+      const preloadHit = !isPreload && preloadedBankIds.has(examId);
+      if (!isPreload) preloadedBankIds.delete(examId);
+      return {
+        bank: memBank,
+        loadSource: 'memory',
+        waitMs: Math.round(nowPerf() - start),
+        preloadHit,
+      };
+    }
+  }
+
+  // In-flight deduplication: share an existing fetch (promoting background preloads when opened).
+  if (!forceRefresh) {
+    const existing = inFlightLoads.get(examId);
+    if (existing) {
+      if (!isPreload) {
+        existing.promoted = true;
+      }
+      const res = await existing.promise;
+      const preloadHit = !isPreload && existing.startedByPreload;
+      if (!isPreload) preloadedBankIds.delete(examId);
+      return {
+        bank: res.bank,
+        loadSource: res.loadSource,
+        waitMs: Math.round(nowPerf() - start),
+        preloadHit,
+      };
+    }
+  }
+
+  const controller = isPreload && !signal ? new AbortController() : null;
+  const effectiveSignal = signal ?? controller?.signal;
+
+  if (!isPreload) {
+    activeForegroundLoads += 1;
+    // Pause pending idle queue while foreground load is active so it has full bandwidth.
+    cancelIdleHandle();
+  }
+
+  const taskPromise = (async (): Promise<{
+    bank: ExamBank;
+    loadSource: Exclude<BankLoadSource, 'memory'>;
+  }> => {
+    // Tier 2: IndexedDB (exact contentVersion match only)
+    if (!forceRefresh && expectedVersion) {
+      const idbBank = await readCachedBank(examId, expectedVersion);
+      if (effectiveSignal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      if (idbBank) {
+        cachedBanks.set(idbBank.id, { bank: idbBank, contentVersion: expectedVersion });
+        return { bank: idbBank, loadSource: 'idb' };
+      }
+    }
+
+    // Tier 3: Network (static direct vs Worker API) + async IndexedDB write-back
+    const netRes = await fetchBankFromNetwork(examId, entry, effectiveSignal);
+    cachedBanks.set(netRes.bank.id, { bank: netRes.bank, contentVersion: expectedVersion });
+    if (expectedVersion) {
+      void writeCachedBank(netRes.bank.id, expectedVersion, netRes.bank);
+    }
+    return netRes;
+  })();
+
+  const flight: InFlightLoad = {
+    promise: taskPromise,
+    controller,
+    isBackground: isPreload,
+    promoted: !isPreload,
+    startedByPreload: isPreload,
+  };
+  inFlightLoads.set(examId, flight);
+
+  try {
+    const res = await taskPromise;
+    if (isPreload && !flight.promoted) {
+      preloadedBankIds.add(res.bank.id);
+    } else if (!isPreload) {
+      preloadedBankIds.delete(res.bank.id);
+    }
+    return {
+      bank: res.bank,
+      loadSource: res.loadSource,
+      waitMs: Math.round(nowPerf() - start),
+      preloadHit: false,
+    };
+  } finally {
+    if (inFlightLoads.get(examId) === flight) {
+      inFlightLoads.delete(examId);
+    }
+    if (!isPreload) {
+      activeForegroundLoads = Math.max(0, activeForegroundLoads - 1);
+    }
+  }
+}
+
+/**
+ * Loads an ExamBank by ID through the 3-tier cache & static/API router.
  */
 export async function loadExamBankById(
   examId: string,
   signal?: AbortSignal,
-  options: { forceRefresh?: boolean; priority?: RequestPriority } = {}
+  options: { forceRefresh?: boolean; isPreload?: boolean } = {}
 ): Promise<ExamBank> {
-  if (!options.forceRefresh) {
-    const cached = cachedBanks.get(examId);
-    if (cached) return cached;
-    if (!signal) {
-      const inFlight = inFlightBanks.get(examId);
-      if (inFlight) return inFlight;
-    }
+  const res = await loadExamBankWithMeta(examId, signal, options);
+  return res.bank;
+}
+
+// ---------------------------------------------------------------------------
+// 4-Level Preloading Scheduler (P0 last_exam_id -> P1 preloadBankId -> P2 Intent -> P3 Idle)
+// ---------------------------------------------------------------------------
+
+/**
+ * Reads `lastExamId` recorded in the SyncStore localStorage snapshot (`exam_hub_v2_sync_store`).
+ */
+export function readLastExamIdFromStorage(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(SYNC_STORE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { settings?: { lastExamId?: unknown } } | null;
+    const id = typeof parsed?.settings?.lastExamId === 'string' ? parsed.settings.lastExamId.trim() : '';
+    return id || null;
+  } catch {
+    return null;
+  }
+}
+
+function runSilentPreload(bankId: string, options: { allowOnSlowNetwork?: boolean } = {}): Promise<void> {
+  ensureVisibilityPreloadGuard();
+  if (!bankId) return Promise.resolve();
+  if (isDocumentHidden()) return Promise.resolve();
+  if (!options.allowOnSlowNetwork && isSlowOrSaveDataNetwork()) return Promise.resolve();
+
+  const entry = findCatalogBankEntry(bankId, cachedCatalog);
+  if (!entry) return Promise.resolve();
+  if (getMemoryHit(bankId, entry.contentVersion)) return Promise.resolve();
+
+  const existing = inFlightLoads.get(bankId);
+  if (existing) {
+    if (options.allowOnSlowNetwork) existing.promoted = true;
+    return existing.promise.then(
+      () => undefined,
+      () => undefined
+    );
   }
 
-  const load = (async (): Promise<ExamBank> => {
-    const apiBank = await fetchJsonSafe<ExamBank>(
-      `/api/banks/${encodeURIComponent(examId)}`,
-      signal,
-      options.priority
-    );
-    if (apiBank && typeof apiBank.id === 'string' && Array.isArray(apiBank.questions)) {
-      cachedBanks.set(apiBank.id, apiBank);
-      return apiBank;
-    }
-
-    const catalog = await loadCatalog(signal);
-    for (const subj of catalog.subjects) {
-      const match = subj.banks.find((b) => b.id === examId);
-      if (match) {
-        const staticUrl = match.file.startsWith('/api/')
-          ? `/banks/${encodeURIComponent(examId)}.json`
-          : match.file;
-        return loadExamBankByFile(staticUrl, signal, options.priority);
-      }
-    }
-
-    return loadExamBankByFile(`/banks/${encodeURIComponent(examId)}.json`, signal, options.priority);
-  })();
-
-  if (!signal && !options.forceRefresh) {
-    inFlightBanks.set(examId, load);
-    // Release the slot once settled; the parsed bank stays in `cachedBanks`.
-    void load.then(
-      () => inFlightBanks.delete(examId),
-      () => inFlightBanks.delete(examId)
-    );
-  }
-  return load;
+  return loadExamBankWithMeta(bankId, undefined, { isPreload: true }).then(
+    () => undefined,
+    () => undefined
+  );
 }
 
 /**
- * Entry preload scheduler.
- *
- * Loading strategy (admin picks the entry bank in 后台 → 题库与目录管理）:
- * 1. The catalog's `preloadBankId` bank starts loading as soon as the catalog arrives,
- *    so the most-used bank opens instantly on first click.
- * 2. Every remaining bank then loads one at a time during browser idle time
- *    (`requestIdleCallback`, `setTimeout` fallback), so opening any bank later is
- *    usually a cache hit instead of a fresh download + JSON parse.
- * 3. Banks are still loaded on demand when opened before their idle slot runs;
- *    the in-flight map makes that click join the preload fetch instead of duplicating it.
- *
- * Data-saver connections (`saveData`, 2g) skip preloading entirely — those users
- * explicitly asked the browser to save bytes, and on-demand loading still works.
+ * Resolves the primary entry bank of a subject (blueprint holder or first bank).
  */
-let preloadGeneration = 0;
-
-function shouldSkipPreloadForConnection(): boolean {
-  if (typeof navigator === 'undefined') return false;
-  const conn = (
-    navigator as Navigator & {
-      connection?: { saveData?: boolean; effectiveType?: string };
-    }
-  ).connection;
-  if (!conn) return false;
-  if (conn.saveData) return true;
-  return conn.effectiveType === 'slow-2g' || conn.effectiveType === '2g';
-}
-
-function runWhenIdle(task: () => void): void {
-  if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
-    window.requestIdleCallback(() => task(), { timeout: 3000 });
-  } else {
-    setTimeout(task, 200);
-  }
-}
-
-/** Stops any pending idle preloads (e.g. entering the admin portal or cache invalidation). */
-export function cancelBankPreload(): void {
-  preloadGeneration += 1;
+export function getSubjectPrimaryBankId(subject: CatalogSubject): string | null {
+  const auth = subject.banks.find((b) => b.id === AUTHORITATIVE_MOCK_ID);
+  if (auth) return auth.id;
+  const bp = subject.banks.find((b) => b.hasExamBlueprint);
+  return (bp ?? subject.banks[0])?.id ?? null;
 }
 
 /**
- * Schedules entry preloading for a freshly loaded catalog. Safe to call repeatedly:
- * each call supersedes the previous schedule, and cached/in-flight banks are skipped.
+ * P0 -> P1 boot preload after catalog is loaded:
+ * - P0: localStorage `last_exam_id` (if visible in current catalog)
+ * - P1: admin-configured `catalog.preloadBankId` (fallback when visitor has no recent record)
  */
-export function scheduleBankPreload(catalog: BankCatalog): void {
-  const generation = ++preloadGeneration;
-  if (shouldSkipPreloadForConnection()) return;
+export function scheduleBootPreload(
+  catalog: BankCatalog,
+  explicitLastExamId?: string | null
+): void {
+  ensureVisibilityPreloadGuard();
+  if (isDocumentHidden() || isSlowOrSaveDataNetwork()) return;
 
-  const allBankIds: string[] = [];
-  for (const subj of catalog.subjects) {
-    for (const bank of subj.banks) {
-      allBankIds.push(bank.id);
-    }
+  const candidateP0 = explicitLastExamId?.trim() || readLastExamIdFromStorage();
+  if (candidateP0 && findCatalogBankEntry(candidateP0, catalog)) {
+    void runSilentPreload(candidateP0);
+    return;
   }
-  if (allBankIds.length === 0) return;
 
-  const entryBankId =
-    catalog.preloadBankId && allBankIds.includes(catalog.preloadBankId)
-      ? catalog.preloadBankId
-      : null;
+  const candidateP1 = catalog.preloadBankId?.trim() || '';
+  if (candidateP1 && findCatalogBankEntry(candidateP1, catalog)) {
+    void runSilentPreload(candidateP1);
+  }
+}
 
-  const queue = allBankIds.filter((id) => id !== entryBankId);
+/**
+ * P2 interaction-intent prefetch:
+ * - `'hover'` (`pointerenter` on mouse): 80ms debounce, skipped on Save-Data / 2G
+ * - `'press'` (`pointerdown`, especially mobile touch): immediate high-priority prefetch
+ */
+export function prefetchBankOnIntent(bankId: string | null | undefined, trigger: 'hover' | 'press'): void {
+  if (!bankId) return;
+  ensureVisibilityPreloadGuard();
 
-  const loadNextIdle = (): void => {
-    if (generation !== preloadGeneration) return;
-    const nextId = queue.find((id) => !cachedBanks.has(id) && !inFlightBanks.has(id));
+  const existingTimer = hoverPrefetchTimers.get(bankId);
+  if (existingTimer !== undefined) {
+    clearTimeout(existingTimer);
+    hoverPrefetchTimers.delete(bankId);
+  }
+
+  if (trigger === 'press') {
+    // User is actively pressing this target: promote any in-flight request or start immediately.
+    const existingFlight = inFlightLoads.get(bankId);
+    if (existingFlight) {
+      existingFlight.promoted = true;
+      return;
+    }
+    void runSilentPreload(bankId, { allowOnSlowNetwork: true });
+    return;
+  }
+
+  if (isDocumentHidden() || isSlowOrSaveDataNetwork()) return;
+  const entry = findCatalogBankEntry(bankId, cachedCatalog);
+  if (entry && getMemoryHit(bankId, entry.contentVersion)) return;
+
+  const timer = setTimeout(() => {
+    hoverPrefetchTimers.delete(bankId);
+    if (!isDocumentHidden() && !isSlowOrSaveDataNetwork()) {
+      void runSilentPreload(bankId);
+    }
+  }, HOVER_PREFETCH_DEBOUNCE_MS);
+  hoverPrefetchTimers.set(bankId, timer);
+}
+
+export function cancelBankIntentPrefetch(bankId: string | null | undefined): void {
+  if (!bankId) return;
+  const timer = hoverPrefetchTimers.get(bankId);
+  if (timer !== undefined) {
+    clearTimeout(timer);
+    hoverPrefetchTimers.delete(bankId);
+  }
+}
+
+export function prefetchSubjectOnIntent(subject: CatalogSubject, trigger: 'hover' | 'press'): void {
+  const primaryId = getSubjectPrimaryBankId(subject);
+  if (primaryId) prefetchBankOnIntent(primaryId, trigger);
+}
+
+export function cancelSubjectIntentPrefetch(subject: CatalogSubject): void {
+  const primaryId = getSubjectPrimaryBankId(subject);
+  if (primaryId) cancelBankIntentPrefetch(primaryId);
+}
+
+/**
+ * P3 idle serial preload: uses `requestIdleCallback` to warm remaining sibling banks
+ * inside the *current subject only*, one at a time, respecting Save-Data / 2G and tab visibility.
+ */
+export function scheduleIdleSubjectPreload(
+  subject: CatalogSubject | null,
+  excludeBankIds: readonly string[] = []
+): void {
+  ensureVisibilityPreloadGuard();
+  idleQueueToken += 1;
+  cancelIdleHandle();
+  if (!subject || isDocumentHidden() || isSlowOrSaveDataNetwork()) return;
+
+  const excludeSet = new Set(excludeBankIds);
+  const queue = subject.banks
+    .filter((b) => !excludeSet.has(b.id) && !getMemoryHit(b.id, b.contentVersion))
+    .map((b) => b.id);
+
+  if (queue.length === 0) return;
+  const myToken = idleQueueToken;
+
+  const runNext = () => {
+    if (myToken !== idleQueueToken) return;
+    if (isDocumentHidden() || isSlowOrSaveDataNetwork()) return;
+
+    // Defer while a foreground bank open is in flight so P3 never steals bandwidth.
+    if (activeForegroundLoads > 0) {
+      scheduleIdleCallback(runNext, 1200);
+      return;
+    }
+
+    const nextId = queue.shift();
     if (!nextId) return;
-    runWhenIdle(() => {
-      if (generation !== preloadGeneration) return;
-      // Re-check at fire time: the user may have opened (and loaded) this bank meanwhile.
-      if (cachedBanks.has(nextId) || inFlightBanks.has(nextId)) {
-        loadNextIdle();
-        return;
-      }
-      void loadExamBankById(nextId, undefined, { priority: 'low' })
-        .catch(() => {
-          // Idle preload is best-effort; on-demand loading surfaces real errors.
-        })
-        .finally(() => {
-          loadNextIdle();
-        });
+
+    void runSilentPreload(nextId).then(() => {
+      if (myToken !== idleQueueToken || queue.length === 0) return;
+      scheduleIdleCallback(runNext, 1500);
     });
   };
 
-  if (entryBankId && !cachedBanks.has(entryBankId)) {
-    void loadExamBankById(entryBankId, undefined, { priority: 'high' })
-      .catch(() => {
-        // Best-effort: opening the bank later retries through the normal path.
-      })
-      .finally(() => {
-        loadNextIdle();
-      });
-  } else {
-    loadNextIdle();
-  }
+  scheduleIdleCallback(runNext, 1500);
 }
 
 export function resolveBankTitleFromCatalog(

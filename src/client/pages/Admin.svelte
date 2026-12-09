@@ -5,11 +5,14 @@
   import AdminIcon, { type AdminIconName } from '../components/admin/AdminIcon.svelte';
   import AdminOverviewTab from '../components/admin/AdminOverviewTab.svelte';
   import AdminQuestionsTab from '../components/admin/AdminQuestionsTab.svelte';
+  import AdminTelemetryTab from '../components/admin/AdminTelemetryTab.svelte';
   import AdminUsersTab from '../components/admin/AdminUsersTab.svelte';
+  import type { AdminTelemetryResponse } from '../../shared/types';
   import {
     fetchAdminCatalog,
     fetchAdminMe,
     fetchAdminOverview,
+    fetchAdminTelemetry,
     loginAdmin,
     logoutAdmin,
     type AdminCatalogResponse,
@@ -33,7 +36,8 @@
     | 'questions'
     | 'blueprint'
     | 'announcements'
-    | 'users';
+    | 'users'
+    | 'telemetry';
 
   const VALID_TABS: readonly AdminTab[] = [
     'overview',
@@ -42,6 +46,7 @@
     'blueprint',
     'announcements',
     'users',
+    'telemetry',
   ];
 
   const NAV_ITEMS: Array<{ id: AdminTab; label: string; icon: AdminIconName; key: string }> = [
@@ -51,6 +56,7 @@
     { id: 'blueprint', label: '模拟卷蓝图', icon: 'blueprint', key: '4' },
     { id: 'announcements', label: '通知与公告', icon: 'megaphone', key: '5' },
     { id: 'users', label: '用户与进度', icon: 'users', key: '6' },
+    { id: 'telemetry', label: '访客与加载统计', icon: 'activity', key: '7' },
   ];
 
   function readInitialTab(): AdminTab {
@@ -74,6 +80,7 @@
 
   let catalogData = $state<AdminCatalogResponse | null>(null);
   let catalogLoading = $state(false);
+  let telemetryReport = $state<AdminTelemetryResponse | null>(null);
 
   // 跨页签深度联动信号（用单调递增 seq 区分重复跳转到同一目标）
   let questionJump = $state<{
@@ -102,6 +109,10 @@
         ? String(overview.stats.activeAnnouncements)
         : undefined,
     users: overview ? String(overview.stats.totalUsers) : undefined,
+    telemetry:
+      telemetryReport && telemetryReport.multiAccountAlerts.length > 0
+        ? String(telemetryReport.multiAccountAlerts.length)
+        : undefined,
   });
 
   function switchTab(tab: AdminTab) {
@@ -138,7 +149,17 @@
   }
 
   async function loadWorkspaceData() {
-    await Promise.all([loadOverview(), loadCatalog()]);
+    await Promise.all([
+      loadOverview(),
+      loadCatalog(),
+      fetchAdminTelemetry(14)
+        .then((res) => {
+          telemetryReport = res;
+        })
+        .catch(() => {
+          // Non-critical badge preview; full tab retries with visible error state.
+        }),
+    ]);
   }
 
   async function checkSession() {
@@ -217,6 +238,7 @@
     }
     overview = null;
     catalogData = null;
+    telemetryReport = null;
     showToast('已退出后台会话');
     await checkSession();
   }
@@ -392,7 +414,7 @@
           </div>
 
           <div class="adm-rail-foot adm-hide-sm">
-            <span class="adm-kbd-hint">快捷键 <kbd>1</kbd>–<kbd>6</kbd> 切换模块</span>
+            <span class="adm-kbd-hint">快捷键 <kbd>1</kbd>–<kbd>7</kbd> 切换模块</span>
           </div>
         </aside>
 
@@ -434,6 +456,11 @@
             />
           {:else if activeTab === 'announcements'}
             <AdminAnnouncementsTab {catalogData} onMutated={loadOverview} />
+          {:else if activeTab === 'telemetry'}
+            <AdminTelemetryTab
+              initialReport={telemetryReport}
+              onReportLoaded={(r) => (telemetryReport = r)}
+            />
           {:else}
             <AdminUsersTab
               initialUsers={overview?.users ?? []}

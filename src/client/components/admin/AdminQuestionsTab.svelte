@@ -4,6 +4,7 @@
     bulkUpdateAdminQuestions,
     createAdminQuestion,
     deleteAdminQuestion,
+    fetchAdminBankDetail,
     searchAdminQuestions,
     updateAdminQuestion,
     type AdminCatalogResponse,
@@ -15,7 +16,13 @@
     QUESTION_TYPE_LABELS,
   } from '../../lib/banks';
   import { closeDialog, openDialog, showToast, wireDialog } from '../../lib/modern-ui';
-  import { CFG_AI_PROMPT_SPEC, CFG_WIDGET_TEMPLATE } from '../../lib/widgets';
+  import { parseRichBlocks } from '../../lib/text-blocks';
+  import {
+    CFG_AI_PROMPT_SPEC,
+    CFG_WIDGET_TEMPLATE,
+    GRID_STEPPER_AI_PROMPT_SPEC,
+    GRID_STEPPER_WIDGET_TEMPLATE,
+  } from '../../lib/widgets';
   import RichText from '../RichText.svelte';
   import AdminIcon from './AdminIcon.svelte';
 
@@ -85,6 +92,56 @@
   let editorDialogEl = $state<HTMLDialogElement | null>(null);
   let deleteDialogEl = $state<HTMLDialogElement | null>(null);
   let bulkDeleteDialogEl = $state<HTMLDialogElement | null>(null);
+
+  // Cache each bank's root `widgets` map so Admin Live Preview resolves `{ "use": key }` templates.
+  let bankWidgetsCache = $state<Record<string, Record<string, unknown> | undefined>>({});
+  let fetchedWidgetBanks = new Set<string>();
+  let editorBankWidgets = $derived(editorBankId ? bankWidgetsCache[editorBankId] : undefined);
+  let editorBankWidgetKeys = $derived(editorBankWidgets ? Object.keys(editorBankWidgets) : []);
+  let detailInlinePreviewManual = $state<boolean | null>(null);
+
+  // Invalidate cached bank widgets whenever catalogData refreshes (e.g. after editing root widgets in Banks tab).
+  $effect(() => {
+    void catalogData;
+    fetchedWidgetBanks = new Set<string>();
+  });
+
+  $effect(() => {
+    if (!editorOpen || !editorBankId || fetchedWidgetBanks.has(editorBankId)) return;
+    const targetBankId = editorBankId;
+    fetchedWidgetBanks.add(targetBankId);
+    void fetchAdminBankDetail(targetBankId)
+      .then((detail) => {
+        bankWidgetsCache = { ...bankWidgetsCache, [targetBankId]: detail.bank.widgets };
+      })
+      .catch(() => {
+        fetchedWidgetBanks.delete(targetBankId);
+      });
+  });
+
+  let detailWidgetStatus = $derived.by(() => {
+    if (!formDetail.includes('eh-widget')) {
+      return { total: 0, valid: 0, errors: 0 };
+    }
+    const blocks = parseRichBlocks(formDetail, editorBankWidgets);
+    let total = 0;
+    let valid = 0;
+    let errors = 0;
+    for (const b of blocks) {
+      if (b.type !== 'widget') continue;
+      total += 1;
+      if (b.error) errors += 1;
+      else if (b.spec) valid += 1;
+    }
+    return { total, valid, errors };
+  });
+
+  // Automatically reveal inline detail preview directly under the textarea when pasting `eh-widget`.
+  let showDetailInlinePreview = $derived(
+    detailInlinePreviewManual !== null
+      ? detailInlinePreviewManual
+      : detailWidgetStatus.total > 0
+  );
 
   let allBanksList = $derived.by(() => {
     const out: Array<{ id: string; title: string }> = [];
@@ -365,6 +422,7 @@
     formPointsText = '';
     formBrief = '';
     formDetail = '';
+    detailInlinePreviewManual = null;
     editorOpen = true;
   }
 
@@ -388,6 +446,7 @@
     formPointsText = (q.answerFormats?.points ?? []).join('\n');
     formBrief = q.answerFormats?.brief ?? '';
     formDetail = q.answerFormats?.detail ?? '';
+    detailInlinePreviewManual = null;
     editorOpen = true;
   }
 
@@ -577,13 +636,47 @@
   function insertCfgWidgetTemplate() {
     const base = formDetail.trim();
     formDetail = base ? `${base}\n\n${CFG_WIDGET_TEMPLATE}` : CFG_WIDGET_TEMPLATE;
-    showToast('已插入控制流图模板，右侧可实时交互预览');
+    showToast('已插入控制流图（cfg）模板，可实时交互预览');
   }
 
-  async function copyWidgetAiSpec() {
+  function insertGridStepperTemplate() {
+    const base = formDetail.trim();
+    formDetail = base ? `${base}\n\n${GRID_STEPPER_WIDGET_TEMPLATE}` : GRID_STEPPER_WIDGET_TEMPLATE;
+    showToast('已插入分步网格（grid-stepper）模板，可实时交互预览');
+  }
+
+  function insertWidgetUseRef(key: string) {
+    const rawTemplate = editorBankWidgets?.[key] as Record<string, unknown> | undefined;
+    const kind = typeof rawTemplate?.kind === 'string' ? rawTemplate.kind.toLowerCase() : '';
+    const refPayload: Record<string, unknown> = { use: key };
+    if (kind === 'grid-stepper' && Array.isArray(rawTemplate?.modes) && rawTemplate.modes.length > 0) {
+      const firstMode = rawTemplate.modes[0] as Record<string, unknown> | undefined;
+      if (typeof firstMode?.id === 'string' && firstMode.id.trim()) {
+        refPayload.activeMode = firstMode.id.trim();
+        refPayload.activeStep = 0;
+      }
+    } else if (kind === 'cfg' && Array.isArray(rawTemplate?.paths) && rawTemplate.paths.length > 0) {
+      const firstPath = rawTemplate.paths[0] as Record<string, unknown> | undefined;
+      if (typeof firstPath?.id === 'string' && firstPath.id.trim()) {
+        refPayload.activePath = firstPath.id.trim();
+      }
+    }
+    const block = `\`\`\`eh-widget\n${JSON.stringify(refPayload, null, 2)}\n\`\`\``;
+    const base = formDetail.trim();
+    formDetail = base ? `${base}\n\n${block}` : block;
+    showToast(`已插入题库模板复用引用 "${key}"`);
+  }
+
+  async function copyWidgetAiSpec(kind: 'cfg' | 'grid-stepper') {
+    const text = kind === 'cfg' ? CFG_AI_PROMPT_SPEC : GRID_STEPPER_AI_PROMPT_SPEC;
     try {
-      await navigator.clipboard.writeText(CFG_AI_PROMPT_SPEC);
-      showToast('已复制 AI 生成规范提示词，可直接发给 AI 生成图解', 3200);
+      await navigator.clipboard.writeText(text);
+      showToast(
+        kind === 'cfg'
+          ? '已复制控制流图（cfg）AI 规范，可直接发给 AI 生成'
+          : '已复制分步网格（grid-stepper）AI 规范，可直接发给 AI 生成',
+        3200
+      );
     } catch {
       showToast('复制失败，请检查浏览器剪贴板权限', 2800);
     }
@@ -1156,27 +1249,87 @@
         </label>
 
         <div class="adm-field">
-          <div class="adm-field-head">
+          <div class="adm-field-head adm-widget-field-head">
             <label for="adm-q-detail" class="adm-field-label">
               完整解析 (detail，支持图片、代码块与 eh-widget 交互图解)
             </label>
-            <div class="adm-inline-gap">
-              <button type="button" class="adm-link-btn" onclick={insertCfgWidgetTemplate}>
-                <AdminIcon name="plus" size={13} />
-                <span>插入控制流图模板</span>
-              </button>
-              <button type="button" class="adm-link-btn" onclick={() => void copyWidgetAiSpec()}>
-                <AdminIcon name="copy" size={13} />
-                <span>复制 AI 规范</span>
+            <div class="adm-inline-gap adm-widget-toolbar">
+              {#if detailWidgetStatus.total > 0}
+                {#if detailWidgetStatus.errors > 0}
+                  <span class="adm-pill is-warn">图解语法有误 ({detailWidgetStatus.errors})</span>
+                {:else}
+                  <span class="adm-pill is-ok">图解就绪 ({detailWidgetStatus.valid})</span>
+                {/if}
+              {/if}
+              <button
+                type="button"
+                class="adm-link-btn"
+                onclick={() => (detailInlinePreviewManual = !showDetailInlinePreview)}
+              >
+                <AdminIcon name={showDetailInlinePreview ? 'eye-off' : 'eye'} size={13} />
+                <span>{showDetailInlinePreview ? '收起内联预览' : '解析实时预览'}</span>
               </button>
             </div>
           </div>
+
+          <div class="adm-widget-insert-bar">
+            <button type="button" class="adm-btn adm-btn-xs" onclick={insertCfgWidgetTemplate}>
+              <AdminIcon name="plus" size={12} />
+              <span>控制流图 (cfg)</span>
+            </button>
+            <button type="button" class="adm-btn adm-btn-xs" onclick={insertGridStepperTemplate}>
+              <AdminIcon name="plus" size={12} />
+              <span>分步网格 (grid-stepper)</span>
+            </button>
+            <button type="button" class="adm-btn adm-btn-xs adm-btn-ghost" onclick={() => void copyWidgetAiSpec('cfg')}>
+              <AdminIcon name="copy" size={12} />
+              <span>复制 cfg 规范</span>
+            </button>
+            <button type="button" class="adm-btn adm-btn-xs adm-btn-ghost" onclick={() => void copyWidgetAiSpec('grid-stepper')}>
+              <AdminIcon name="copy" size={12} />
+              <span>复制 grid-stepper 规范</span>
+            </button>
+          </div>
+
+          {#if editorBankWidgetKeys.length > 0}
+            <div class="adm-widget-key-bar" aria-label="复用本题库根级 widgets 模板">
+              <span class="adm-muted">题库模板复用：</span>
+              {#each editorBankWidgetKeys as wKey (wKey)}
+                <button
+                  type="button"
+                  class="adm-pill adm-pill-btn adm-mono"
+                  onclick={() => insertWidgetUseRef(wKey)}
+                  title={`插入 { "use": "${wKey}" } 引用块`}
+                >
+                  + {wKey}
+                </button>
+              {/each}
+            </div>
+          {/if}
+
           <textarea
             id="adm-q-detail"
             class="adm-textarea adm-mono"
             rows="6"
+            placeholder="输入解析正文，或粘贴 ```eh-widget ... ```（支持 cfg / grid-stepper / 根级 widgets 复用）…"
             bind:value={formDetail}
           ></textarea>
+
+          {#if showDetailInlinePreview}
+            <div class="adm-detail-inline-preview" aria-label="解析实时渲染预览">
+              <div class="adm-detail-inline-head">
+                <span>解析实时预览（含 eh-widget 交互图解）</span>
+                {#if detailWidgetStatus.total > 0}
+                  <span class="adm-muted">可直接在下方交互测试模式切换与步进后再保存</span>
+                {/if}
+              </div>
+              {#if formDetail.trim()}
+                <RichText text={formDetail} widgets={editorBankWidgets} />
+              {:else}
+                <p class="adm-muted">输入解析或粘贴 eh-widget 代码块后即时渲染…</p>
+              {/if}
+            </div>
+          {/if}
         </div>
 
         <div class="eh-modal-foot">
@@ -1197,7 +1350,7 @@
         <div class="adm-preview-block">
           <div class="adm-preview-sub">题干</div>
           {#if formStem.trim()}
-            <RichText text={formStem} />
+            <RichText text={formStem} widgets={editorBankWidgets} />
           {:else}
             <p class="adm-muted">输入题干后在此实时预览图片与代码块…</p>
           {/if}
@@ -1237,7 +1390,7 @@
               {#each previewPoints as pt, i (i)}
                 <li class="eh-point-item">
                   <span class="eh-point-bullet" aria-hidden="true"></span>
-                  <div class="min-w-0 flex-1"><RichText text={pt} /></div>
+                  <div class="min-w-0 flex-1"><RichText text={pt} widgets={editorBankWidgets} /></div>
                 </li>
               {/each}
             </ul>
@@ -1247,7 +1400,7 @@
         {#if formDetail.trim()}
           <div class="adm-preview-block">
             <div class="adm-preview-sub">完整解析</div>
-            <RichText text={formDetail} />
+            <RichText text={formDetail} widgets={editorBankWidgets} />
           </div>
         {/if}
 

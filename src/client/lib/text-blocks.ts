@@ -18,7 +18,19 @@ const INLINE_TOKEN_RE = /`([^`\n]+)`|\*\*([^\n*]+?)\*\*/g;
 const MAX_CACHE_SIZE = 1200;
 
 const richBlockCache = new Map<string, RichBlock[]>();
+// Bank-scoped cache keyed by `bank.widgets` object identity so `{ "use": key }` refs never collide across banks.
+const scopedRichBlockCache = new WeakMap<Record<string, unknown>, Map<string, RichBlock[]>>();
 const inlineSegmentCache = new Map<string, InlineSegment[]>();
+
+function getBlockCache(bankWidgets?: Record<string, unknown>): Map<string, RichBlock[]> {
+  if (!bankWidgets) return richBlockCache;
+  let map = scopedRichBlockCache.get(bankWidgets);
+  if (!map) {
+    map = new Map<string, RichBlock[]>();
+    scopedRichBlockCache.set(bankWidgets, map);
+  }
+  return map;
+}
 
 function setBoundedCache<V>(cache: Map<string, V>, key: string, value: V): void {
   if (cache.size >= MAX_CACHE_SIZE) {
@@ -92,12 +104,16 @@ function pushTextAndImageBlocks(rawChunk: string, blocks: RichBlock[], trimEdges
  * `<pre><code>` without `{@html}` injection risk.
  * Uses a fast-path check and bounded cache so toggling answer formats stays O(1).
  */
-export function parseRichBlocks(raw: string): RichBlock[] {
+export function parseRichBlocks(
+  raw: string,
+  bankWidgets?: Record<string, unknown>
+): RichBlock[] {
   if (!raw) return [];
   if (!raw.includes('```') && !raw.includes('![')) {
     return [{ kind: 'text', type: 'text', text: raw }];
   }
-  const cached = richBlockCache.get(raw);
+  const cache = getBlockCache(bankWidgets);
+  const cached = cache.get(raw);
   if (cached) return cached;
 
   const blocks: RichBlock[] = [];
@@ -117,7 +133,7 @@ export function parseRichBlocks(raw: string): RichBlock[] {
     const lang = (match[1] ?? '').trim();
     const code = (match[2] ?? '').replace(/\r\n/g, '\n').replace(/^\n+|\n+$/g, '');
     if (lang.toLowerCase() === WIDGET_FENCE_LANG) {
-      const parsed = parseWidgetSpec(code);
+      const parsed = parseWidgetSpec(code, bankWidgets);
       if (parsed.ok) {
         blocks.push({ kind: 'widget', type: 'widget', raw: code, spec: parsed.spec, error: null });
       } else {
@@ -136,7 +152,7 @@ export function parseRichBlocks(raw: string): RichBlock[] {
 
   const result: RichBlock[] =
     blocks.length > 0 ? blocks : [{ kind: 'text', type: 'text', text: raw }];
-  setBoundedCache(richBlockCache, raw, result);
+  setBoundedCache(cache, raw, result);
   return result;
 }
 

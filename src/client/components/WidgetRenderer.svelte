@@ -1,13 +1,17 @@
 <script lang="ts" module>
   import type { Component } from 'svelte';
-  import type { CfgWidgetSpec } from '../../shared/types';
+  import type { CfgWidgetSpec, GridStepperWidgetSpec } from '../../shared/types';
 
   type CfgComponent = Component<{ spec: CfgWidgetSpec }>;
+  type GridStepperComponent = Component<{ spec: GridStepperWidgetSpec }>;
 
-  // Cache the dynamically imported widget chunk once loaded so switching questions
+  // Cache dynamically imported widget chunks once loaded so switching questions
   // or revisiting diagrams mounts immediately without loading flicker.
   let cachedCfgComp: CfgComponent | null = null;
   let cfgCompPromise: Promise<CfgComponent> | null = null;
+
+  let cachedGridStepperComp: GridStepperComponent | null = null;
+  let gridStepperCompPromise: Promise<GridStepperComponent> | null = null;
 
   function loadCfgComponent(): Promise<CfgComponent> {
     if (cachedCfgComp) return Promise.resolve(cachedCfgComp);
@@ -18,6 +22,17 @@
       });
     }
     return cfgCompPromise;
+  }
+
+  function loadGridStepperComponent(): Promise<GridStepperComponent> {
+    if (cachedGridStepperComp) return Promise.resolve(cachedGridStepperComp);
+    if (!gridStepperCompPromise) {
+      gridStepperCompPromise = import('./widgets/GridStepperWidget.svelte').then((mod) => {
+        cachedGridStepperComp = mod.default;
+        return mod.default;
+      });
+    }
+    return gridStepperCompPromise;
   }
 </script>
 
@@ -33,19 +48,32 @@
   let { spec, error = null, raw = '' }: Props = $props();
 
   let CfgComp = $state<CfgComponent | null>(cachedCfgComp);
+  let GridStepperComp = $state<GridStepperComponent | null>(cachedGridStepperComp);
   let loadFailed = $state(false);
 
   $effect(() => {
-    if (spec?.kind !== 'cfg' || CfgComp) return;
-    loadFailed = false;
-    void loadCfgComponent().then(
-      (comp) => {
-        CfgComp = comp;
-      },
-      () => {
-        loadFailed = true;
-      }
-    );
+    if (!spec) return;
+    if (spec.kind === 'cfg' && !CfgComp) {
+      loadFailed = false;
+      void loadCfgComponent().then(
+        (comp) => {
+          CfgComp = comp;
+        },
+        () => {
+          loadFailed = true;
+        }
+      );
+    } else if (spec.kind === 'grid-stepper' && !GridStepperComp) {
+      loadFailed = false;
+      void loadGridStepperComponent().then(
+        (comp) => {
+          GridStepperComp = comp;
+        },
+        () => {
+          loadFailed = true;
+        }
+      );
+    }
   });
 </script>
 
@@ -63,6 +91,17 @@
 {:else if spec?.kind === 'cfg'}
   {#if CfgComp}
     <CfgComp {spec} />
+  {:else if loadFailed}
+    <div class="eh-widget-error" role="alert">
+      <div class="eh-widget-error-title">交互图解组件加载失败</div>
+      <div class="eh-widget-error-msg">请刷新页面后重试</div>
+    </div>
+  {:else}
+    <div class="eh-widget-loading" aria-busy="true">正在加载交互图解…</div>
+  {/if}
+{:else if spec?.kind === 'grid-stepper'}
+  {#if GridStepperComp}
+    <GridStepperComp {spec} />
   {:else if loadFailed}
     <div class="eh-widget-error" role="alert">
       <div class="eh-widget-error-title">交互图解组件加载失败</div>

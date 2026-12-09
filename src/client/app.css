@@ -4493,6 +4493,322 @@
     color: var(--text-3);
   }
 
+  /* ==================== Grid-Stepper Interactive Widget (kind: "grid-stepper") ==================== */
+  /* Flat single-box layout with crisp internal dividers (no nested shadows, no blue-purple gradients) */
+  .eh-gs-widget {
+    margin: 6px 0;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    overflow: hidden;
+  }
+
+  .eh-gs-widget:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  .eh-gs-top {
+    padding: 10px 14px;
+    border-block-end: 1px solid var(--border);
+    background: var(--surface-2);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+  }
+
+  .eh-gs-title {
+    font-size: 0.8125rem;
+    font-weight: 700;
+    color: var(--text);
+    letter-spacing: -0.01em;
+  }
+
+  .eh-gs-kbd-hint {
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .eh-gs-stage {
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .eh-gs-columns {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(126px, 1fr));
+    gap: 10px;
+    align-items: stretch;
+  }
+
+  .eh-gs-col {
+    border-radius: 10px;
+    border: 1.5px solid var(--border);
+    background: var(--surface);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    transition:
+      border-color var(--dur-fast) var(--ease-out),
+      background-color var(--dur-fast) var(--ease-out);
+  }
+
+  .eh-gs-col.is-active {
+    border-color: var(--primary);
+  }
+
+  .eh-gs-col-head {
+    padding: 7px 10px;
+    border-block-end: 1px solid var(--border);
+    background: var(--surface-2);
+    font-size: 0.78125rem;
+    font-weight: 750;
+    text-align: center;
+    color: var(--text-2);
+    letter-spacing: 0.01em;
+    transition:
+      background-color var(--dur-fast) var(--ease-out),
+      color var(--dur-fast) var(--ease-out),
+      border-color var(--dur-fast) var(--ease-out);
+  }
+
+  .eh-gs-col.is-active .eh-gs-col-head {
+    background: var(--primary-soft);
+    border-block-end-color: var(--primary-border);
+    color: var(--primary);
+  }
+
+  .eh-gs-cells {
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex: 1;
+  }
+
+  .eh-gs-cell {
+    inline-size: 100%;
+    padding: 8px 9px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    text-align: start;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    cursor: default;
+    transition:
+      background-color var(--dur-fast) var(--ease-out),
+      border-color var(--dur-fast) var(--ease-out),
+      color var(--dur-fast) var(--ease-out),
+      transform var(--dur-tap) var(--ease-out);
+  }
+
+  .eh-gs-cell.is-jumpable {
+    cursor: pointer;
+  }
+
+  .eh-gs-cell.is-jumpable:active {
+    transform: scale(0.98);
+  }
+
+  .eh-gs-cell:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 1px;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .eh-gs-cell.is-jumpable:not(.is-active):hover {
+      border-color: var(--primary-border);
+      background: var(--primary-soft);
+    }
+  }
+
+  .eh-gs-cell.is-active {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: var(--on-primary);
+  }
+
+  .eh-gs-cell-title {
+    font-size: 0.8125rem;
+    font-weight: 700;
+    line-height: 1.3;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .eh-gs-cell-sub {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.71875rem;
+    line-height: 1.35;
+    color: var(--text-3);
+    word-break: break-word;
+  }
+
+  .eh-gs-cell.is-active .eh-gs-cell-sub {
+    color: var(--on-primary);
+    opacity: 0.88;
+  }
+
+  .eh-gs-summary {
+    margin: 0;
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: var(--surface-2);
+    text-align: center;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.5;
+    color: var(--text-2);
+  }
+
+  .eh-gs-foot {
+    padding: 10px 14px 12px;
+    border-block-start: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .eh-gs-mode-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .eh-gs-mode-btn {
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--text-2);
+    padding: 5px 12px;
+    min-block-size: 32px;
+    border-radius: var(--radius-pill);
+    font-size: 0.78125rem;
+    font-weight: 650;
+    line-height: 1.2;
+    cursor: pointer;
+    transition:
+      background-color var(--dur-fast) var(--ease-out),
+      border-color var(--dur-fast) var(--ease-out),
+      color var(--dur-fast) var(--ease-out),
+      transform var(--dur-tap) var(--ease-out);
+  }
+
+  .eh-gs-mode-btn:active {
+    transform: scale(0.96);
+  }
+
+  .eh-gs-mode-btn.is-active {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: var(--on-primary);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .eh-gs-mode-btn:not(.is-active):hover {
+      background: var(--surface-2);
+      color: var(--text);
+    }
+  }
+
+  .eh-gs-stepper {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+  }
+
+  .eh-gs-step-btn {
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--text);
+    padding: 5px 12px;
+    min-block-size: 32px;
+    border-radius: 8px;
+    font-size: 0.78125rem;
+    font-weight: 650;
+    line-height: 1.2;
+    cursor: pointer;
+    transition:
+      background-color var(--dur-fast) var(--ease-out),
+      border-color var(--dur-fast) var(--ease-out),
+      transform var(--dur-tap) var(--ease-out);
+  }
+
+  .eh-gs-step-btn:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+  }
+
+  .eh-gs-step-btn:not(:disabled):active {
+    transform: scale(0.97);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .eh-gs-step-btn:not(:disabled):hover {
+      background: var(--surface-2);
+      border-color: var(--text-3);
+    }
+  }
+
+  .eh-gs-step-status {
+    flex: 1 1 auto;
+    min-inline-size: 120px;
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: center;
+    gap: 5px;
+    font-size: 0.8125rem;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+  }
+
+  .eh-gs-step-idx {
+    color: var(--text-3);
+    font-weight: 600;
+  }
+
+  .eh-gs-step-sep {
+    color: var(--text-3);
+  }
+
+  .eh-gs-step-label {
+    color: var(--text);
+    font-weight: 700;
+  }
+
+  .eh-gs-desc {
+    padding-block-start: 9px;
+    border-block-start: 1px dashed var(--border);
+    font-size: 0.8125rem;
+    line-height: 1.6;
+    color: var(--text-2);
+  }
+
+  @media (max-width: 600px) {
+    .eh-gs-stage {
+      padding: 12px 10px;
+    }
+    .eh-gs-columns {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .eh-gs-kbd-hint {
+      display: none;
+    }
+  }
+
   /* ==================== Admin Portal (/admin · Left Nav + Right Workspace) ==================== */
   .admin-main {
     max-inline-size: 1320px;
@@ -5745,6 +6061,96 @@
     margin-inline: auto;
   }
 
+  /* Delayed (200ms) single-layer question skeleton — calm placeholder without card nesting */
+  .quiz-loading-skeleton {
+    padding-block-start: 6px;
+  }
+
+  .quiz-skeleton-bars {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  .quiz-skel-meta {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .quiz-skel-stem {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .quiz-skel-opts {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-block-start: 6px;
+  }
+
+  .quiz-skel-bar {
+    border-radius: 8px;
+    background: var(--surface-2);
+    animation: eh-skel-pulse 1.35s ease-in-out infinite;
+  }
+
+  .quiz-skel-pill {
+    inline-size: 64px;
+    block-size: 24px;
+    border-radius: var(--radius-pill);
+  }
+
+  .quiz-skel-tag {
+    inline-size: 132px;
+    block-size: 20px;
+  }
+
+  .quiz-skel-line {
+    block-size: 18px;
+  }
+
+  .quiz-skel-line.is-wide {
+    inline-size: 94%;
+  }
+
+  .quiz-skel-line.is-mid {
+    inline-size: 82%;
+  }
+
+  .quiz-skel-line.is-short {
+    inline-size: 48%;
+  }
+
+  .quiz-skel-opt {
+    inline-size: 100%;
+    block-size: 50px;
+    border-radius: 12px;
+  }
+
+  .quiz-loading-eink-note {
+    display: none;
+    margin: 48px 0;
+    text-align: center;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+
+  @keyframes eh-skel-pulse {
+    50% {
+      opacity: 0.48;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .quiz-skel-bar {
+      animation: none;
+    }
+  }
+
   /* ==================== Answer Sheet Grid ==================== */
   .answer-sheet-legend {
     display: inline-flex;
@@ -6845,6 +7251,72 @@
     border: 1px solid #000;
   }
 
+  html[data-eink="on"] .eh-gs-widget,
+  html[data-eink="on"] .eh-gs-top,
+  html[data-eink="on"] .eh-gs-summary,
+  html[data-eink="on"] .eh-gs-col,
+  html[data-eink="on"] .eh-gs-col-head,
+  html[data-eink="on"] .eh-gs-cell {
+    background: #fff;
+    color: #000;
+    border-color: #000;
+    border-radius: 4px;
+    box-shadow: none;
+  }
+
+  html[data-eink="on"] .eh-gs-summary {
+    border: 1px solid #000;
+  }
+
+  html[data-eink="on"] .eh-gs-col.is-active {
+    border-width: 2.5px;
+  }
+
+  html[data-eink="on"] .eh-gs-col.is-active .eh-gs-col-head {
+    background: #fff;
+    color: #000;
+    border-block-end: 2px solid #000;
+  }
+
+  html[data-eink="on"] .eh-gs-cell.is-active,
+  html[data-eink="on"] .eh-gs-mode-btn.is-active {
+    background: #000;
+    color: #fff;
+    border-color: #000;
+  }
+
+  html[data-eink="on"] .eh-gs-cell.is-active .eh-gs-cell-sub {
+    color: #fff;
+    opacity: 1;
+  }
+
+  html[data-eink="on"] .eh-gs-cell-sub,
+  html[data-eink="on"] .eh-gs-step-idx,
+  html[data-eink="on"] .eh-gs-desc {
+    color: #000;
+  }
+
+  html[data-eink="on"] .eh-gs-mode-btn,
+  html[data-eink="on"] .eh-gs-step-btn {
+    min-block-size: 44px;
+    background: #fff;
+    color: #000;
+    border: 1.5px solid #000;
+    border-radius: 4px;
+    font-weight: 700;
+  }
+
+  html[data-eink="on"] .eh-gs-mode-btn.is-active {
+    background: #000;
+    color: #fff;
+  }
+
+  html[data-eink="on"] .eh-gs-cell:is(:hover, :active),
+  html[data-eink="on"] .eh-gs-mode-btn:is(:hover, :active),
+  html[data-eink="on"] .eh-gs-step-btn:is(:hover, :active) {
+    transform: none;
+  }
+
   html[data-eink="on"] .ans-tag-chip {
     background: #fff;
     color: #000;
@@ -6927,6 +7399,15 @@
 
   html[data-eink="on"] input.eh-native-switch[type="checkbox"]:not(.eh-has-native-switch):checked {
     background: #000;
+  }
+
+  html[data-eink="on"] .quiz-skeleton-bars {
+    display: none;
+  }
+
+  html[data-eink="on"] .quiz-loading-eink-note {
+    display: block;
+    color: #000;
   }
 
   html[data-eink="on"] input.eh-native-switch[type="checkbox"]:not(.eh-has-native-switch):checked::before {

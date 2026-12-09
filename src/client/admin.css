@@ -390,6 +390,33 @@
     gap: 18px;
   }
 
+  .adm-kpi-strip-5 {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  /* Global preload bank selector bar (flat single-layer row inside AdminBanksTab) */
+  .adm-preload-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+    padding-block: 12px;
+    border-block: 1px solid var(--border);
+  }
+
+  .adm-preload-field {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .adm-preload-select {
+    inline-size: auto;
+    min-inline-size: 240px;
+    max-inline-size: 380px;
+  }
+
   .adm-kpi {
     padding: 2px 0 2px 14px;
     border-inline-start: 2.5px solid var(--border-strong);
@@ -729,6 +756,64 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+  }
+
+  .adm-widget-field-head {
+    flex-wrap: wrap;
+  }
+
+  .adm-widget-toolbar,
+  .adm-widget-insert-bar,
+  .adm-widget-key-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .adm-detail-inline-preview {
+    margin-block-start: 6px;
+    padding: 12px 14px;
+    border-radius: 10px;
+    border: 1px dashed var(--border-strong);
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .adm-detail-inline-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px 12px;
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: var(--text-2);
+  }
+
+  .adm-widgets-preview-list {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding-block-start: 10px;
+    border-block-start: 1px dashed var(--border);
+  }
+
+  .adm-widgets-preview-item {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .adm-widgets-preview-key {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.8125rem;
+    font-weight: 700;
+    color: var(--text);
   }
 
   .adm-field-label {
@@ -1278,6 +1363,12 @@
   .is-t-short { background: #64748b; }
   .is-t-application { background: #c2410c; }
 
+  /* 题库加载来源色板（内存 / IndexedDB / 静态直连 / Worker API） */
+  .is-src-memory { background: #16a34a; }
+  .is-src-idb { background: #0d9488; }
+  .is-src-static { background: #0071e3; }
+  .is-src-api { background: #d97706; }
+
   .adm-mastery-cell {
     min-inline-size: 118px;
   }
@@ -1711,6 +1802,9 @@
     .adm-surface {
       padding: 24px 24px 32px;
     }
+    .adm-kpi-strip-5 {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
   }
 
   @media (max-width: 1080px) {
@@ -1792,7 +1886,8 @@
     .adm-bp-head-actions {
       flex-wrap: wrap;
     }
-    .adm-bp-bank-select {
+    .adm-bp-bank-select,
+    .adm-preload-select {
       inline-size: 100%;
       max-inline-size: none;
     }
@@ -1818,7 +1913,8 @@
   html[data-eink='on'] .adm-auth-card,
   html[data-eink='on'] .adm-banner,
   html[data-eink='on'] .adm-bulk-bar,
-  html[data-eink='on'] .adm-editor-preview {
+  html[data-eink='on'] .adm-editor-preview,
+  html[data-eink='on'] .adm-detail-inline-preview {
     background: #ffffff;
     color: #000000;
     border-color: #000000;

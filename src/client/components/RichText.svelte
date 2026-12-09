@@ -5,11 +5,13 @@
   interface Props {
     text: string;
     class?: string;
+    /** Optional bank-level widget dictionary (`bank.widgets`) for resolving `{ "use": key }` blocks. */
+    widgets?: Record<string, unknown>;
   }
 
-  let { text, class: className = '' }: Props = $props();
+  let { text, class: className = '', widgets }: Props = $props();
 
-  let blocks = $derived(parseRichBlocks(text));
+  let blocks = $derived(parseRichBlocks(text, widgets));
   let failedImages = $state<Record<string, boolean>>({});
 
   // Clear image load error flags whenever the rendered text updates (e.g. live admin preview or next question).

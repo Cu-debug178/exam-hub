@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "dev:worker": "wrangler dev",
-    "build": "vite build",
+    "verify:banks": "node scripts/verify-and-hash-banks.mjs",
+    "build": "npm run verify:banks && vite build",
     "check": "svelte-check --tsconfig ./tsconfig.json && tsc -p tsconfig.worker.json --noEmit",
     "cf-typegen": "wrangler types",
     "db:migrate:local": "wrangler d1 migrations apply exam-hub-db --local"

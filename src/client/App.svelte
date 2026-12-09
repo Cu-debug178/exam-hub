@@ -15,19 +15,22 @@
     type SeenAnnouncementMap,
   } from './lib/announcements';
   import {
-    cancelBankPreload,
+    consumeMemoryHitPreloadFlag,
     findSubjectById,
     findSubjectForBank,
     getCachedExamBank,
     invalidateBankCache,
     loadCatalog,
     loadExamBankById,
-    scheduleBankPreload,
+    loadExamBankWithMeta,
     QUESTION_TYPE_BOOK_ORDER,
     resolveBankTitleFromCatalog,
+    scheduleBootPreload,
+    scheduleIdleSubjectPreload,
     STUDY_MODE_LABELS,
     type BankCatalog,
   } from './lib/banks';
+  import { reportBankLoadMetric, reportVisitHeartbeat } from './lib/telemetry';
   import { applyCursorGlowToDom, applyThemeToDom, detectEinkDevice } from './lib/eink';
   import {
     attachCursorGlow,
@@ -99,9 +102,6 @@
     catalogError = null;
     try {
       catalog = await loadCatalog(undefined, { forceRefresh });
-      // Warm the bank cache in the background: admin-chosen entry bank first,
-      // the rest during idle time, so first opens stop waiting on downloads.
-      if (view !== 'admin') scheduleBankPreload(catalog);
       return catalog;
     } catch (err) {
       catalogError = err instanceof Error ? err.message : '加载目录失败';
@@ -328,7 +328,16 @@
       bankLoadError = null;
       if (readyImmediately && cachedBank) {
         bankLoading = false;
+        const wasPreloaded = consumeMemoryHitPreloadFlag(examId);
         applyLoadedBank(cachedBank, cachedExtraBanks);
+        reportBankLoadMetric({
+          bankId: cachedBank.id,
+          loadSource: 'memory',
+          waitMs: 0,
+          preloadHit: wasPreloaded,
+        });
+        const parentSubj = findSubjectById(resolvedSubjectId ?? cachedBank.subjectId, catalog);
+        scheduleIdleSubjectPreload(parentSubj, [cachedBank.id]);
       } else {
         bankLoading = true;
       }
@@ -340,15 +349,22 @@
     const bankFetchPromise = readyImmediately
       ? null
       : Promise.all([
-          cachedBank ? Promise.resolve(cachedBank) : loadExamBankById(examId),
+          cachedBank
+            ? Promise.resolve({
+                bank: cachedBank,
+                loadSource: 'memory' as const,
+                waitMs: 0,
+                preloadHit: consumeMemoryHitPreloadFlag(examId),
+              })
+            : loadExamBankWithMeta(examId),
           ...extraBankIds.map((id) => {
             const c = getCachedExamBank(id);
             return c ? Promise.resolve(c) : loadExamBankById(id).catch(() => null);
           }),
         ]).then(
-          ([primary, ...extras]) => ({
+          ([primaryRes, ...extras]) => ({
             ok: true as const,
-            bank: primary,
+            primaryRes,
             extraBanks: extras.filter((b): b is ExamBank => b !== null),
           }),
           (err: unknown) => ({
@@ -380,7 +396,19 @@
     // Guard against stale async completion if user navigated away mid-fetch.
     if (view !== 'quiz' || activeExamId !== examId) return;
     if (fetchResult.ok) {
-      applyLoadedBank(fetchResult.bank, fetchResult.extraBanks);
+      const { primaryRes, extraBanks } = fetchResult;
+      applyLoadedBank(primaryRes.bank, extraBanks);
+      reportBankLoadMetric({
+        bankId: primaryRes.bank.id,
+        loadSource: primaryRes.loadSource,
+        waitMs: primaryRes.waitMs,
+        preloadHit: primaryRes.preloadHit,
+      });
+      const parentSubj = findSubjectById(
+        resolvedSubjectId ?? primaryRes.bank.subjectId,
+        catalog
+      );
+      scheduleIdleSubjectPreload(parentSubj, [primaryRes.bank.id]);
     } else {
       bankLoadError = fetchResult.error;
     }
@@ -495,8 +523,6 @@
 
   function openAdminPortal() {
     settingsOpen = false;
-    // Admin work edits banks; background preloads would only fetch stale copies.
-    cancelBankPreload();
     view = 'admin';
     activeSubjectId = null;
     activeExamId = null;
@@ -584,12 +610,19 @@
     document.addEventListener('visibilitychange', onVisibilityChange);
 
     void syncStore.checkSession();
+    if (!isAdminPathname()) {
+      reportVisitHeartbeat();
+    }
     void fetchAnnouncements(true);
-    void fetchCatalog().then(() => {
+    void fetchCatalog().then((loadedCatalog) => {
       // If deep-linked to an exam without `?subject=`, resolve its parent subject cleanly.
       if (activeExamId && !activeSubjectId) {
         const parent = findSubjectForBank(activeExamId, catalog);
         if (parent) activeSubjectId = parent.id;
+      }
+      // Boot preload (P0 last_exam_id -> P1 admin preloadBankId) when browsing home/subject.
+      if (loadedCatalog && !isAdminPathname() && !activeExamId) {
+        scheduleBootPreload(loadedCatalog, syncStore.settings.lastExamId);
       }
     });
 

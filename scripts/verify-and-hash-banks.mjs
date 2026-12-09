@@ -1,0 +1,591 @@
+#!/usr/bin/env node
+/**
+ * Build-time static bank verification & SHA-256 short content hash generator.
+ *
+ * Verifies:
+ * 1. `public/banks/catalog.json` and every referenced static bank JSON are valid JSON.
+ * 2. Bank ID, subjectId, questionCount, and typeCounts (when present) match catalog.json.
+ * 3. Every question has a unique, non-empty ID and valid shape.
+ * 4. Every root `bank.widgets` entry and every fenced ```` ```eh-widget ```` block across
+ *    `stem` / `answerFormats.{points,brief,detail}` is valid JSON:
+ *    - `{ "use": key }` references an existing object in root `bank.widgets[key]`.
+ *    - `activePath` (and `defaultPath`, if set and not `"all"`) exists in the resolved widget's `paths`.
+ *
+ * Outputs `src/shared/bank-hashes.generated.ts` with deterministic 8-char SHA-256 content hashes
+ * imported by the Cloudflare Worker to emit cache-busting `contentVersion` strings.
+ */
+
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ROOT_DIR = path.resolve(__dirname, '..');
+const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
+const CATALOG_PATH = path.join(PUBLIC_DIR, 'banks', 'catalog.json');
+const OUTPUT_HASHES_PATH = path.join(ROOT_DIR, 'src', 'shared', 'bank-hashes.generated.ts');
+
+const VALID_QUESTION_TYPES = new Set(['single', 'multi', 'judge', 'blank', 'short', 'application']);
+const WIDGET_FENCE_RE = /```eh-widget[ \t]*\r?\n?([\s\S]*?)```/gi;
+
+function isPlainObject(v) {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function readJsonFile(filePath, errors) {
+  let rawBuf;
+  try {
+    rawBuf = fs.readFileSync(filePath);
+  } catch (err) {
+    errors.push(`无法读取文件 ${path.relative(ROOT_DIR, filePath)}: ${err.message}`);
+    return null;
+  }
+  try {
+    const data = JSON.parse(rawBuf.toString('utf8'));
+    return { rawBuf, data };
+  } catch (err) {
+    errors.push(`JSON 语法错误 (${path.relative(ROOT_DIR, filePath)}): ${err.message}`);
+    return null;
+  }
+}
+
+/**
+ * Validates a resolved eh-widget specification object (after optional `use` shallow merge).
+ * Supports both `kind: "cfg"` and `kind: "grid-stepper"`.
+ */
+function validateResolvedWidgetObject(resolved, contextLabel, errors) {
+  if (!isPlainObject(resolved)) {
+    errors.push(`${contextLabel}: eh-widget 合并结果必须是 JSON 对象`);
+    return;
+  }
+
+  const kind = typeof resolved.kind === 'string' ? resolved.kind.trim().toLowerCase() : '';
+  if (kind === 'cfg') {
+    validateCfgWidgetObject(resolved, contextLabel, errors);
+    return;
+  }
+  if (kind === 'grid-stepper') {
+    validateGridStepperWidgetObject(resolved, contextLabel, errors);
+    return;
+  }
+
+  errors.push(
+    `${contextLabel}: 暂不支持的 eh-widget kind="${kind || '(空)'}"（支持 cfg / grid-stepper）`
+  );
+}
+
+function validateCfgWidgetObject(resolved, contextLabel, errors) {
+  if (!Array.isArray(resolved.nodes) || resolved.nodes.length === 0) {
+    errors.push(`${contextLabel}: cfg 组件缺少非空 nodes 数组`);
+    return;
+  }
+
+  const nodeIds = new Set();
+  for (let i = 0; i < resolved.nodes.length; i++) {
+    const n = resolved.nodes[i];
+    if (!isPlainObject(n)) {
+      errors.push(`${contextLabel}: nodes[${i}] 必须是对象`);
+      continue;
+    }
+    const id = typeof n.id === 'string' || typeof n.id === 'number' ? String(n.id).trim() : '';
+    if (!id) {
+      errors.push(`${contextLabel}: nodes[${i}] 缺少 id`);
+      continue;
+    }
+    if (nodeIds.has(id)) {
+      errors.push(`${contextLabel}: 节点 id "${id}" 重复`);
+    }
+    nodeIds.add(id);
+  }
+
+  if (resolved.edges !== undefined && !Array.isArray(resolved.edges)) {
+    errors.push(`${contextLabel}: edges 必须是数组`);
+  } else if (Array.isArray(resolved.edges)) {
+    for (let i = 0; i < resolved.edges.length; i++) {
+      const e = resolved.edges[i];
+      if (!isPlainObject(e)) {
+        errors.push(`${contextLabel}: edges[${i}] 必须是对象`);
+        continue;
+      }
+      const from = typeof e.from === 'string' || typeof e.from === 'number' ? String(e.from).trim() : '';
+      const to = typeof e.to === 'string' || typeof e.to === 'number' ? String(e.to).trim() : '';
+      if (!nodeIds.has(from) || !nodeIds.has(to)) {
+        errors.push(`${contextLabel}: edges[${i}] (${from} -> ${to}) 引用了不存在的节点 id`);
+      }
+    }
+  }
+
+  const pathIds = new Set();
+  if (resolved.paths !== undefined && !Array.isArray(resolved.paths)) {
+    errors.push(`${contextLabel}: paths 必须是数组`);
+  } else if (Array.isArray(resolved.paths)) {
+    for (let i = 0; i < resolved.paths.length; i++) {
+      const p = resolved.paths[i];
+      if (!isPlainObject(p)) {
+        errors.push(`${contextLabel}: paths[${i}] 必须是对象`);
+        continue;
+      }
+      const pid = typeof p.id === 'string' && p.id.trim() ? p.id.trim() : `p${i + 1}`;
+      pathIds.add(pid);
+    }
+  }
+
+  if (resolved.activePath !== undefined && resolved.activePath !== null) {
+    if (typeof resolved.activePath !== 'string' || !resolved.activePath.trim()) {
+      errors.push(`${contextLabel}: activePath 必须是非空字符串`);
+    } else {
+      const ap = resolved.activePath.trim();
+      if (ap !== 'all' && !pathIds.has(ap)) {
+        errors.push(
+          `${contextLabel}: activePath "${ap}" 在对应 paths 中不存在（可用：${Array.from(pathIds).join(', ') || '无'}）`
+        );
+      }
+    }
+  }
+
+  if (resolved.defaultPath !== undefined && resolved.defaultPath !== null) {
+    if (typeof resolved.defaultPath !== 'string' || !resolved.defaultPath.trim()) {
+      errors.push(`${contextLabel}: defaultPath 必须是非空字符串`);
+    } else {
+      const dp = resolved.defaultPath.trim();
+      if (dp !== 'all' && !pathIds.has(dp)) {
+        errors.push(
+          `${contextLabel}: defaultPath "${dp}" 在对应 paths 中不存在（可用：${Array.from(pathIds).join(', ') || '无'}）`
+        );
+      }
+    }
+  }
+}
+
+function validateGridStepperWidgetObject(resolved, contextLabel, errors) {
+  if (!Array.isArray(resolved.modes) || resolved.modes.length === 0) {
+    errors.push(`${contextLabel}: grid-stepper 缺少非空 modes 数组`);
+    return;
+  }
+
+  const modeById = new Map();
+
+  for (let mIdx = 0; mIdx < resolved.modes.length; mIdx++) {
+    const mode = resolved.modes[mIdx];
+    if (!isPlainObject(mode)) {
+      errors.push(`${contextLabel}: modes[${mIdx}] 必须是对象`);
+      continue;
+    }
+    const modeId =
+      typeof mode.id === 'string' || typeof mode.id === 'number' ? String(mode.id).trim() : '';
+    if (!modeId) {
+      errors.push(`${contextLabel}: modes[${mIdx}] 缺少 id`);
+      continue;
+    }
+    if (modeById.has(modeId)) {
+      errors.push(`${contextLabel}: mode id "${modeId}" 重复`);
+      continue;
+    }
+    if (typeof mode.label !== 'string' || !mode.label.trim()) {
+      errors.push(`${contextLabel}: mode "${modeId}" 缺少 label`);
+    }
+
+    const colIds = new Set();
+    const cellIds = new Set();
+    if (!Array.isArray(mode.columns) || mode.columns.length === 0) {
+      errors.push(`${contextLabel}: mode "${modeId}" 缺少非空 columns 数组`);
+    } else {
+      for (let cIdx = 0; cIdx < mode.columns.length; cIdx++) {
+        const col = mode.columns[cIdx];
+        if (!isPlainObject(col)) {
+          errors.push(`${contextLabel}: mode "${modeId}" columns[${cIdx}] 必须是对象`);
+          continue;
+        }
+        const colId =
+          typeof col.id === 'string' || typeof col.id === 'number' ? String(col.id).trim() : '';
+        if (!colId) {
+          errors.push(`${contextLabel}: mode "${modeId}" columns[${cIdx}] 缺少 id`);
+          continue;
+        }
+        if (colIds.has(colId)) {
+          errors.push(`${contextLabel}: mode "${modeId}" 列 id "${colId}" 重复`);
+        }
+        colIds.add(colId);
+
+        if (typeof col.title !== 'string' || !col.title.trim()) {
+          errors.push(`${contextLabel}: mode "${modeId}" 列 "${colId}" 缺少 title`);
+        }
+
+        if (!Array.isArray(col.cells) || col.cells.length === 0) {
+          errors.push(`${contextLabel}: mode "${modeId}" 列 "${colId}" 缺少非空 cells 数组`);
+          continue;
+        }
+        for (let cellIdx = 0; cellIdx < col.cells.length; cellIdx++) {
+          const cell = col.cells[cellIdx];
+          if (!isPlainObject(cell)) {
+            errors.push(`${contextLabel}: mode "${modeId}" 列 "${colId}" cells[${cellIdx}] 必须是对象`);
+            continue;
+          }
+          const cellId =
+            typeof cell.id === 'string' || typeof cell.id === 'number'
+              ? String(cell.id).trim()
+              : '';
+          if (!cellId) {
+            errors.push(`${contextLabel}: mode "${modeId}" 列 "${colId}" cells[${cellIdx}] 缺少 id`);
+            continue;
+          }
+          if (cellIds.has(cellId)) {
+            errors.push(`${contextLabel}: mode "${modeId}" 格子 id "${cellId}" 重复`);
+          }
+          cellIds.add(cellId);
+
+          if (typeof cell.title !== 'string' || !cell.title.trim()) {
+            errors.push(`${contextLabel}: mode "${modeId}" 格子 "${cellId}" 缺少 title`);
+          }
+        }
+      }
+    }
+
+    const stepList = [];
+    if (!Array.isArray(mode.steps) || mode.steps.length === 0) {
+      errors.push(`${contextLabel}: mode "${modeId}" 缺少非空 steps 数组`);
+    } else {
+      for (let sIdx = 0; sIdx < mode.steps.length; sIdx++) {
+        const step = mode.steps[sIdx];
+        if (!isPlainObject(step)) {
+          errors.push(`${contextLabel}: mode "${modeId}" steps[${sIdx}] 必须是对象`);
+          continue;
+        }
+        const label = typeof step.label === 'string' ? step.label.trim() : '';
+        if (!label) {
+          errors.push(`${contextLabel}: mode "${modeId}" steps[${sIdx}] 缺少 label`);
+        }
+        const id = typeof step.id === 'string' && step.id.trim() ? step.id.trim() : undefined;
+        stepList.push({ id, label });
+
+        if (step.activeCol !== undefined && step.activeCol !== null && step.activeCol !== '') {
+          const colRef =
+            typeof step.activeCol === 'string' || typeof step.activeCol === 'number'
+              ? String(step.activeCol).trim()
+              : '';
+          if (!colRef || !colIds.has(colRef)) {
+            errors.push(
+              `${contextLabel}: mode "${modeId}" steps[${sIdx}] activeCol "${colRef}" 在 columns 中不存在`
+            );
+          }
+        }
+
+        if (step.activeCells !== undefined && step.activeCells !== null) {
+          if (!Array.isArray(step.activeCells)) {
+            errors.push(`${contextLabel}: mode "${modeId}" steps[${sIdx}] activeCells 必须是数组`);
+          } else {
+            for (const rawCellRef of step.activeCells) {
+              const cellRef =
+                typeof rawCellRef === 'string' || typeof rawCellRef === 'number'
+                  ? String(rawCellRef).trim()
+                  : '';
+              if (!cellRef || !cellIds.has(cellRef)) {
+                errors.push(
+                  `${contextLabel}: mode "${modeId}" steps[${sIdx}] activeCells 引用了不存在的格子 "${cellRef}"`
+                );
+              }
+            }
+          }
+        }
+      }
+    }
+
+    modeById.set(modeId, { steps: stepList });
+  }
+
+  let targetMode = resolved.modes[0] && modeById.get(String(resolved.modes[0].id ?? '').trim());
+  if (resolved.activeMode !== undefined && resolved.activeMode !== null && resolved.activeMode !== '') {
+    const am = typeof resolved.activeMode === 'string' ? resolved.activeMode.trim() : '';
+    if (!am || !modeById.has(am)) {
+      errors.push(
+        `${contextLabel}: activeMode "${am}" 在 modes 中不存在（可用：${Array.from(modeById.keys()).join(', ') || '无'}）`
+      );
+    } else {
+      targetMode = modeById.get(am);
+    }
+  }
+
+  if (
+    resolved.activeStep !== undefined &&
+    resolved.activeStep !== null &&
+    resolved.activeStep !== '' &&
+    targetMode
+  ) {
+    const steps = targetMode.steps;
+    if (typeof resolved.activeStep === 'number') {
+      if (!Number.isInteger(resolved.activeStep) || resolved.activeStep < 0 || resolved.activeStep >= steps.length) {
+        errors.push(
+          `${contextLabel}: activeStep (${resolved.activeStep}) 超出范围（应为 0–${Math.max(0, steps.length - 1)}）`
+        );
+      }
+    } else if (typeof resolved.activeStep === 'string') {
+      const ref = resolved.activeStep.trim();
+      if (!steps.some((s) => s.id === ref || s.label === ref)) {
+        errors.push(`${contextLabel}: activeStep "${ref}" 在对应 steps 中不存在`);
+      }
+    } else {
+      errors.push(`${contextLabel}: activeStep 必须是整数索引或步骤 label 字符串`);
+    }
+  }
+}
+
+function scanWidgetsInText(text, rootWidgets, contextLabel, errors) {
+  if (typeof text !== 'string' || !text.includes('eh-widget')) return 0;
+  WIDGET_FENCE_RE.lastIndex = 0;
+  let count = 0;
+  let match;
+  while ((match = WIDGET_FENCE_RE.exec(text)) !== null) {
+    count += 1;
+    const blockLabel = `${contextLabel} [eh-widget #${count}]`;
+    const rawJson = (match[1] ?? '').trim();
+    if (!rawJson) {
+      errors.push(`${blockLabel}: 代码块内容为空`);
+      continue;
+    }
+
+    let parsed;
+    try {
+      parsed = JSON.parse(rawJson);
+    } catch (err) {
+      errors.push(`${blockLabel}: JSON 解析失败 (${err.message})`);
+      continue;
+    }
+
+    if (!isPlainObject(parsed)) {
+      errors.push(`${blockLabel}: 根节点必须是 JSON 对象`);
+      continue;
+    }
+
+    let resolved = parsed;
+    if ('use' in parsed) {
+      const useKey = typeof parsed.use === 'string' ? parsed.use.trim() : '';
+      if (!useKey) {
+        errors.push(`${blockLabel}: "use" 字段必须是非空字符串`);
+        continue;
+      }
+      if (!rootWidgets || !Object.prototype.hasOwnProperty.call(rootWidgets, useKey)) {
+        errors.push(`${blockLabel}: 引用的模板 use="${useKey}" 在题库根级 widgets 中不存在`);
+        continue;
+      }
+      const base = rootWidgets[useKey];
+      if (!isPlainObject(base)) {
+        errors.push(`${blockLabel}: 根级 widgets["${useKey}"] 必须是 JSON 对象`);
+        continue;
+      }
+      const { use: _ignored, ...overrides } = parsed;
+      resolved = { ...base, ...overrides };
+    }
+
+    validateResolvedWidgetObject(resolved, blockLabel, errors);
+  }
+  return count;
+}
+
+function main() {
+  const errors = [];
+  const hashes = {};
+  let totalQuestions = 0;
+  let totalWidgets = 0;
+
+  const catalogRes = readJsonFile(CATALOG_PATH, errors);
+  if (!catalogRes) {
+    reportAndExit(errors);
+  }
+
+  const catalog = catalogRes.data;
+  if (!isPlainObject(catalog) || !Array.isArray(catalog.subjects)) {
+    errors.push('catalog.json 必须包含 subjects 数组');
+    reportAndExit(errors);
+  }
+
+  const seenCatalogBankIds = new Set();
+
+  for (const subj of catalog.subjects) {
+    if (!isPlainObject(subj) || typeof subj.id !== 'string' || !Array.isArray(subj.banks)) {
+      errors.push('catalog.json 存在格式无效的 subject 项');
+      continue;
+    }
+
+    for (const entry of subj.banks) {
+      if (!isPlainObject(entry) || typeof entry.id !== 'string' || typeof entry.file !== 'string') {
+        errors.push(`catalog.json 科目 "${subj.id}" 存在格式无效的 bank 项`);
+        continue;
+      }
+
+      const bankId = entry.id.trim();
+      if (!bankId) {
+        errors.push(`catalog.json 科目 "${subj.id}" 存在空 bank.id`);
+        continue;
+      }
+      if (seenCatalogBankIds.has(bankId)) {
+        errors.push(`catalog.json 存在重复的题库 ID: "${bankId}"`);
+        continue;
+      }
+      seenCatalogBankIds.add(bankId);
+
+      // Resolve `/banks/<file>` relative to `public/`.
+      const relFile = entry.file.replace(/^\/+/, '');
+      const bankFilePath = path.join(PUBLIC_DIR, relFile);
+      const bankRes = readJsonFile(bankFilePath, errors);
+      if (!bankRes) continue;
+
+      const { rawBuf, data: bank } = bankRes;
+      const bankLabel = `${bankId} (${relFile})`;
+
+      if (!isPlainObject(bank)) {
+        errors.push(`${bankLabel}: 根节点必须是 JSON 对象`);
+        continue;
+      }
+      if (bank.id !== bankId) {
+        errors.push(`${bankLabel}: 文件内 id="${bank.id}" 与 catalog.json id="${bankId}" 不一致`);
+      }
+      if (bank.subjectId !== subj.id) {
+        errors.push(`${bankLabel}: subjectId="${bank.subjectId}" 与所属科目 "${subj.id}" 不一致`);
+      }
+      if (!Array.isArray(bank.questions)) {
+        errors.push(`${bankLabel}: 缺少 questions 数组`);
+        continue;
+      }
+      if (bank.questions.length !== entry.questionCount) {
+        errors.push(
+          `${bankLabel}: catalog.json 声明 questionCount=${entry.questionCount}，实际为 ${bank.questions.length}`
+        );
+      }
+
+      // Validate optional root-level `widgets` dictionary.
+      let rootWidgets = null;
+      if (bank.widgets !== undefined) {
+        if (!isPlainObject(bank.widgets)) {
+          errors.push(`${bankLabel}: 根级 widgets 必须是 JSON 对象`);
+        } else {
+          rootWidgets = bank.widgets;
+          for (const [wKey, wVal] of Object.entries(rootWidgets)) {
+            validateResolvedWidgetObject(wVal, `${bankLabel} widgets["${wKey}"]`, errors);
+          }
+        }
+      }
+
+      // Check duplicate question IDs, typeCounts consistency, and all embedded eh-widget blocks.
+      const seenQids = new Set();
+      const dupQids = new Set();
+      const actualTypeCounts = {};
+
+      for (let i = 0; i < bank.questions.length; i++) {
+        const q = bank.questions[i];
+        if (!isPlainObject(q)) {
+          errors.push(`${bankLabel}: 第 ${i + 1} 题不是对象`);
+          continue;
+        }
+        const qid = typeof q.id === 'string' ? q.id.trim() : '';
+        if (!qid) {
+          errors.push(`${bankLabel}: 第 ${i + 1} 题缺少 id`);
+          continue;
+        }
+        if (seenQids.has(qid)) {
+          dupQids.add(qid);
+        } else {
+          seenQids.add(qid);
+        }
+
+        const qType = VALID_QUESTION_TYPES.has(q.type) ? q.type : 'short';
+        actualTypeCounts[qType] = (actualTypeCounts[qType] ?? 0) + 1;
+
+        totalWidgets += scanWidgetsInText(q.stem, rootWidgets, `${bankLabel} 题 ${qid} (stem)`, errors);
+        if (isPlainObject(q.answerFormats)) {
+          totalWidgets += scanWidgetsInText(
+            q.answerFormats.brief,
+            rootWidgets,
+            `${bankLabel} 题 ${qid} (brief)`,
+            errors
+          );
+          totalWidgets += scanWidgetsInText(
+            q.answerFormats.detail,
+            rootWidgets,
+            `${bankLabel} 题 ${qid} (detail)`,
+            errors
+          );
+          if (Array.isArray(q.answerFormats.points)) {
+            q.answerFormats.points.forEach((pt, pIdx) => {
+              totalWidgets += scanWidgetsInText(
+                pt,
+                rootWidgets,
+                `${bankLabel} 题 ${qid} (points[${pIdx}])`,
+                errors
+              );
+            });
+          }
+        }
+      }
+
+      if (dupQids.size > 0) {
+        errors.push(
+          `${bankLabel}: 发现重复题号 (${dupQids.size} 个): ${Array.from(dupQids).slice(0, 10).join(', ')}`
+        );
+      }
+
+      if (isPlainObject(entry.typeCounts)) {
+        for (const [t, declared] of Object.entries(entry.typeCounts)) {
+          const actual = actualTypeCounts[t] ?? 0;
+          if (actual !== declared) {
+            errors.push(
+              `${bankLabel}: catalog.json typeCounts.${t}=${declared}，实际为 ${actual}`
+            );
+          }
+        }
+        for (const [t, actual] of Object.entries(actualTypeCounts)) {
+          const declared = entry.typeCounts[t] ?? 0;
+          if (actual > 0 && declared !== actual) {
+            errors.push(
+              `${bankLabel}: 实际包含 ${actual} 道 ${t} 题，但 catalog.json typeCounts.${t}=${declared}`
+            );
+          }
+        }
+      }
+
+      const shortHash = createHash('sha256').update(rawBuf).digest('hex').slice(0, 8);
+      hashes[bankId] = shortHash;
+      totalQuestions += bank.questions.length;
+    }
+  }
+
+  if (errors.length > 0) {
+    reportAndExit(errors);
+  }
+
+  // Emit deterministic TypeScript hash map for direct Worker import.
+  const sortedIds = Object.keys(hashes).sort();
+  const lines = [
+    '// Auto-generated by scripts/verify-and-hash-banks.mjs. Do not edit manually.',
+    '',
+    'export const STATIC_BANK_HASHES: Readonly<Record<string, string>> = {',
+    ...sortedIds.map((id) => `  ${JSON.stringify(id)}: ${JSON.stringify(hashes[id])},`),
+    '};',
+    '',
+  ];
+  const nextContent = lines.join('\n');
+
+  fs.mkdirSync(path.dirname(OUTPUT_HASHES_PATH), { recursive: true });
+  const prevContent = fs.existsSync(OUTPUT_HASHES_PATH)
+    ? fs.readFileSync(OUTPUT_HASHES_PATH, 'utf8')
+    : null;
+  if (prevContent !== nextContent) {
+    fs.writeFileSync(OUTPUT_HASHES_PATH, nextContent, 'utf8');
+  }
+
+  const hashSummary = sortedIds.map((id) => `${id}=${hashes[id]}`).join(', ');
+  console.log(
+    `[verify:banks] OK · ${sortedIds.length} banks, ${totalQuestions} questions, ${totalWidgets} eh-widget blocks · hashes: ${hashSummary}`
+  );
+}
+
+function reportAndExit(errors) {
+  console.error(`[verify:banks] FAILED with ${errors.length} error(s):`);
+  for (const err of errors) {
+    console.error(`  - ${err}`);
+  }
+  process.exit(1);
+}
+
+main();

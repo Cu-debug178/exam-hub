@@ -32,11 +32,14 @@ import {
   sanitizeAdminConfig,
   saveAdminConfigToD1,
   saveBankOverrideWithHistory,
+  validateBankWidgetsMap,
   validateBlueprintPool,
   validateExamBankPayload,
   validateExamBlueprintPayload,
+  validateQuestionWidgets,
   validateSingleQuestion,
 } from '../lib/bank-store';
+import { buildAdminTelemetryReport } from '../lib/telemetry';
 import type { WorkerAppEnv } from '../types';
 
 interface AdminUserSummaryRow {
@@ -574,6 +577,10 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     if (!qRes.ok) {
       return c.json({ error: qRes.error }, 400);
     }
+    const widgetCheck = validateQuestionWidgets(qRes.question, resolved.bank.widgets);
+    if (!widgetCheck.ok) {
+      return c.json({ error: widgetCheck.error }, 400);
+    }
 
     if (resolved.bank.questions.some((q) => q.id === qRes.question.id)) {
       return c.json({ error: `题目 ID "${qRes.question.id}" 在当前题库中已存在` }, 409);
@@ -623,6 +630,10 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     const qRes = validateSingleQuestion(body);
     if (!qRes.ok) {
       return c.json({ error: qRes.error }, 400);
+    }
+    const widgetCheck = validateQuestionWidgets(qRes.question, resolved.bank.widgets);
+    if (!widgetCheck.ok) {
+      return c.json({ error: widgetCheck.error }, 400);
     }
 
     if (
@@ -750,6 +761,57 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
         ok: true,
         examBlueprint: bpRes.blueprint,
         poolCheck,
+        version: saved.version,
+      },
+      200
+    );
+  })
+  .put('/banks/:id/widgets', async (c) => {
+    const bankId = c.req.param('id').trim();
+    const principal = c.get('adminPrincipal');
+    const resolved = await resolveRawBankForAdmin(c.req.raw, c.env, bankId);
+    if (!resolved) {
+      return c.json({ error: '未找到指定题库' }, 404);
+    }
+
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
+      return c.json({ error: '请求体不是有效 JSON' }, 400);
+    }
+    const rawWidgets = isPlainObject(body) && 'widgets' in body ? body.widgets : body;
+    const widgetsRes = validateBankWidgetsMap(rawWidgets);
+    if (!widgetsRes.ok) {
+      return c.json({ error: widgetsRes.error }, 400);
+    }
+
+    // Ensure no existing question in this bank references a removed widget template key.
+    for (const q of resolved.bank.questions) {
+      const check = validateQuestionWidgets(q, widgetsRes.widgets);
+      if (!check.ok) {
+        return c.json({ error: check.error }, 400);
+      }
+    }
+
+    const updatedBank: ExamBank = { ...resolved.bank };
+    if (widgetsRes.widgets) {
+      updatedBank.widgets = widgetsRes.widgets;
+    } else {
+      delete updatedBank.widgets;
+    }
+
+    const count = widgetsRes.widgets ? Object.keys(widgetsRes.widgets).length : 0;
+    const saved = await saveBankOverrideWithHistory(c.env, updatedBank, {
+      summary: count > 0 ? `更新图解模板字典（${count} 项）` : '清空图解模板字典',
+      updatedBy: principal.label,
+      previousStaticBank: resolved.isOverridden ? null : resolved.staticBank,
+    });
+
+    return c.json(
+      {
+        ok: true,
+        widgets: updatedBank.widgets ?? null,
         version: saved.version,
       },
       200
@@ -1042,6 +1104,14 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       return c.json({ error: '未找到指定公告' }, 404);
     }
     return c.json({ ok: true, deletedId: id }, 200);
+  })
+  // -------------------------------------------------------------------------
+  // 7. Visitor Devices, Multi-Account Alerts & Bank Load Performance Metrics
+  // -------------------------------------------------------------------------
+  .get('/telemetry', async (c) => {
+    const rawDays = Number(c.req.query('days') || 14);
+    const report = await buildAdminTelemetryReport(c.req.raw, c.env, rawDays);
+    return c.json(report, 200);
   });
 
 export const adminRoutes = new Hono<WorkerAppEnv>()

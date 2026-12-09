@@ -7,7 +7,7 @@
   import AdminIcon from './AdminIcon.svelte';
   import { formatDateTime, formatPercent, formatShortDate } from './admin-utils';
 
-  type AdminTab = 'overview' | 'banks' | 'questions' | 'blueprint' | 'announcements' | 'users';
+  type AdminTab = 'overview' | 'banks' | 'questions' | 'blueprint' | 'announcements' | 'users' | 'telemetry';
 
   interface Props {
     overview: AdminOverviewResponse | null;

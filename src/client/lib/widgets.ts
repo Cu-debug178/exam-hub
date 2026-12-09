@@ -8,6 +8,11 @@ import type {
   CfgWidgetPath,
   CfgWidgetSpec,
   EhWidgetSpec,
+  GridStepperCell,
+  GridStepperColumn,
+  GridStepperMode,
+  GridStepperStep,
+  GridStepperWidgetSpec,
 } from '../../shared/types';
 
 export const WIDGET_FENCE_LANG = 'eh-widget';
@@ -15,6 +20,10 @@ const WIDGET_BLOCK_RE = /```eh-widget[ \t]*\r?\n?([\s\S]*?)```/gi;
 const MAX_NODES = 64;
 const MAX_EDGES = 160;
 const MAX_PATHS = 24;
+const MAX_GS_MODES = 12;
+const MAX_GS_COLUMNS = 16;
+const MAX_GS_CELLS_PER_COL = 32;
+const MAX_GS_STEPS = 64;
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -50,36 +59,68 @@ function normalizeTone(raw: unknown): CfgEdgeTone | undefined {
 
 /**
  * Parses and validates a declarative `eh-widget` JSON specification.
+ * Supports root-level `bank.widgets` reuse via `{ "use": "<key>", ...overrides }`
+ * (shallow merge) while staying 100% backward compatible with inline JSON specs.
  * Never executes arbitrary JS/HTML; invalid schemas return a friendly diagnostic message
  * so Admin Live Preview catches mistakes immediately before saving.
  */
 export function parseWidgetSpec(
-  rawJson: string
+  rawJson: string,
+  bankWidgets?: Record<string, unknown>
 ): { ok: true; spec: EhWidgetSpec } | { ok: false; error: string } {
   const trimmed = rawJson.trim();
   if (!trimmed) {
     return { ok: false, error: 'eh-widget 代码块内容为空' };
   }
 
-  let parsed: unknown;
+  let parsedRaw: unknown;
   try {
-    parsed = JSON.parse(trimmed);
+    parsedRaw = JSON.parse(trimmed);
   } catch (err) {
     const detail = err instanceof Error ? err.message : 'JSON 语法错误';
     return { ok: false, error: `eh-widget JSON 解析失败：${detail}` };
   }
 
-  if (!isPlainObject(parsed)) {
+  if (!isPlainObject(parsedRaw)) {
     return { ok: false, error: 'eh-widget 根节点必须是 JSON 对象' };
   }
 
-  const kind = typeof parsed.kind === 'string' ? parsed.kind.trim().toLowerCase() : '';
-  if (kind !== 'cfg') {
-    return {
-      ok: false,
-      error: `暂不支持的组件类型 "${kind || '(未填写)'}"，当前支持：cfg（控制流图）`,
-    };
+  let parsed: Record<string, unknown> = parsedRaw;
+  if ('use' in parsedRaw) {
+    const useKey = typeof parsedRaw.use === 'string' ? parsedRaw.use.trim() : '';
+    if (!useKey) {
+      return { ok: false, error: 'eh-widget 的 "use" 字段必须是非空字符串' };
+    }
+    const base =
+      bankWidgets && Object.prototype.hasOwnProperty.call(bankWidgets, useKey)
+        ? bankWidgets[useKey]
+        : undefined;
+    if (!isPlainObject(base)) {
+      return {
+        ok: false,
+        error: `eh-widget 引用的模板 "${useKey}" 在当前题库 widgets 中不存在`,
+      };
+    }
+    const { use: _ignoredUse, ...overrides } = parsedRaw;
+    parsed = { ...base, ...overrides };
   }
+
+  const kind = typeof parsed.kind === 'string' ? parsed.kind.trim().toLowerCase() : '';
+  if (kind === 'cfg') {
+    return parseCfgWidgetObject(parsed);
+  }
+  if (kind === 'grid-stepper') {
+    return parseGridStepperWidgetObject(parsed);
+  }
+  return {
+    ok: false,
+    error: `暂不支持的组件类型 "${kind || '(未填写)'}"，当前支持：cfg（控制流图）、grid-stepper（分步网格）`,
+  };
+}
+
+function parseCfgWidgetObject(
+  parsed: Record<string, unknown>
+): { ok: true; spec: CfgWidgetSpec } | { ok: false; error: string } {
 
   if (!Array.isArray(parsed.nodes) || parsed.nodes.length === 0) {
     return { ok: false, error: 'cfg 组件缺少非空的 nodes 数组' };
@@ -222,10 +263,21 @@ export function parseWidgetSpec(
       ? parsed.codeLang.trim()
       : 'Java';
   const viewBox = asPointPair(parsed.viewBox);
+  const activePath =
+    typeof parsed.activePath === 'string' && parsed.activePath.trim()
+      ? parsed.activePath.trim()
+      : undefined;
   const defaultPath =
     typeof parsed.defaultPath === 'string' && parsed.defaultPath.trim()
       ? parsed.defaultPath.trim()
       : undefined;
+
+  if (activePath && activePath !== 'all' && !paths.some((p) => p.id === activePath)) {
+    return {
+      ok: false,
+      error: `eh-widget 指定的 activePath "${activePath}" 在对应 paths 中不存在`,
+    };
+  }
 
   const spec: CfgWidgetSpec = {
     kind: 'cfg',
@@ -236,10 +288,294 @@ export function parseWidgetSpec(
     nodes,
     edges,
     ...(paths.length > 0 ? { paths } : {}),
+    ...(activePath ? { activePath } : {}),
     ...(defaultPath ? { defaultPath } : {}),
   };
 
   return { ok: true, spec };
+}
+
+function parseGridStepperWidgetObject(
+  parsed: Record<string, unknown>
+): { ok: true; spec: GridStepperWidgetSpec } | { ok: false; error: string } {
+  if (!Array.isArray(parsed.modes) || parsed.modes.length === 0) {
+    return { ok: false, error: 'grid-stepper 组件缺少非空的 modes 数组' };
+  }
+  if (parsed.modes.length > MAX_GS_MODES) {
+    return { ok: false, error: `modes 数量超过上限（最多 ${MAX_GS_MODES} 个模式）` };
+  }
+
+  const seenModeIds = new Set<string>();
+  const modes: GridStepperMode[] = [];
+
+  for (let mIdx = 0; mIdx < parsed.modes.length; mIdx++) {
+    const rawMode = parsed.modes[mIdx];
+    if (!isPlainObject(rawMode)) {
+      return { ok: false, error: `第 ${mIdx + 1} 个模式必须是对象` };
+    }
+    const modeId =
+      typeof rawMode.id === 'string' || typeof rawMode.id === 'number'
+        ? String(rawMode.id).trim()
+        : '';
+    if (!modeId) {
+      return { ok: false, error: `第 ${mIdx + 1} 个模式缺少 id` };
+    }
+    if (seenModeIds.has(modeId)) {
+      return { ok: false, error: `模式 id "${modeId}" 重复` };
+    }
+    seenModeIds.add(modeId);
+
+    const modeLabel = typeof rawMode.label === 'string' ? rawMode.label.trim() : '';
+    if (!modeLabel) {
+      return { ok: false, error: `模式 "${modeId}" 缺少 label` };
+    }
+
+    if (!Array.isArray(rawMode.columns) || rawMode.columns.length === 0) {
+      return { ok: false, error: `模式 "${modeId}" 缺少非空的 columns 数组` };
+    }
+    if (rawMode.columns.length > MAX_GS_COLUMNS) {
+      return {
+        ok: false,
+        error: `模式 "${modeId}" 的 columns 数量超过上限（最多 ${MAX_GS_COLUMNS} 列）`,
+      };
+    }
+
+    const seenColIds = new Set<string>();
+    const seenCellIds = new Set<string>();
+    const columns: GridStepperColumn[] = [];
+
+    for (let cIdx = 0; cIdx < rawMode.columns.length; cIdx++) {
+      const rawCol = rawMode.columns[cIdx];
+      if (!isPlainObject(rawCol)) {
+        return { ok: false, error: `模式 "${modeId}" 第 ${cIdx + 1} 列必须是对象` };
+      }
+      const colId =
+        typeof rawCol.id === 'string' || typeof rawCol.id === 'number'
+          ? String(rawCol.id).trim()
+          : '';
+      if (!colId) {
+        return { ok: false, error: `模式 "${modeId}" 第 ${cIdx + 1} 列缺少 id` };
+      }
+      if (seenColIds.has(colId)) {
+        return { ok: false, error: `模式 "${modeId}" 列 id "${colId}" 重复` };
+      }
+      seenColIds.add(colId);
+
+      const colTitle = typeof rawCol.title === 'string' ? rawCol.title.trim() : '';
+      if (!colTitle) {
+        return { ok: false, error: `模式 "${modeId}" 列 "${colId}" 缺少 title` };
+      }
+
+      if (!Array.isArray(rawCol.cells) || rawCol.cells.length === 0) {
+        return { ok: false, error: `模式 "${modeId}" 列 "${colId}" 缺少非空的 cells 数组` };
+      }
+      if (rawCol.cells.length > MAX_GS_CELLS_PER_COL) {
+        return {
+          ok: false,
+          error: `模式 "${modeId}" 列 "${colId}" 格子数超过上限（最多 ${MAX_GS_CELLS_PER_COL} 个）`,
+        };
+      }
+
+      const cells: GridStepperCell[] = [];
+      for (let cellIdx = 0; cellIdx < rawCol.cells.length; cellIdx++) {
+        const rawCell = rawCol.cells[cellIdx];
+        if (!isPlainObject(rawCell)) {
+          return {
+            ok: false,
+            error: `模式 "${modeId}" 列 "${colId}" 第 ${cellIdx + 1} 个格子必须是对象`,
+          };
+        }
+        const cellId =
+          typeof rawCell.id === 'string' || typeof rawCell.id === 'number'
+            ? String(rawCell.id).trim()
+            : '';
+        if (!cellId) {
+          return {
+            ok: false,
+            error: `模式 "${modeId}" 列 "${colId}" 第 ${cellIdx + 1} 个格子缺少 id`,
+          };
+        }
+        if (seenCellIds.has(cellId)) {
+          return { ok: false, error: `模式 "${modeId}" 中格子 id "${cellId}" 重复` };
+        }
+        seenCellIds.add(cellId);
+
+        const cellTitle = typeof rawCell.title === 'string' ? rawCell.title.trim() : '';
+        if (!cellTitle) {
+          return { ok: false, error: `模式 "${modeId}" 格子 "${cellId}" 缺少 title` };
+        }
+        const sub =
+          typeof rawCell.sub === 'string' && rawCell.sub.trim() ? rawCell.sub.trim() : undefined;
+
+        cells.push({ id: cellId, title: cellTitle, ...(sub ? { sub } : {}) });
+      }
+
+      columns.push({ id: colId, title: colTitle, cells });
+    }
+
+    if (!Array.isArray(rawMode.steps) || rawMode.steps.length === 0) {
+      return { ok: false, error: `模式 "${modeId}" 缺少非空的 steps 数组` };
+    }
+    if (rawMode.steps.length > MAX_GS_STEPS) {
+      return {
+        ok: false,
+        error: `模式 "${modeId}" 的 steps 数量超过上限（最多 ${MAX_GS_STEPS} 步）`,
+      };
+    }
+
+    const steps: GridStepperStep[] = [];
+    for (let sIdx = 0; sIdx < rawMode.steps.length; sIdx++) {
+      const rawStep = rawMode.steps[sIdx];
+      if (!isPlainObject(rawStep)) {
+        return { ok: false, error: `模式 "${modeId}" 第 ${sIdx + 1} 步必须是对象` };
+      }
+      const stepLabel = typeof rawStep.label === 'string' ? rawStep.label.trim() : '';
+      if (!stepLabel) {
+        return { ok: false, error: `模式 "${modeId}" 第 ${sIdx + 1} 步缺少 label` };
+      }
+      const stepId =
+        typeof rawStep.id === 'string' && rawStep.id.trim() ? rawStep.id.trim() : undefined;
+
+      let activeCol: string | undefined;
+      if (rawStep.activeCol !== undefined && rawStep.activeCol !== null && rawStep.activeCol !== '') {
+        const colRef =
+          typeof rawStep.activeCol === 'string' || typeof rawStep.activeCol === 'number'
+            ? String(rawStep.activeCol).trim()
+            : '';
+        if (!colRef || !seenColIds.has(colRef)) {
+          return {
+            ok: false,
+            error: `模式 "${modeId}" 第 ${sIdx + 1} 步的 activeCol "${colRef}" 在 columns 中不存在`,
+          };
+        }
+        activeCol = colRef;
+      }
+
+      const activeCells: string[] = [];
+      if (rawStep.activeCells !== undefined && rawStep.activeCells !== null) {
+        if (!Array.isArray(rawStep.activeCells)) {
+          return {
+            ok: false,
+            error: `模式 "${modeId}" 第 ${sIdx + 1} 步的 activeCells 必须是数组`,
+          };
+        }
+        for (const rawCellRef of rawStep.activeCells) {
+          const cellRef =
+            typeof rawCellRef === 'string' || typeof rawCellRef === 'number'
+              ? String(rawCellRef).trim()
+              : '';
+          if (!cellRef || !seenCellIds.has(cellRef)) {
+            return {
+              ok: false,
+              error: `模式 "${modeId}" 第 ${sIdx + 1} 步的 activeCells 引用了不存在的格子 "${cellRef}"`,
+            };
+          }
+          if (!activeCells.includes(cellRef)) activeCells.push(cellRef);
+        }
+      }
+
+      const desc =
+        typeof rawStep.desc === 'string' && rawStep.desc.trim() ? rawStep.desc.trim() : undefined;
+
+      steps.push({
+        ...(stepId ? { id: stepId } : {}),
+        label: stepLabel,
+        ...(activeCol ? { activeCol } : {}),
+        activeCells,
+        ...(desc ? { desc } : {}),
+      });
+    }
+
+    const summary =
+      typeof rawMode.summary === 'string' && rawMode.summary.trim()
+        ? rawMode.summary.trim()
+        : undefined;
+
+    modes.push({
+      id: modeId,
+      label: modeLabel,
+      ...(summary ? { summary } : {}),
+      columns,
+      steps,
+    });
+  }
+
+  const title = typeof parsed.title === 'string' && parsed.title.trim() ? parsed.title.trim() : undefined;
+
+  let activeMode: string | undefined;
+  if (parsed.activeMode !== undefined && parsed.activeMode !== null && parsed.activeMode !== '') {
+    const modeRef = typeof parsed.activeMode === 'string' ? parsed.activeMode.trim() : '';
+    if (!modeRef || !seenModeIds.has(modeRef)) {
+      return {
+        ok: false,
+        error: `grid-stepper 指定的 activeMode "${modeRef}" 在 modes 中不存在`,
+      };
+    }
+    activeMode = modeRef;
+  }
+
+  const targetMode = activeMode ? modes.find((m) => m.id === activeMode)! : modes[0];
+  let activeStep: number | string | undefined;
+  if (parsed.activeStep !== undefined && parsed.activeStep !== null && parsed.activeStep !== '') {
+    if (typeof parsed.activeStep === 'number') {
+      if (
+        !Number.isInteger(parsed.activeStep) ||
+        parsed.activeStep < 0 ||
+        parsed.activeStep >= targetMode.steps.length
+      ) {
+        return {
+          ok: false,
+          error: `grid-stepper 指定的 activeStep (${parsed.activeStep}) 超出范围（应为 0–${targetMode.steps.length - 1}）`,
+        };
+      }
+      activeStep = parsed.activeStep;
+    } else if (typeof parsed.activeStep === 'string') {
+      const stepRef = parsed.activeStep.trim();
+      const matched = targetMode.steps.some((s) => s.id === stepRef || s.label === stepRef);
+      if (!matched) {
+        return {
+          ok: false,
+          error: `grid-stepper 指定的 activeStep "${stepRef}" 在模式 "${targetMode.id}" 的 steps 中不存在`,
+        };
+      }
+      activeStep = stepRef;
+    } else {
+      return {
+        ok: false,
+        error: 'grid-stepper 的 activeStep 必须是步骤索引（整数）或步骤 label 字符串',
+      };
+    }
+  }
+
+  return {
+    ok: true,
+    spec: {
+      kind: 'grid-stepper',
+      ...(title ? { title } : {}),
+      modes,
+      ...(activeMode ? { activeMode } : {}),
+      ...(activeStep !== undefined ? { activeStep } : {}),
+    },
+  };
+}
+
+/**
+ * Resolves the initial 0-based step index for a grid-stepper mode given an optional `activeStep`.
+ */
+export function resolveGridStepperInitialStep(
+  mode: GridStepperMode,
+  activeStep?: number | string
+): number {
+  if (mode.steps.length === 0) return 0;
+  if (typeof activeStep === 'number' && Number.isInteger(activeStep)) {
+    return Math.max(0, Math.min(mode.steps.length - 1, activeStep));
+  }
+  if (typeof activeStep === 'string' && activeStep.trim()) {
+    const key = activeStep.trim();
+    const idx = mode.steps.findIndex((s) => s.id === key || s.label === key);
+    if (idx >= 0) return idx;
+  }
+  return 0;
 }
 
 /**
@@ -255,13 +591,16 @@ export function stripWidgetBlocks(text: string): string {
  * Extracts validated `eh-widget` specs embedded in a text string (used so AnswerBox can display
  * interactive diagrams from `detail` inside the default `points` view without duplicating prose).
  */
-export function extractWidgetSpecs(text: string): EhWidgetSpec[] {
+export function extractWidgetSpecs(
+  text: string,
+  bankWidgets?: Record<string, unknown>
+): EhWidgetSpec[] {
   if (!text || !text.includes('eh-widget')) return [];
   const specs: EhWidgetSpec[] = [];
   WIDGET_BLOCK_RE.lastIndex = 0;
   let match: RegExpExecArray | null;
   while ((match = WIDGET_BLOCK_RE.exec(text)) !== null) {
-    const res = parseWidgetSpec(match[1] ?? '');
+    const res = parseWidgetSpec(match[1] ?? '', bankWidgets);
     if (res.ok) specs.push(res.spec);
   }
   return specs;
@@ -730,4 +1069,163 @@ export const CFG_AI_PROMPT_SPEC = `请按 Exam Hub 的 \`eh-widget\` 规范，�
    - 所有 edges 与 paths 引用的节点 id 必须存在于 nodes 中；
    - 判定节点设置 "shape": "diamond"，其余默认 "rect"；
    - 节点 label 精简清晰，完整代码放入 "code" 字段用于悬停/点击查看；
+   - 直接输出可粘贴到解析（detail）中的 \`\`\`eh-widget ... \`\`\` 代码块。`;
+
+export const GRID_STEPPER_WIDGET_TEMPLATE = `\`\`\`eh-widget
+{
+  "kind": "grid-stepper",
+  "title": "主存 4 体交叉编址对比",
+  "modes": [
+    {
+      "id": "low",
+      "label": "低位交叉编址",
+      "summary": "连续访存 0→1→2→3 目标模块流向：M0 → M1 → M2 → M3（4 体并行）",
+      "columns": [
+        {
+          "id": "m0",
+          "title": "M0",
+          "cells": [
+            { "id": "a0", "title": "地址 0", "sub": "000 · 体内0" },
+            { "id": "a4", "title": "地址 4", "sub": "100 · 体内1" }
+          ]
+        },
+        {
+          "id": "m1",
+          "title": "M1",
+          "cells": [
+            { "id": "a1", "title": "地址 1", "sub": "001 · 体内0" },
+            { "id": "a5", "title": "地址 5", "sub": "101 · 体内1" }
+          ]
+        },
+        {
+          "id": "m2",
+          "title": "M2",
+          "cells": [
+            { "id": "a2", "title": "地址 2", "sub": "010 · 体内0" },
+            { "id": "a6", "title": "地址 6", "sub": "110 · 体内1" }
+          ]
+        },
+        {
+          "id": "m3",
+          "title": "M3",
+          "cells": [
+            { "id": "a3", "title": "地址 3", "sub": "011 · 体内0" },
+            { "id": "a7", "title": "地址 7", "sub": "111 · 体内1" }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "label": "地址 0",
+          "activeCol": "m0",
+          "activeCells": ["a0"],
+          "desc": "低位交叉编址：地址 0 (000) 低 2 位为 00，命中 M0 体内单元 0。"
+        },
+        {
+          "label": "地址 1",
+          "activeCol": "m1",
+          "activeCells": ["a1"],
+          "desc": "地址 1 (001) 低 2 位为 01，立即轮转至 M1 并行启动，无需等待 M0 恢复。"
+        },
+        {
+          "label": "地址 2",
+          "activeCol": "m2",
+          "activeCells": ["a2"],
+          "desc": "地址 2 (010) 低 2 位为 10，命中 M2 体内单元 0，保持流水线满载。"
+        },
+        {
+          "label": "地址 3",
+          "activeCol": "m3",
+          "activeCells": ["a3"],
+          "desc": "地址 3 (011) 低 2 位为 11，命中 M3 体内单元 0；连续 4 个字分布在 4 个不同模块。"
+        }
+      ]
+    },
+    {
+      "id": "high",
+      "label": "高位交叉编址",
+      "summary": "连续访存 0→1→2→3 目标模块流向：M0 → M0 → M1 → M1（串行瓶颈）",
+      "columns": [
+        {
+          "id": "m0",
+          "title": "M0",
+          "cells": [
+            { "id": "h0", "title": "地址 0", "sub": "000 · 体内0" },
+            { "id": "h1", "title": "地址 1", "sub": "001 · 体内1" }
+          ]
+        },
+        {
+          "id": "m1",
+          "title": "M1",
+          "cells": [
+            { "id": "h2", "title": "地址 2", "sub": "010 · 体内0" },
+            { "id": "h3", "title": "地址 3", "sub": "011 · 体内1" }
+          ]
+        },
+        {
+          "id": "m2",
+          "title": "M2",
+          "cells": [
+            { "id": "h4", "title": "地址 4", "sub": "100 · 体内0" },
+            { "id": "h5", "title": "地址 5", "sub": "101 · 体内1" }
+          ]
+        },
+        {
+          "id": "m3",
+          "title": "M3",
+          "cells": [
+            { "id": "h6", "title": "地址 6", "sub": "110 · 体内0" },
+            { "id": "h7", "title": "地址 7", "sub": "111 · 体内1" }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "label": "地址 0",
+          "activeCol": "m0",
+          "activeCells": ["h0"],
+          "desc": "高位交叉编址：地址 0 (000) 高 2 位为 00，选中模块 M0 体内单元 0。"
+        },
+        {
+          "label": "地址 1",
+          "activeCol": "m0",
+          "activeCells": ["h1"],
+          "desc": "地址 1 (001) 高 2 位仍为 00，仍落在 M0 内，必须等待 M0 存取周期结束（无法并行）。"
+        },
+        {
+          "label": "地址 2",
+          "activeCol": "m1",
+          "activeCells": ["h2"],
+          "desc": "地址 2 (010) 高 2 位为 01，切换到模块 M1 体内单元 0。"
+        },
+        {
+          "label": "地址 3",
+          "activeCol": "m1",
+          "activeCells": ["h3"],
+          "desc": "地址 3 (011) 高 2 位仍为 01，再次落在 M1，局部连续访问带宽受单模块限制。"
+        }
+      ]
+    }
+  ]
+}
+\`\`\``;
+
+export const GRID_STEPPER_AI_PROMPT_SPEC = `请按 Exam Hub 的 \`eh-widget\` 规范，为本题生成一个 \`kind: "grid-stepper"\` 分步网格交互图解代码块（纯合法 JSON，不要注释，不要写 HTML/JS/CSS）：
+
+1. 根字段：
+   - "kind": "grid-stepper"
+   - "title": 图表标题（可选）
+   - "modes": 非空模式数组（仅 1 个模式时前端自动隐藏模式切换胶囊；多个模式可用于如低位/高位交叉编址对比）
+   - 若复用于题库根级 widgets，可在引用处使用 { "use": "<模板键>", "activeMode": "<模式id>", "activeStep": 0 } 指定默认模式与初始步骤。
+
+2. 每个 mode 对象：
+   - "id": 模式唯一标识（如 "low" / "high"）
+   - "label": 切换胶囊文案（如 "低位交叉编址"）
+   - "summary": 展示在网格下方居中位置的总结文案（可选）
+   - "columns": 非空列数组，每列 { "id": "m0", "title": "M0", "cells": [{ "id": "a0", "title": "地址 0", "sub": "000 · 体内0" }] }
+   - "steps": 非空步骤数组，每步 { "label": "地址 0", "activeCol": "m0", "activeCells": ["a0"], "desc": "步骤详细解说" }
+
+3. 校验要求：
+   - 同模式内所有 column.id 与 cell.id 必须唯一；
+   - 每步的 activeCol（若填写）必须存在于该模式 columns 中，activeCells 中所有 id 必须存在于该模式 cells 中；
    - 直接输出可粘贴到解析（detail）中的 \`\`\`eh-widget ... \`\`\` 代码块。`;

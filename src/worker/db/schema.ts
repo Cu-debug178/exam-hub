@@ -117,3 +117,41 @@ export const adminAnnouncements = sqliteTable(
     index('idx_admin_announcements_status_pinned').on(table.status, table.pinned, table.updatedAt),
   ]
 );
+
+// 阶段 5：独立访客设备与 IP 多账号关联统计（同时覆盖未登录匿名访客与已登录用户）
+export const visitorDevices = sqliteTable(
+  'visitor_devices',
+  {
+    clientId: text('client_id').primaryKey(),
+    lastUserId: integer('last_user_id'),
+    userIdsJson: text('user_ids_json').notNull().default('[]'),
+    lastIp: text('last_ip').notNull().default(''),
+    ipsJson: text('ips_json').notNull().default('[]'),
+    uaSummary: text('ua_summary').notNull().default(''),
+    firstSeenAt: integer('first_seen_at').notNull(),
+    lastSeenAt: integer('last_seen_at').notNull(),
+    visitCount: integer('visit_count').notNull().default(1),
+  },
+  (table) => [
+    index('idx_visitor_devices_last_seen').on(table.lastSeenAt),
+    index('idx_visitor_devices_last_ip').on(table.lastIp),
+  ]
+);
+
+// 阶段 5：全班题库加载耗时与来源分布聚合指标（按北京时间日期 + 题库 + 来源聚合）
+export const bankLoadMetrics = sqliteTable(
+  'bank_load_metrics',
+  {
+    day: text('day').notNull(), // 'YYYY-MM-DD' (UTC+8)
+    bankId: text('bank_id').notNull(),
+    loadSource: text('load_source').notNull(), // 'memory' | 'idb' | 'static' | 'api'
+    loadCount: integer('load_count').notNull().default(0),
+    totalWaitMs: integer('total_wait_ms').notNull().default(0),
+    maxWaitMs: integer('max_wait_ms').notNull().default(0),
+    preloadHitCount: integer('preload_hit_count').notNull().default(0),
+  },
+  (table) => [
+    primaryKey({ columns: [table.day, table.bankId, table.loadSource] }),
+    index('idx_bank_load_metrics_day').on(table.day),
+  ]
+);

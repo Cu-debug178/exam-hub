@@ -23,6 +23,7 @@ import {
   sanitizeShortcutOverrides,
   saveLocalShortcuts,
 } from '../lib/shortcuts';
+import { reportAuthLink } from '../lib/telemetry';
 
 export interface AuthUser {
   id: number;
@@ -773,6 +774,7 @@ export class SyncStore {
       this.user = data.user;
       this.authReady = true;
       this.#prepareForAuthenticatedUser(data.user.id);
+      reportAuthLink();
       await this.syncNow('login');
       return { ok: true, user: data.user };
     } catch {
@@ -801,6 +803,7 @@ export class SyncStore {
       this.user = data.user;
       this.authReady = true;
       this.#prepareForAuthenticatedUser(data.user.id);
+      reportAuthLink();
       await this.syncNow('register');
       return { ok: true, user: data.user };
     } catch {

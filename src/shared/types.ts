@@ -55,6 +55,9 @@ export interface Question {
   answerFormats: AnswerFormats;
 }
 
+export type BankLoadMode = 'static' | 'api';
+export type BankLoadSource = 'memory' | 'idb' | 'static' | 'api';
+
 export interface CatalogBankEntry {
   id: string;
   title: string;
@@ -63,7 +66,14 @@ export interface CatalogBankEntry {
   typeCounts?: Partial<Record<QuestionType, number>>;
   hasExamBlueprint?: boolean;
   color?: string;
+  /** 加载通道：'static' 静态直连 /banks/*.json 绕过 Worker 计费；'api' 走 /api/banks/:id（D1 覆盖或隐藏章节过滤） */
+  loadMode: BankLoadMode;
+  /** 内容版本指纹：static 取构建期 8 位 SHA-256 短 hash；api 取 D1 updated_at */
+  contentVersion: string;
 }
+
+/** Alias for CatalogBankEntry (`BankCatalogItem`). */
+export type BankCatalogItem = CatalogBankEntry;
 
 export interface CatalogSubject {
   id: string;
@@ -78,10 +88,7 @@ export interface BankCatalog {
   subjects: CatalogSubject[];
   /** Optional server-provided default mock source overrides from admin_config. */
   defaultMockSources?: Record<string, MockSourceConfig>;
-  /**
-   * Bank the client should preload right after the catalog arrives (admin_config).
-   * Remaining banks load during idle time or on first open. Null/absent = no entry preload.
-   */
+  /** Optional admin-configured fallback bank ID for P1 preloading when a visitor has no last_exam_id. */
   preloadBankId?: string | null;
 }
 
@@ -99,11 +106,8 @@ export interface AdminGlobalConfig {
   hiddenTopics: Record<string, string[]>;
   /** Per-subject default mock source toggles configured by admin. */
   defaultMockSources: Record<string, MockSourceConfig>;
-  /**
-   * Bank preloaded on page entry so the most-used bank opens instantly.
-   * Other banks load in idle time / on demand. Null = no entry preload.
-   */
-  preloadBankId: string | null;
+  /** Fallback bank ID preloaded for visitors without a recent local last_exam_id. */
+  preloadBankId?: string | null;
 }
 
 export interface ExamBlueprintSection {
@@ -131,6 +135,8 @@ export interface ExamBank {
   title: string;
   version: number;
   examBlueprint?: ExamBlueprint;
+  /** Optional bank-level reusable eh-widget template dictionary referenced via `{ "use": key }`. */
+  widgets?: Record<string, unknown>;
   questions: Question[];
 }
 
@@ -269,11 +275,52 @@ export interface CfgWidgetSpec {
   nodes: CfgWidgetNode[];
   edges: CfgWidgetEdge[];
   paths?: CfgWidgetPath[];
-  /** 默认选中的路径 ID（'all' 表示全部显示） */
+  /** 默认高亮路径 ID（优先于 defaultPath；'all' 表示全部显示） */
+  activePath?: string;
+  /** 兼容旧版：默认选中的路径 ID（'all' 表示全部显示） */
   defaultPath?: string;
 }
 
-export type EhWidgetSpec = CfgWidgetSpec;
+export interface GridStepperCell {
+  id: string;
+  title: string;
+  sub?: string;
+}
+
+export interface GridStepperColumn {
+  id: string;
+  title: string;
+  cells: GridStepperCell[];
+}
+
+export interface GridStepperStep {
+  /** 可选步骤 ID（支持 activeStep 按 ID 或按 label 定位） */
+  id?: string;
+  label: string;
+  activeCol?: string;
+  activeCells: string[];
+  desc?: string;
+}
+
+export interface GridStepperMode {
+  id: string;
+  label: string;
+  summary?: string;
+  columns: GridStepperColumn[];
+  steps: GridStepperStep[];
+}
+
+export interface GridStepperWidgetSpec {
+  kind: 'grid-stepper';
+  title?: string;
+  modes: GridStepperMode[];
+  /** 根级 widgets 复用时指定默认模式 ID */
+  activeMode?: string;
+  /** 根级 widgets 复用时指定初始步骤（支持 0-based 整数索引或匹配步骤 id / label 的字符串） */
+  activeStep?: number | string;
+}
+
+export type EhWidgetSpec = CfgWidgetSpec | GridStepperWidgetSpec;
 
 // ---------------------------------------------------------------------------
 // Admin Announcements & Site Notifications
@@ -303,4 +350,74 @@ export interface AnnouncementRecord {
   createdAt: number;
   updatedAt: number;
   createdBy: string;
+}
+
+// ---------------------------------------------------------------------------
+// Telemetry, Visitor Device Analytics & Bank Load Performance Metrics
+// ---------------------------------------------------------------------------
+
+export type TelemetryBeaconPayload =
+  | {
+      type: 'visit' | 'auth';
+      clientId: string;
+    }
+  | {
+      type: 'bank_load';
+      clientId: string;
+      bankId: string;
+      loadSource: BankLoadSource;
+      waitMs: number;
+      preloadHit?: boolean;
+    };
+
+export interface AdminTelemetrySummary {
+  days: number;
+  uniqueDevices: number;
+  anonymousOnlyDevices: number;
+  loggedInUsers: number;
+  totalVisits: number;
+  totalLoads: number;
+  cachePreloadHitRate: number;
+  cacheHitCount: number;
+  preloadHitCount: number;
+  avgWaitMs: number;
+  avgNetworkWaitMs: number;
+  maxWaitMs: number;
+  staticDirectRatio: number;
+  sourceCounts: Record<BankLoadSource, number>;
+}
+
+export interface AdminMultiAccountAlertAccount {
+  id: number;
+  username: string;
+  displayName: string;
+}
+
+export interface AdminMultiAccountAlert {
+  kind: 'ip' | 'device';
+  key: string;
+  ip: string;
+  accounts: AdminMultiAccountAlertAccount[];
+  deviceCount: number;
+  lastSeenAt: number;
+  uaSummary?: string;
+}
+
+export interface AdminBankLoadMetricRow {
+  bankId: string;
+  bankTitle: string;
+  totalLoads: number;
+  avgWaitMs: number;
+  maxWaitMs: number;
+  preloadHitCount: number;
+  cacheHitCount: number;
+  sources: Record<BankLoadSource, number>;
+  sourceAvgWaitMs: Record<BankLoadSource, number>;
+}
+
+export interface AdminTelemetryResponse {
+  serverTime: number;
+  summary: AdminTelemetrySummary;
+  multiAccountAlerts: AdminMultiAccountAlert[];
+  bankMetrics: AdminBankLoadMetricRow[];
 }

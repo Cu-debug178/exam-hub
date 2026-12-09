@@ -49,3 +49,8 @@ This repository is **Exam Hub v2**, a multi-subject exam review & cloud mistake-
 3. **Self-Evident UI, Context in Code Comments**:
    - Keep UI copy clean—no filler subtitles or obvious instructions.
    - Document design trade-offs, edge cases, and non-obvious state/layout logic in concise code comments ("explain why, not what") so future iterations do not break invariants.
+
+## 改动联动清单（Impact Checklist）
+1. **改 `ExamBank` 题库结构**：必查 `src/shared/types.ts`、`src/worker/lib/bank-store.ts`（`validateExamBankPayload` 与 D1 读写/回滚完整保留字段）、`/admin` 导入导出与单题编辑、`src/client/lib/banks.ts` + `src/client/lib/bank-cache.ts` 缓存层与 `scripts/verify-and-hash-banks.mjs` 构建校验；同时提示同步更新云端题库清洗技能。
+2. **改 `AdminGlobalConfig` 后台配置**：必查 `src/shared/types.ts`、`src/worker/lib/bank-store.ts` 的 `emptyAdminConfig` / `sanitizeAdminConfig`、`/api/catalog` 公共下发、`src/client/components/admin/AdminBanksTab.svelte` 表单读写，以及对 D1 旧配置缺省字段的默认值兜底。
+3. **改 `eh-widget` 规范**：必查 `src/client/lib/widgets.ts`、`src/client/lib/text-blocks.ts`、`src/client/components/RichText.svelte`（及对应组件渲染器）、`scripts/verify-and-hash-banks.mjs` 静态校验；同时提示同步更新云端题库清洗技能。

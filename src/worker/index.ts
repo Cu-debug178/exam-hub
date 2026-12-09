@@ -4,6 +4,7 @@ import { adminRoutes } from './routes/admin';
 import { authRoutes } from './routes/auth';
 import { contentRoutes } from './routes/content';
 import { syncRoutes } from './routes/sync';
+import { telemetryRoutes } from './routes/telemetry';
 import type { WorkerAppEnv } from './types';
 
 /**
@@ -63,6 +64,7 @@ const api = app
   .route('/', contentRoutes)
   .route('/auth', authRoutes)
   .route('/sync', syncRoutes)
+  .route('/telemetry', telemetryRoutes)
   .route('/admin', adminRoutes);
 
 app.all('/api/*', (c) =>

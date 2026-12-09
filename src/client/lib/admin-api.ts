@@ -1,9 +1,11 @@
 import type {
   AdminGlobalConfig,
+  AdminTelemetryResponse,
   AnnouncementKind,
   AnnouncementLevel,
   AnnouncementRecord,
   AnnouncementStatus,
+  BankLoadMode,
   ExamBank,
   ExamBlueprint,
   Question,
@@ -104,6 +106,8 @@ export interface AdminCatalogBankItem {
   subjectId: string;
   title: string;
   file: string;
+  loadMode: BankLoadMode;
+  contentVersion: string;
   questionCount: number;
   typeCounts?: Partial<Record<QuestionType, number>>;
   hasExamBlueprint?: boolean;
@@ -116,6 +120,7 @@ export interface AdminCatalogBankItem {
   historyCount: number;
   topics: string[];
   hiddenTopics: string[];
+  widgetKeys?: string[];
 }
 
 export interface AdminCatalogSubjectItem {
@@ -381,6 +386,21 @@ export async function saveAdminBlueprint(
   return res;
 }
 
+export async function saveAdminBankWidgets(
+  bankId: string,
+  widgets: Record<string, unknown> | null
+): Promise<{ ok: boolean; widgets: Record<string, unknown> | null; version: number }> {
+  const res = await requestJson<{ ok: boolean; widgets: Record<string, unknown> | null; version: number }>(
+    `/api/admin/banks/${encodeURIComponent(bankId)}/widgets`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ widgets }),
+    }
+  );
+  invalidateBankCache(bankId);
+  return res;
+}
+
 export function fetchAdminUsers(): Promise<{ users: AdminUserRow[] }> {
   return requestJson<{ users: AdminUserRow[] }>('/api/admin/users');
 }
@@ -464,4 +484,9 @@ export function deleteAdminAnnouncement(
   return requestJson(`/api/admin/announcements/${encodeURIComponent(String(id))}`, {
     method: 'DELETE',
   });
+}
+
+export function fetchAdminTelemetry(days = 14): Promise<AdminTelemetryResponse> {
+  const qs = new URLSearchParams({ days: String(days) });
+  return requestJson<AdminTelemetryResponse>(`/api/admin/telemetry?${qs.toString()}`);
 }

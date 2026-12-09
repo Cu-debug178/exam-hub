@@ -16,6 +16,7 @@
     hasAnswered?: boolean;
     lastSubmissionCorrect?: boolean | null;
     showPeekToggle?: boolean;
+    widgets?: Record<string, unknown>;
   }
 
   let {
@@ -25,6 +26,7 @@
     hasAnswered = false,
     lastSubmissionCorrect = null,
     showPeekToggle = true,
+    widgets,
   }: Props = $props();
 
   const FORMAT_TABS: Array<{ value: AnswerFormat; label: string }> = [
@@ -60,7 +62,8 @@
   let briefText = $derived(
     question.answerFormats?.brief?.trim() || pointsList[0] || rawDetail || refKey
   );
-  let detailWidgets = $derived(extractWidgetSpecs(rawDetail));
+  let effectiveWidgets = $derived(widgets ?? quizStore.getWidgetsForQuestion(question.id));
+  let detailWidgets = $derived(extractWidgetSpecs(rawDetail, effectiveWidgets));
   let pointsAlreadyHasWidget = $derived(pointsList.some((p) => p.includes('eh-widget')));
   let briefWidgetOpen = $state(false);
 
@@ -225,7 +228,7 @@
       {#if objectiveAnalysis}
         <div class="ans-section ans-section-analysis">
           <div class="ans-section-label">解析</div>
-          <RichText text={objectiveAnalysis} class="ans-detail-text" />
+          <RichText text={objectiveAnalysis} widgets={effectiveWidgets} class="ans-detail-text" />
         </div>
       {/if}
     {:else if activeFormat === 'points'}
@@ -238,13 +241,13 @@
               <li class="eh-point-item">
                 <span class="eh-point-bullet" aria-hidden="true"></span>
                 <div class="min-w-0 flex-1">
-                  <RichText text={point} />
+                  <RichText text={point} widgets={effectiveWidgets} />
                 </div>
               </li>
             {/each}
           </ul>
         {:else}
-          <RichText text={subjectiveContent.primary} class="ans-detail-text" />
+          <RichText text={subjectiveContent.primary} widgets={effectiveWidgets} class="ans-detail-text" />
         {/if}
       </div>
 
@@ -260,7 +263,7 @@
       <!-- 简答 / 应用题 · 速记模式：仅保留高密度核心速记；含交互图解时支持按需展开 -->
       <div class="ans-section">
         <div class="ans-section-label">核心速记</div>
-        <RichText text={briefText} class="ans-brief-text" />
+        <RichText text={briefText} widgets={effectiveWidgets} class="ans-brief-text" />
       </div>
 
       {#if detailWidgets.length > 0}
@@ -286,13 +289,13 @@
       <!-- 简答 / 应用题 · 完整模式：展示原题完整作答，并去重避免与标准答案重复堆砌 -->
       <div class="ans-section">
         <div class="ans-section-label">完整答案</div>
-        <RichText text={subjectiveContent.primary} class="ans-detail-text" />
+        <RichText text={subjectiveContent.primary} widgets={effectiveWidgets} class="ans-detail-text" />
       </div>
 
       {#if subjectiveContent.analysis}
         <div class="ans-section ans-section-analysis">
           <div class="ans-section-label">补充解析</div>
-          <RichText text={subjectiveContent.analysis} class="ans-detail-text" />
+          <RichText text={subjectiveContent.analysis} widgets={effectiveWidgets} class="ans-detail-text" />
         </div>
       {/if}
     {/if}

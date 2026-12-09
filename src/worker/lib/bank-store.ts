@@ -1,8 +1,10 @@
 import { desc, eq, inArray } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
+import { STATIC_BANK_HASHES } from '../../shared/bank-hashes.generated';
 import type {
   AdminGlobalConfig,
   BankCatalog,
+  BankLoadMode,
   CatalogBankEntry,
   CatalogSubject,
   ExamBank,
@@ -78,6 +80,7 @@ export interface AdminCatalogBankView extends CatalogBankEntry {
   historyCount: number;
   topics: string[];
   hiddenTopics: string[];
+  widgetKeys: string[];
 }
 
 export interface AdminCatalogSubjectView {
@@ -185,10 +188,9 @@ export function sanitizeAdminConfig(raw: unknown): AdminGlobalConfig {
     }
   }
 
-  const preloadBankId =
-    typeof raw.preloadBankId === 'string' && raw.preloadBankId.trim()
-      ? raw.preloadBankId.trim()
-      : null;
+  const rawPreload =
+    typeof raw.preloadBankId === 'string' ? raw.preloadBankId.trim() : '';
+  const preloadBankId = rawPreload && SAFE_ID_RE.test(rawPreload) ? rawPreload : null;
 
   return { hiddenSubjects, hiddenBanks, hiddenTopics, defaultMockSources, preloadBankId };
 }
@@ -274,11 +276,18 @@ export async function fetchStaticCatalog(
   if (!raw || !Array.isArray(raw.subjects)) {
     return { version: 2, subjects: [] };
   }
+  const version = typeof raw.version === 'number' ? raw.version : 2;
   return {
-    version: typeof raw.version === 'number' ? raw.version : 2,
+    version,
     subjects: raw.subjects.map((s) => ({
       ...s,
-      banks: sortCatalogBanks(Array.isArray(s.banks) ? s.banks : []),
+      banks: sortCatalogBanks(
+        (Array.isArray(s.banks) ? s.banks : []).map((b) => ({
+          ...b,
+          loadMode: 'static' as const,
+          contentVersion: STATIC_BANK_HASHES[b.id] ?? `v${version}`,
+        }))
+      ),
     })),
   };
 }
@@ -538,6 +547,272 @@ export function validateBlueprintPool(
   };
 }
 
+const WIDGET_FENCE_RE = /```eh-widget[ \t]*\r?\n?([\s\S]*?)```/gi;
+
+function validateResolvedWidgetPayload(
+  resolved: Record<string, unknown>,
+  label: string
+): { ok: true } | { ok: false; error: string } {
+  const kind = typeof resolved.kind === 'string' ? resolved.kind.trim().toLowerCase() : '';
+  if (kind === 'cfg') {
+    if (!Array.isArray(resolved.nodes) || resolved.nodes.length === 0) {
+      return { ok: false, error: `${label}：cfg 组件缺少非空 nodes 数组` };
+    }
+    const nodeIds = new Set<string>();
+    for (let i = 0; i < resolved.nodes.length; i++) {
+      const n = resolved.nodes[i];
+      if (!isPlainObject(n)) return { ok: false, error: `${label}：nodes[${i}] 必须是对象` };
+      const nid = typeof n.id === 'string' || typeof n.id === 'number' ? String(n.id).trim() : '';
+      if (!nid) return { ok: false, error: `${label}：nodes[${i}] 缺少 id` };
+      if (nodeIds.has(nid)) return { ok: false, error: `${label}：节点 id "${nid}" 重复` };
+      nodeIds.add(nid);
+    }
+    if (Array.isArray(resolved.edges)) {
+      for (let i = 0; i < resolved.edges.length; i++) {
+        const e = resolved.edges[i];
+        if (!isPlainObject(e)) return { ok: false, error: `${label}：edges[${i}] 必须是对象` };
+        const from = typeof e.from === 'string' || typeof e.from === 'number' ? String(e.from).trim() : '';
+        const to = typeof e.to === 'string' || typeof e.to === 'number' ? String(e.to).trim() : '';
+        if (!nodeIds.has(from) || !nodeIds.has(to)) {
+          return { ok: false, error: `${label}：edges[${i}] (${from} → ${to}) 引用了不存在的节点` };
+        }
+      }
+    }
+    const pathIds = new Set<string>();
+    if (Array.isArray(resolved.paths)) {
+      resolved.paths.forEach((p, idx) => {
+        if (!isPlainObject(p)) return;
+        const pid = typeof p.id === 'string' && p.id.trim() ? p.id.trim() : `p${idx + 1}`;
+        pathIds.add(pid);
+      });
+    }
+    if (typeof resolved.activePath === 'string' && resolved.activePath.trim()) {
+      const ap = resolved.activePath.trim();
+      if (ap !== 'all' && !pathIds.has(ap)) {
+        return { ok: false, error: `${label}：activePath "${ap}" 在 paths 中不存在` };
+      }
+    }
+    return { ok: true };
+  }
+
+  if (kind === 'grid-stepper') {
+    if (!Array.isArray(resolved.modes) || resolved.modes.length === 0) {
+      return { ok: false, error: `${label}：grid-stepper 缺少非空 modes 数组` };
+    }
+    const modeSteps = new Map<string, Array<{ id?: string; label: string }>>();
+    for (let mIdx = 0; mIdx < resolved.modes.length; mIdx++) {
+      const m = resolved.modes[mIdx];
+      if (!isPlainObject(m)) return { ok: false, error: `${label}：modes[${mIdx}] 必须是对象` };
+      const modeId = typeof m.id === 'string' || typeof m.id === 'number' ? String(m.id).trim() : '';
+      if (!modeId) return { ok: false, error: `${label}：modes[${mIdx}] 缺少 id` };
+      if (modeSteps.has(modeId)) return { ok: false, error: `${label}：模式 id "${modeId}" 重复` };
+      if (typeof m.label !== 'string' || !m.label.trim()) {
+        return { ok: false, error: `${label}：模式 "${modeId}" 缺少 label` };
+      }
+      if (!Array.isArray(m.columns) || m.columns.length === 0) {
+        return { ok: false, error: `${label}：模式 "${modeId}" 缺少非空 columns 数组` };
+      }
+      const colIds = new Set<string>();
+      const cellIds = new Set<string>();
+      for (let cIdx = 0; cIdx < m.columns.length; cIdx++) {
+        const col = m.columns[cIdx];
+        if (!isPlainObject(col)) {
+          return { ok: false, error: `${label}：模式 "${modeId}" columns[${cIdx}] 必须是对象` };
+        }
+        const colId = typeof col.id === 'string' || typeof col.id === 'number' ? String(col.id).trim() : '';
+        if (!colId) return { ok: false, error: `${label}：模式 "${modeId}" 第 ${cIdx + 1} 列缺少 id` };
+        if (colIds.has(colId)) return { ok: false, error: `${label}：模式 "${modeId}" 列 "${colId}" 重复` };
+        colIds.add(colId);
+        if (typeof col.title !== 'string' || !col.title.trim()) {
+          return { ok: false, error: `${label}：模式 "${modeId}" 列 "${colId}" 缺少 title` };
+        }
+        if (!Array.isArray(col.cells) || col.cells.length === 0) {
+          return { ok: false, error: `${label}：模式 "${modeId}" 列 "${colId}" 缺少非空 cells 数组` };
+        }
+        for (let ci = 0; ci < col.cells.length; ci++) {
+          const cell = col.cells[ci];
+          if (!isPlainObject(cell)) {
+            return { ok: false, error: `${label}：模式 "${modeId}" 列 "${colId}" cells[${ci}] 必须是对象` };
+          }
+          const cellId =
+            typeof cell.id === 'string' || typeof cell.id === 'number' ? String(cell.id).trim() : '';
+          if (!cellId) return { ok: false, error: `${label}：模式 "${modeId}" 列 "${colId}" 格子缺少 id` };
+          if (cellIds.has(cellId)) return { ok: false, error: `${label}：模式 "${modeId}" 格子 "${cellId}" 重复` };
+          cellIds.add(cellId);
+          if (typeof cell.title !== 'string' || !cell.title.trim()) {
+            return { ok: false, error: `${label}：模式 "${modeId}" 格子 "${cellId}" 缺少 title` };
+          }
+        }
+      }
+
+      if (!Array.isArray(m.steps) || m.steps.length === 0) {
+        return { ok: false, error: `${label}：模式 "${modeId}" 缺少非空 steps 数组` };
+      }
+      const stepsMeta: Array<{ id?: string; label: string }> = [];
+      for (let sIdx = 0; sIdx < m.steps.length; sIdx++) {
+        const st = m.steps[sIdx];
+        if (!isPlainObject(st)) {
+          return { ok: false, error: `${label}：模式 "${modeId}" steps[${sIdx}] 必须是对象` };
+        }
+        const sLabel = typeof st.label === 'string' ? st.label.trim() : '';
+        if (!sLabel) return { ok: false, error: `${label}：模式 "${modeId}" 第 ${sIdx + 1} 步缺少 label` };
+        stepsMeta.push({
+          id: typeof st.id === 'string' && st.id.trim() ? st.id.trim() : undefined,
+          label: sLabel,
+        });
+        if (st.activeCol !== undefined && st.activeCol !== null && st.activeCol !== '') {
+          const colRef =
+            typeof st.activeCol === 'string' || typeof st.activeCol === 'number'
+              ? String(st.activeCol).trim()
+              : '';
+          if (!colRef || !colIds.has(colRef)) {
+            return {
+              ok: false,
+              error: `${label}：模式 "${modeId}" 第 ${sIdx + 1} 步的 activeCol "${colRef}" 不存在`,
+            };
+          }
+        }
+        if (st.activeCells !== undefined && st.activeCells !== null) {
+          if (!Array.isArray(st.activeCells)) {
+            return { ok: false, error: `${label}：模式 "${modeId}" 第 ${sIdx + 1} 步 activeCells 必须是数组` };
+          }
+          for (const rawRef of st.activeCells) {
+            const ref =
+              typeof rawRef === 'string' || typeof rawRef === 'number' ? String(rawRef).trim() : '';
+            if (!ref || !cellIds.has(ref)) {
+              return {
+                ok: false,
+                error: `${label}：模式 "${modeId}" 第 ${sIdx + 1} 步 activeCells 引用了不存在的格子 "${ref}"`,
+              };
+            }
+          }
+        }
+      }
+      modeSteps.set(modeId, stepsMeta);
+    }
+
+    const firstModeId = String((resolved.modes[0] as Record<string, unknown>).id ?? '').trim();
+    let targetModeId = firstModeId;
+    if (resolved.activeMode !== undefined && resolved.activeMode !== null && resolved.activeMode !== '') {
+      const am = typeof resolved.activeMode === 'string' ? resolved.activeMode.trim() : '';
+      if (!am || !modeSteps.has(am)) {
+        return { ok: false, error: `${label}：activeMode "${am}" 在 modes 中不存在` };
+      }
+      targetModeId = am;
+    }
+    if (resolved.activeStep !== undefined && resolved.activeStep !== null && resolved.activeStep !== '') {
+      const steps = modeSteps.get(targetModeId) ?? [];
+      if (typeof resolved.activeStep === 'number') {
+        if (!Number.isInteger(resolved.activeStep) || resolved.activeStep < 0 || resolved.activeStep >= steps.length) {
+          return {
+            ok: false,
+            error: `${label}：activeStep (${resolved.activeStep}) 超出范围（0–${Math.max(0, steps.length - 1)}）`,
+          };
+        }
+      } else if (typeof resolved.activeStep === 'string') {
+        const ref = resolved.activeStep.trim();
+        if (!steps.some((s) => s.id === ref || s.label === ref)) {
+          return { ok: false, error: `${label}：activeStep "${ref}" 在对应 steps 中不存在` };
+        }
+      } else {
+        return { ok: false, error: `${label}：activeStep 必须是整数索引或步骤 label` };
+      }
+    }
+    return { ok: true };
+  }
+
+  return {
+    ok: false,
+    error: `${label}：不支持的 eh-widget 类型 "${kind || '(空)'}"（支持 cfg / grid-stepper）`,
+  };
+}
+
+export function validateBankWidgetsMap(
+  raw: unknown
+): { ok: true; widgets: Record<string, unknown> | undefined } | { ok: false; error: string } {
+  if (raw === undefined || raw === null) {
+    return { ok: true, widgets: undefined };
+  }
+  if (!isPlainObject(raw)) {
+    return { ok: false, error: '题库 widgets 必须是 JSON 对象' };
+  }
+  const cleanWidgets: Record<string, unknown> = {};
+  for (const [wKey, wVal] of Object.entries(raw)) {
+    const cleanKey = wKey.trim();
+    if (!cleanKey) {
+      return { ok: false, error: '题库 widgets 存在空模板键名' };
+    }
+    if (!isPlainObject(wVal)) {
+      return { ok: false, error: `题库 widgets["${cleanKey}"] 必须是 JSON 对象` };
+    }
+    const checked = validateResolvedWidgetPayload(wVal, `widgets["${cleanKey}"]`);
+    if (!checked.ok) return checked;
+    cleanWidgets[cleanKey] = wVal;
+  }
+  return {
+    ok: true,
+    widgets: Object.keys(cleanWidgets).length > 0 ? cleanWidgets : undefined,
+  };
+}
+
+export function validateQuestionWidgets(
+  question: Question,
+  bankWidgets?: Record<string, unknown>
+): { ok: true } | { ok: false; error: string } {
+  const texts: Array<{ field: string; value: string }> = [
+    { field: 'stem', value: question.stem },
+    { field: 'brief', value: question.answerFormats?.brief ?? '' },
+    { field: 'detail', value: question.answerFormats?.detail ?? '' },
+    ...(question.answerFormats?.points ?? []).map((p, i) => ({ field: `points[${i}]`, value: p })),
+  ];
+
+  for (const item of texts) {
+    if (!item.value || !item.value.includes('eh-widget')) continue;
+    WIDGET_FENCE_RE.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    let blockIdx = 0;
+    while ((match = WIDGET_FENCE_RE.exec(item.value)) !== null) {
+      blockIdx += 1;
+      const label = `题目 ${question.id} (${item.field} eh-widget #${blockIdx})`;
+      const rawJson = (match[1] ?? '').trim();
+      if (!rawJson) {
+        return { ok: false, error: `${label}：代码块为空` };
+      }
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(rawJson);
+      } catch (err) {
+        return {
+          ok: false,
+          error: `${label}：JSON 语法错误 (${err instanceof Error ? err.message : 'invalid JSON'})`,
+        };
+      }
+      if (!isPlainObject(parsed)) {
+        return { ok: false, error: `${label}：根节点必须是 JSON 对象` };
+      }
+      let resolved: Record<string, unknown> = parsed;
+      if ('use' in parsed) {
+        const useKey = typeof parsed.use === 'string' ? parsed.use.trim() : '';
+        if (!useKey) {
+          return { ok: false, error: `${label}："use" 必须是非空字符串` };
+        }
+        const base =
+          bankWidgets && Object.prototype.hasOwnProperty.call(bankWidgets, useKey)
+            ? bankWidgets[useKey]
+            : undefined;
+        if (!isPlainObject(base)) {
+          return { ok: false, error: `${label}：引用的模板 "${useKey}" 在题库 widgets 中不存在` };
+        }
+        const { use: _ignored, ...overrides } = parsed;
+        resolved = { ...base, ...overrides };
+      }
+      const checked = validateResolvedWidgetPayload(resolved, label);
+      if (!checked.ok) return checked;
+    }
+  }
+  return { ok: true };
+}
+
 export function validateExamBankPayload(
   raw: unknown,
   expectedBankId?: string
@@ -601,6 +876,16 @@ export function validateExamBankPayload(
     examBlueprint = bpRes.blueprint;
   }
 
+  // Validate & preserve optional root-level `widgets` dictionary so D1 overrides never strip templates.
+  const widgetsRes = validateBankWidgetsMap(raw.widgets);
+  if (!widgetsRes.ok) return widgetsRes;
+  const widgets = widgetsRes.widgets;
+
+  for (const q of questions) {
+    const qWidgetCheck = validateQuestionWidgets(q, widgets);
+    if (!qWidgetCheck.ok) return qWidgetCheck;
+  }
+
   const version =
     typeof raw.version === 'number' && Number.isFinite(raw.version) && raw.version >= 1
       ? Math.floor(raw.version)
@@ -614,6 +899,7 @@ export function validateExamBankPayload(
       title,
       version,
       ...(examBlueprint ? { examBlueprint } : {}),
+      ...(widgets ? { widgets } : {}),
       questions,
     },
   };
@@ -668,21 +954,31 @@ export async function ensureAdminTables(env: WorkerBindings): Promise<void> {
   ensuredAdminDbs.add(env.DB);
 }
 
-export async function loadAdminConfigFromD1(env: WorkerBindings): Promise<AdminGlobalConfig> {
-  if (!env.DB) return emptyAdminConfig();
+export async function loadAdminConfigWithMetaFromD1(
+  env: WorkerBindings
+): Promise<{ config: AdminGlobalConfig; updatedAt: number }> {
+  if (!env.DB) return { config: emptyAdminConfig(), updatedAt: 0 };
   try {
     const db = drizzle(env.DB);
     const row = await db
-      .select({ valueJson: adminConfig.valueJson })
+      .select({ valueJson: adminConfig.valueJson, updatedAt: adminConfig.updatedAt })
       .from(adminConfig)
       .where(eq(adminConfig.key, GLOBAL_CONFIG_KEY))
       .get();
-    if (!row?.valueJson) return emptyAdminConfig();
-    return sanitizeAdminConfig(JSON.parse(row.valueJson));
+    if (!row?.valueJson) return { config: emptyAdminConfig(), updatedAt: 0 };
+    return {
+      config: sanitizeAdminConfig(JSON.parse(row.valueJson)),
+      updatedAt: Number(row.updatedAt || 0),
+    };
   } catch {
     // Gracefully fall back if D1 admin tables have not been migrated yet.
-    return emptyAdminConfig();
+    return { config: emptyAdminConfig(), updatedAt: 0 };
   }
+}
+
+export async function loadAdminConfigFromD1(env: WorkerBindings): Promise<AdminGlobalConfig> {
+  const { config } = await loadAdminConfigWithMetaFromD1(env);
+  return config;
 }
 
 export async function saveAdminConfigToD1(
@@ -945,20 +1241,71 @@ export async function rollbackBankOverride(
 // ---------------------------------------------------------------------------
 
 /**
+ * Resolves the effective client loading channel (`static` vs `api`) and cache-busting
+ * `contentVersion` for a bank:
+ * - Only D1-overridden banks or banks filtered by `hiddenTopics` route through `/api/banks/:id`.
+ * - Pure static banks route directly to `/banks/<file>` so Cloudflare Static Assets serves them
+ *   with immutable caching at zero Worker invocation cost.
+ */
+function resolveBankChannelMeta(params: {
+  bankId: string;
+  staticFile: string | null;
+  override: AdminBankOverrideRecord | null;
+  hasHiddenTopics: boolean;
+  configUpdatedAt: number;
+  fallbackVersion: number;
+}): { file: string; loadMode: BankLoadMode; contentVersion: string } {
+  const { bankId, staticFile, override, hasHiddenTopics, configUpdatedAt, fallbackVersion } = params;
+  const staticHash = STATIC_BANK_HASHES[bankId] ?? `v${fallbackVersion}`;
+
+  if (override) {
+    const contentVersion =
+      hasHiddenTopics && configUpdatedAt > 0
+        ? `${override.updatedAt}-${configUpdatedAt}`
+        : String(override.updatedAt);
+    return {
+      file: `/api/banks/${encodeURIComponent(bankId)}`,
+      loadMode: 'api',
+      contentVersion,
+    };
+  }
+
+  if (hasHiddenTopics) {
+    return {
+      file: `/api/banks/${encodeURIComponent(bankId)}`,
+      loadMode: 'api',
+      contentVersion: configUpdatedAt > 0 ? `${staticHash}-${configUpdatedAt}` : staticHash,
+    };
+  }
+
+  const directFile =
+    staticFile && staticFile.startsWith('/banks/')
+      ? staticFile
+      : `/banks/${encodeURIComponent(bankId)}.json`;
+  return {
+    file: directFile,
+    loadMode: 'static',
+    contentVersion: staticHash,
+  };
+}
+
+/**
  * Resolves the public catalog for `/api/catalog`:
  * - Merges D1 `admin_banks` overrides on top of static `/banks/catalog.json`
  * - Applies global visibility rules (`hiddenSubjects`, `hiddenBanks`, `hiddenTopics`)
- * - Exposes `defaultMockSources` and the entry `preloadBankId` from `admin_config`
+ * - Computes `loadMode` ('static' | 'api') and `contentVersion` per bank
+ * - Exposes `defaultMockSources` and `preloadBankId` from `admin_config`
  */
 export async function resolvePublicCatalog(
   request: Request,
   env: WorkerBindings
 ): Promise<BankCatalog> {
-  const [staticCatalog, config, overrides] = await Promise.all([
+  const [staticCatalog, configMeta, overrides] = await Promise.all([
     fetchStaticCatalog(request, env),
-    loadAdminConfigFromD1(env),
+    loadAdminConfigWithMetaFromD1(env),
     loadAllAdminBanksFromD1(env),
   ]);
+  const { config, updatedAt: configUpdatedAt } = configMeta;
 
   const hiddenSubjects = new Set(config.hiddenSubjects);
   const hiddenBanks = new Set(config.hiddenBanks);
@@ -985,15 +1332,25 @@ export async function resolvePublicCatalog(
       if (hiddenBanks.has(staticEntry.id)) continue;
       seenBankIds.add(staticEntry.id);
 
-      const override = overrides.get(staticEntry.id);
+      const override = overrides.get(staticEntry.id) ?? null;
       const hiddenTopics = getHiddenTopicSetForBank(config, staticEntry.id);
+      const channel = resolveBankChannelMeta({
+        bankId: staticEntry.id,
+        staticFile: staticEntry.file,
+        override,
+        hasHiddenTopics: hiddenTopics.size > 0,
+        configUpdatedAt,
+        fallbackVersion: staticCatalog.version,
+      });
 
       if (override) {
         const visibleBank = filterBankByHiddenTopics(override.bank, hiddenTopics);
         targetSubj.banks.push({
           ...staticEntry,
           title: override.bank.title,
-          file: `/api/banks/${encodeURIComponent(staticEntry.id)}`,
+          file: channel.file,
+          loadMode: channel.loadMode,
+          contentVersion: channel.contentVersion,
           questionCount: visibleBank.questions.length,
           typeCounts: computeTypeCounts(visibleBank.questions),
           hasExamBlueprint: Boolean(
@@ -1007,7 +1364,9 @@ export async function resolvePublicCatalog(
           const visibleBank = filterBankByHiddenTopics(staticBank, hiddenTopics);
           targetSubj.banks.push({
             ...staticEntry,
-            file: `/api/banks/${encodeURIComponent(staticEntry.id)}`,
+            file: channel.file,
+            loadMode: channel.loadMode,
+            contentVersion: channel.contentVersion,
             questionCount: visibleBank.questions.length,
             typeCounts: computeTypeCounts(visibleBank.questions),
             hasExamBlueprint: Boolean(
@@ -1017,13 +1376,17 @@ export async function resolvePublicCatalog(
         } else {
           targetSubj.banks.push({
             ...staticEntry,
-            file: `/api/banks/${encodeURIComponent(staticEntry.id)}`,
+            file: channel.file,
+            loadMode: channel.loadMode,
+            contentVersion: channel.contentVersion,
           });
         }
       } else {
         targetSubj.banks.push({
           ...staticEntry,
-          file: `/api/banks/${encodeURIComponent(staticEntry.id)}`,
+          file: channel.file,
+          loadMode: channel.loadMode,
+          contentVersion: channel.contentVersion,
         });
       }
     }
@@ -1049,10 +1412,20 @@ export async function resolvePublicCatalog(
 
     const hiddenTopics = getHiddenTopicSetForBank(config, override.bankId);
     const visibleBank = filterBankByHiddenTopics(override.bank, hiddenTopics);
+    const channel = resolveBankChannelMeta({
+      bankId: override.bankId,
+      staticFile: null,
+      override,
+      hasHiddenTopics: hiddenTopics.size > 0,
+      configUpdatedAt,
+      fallbackVersion: staticCatalog.version,
+    });
     subj.banks.push({
       id: override.bankId,
       title: override.bank.title,
-      file: `/api/banks/${encodeURIComponent(override.bankId)}`,
+      file: channel.file,
+      loadMode: channel.loadMode,
+      contentVersion: channel.contentVersion,
       questionCount: visibleBank.questions.length,
       typeCounts: computeTypeCounts(visibleBank.questions),
       hasExamBlueprint: Boolean(
@@ -1069,14 +1442,16 @@ export async function resolvePublicCatalog(
       banks: sortCatalogBanks(s.banks),
     }));
 
-  const hasDefaultMock = Object.keys(config.defaultMockSources).length > 0;
-  // Only expose the entry preload bank while it is still publicly visible; a hidden or
-  // removed bank must never make clients fetch a bank they cannot open.
+  const visibleBankIds = new Set<string>();
+  for (const s of subjects) {
+    for (const b of s.banks) visibleBankIds.add(b.id);
+  }
   const preloadBankId =
-    config.preloadBankId &&
-    subjects.some((s) => s.banks.some((b) => b.id === config.preloadBankId))
+    config.preloadBankId && visibleBankIds.has(config.preloadBankId)
       ? config.preloadBankId
       : null;
+
+  const hasDefaultMock = Object.keys(config.defaultMockSources).length > 0;
   return {
     version: staticCatalog.version,
     subjects,
@@ -1160,12 +1535,13 @@ export async function resolveAdminFullCatalog(
   config: AdminGlobalConfig;
   allBanks: Map<string, ExamBank>;
 }> {
-  const [staticCatalog, config, overrides, historyCounts] = await Promise.all([
+  const [staticCatalog, configMeta, overrides, historyCounts] = await Promise.all([
     fetchStaticCatalog(request, env),
-    loadAdminConfigFromD1(env),
+    loadAdminConfigWithMetaFromD1(env),
     loadAllAdminBanksFromD1(env),
     listAllBankHistoryCountsFromD1(env),
   ]);
+  const { config, updatedAt: configUpdatedAt } = configMeta;
 
   const hiddenSubjects = new Set(config.hiddenSubjects);
   const hiddenBanks = new Set(config.hiddenBanks);
@@ -1196,12 +1572,23 @@ export async function resolveAdminFullCatalog(
       const staticBank = await fetchStaticBank(request, env, entry.id, entry.file);
       const activeBank = override?.bank ?? staticBank;
       if (activeBank) allBanks.set(entry.id, activeBank);
+      const hiddenTopics = getHiddenTopicSetForBank(config, entry.id);
+      const channel = resolveBankChannelMeta({
+        bankId: entry.id,
+        staticFile: entry.file,
+        override,
+        hasHiddenTopics: hiddenTopics.size > 0,
+        configUpdatedAt,
+        fallbackVersion: staticCatalog.version,
+      });
 
       targetSubj.banks.push({
         id: entry.id,
         subjectId: staticSubj.id,
         title: activeBank?.title ?? entry.title,
         file: entry.file,
+        loadMode: channel.loadMode,
+        contentVersion: channel.contentVersion,
         questionCount: activeBank ? activeBank.questions.length : entry.questionCount,
         typeCounts: activeBank ? computeTypeCounts(activeBank.questions) : entry.typeCounts,
         hasExamBlueprint: activeBank
@@ -1216,6 +1603,7 @@ export async function resolveAdminFullCatalog(
         historyCount: historyCounts.get(entry.id) ?? 0,
         topics: activeBank ? extractUniqueTopics(activeBank.questions) : [],
         hiddenTopics: config.hiddenTopics[entry.id] ?? [],
+        widgetKeys: activeBank?.widgets ? Object.keys(activeBank.widgets) : [],
       });
     }
   }
@@ -1239,11 +1627,23 @@ export async function resolveAdminFullCatalog(
       subjectMap.set(subj.id, subj);
     }
 
+    const hiddenTopics = getHiddenTopicSetForBank(config, override.bankId);
+    const channel = resolveBankChannelMeta({
+      bankId: override.bankId,
+      staticFile: null,
+      override,
+      hasHiddenTopics: hiddenTopics.size > 0,
+      configUpdatedAt,
+      fallbackVersion: staticCatalog.version,
+    });
+
     subj.banks.push({
       id: override.bankId,
       subjectId: override.subjectId,
       title: override.bank.title,
-      file: `/api/banks/${encodeURIComponent(override.bankId)}`,
+      file: channel.file,
+      loadMode: channel.loadMode,
+      contentVersion: channel.contentVersion,
       questionCount: override.bank.questions.length,
       typeCounts: computeTypeCounts(override.bank.questions),
       hasExamBlueprint: Boolean(
@@ -1258,6 +1658,7 @@ export async function resolveAdminFullCatalog(
       historyCount: historyCounts.get(override.bankId) ?? 0,
       topics: extractUniqueTopics(override.bank.questions),
       hiddenTopics: config.hiddenTopics[override.bankId] ?? [],
+      widgetKeys: override.bank.widgets ? Object.keys(override.bank.widgets) : [],
     });
   }
 

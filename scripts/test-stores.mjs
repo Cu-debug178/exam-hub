@@ -1562,7 +1562,173 @@ async function runTests() {
       console.log('✓ Test 16 passed: by-type-topic sequential ordering, live switch & persistence');
     }
 
-    console.log('\nAll 16 store verification suites passed (Svelte 5 client signal mode)!');
+    // -------------------------------------------------------------------------
+    // Test 17: eh-widget root `bank.widgets` reuse (`use` + shallow override + `activePath`)
+    // -------------------------------------------------------------------------
+    {
+      const widgetsMod = await server.ssrLoadModule('/src/client/lib/widgets.ts');
+      const textBlocksMod = await server.ssrLoadModule('/src/client/lib/text-blocks.ts');
+
+      const bankWidgets = {
+        'cfg-shared': {
+          kind: 'cfg',
+          title: '默认控制流图',
+          nodes: [
+            { id: '1', label: 'entry' },
+            { id: '2', label: 'if (x > 0)', shape: 'diamond' },
+            { id: '3', label: 'return 1' },
+            { id: '4', label: 'return 0' },
+          ],
+          edges: [
+            { from: '1', to: '2' },
+            { from: '2', to: '3', label: '真', tone: 'true' },
+            { from: '2', to: '4', label: '假', tone: 'false' },
+          ],
+          paths: [
+            { id: 'p1', label: '路径 1', nodes: ['1', '2', '3'] },
+            { id: 'p2', label: '路径 2', nodes: ['1', '2', '4'] },
+          ],
+        },
+      };
+
+      const refBlock = '说明文本\n```eh-widget\n{"use":"cfg-shared","activePath":"p2","title":"覆盖标题"}\n```';
+      const blocks = textBlocksMod.parseRichBlocks(refBlock, bankWidgets);
+      const widgetBlock = blocks.find((b) => b.type === 'widget');
+      assert.ok(widgetBlock && widgetBlock.spec && !widgetBlock.error);
+      assert.equal(widgetBlock.spec.title, '覆盖标题');
+      assert.equal(widgetBlock.spec.activePath, 'p2');
+      assert.equal(widgetBlock.spec.nodes.length, 4);
+
+      // Missing `use` key produces friendly diagnostic error
+      const badUse = widgetsMod.parseWidgetSpec('{"use":"missing-key"}', bankWidgets);
+      assert.equal(badUse.ok, false);
+
+      // Nonexistent `activePath` rejected cleanly
+      const badPath = widgetsMod.parseWidgetSpec(
+        '{"use":"cfg-shared","activePath":"p999"}',
+        bankWidgets
+      );
+      assert.equal(badPath.ok, false);
+
+      // Inline JSON without `use` stays 100% backward compatible
+      const inlineRes = widgetsMod.parseWidgetSpec(JSON.stringify(bankWidgets['cfg-shared']));
+      assert.equal(inlineRes.ok, true);
+      assert.equal(inlineRes.spec.title, '默认控制流图');
+
+      console.log('✓ Test 17 passed: eh-widget root widgets reuse, activePath & inline compat');
+
+      // -----------------------------------------------------------------------
+      // Test 18: eh-widget `kind: "grid-stepper"` inline, root reuse, activeMode/activeStep & validation
+      // -----------------------------------------------------------------------
+      const gridTemplate = {
+        kind: 'grid-stepper',
+        title: '主存交叉编址解析',
+        modes: [
+          {
+            id: 'low',
+            label: '低位交叉编址',
+            summary: 'M0 -> M1 -> M2 -> M3',
+            columns: [
+              {
+                id: 'm0',
+                title: 'M0',
+                cells: [
+                  { id: 'a0', title: '地址 0', sub: '000 · 体内0' },
+                  { id: 'a4', title: '地址 4', sub: '100 · 体内1' },
+                ],
+              },
+              {
+                id: 'm1',
+                title: 'M1',
+                cells: [{ id: 'a1', title: '地址 1', sub: '001 · 体内0' }],
+              },
+            ],
+            steps: [
+              { label: '地址 0', activeCol: 'm0', activeCells: ['a0'], desc: '命中 M0' },
+              { label: '地址 1', activeCol: 'm1', activeCells: ['a1'], desc: '命中 M1' },
+            ],
+          },
+          {
+            id: 'high',
+            label: '高位交叉编址',
+            summary: 'M0 -> M0',
+            columns: [
+              {
+                id: 'm0',
+                title: 'M0',
+                cells: [
+                  { id: 'h0', title: '地址 0' },
+                  { id: 'h1', title: '地址 1' },
+                ],
+              },
+            ],
+            steps: [
+              { label: '地址 0', activeCol: 'm0', activeCells: ['h0'], desc: '高位步骤0' },
+              { label: '地址 1', activeCol: 'm0', activeCells: ['h1'], desc: '高位步骤1' },
+            ],
+          },
+        ],
+      };
+
+      // Inline parse
+      const gsInline = widgetsMod.parseWidgetSpec(JSON.stringify(gridTemplate));
+      assert.equal(gsInline.ok, true);
+      assert.equal(gsInline.spec.kind, 'grid-stepper');
+      assert.equal(gsInline.spec.modes.length, 2);
+
+      // Root widgets reuse with `activeMode` + numeric/string `activeStep`
+      const gsBankWidgets = { 'mem-interleave': gridTemplate };
+      const gsUseBlock = '```eh-widget\n{"use":"mem-interleave","activeMode":"high","activeStep":1,"title":"高位演示"}\n```';
+      const gsParsedBlocks = textBlocksMod.parseRichBlocks(gsUseBlock, gsBankWidgets);
+      const gsWidgetBlock = gsParsedBlocks.find((b) => b.type === 'widget');
+      assert.ok(gsWidgetBlock && gsWidgetBlock.spec && !gsWidgetBlock.error);
+      assert.equal(gsWidgetBlock.spec.kind, 'grid-stepper');
+      assert.equal(gsWidgetBlock.spec.title, '高位演示');
+      assert.equal(gsWidgetBlock.spec.activeMode, 'high');
+      assert.equal(gsWidgetBlock.spec.activeStep, 1);
+      assert.equal(
+        widgetsMod.resolveGridStepperInitialStep(gsWidgetBlock.spec.modes[1], gsWidgetBlock.spec.activeStep),
+        1
+      );
+
+      // String `activeStep` matching step label
+      const gsStrStep = widgetsMod.parseWidgetSpec(
+        '{"use":"mem-interleave","activeMode":"high","activeStep":"地址 1"}',
+        gsBankWidgets
+      );
+      assert.equal(gsStrStep.ok, true);
+      assert.equal(
+        widgetsMod.resolveGridStepperInitialStep(gsStrStep.spec.modes[1], gsStrStep.spec.activeStep),
+        1
+      );
+
+      // Invalid `activeCol`, `activeCells`, `activeMode`, `activeStep` must be rejected
+      const badCol = structuredClone(gridTemplate);
+      badCol.modes[0].steps[0].activeCol = 'm99';
+      assert.equal(widgetsMod.parseWidgetSpec(JSON.stringify(badCol)).ok, false);
+
+      const badCell = structuredClone(gridTemplate);
+      badCell.modes[0].steps[0].activeCells = ['missing-cell'];
+      assert.equal(widgetsMod.parseWidgetSpec(JSON.stringify(badCell)).ok, false);
+
+      assert.equal(
+        widgetsMod.parseWidgetSpec('{"use":"mem-interleave","activeMode":"none"}', gsBankWidgets).ok,
+        false
+      );
+      assert.equal(
+        widgetsMod.parseWidgetSpec('{"use":"mem-interleave","activeMode":"high","activeStep":9}', gsBankWidgets).ok,
+        false
+      );
+
+      // Built-in authoring template must itself parse cleanly
+      const tmplSpecs = widgetsMod.extractWidgetSpecs(widgetsMod.GRID_STEPPER_WIDGET_TEMPLATE);
+      assert.equal(tmplSpecs.length, 1);
+      assert.equal(tmplSpecs[0].kind, 'grid-stepper');
+
+      console.log('✓ Test 18 passed: eh-widget grid-stepper parsing, root widgets reuse & validation');
+    }
+
+    console.log('\nAll 18 store verification suites passed (Svelte 5 client signal mode)!');
   } finally {
     await server.close();
   }

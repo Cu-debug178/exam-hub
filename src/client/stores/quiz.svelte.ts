@@ -814,6 +814,16 @@ export class QuizStore {
     return this.#questionOwnerBankMap.get(qid) ?? this.bank?.id ?? '';
   }
 
+  /** Resolves the owning bank's root `widgets` dictionary for a question (supports multi-bank mocks). */
+  getWidgetsForQuestion(qid: string): Record<string, unknown> | undefined {
+    const ownerBankId = this.getOwnerBankId(qid);
+    if (this.bank && (!ownerBankId || this.bank.id === ownerBankId)) {
+      return this.bank.widgets;
+    }
+    const extra = this.#mockExtraBanks.find((b) => b.id === ownerBankId);
+    return extra?.widgets ?? this.bank?.widgets;
+  }
+
   getMockItemByQid(qid: string): MockPaperItem | null {
     return this.#mockItemMap.get(qid) ?? null;
   }

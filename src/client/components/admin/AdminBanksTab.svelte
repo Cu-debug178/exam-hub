@@ -4,6 +4,7 @@
     fetchAdminBankDetail,
     restoreStaticAdminBank,
     rollbackAdminBank,
+    saveAdminBankWidgets,
     saveAdminConfig,
     uploadAdminBank,
     type AdminBankHistoryItem,
@@ -12,6 +13,12 @@
   } from '../../lib/admin-api';
   import { QUESTION_TYPE_BOOK_ORDER, QUESTION_TYPE_LABELS } from '../../lib/banks';
   import { closeDialog, openDialog, showToast, wireDialog } from '../../lib/modern-ui';
+  import {
+    CFG_WIDGET_TEMPLATE,
+    GRID_STEPPER_WIDGET_TEMPLATE,
+    parseWidgetSpec,
+  } from '../../lib/widgets';
+  import WidgetRenderer from '../WidgetRenderer.svelte';
   import AdminIcon from './AdminIcon.svelte';
   import { formatDateTime, TYPE_BAR_CLASS } from './admin-utils';
 
@@ -45,6 +52,10 @@
   let historyBankId = $state<string | null>(null);
   let historyList = $state<AdminBankHistoryItem[]>([]);
   let historyLoading = $state(false);
+  let widgetsBankId = $state<string | null>(null);
+  let widgetsJsonDraft = $state('');
+  let widgetsLoading = $state(false);
+  let widgetsSaving = $state(false);
   let busyBankId = $state<string | null>(null);
 
   let uploadTargetBankId = $state<string>('');
@@ -57,8 +68,22 @@
 
   $effect(() => {
     if (catalogData?.config && !configDirty) {
-      draftConfig = structuredClone($state.snapshot(catalogData.config));
+      const snap = structuredClone($state.snapshot(catalogData.config));
+      draftConfig = {
+        ...snap,
+        preloadBankId: snap.preloadBankId ?? null,
+      };
     }
+  });
+
+  let preloadBankOptions = $derived.by(() => {
+    const out: Array<{ id: string; label: string }> = [];
+    for (const subj of catalogData?.subjects ?? []) {
+      for (const b of subj.banks) {
+        out.push({ id: b.id, label: `${subj.shortName} · ${b.title} (${b.id})` });
+      }
+    }
+    return out;
   });
 
   $effect(() => {
@@ -106,9 +131,18 @@
 
   function discardConfigChanges() {
     if (!catalogData?.config) return;
-    draftConfig = structuredClone($state.snapshot(catalogData.config));
+    const snap = structuredClone($state.snapshot(catalogData.config));
+    draftConfig = { ...snap, preloadBankId: snap.preloadBankId ?? null };
     configDirty = false;
     showToast('已恢复未保存的开关修改');
+  }
+
+  function handlePreloadBankChange(nextId: string) {
+    draftConfig = {
+      ...draftConfig,
+      preloadBankId: nextId.trim() || null,
+    };
+    configDirty = true;
   }
 
   function toggleHiddenSubject(subjectId: string) {
@@ -176,18 +210,13 @@
     configDirty = true;
   }
 
-  function setPreloadBank(bankId: string) {
-    draftConfig = { ...draftConfig, preloadBankId: bankId ? bankId : null };
-    configDirty = true;
-  }
-
   async function handleSaveConfig() {
     savingConfig = true;
     try {
       await saveAdminConfig(draftConfig);
       configDirty = false;
       await onReload();
-      showToast('全局目录、模拟卷与预加载配置已生效');
+      showToast('全局目录与默认模拟卷配置已生效');
     } catch (err) {
       showToast(err instanceof Error ? err.message : '保存配置失败', 3200);
     } finally {
@@ -243,6 +272,13 @@
     }
     if (dups.length > 0) {
       return { ok: false, error: `发现重复题目 ID：${Array.from(new Set(dups)).slice(0, 6).join(', ')}` };
+    }
+    if (
+      obj.widgets !== undefined &&
+      obj.widgets !== null &&
+      (typeof obj.widgets !== 'object' || Array.isArray(obj.widgets))
+    ) {
+      return { ok: false, error: '根级 widgets 字段必须是 JSON 对象' };
     }
     return { ok: true, bank: raw as ExamBank };
   }
@@ -320,6 +356,7 @@
       historyBankId = null;
       return;
     }
+    widgetsBankId = null;
     historyBankId = bankId;
     historyLoading = true;
     try {
@@ -330,6 +367,125 @@
       showToast(err instanceof Error ? err.message : '加载历史版本失败', 3200);
     } finally {
       historyLoading = false;
+    }
+  }
+
+  function extractJsonFromFencedTemplate(fenced: string): Record<string, unknown> {
+    const inner = fenced.replace(/^```eh-widget\s*/i, '').replace(/\s*```$/, '').trim();
+    return JSON.parse(inner) as Record<string, unknown>;
+  }
+
+  async function handleToggleWidgets(bankId: string) {
+    if (widgetsBankId === bankId) {
+      widgetsBankId = null;
+      return;
+    }
+    historyBankId = null;
+    widgetsBankId = bankId;
+    widgetsLoading = true;
+    widgetsJsonDraft = '{}';
+    try {
+      const detail = await fetchAdminBankDetail(bankId);
+      widgetsJsonDraft = detail.bank.widgets
+        ? JSON.stringify(detail.bank.widgets, null, 2)
+        : '{}';
+    } catch (err) {
+      widgetsJsonDraft = '{}';
+      showToast(err instanceof Error ? err.message : '加载图解模板失败', 3200);
+    } finally {
+      widgetsLoading = false;
+    }
+  }
+
+  let parsedWidgetsPreview = $derived.by(() => {
+    const raw = widgetsJsonDraft.trim();
+    if (!raw || raw === '{}') {
+      return {
+        parseError: null as string | null,
+        entries: [] as Array<{
+          key: string;
+          spec: import('../../../shared/types').EhWidgetSpec | null;
+          error: string | null;
+          raw: string;
+        }>,
+        value: null as Record<string, unknown> | null,
+      };
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (err) {
+      return {
+        parseError: `JSON 语法错误：${err instanceof Error ? err.message : '无效 JSON'}`,
+        entries: [],
+        value: null,
+      };
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return {
+        parseError: '根节点必须是 JSON 对象（形如 { "template-key": { "kind": ... } }）',
+        entries: [],
+        value: null,
+      };
+    }
+    const obj = parsed as Record<string, unknown>;
+    const entries = Object.entries(obj).map(([key, val]) => {
+      const rawEntry = JSON.stringify(val, null, 2);
+      const checked = parseWidgetSpec(rawEntry);
+      return checked.ok
+        ? { key, spec: checked.spec, error: null, raw: rawEntry }
+        : { key, spec: null, error: checked.error, raw: rawEntry };
+    });
+    return { parseError: null, entries, value: obj };
+  });
+
+  function appendRootWidgetExample(kind: 'cfg' | 'grid-stepper') {
+    const baseObj =
+      parsedWidgetsPreview.value && !parsedWidgetsPreview.parseError
+        ? { ...parsedWidgetsPreview.value }
+        : {};
+    const prefix = kind === 'cfg' ? 'cfg-demo' : 'grid-demo';
+    let key = prefix;
+    let suffix = 2;
+    while (Object.prototype.hasOwnProperty.call(baseObj, key)) {
+      key = `${prefix}-${suffix++}`;
+    }
+    baseObj[key] = extractJsonFromFencedTemplate(
+      kind === 'cfg' ? CFG_WIDGET_TEMPLATE : GRID_STEPPER_WIDGET_TEMPLATE
+    );
+    widgetsJsonDraft = JSON.stringify(baseObj, null, 2);
+    showToast(`已追加根级模板 "${key}"，可在下方实时预览`);
+  }
+
+  async function handleSaveBankWidgets(bankId: string) {
+    if (widgetsSaving) return;
+    if (parsedWidgetsPreview.parseError) {
+      showToast(parsedWidgetsPreview.parseError, 3400);
+      return;
+    }
+    const firstErr = parsedWidgetsPreview.entries.find((e) => e.error);
+    if (firstErr) {
+      showToast(`模板 "${firstErr.key}" 校验未通过：${firstErr.error}`, 3600);
+      return;
+    }
+    widgetsSaving = true;
+    try {
+      const payload =
+        parsedWidgetsPreview.value && Object.keys(parsedWidgetsPreview.value).length > 0
+          ? parsedWidgetsPreview.value
+          : null;
+      const res = await saveAdminBankWidgets(bankId, payload);
+      await onReload();
+      showToast(
+        payload
+          ? `已保存 ${bankId} 的图解模板字典（${Object.keys(payload).length} 项，v${res.version}）`
+          : `已清空 ${bankId} 的图解模板字典（v${res.version}）`,
+        3200
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '保存图解模板失败', 3400);
+    } finally {
+      widgetsSaving = false;
     }
   }
 
@@ -410,7 +566,7 @@
     <div class="adm-banner is-warn adm-dirty-bar" role="status">
       <div class="adm-inline-gap">
         <AdminIcon name="alert" size={16} />
-        <span>目录可见性、模拟卷默认勾选或预加载设置有未保存修改。</span>
+        <span>目录可见性或模拟卷默认勾选有未保存修改。</span>
       </div>
       <div class="adm-row-actions">
         <button type="button" class="adm-btn adm-btn-xs" onclick={discardConfigChanges}>
@@ -487,39 +643,23 @@
   </div>
 
   {#if catalogData}
-    <!-- 入口预加载：选中的题库在打开网页后立即加载，其余空闲时依次加载或点开时按需加载 -->
-    <div class="adm-section">
-      <div class="adm-section-head">
-        <div class="adm-section-title-group">
-          <h2 class="adm-section-title">进入网页时预加载</h2>
-          <span class="adm-muted">
-            选中的题库在目录加载后立即预加载，其余题库在浏览器空闲时依次加载；直接点开未加载的题库时按需加载。省流量模式下自动跳过预加载。
-          </span>
-        </div>
-        <label class="adm-switch-row">
-          <span>预加载题库</span>
-          <select
-            class="adm-select"
-            aria-label="选择进入网页时预加载的题库"
-            value={draftConfig.preloadBankId ?? ''}
-            onchange={(e) => setPreloadBank(e.currentTarget.value)}
-          >
-            <option value="">不预加载（全部按需加载）</option>
-            {#each catalogData.subjects as subj (subj.id)}
-              <optgroup label={subj.name}>
-                {#each subj.banks as bank (bank.id)}
-                  {@const bankHidden =
-                    draftConfig.hiddenSubjects.includes(subj.id) ||
-                    draftConfig.hiddenBanks.includes(bank.id)}
-                  <option value={bank.id}>
-                    {bank.title}（{bank.questionCount} 题）{bankHidden ? ' · 已隐藏' : ''}
-                  </option>
-                {/each}
-              </optgroup>
-            {/each}
-          </select>
-        </label>
-      </div>
+    <!-- 全局默认预加载题库配置（单行平铺，零卡片嵌套） -->
+    <div class="adm-preload-row">
+      <label class="adm-preload-field" for="adm-preload-bank-select">
+        <span class="adm-field-label">默认预加载题库</span>
+        <select
+          id="adm-preload-bank-select"
+          class="adm-select adm-preload-select"
+          value={draftConfig.preloadBankId ?? ''}
+          onchange={(e) => handlePreloadBankChange(e.currentTarget.value)}
+        >
+          <option value="">不指定（仅按访客最近记录）</option>
+          {#each preloadBankOptions as opt (opt.id)}
+            <option value={opt.id}>{opt.label}</option>
+          {/each}
+        </select>
+      </label>
+      <span class="adm-muted">访客无最近刷题记录时的默认预加载兜底</span>
     </div>
 
     {#if filteredSubjects.length === 0}
@@ -561,7 +701,7 @@
               <thead>
                 <tr>
                   <th class="adm-col-bank-title">题库</th>
-                  <th>生效来源</th>
+                  <th>加载通道 / 版本</th>
                   <th>题数与题型分布</th>
                   <th>前台可见</th>
                   <th>默认模拟卷</th>
@@ -582,6 +722,9 @@
                         {#if bank.hasExamBlueprint}
                           <span class="adm-pill is-ok">蓝图</span>
                         {/if}
+                        {#if (bank.widgetKeys?.length ?? 0) > 0}
+                          <span class="adm-pill">模板 ×{bank.widgetKeys?.length}</span>
+                        {/if}
                       </div>
                       <div class="adm-cell-sub">
                         <span class="adm-mono">{bank.id}</span>
@@ -591,12 +734,22 @@
                       </div>
                     </td>
                     <td>
-                      {#if bank.isOverridden}
-                        <span class="adm-pill is-primary">D1 v{bank.overrideVersion}</span>
-                        <div class="adm-cell-sub">{formatDateTime(bank.overrideUpdatedAt)}</div>
-                      {:else}
-                        <span class="adm-pill">静态默认</span>
-                      {/if}
+                      <div class="adm-cell-main">
+                        {#if bank.isOverridden}
+                          <span class="adm-pill is-primary">D1 覆盖</span>
+                          <span class="adm-pill">v{bank.overrideVersion}</span>
+                        {:else if bank.loadMode === 'api'}
+                          <span class="adm-pill is-amber">D1 覆盖 / 章节过滤</span>
+                        {:else}
+                          <span class="adm-pill is-ok">静态直连</span>
+                        {/if}
+                      </div>
+                      <div class="adm-cell-sub">
+                        <span class="adm-mono" title="contentVersion">{bank.contentVersion || '—'}</span>
+                        {#if bank.isOverridden && bank.overrideUpdatedAt}
+                          · {formatDateTime(bank.overrideUpdatedAt)}
+                        {/if}
+                      </div>
                     </td>
                     <td>
                       <div class="adm-dist-cell">
@@ -665,6 +818,16 @@
                         >
                           <AdminIcon name="layers" size={13} />
                           <span>章节 ({bank.topics.length})</span>
+                        </button>
+                        <button
+                          type="button"
+                          class="adm-btn adm-btn-xs"
+                          class:is-active={widgetsBankId === bank.id}
+                          onclick={() => void handleToggleWidgets(bank.id)}
+                          title="管理本题库根级 widgets 复用字典（支持 cfg / grid-stepper）"
+                        >
+                          <AdminIcon name="edit" size={13} />
+                          <span>模板 ({bank.widgetKeys?.length ?? 0})</span>
                         </button>
                         <button
                           type="button"
@@ -766,6 +929,85 @@
                               </label>
                             {/each}
                           </div>
+                        </div>
+                      </td>
+                    </tr>
+                  {/if}
+
+                  {#if widgetsBankId === bank.id}
+                    <tr class="adm-expand-row">
+                      <td colspan="6">
+                        <div class="adm-expand-body">
+                          <div class="adm-expand-head">
+                            <div>
+                              <strong>{bank.title} · 根级图解模板字典 (widgets)</strong>
+                              <span class="adm-muted">
+                                支持 cfg 与 grid-stepper，题目中可通过 &#123; "use": "模板键" &#125; 复用
+                              </span>
+                            </div>
+                            <div class="adm-row-actions">
+                              <button
+                                type="button"
+                                class="adm-btn adm-btn-xs"
+                                onclick={() => appendRootWidgetExample('cfg')}
+                              >
+                                <AdminIcon name="plus" size={12} />
+                                <span>追加 cfg 示例</span>
+                              </button>
+                              <button
+                                type="button"
+                                class="adm-btn adm-btn-xs"
+                                onclick={() => appendRootWidgetExample('grid-stepper')}
+                              >
+                                <AdminIcon name="plus" size={12} />
+                                <span>追加 grid-stepper 示例</span>
+                              </button>
+                              <button
+                                type="button"
+                                class="adm-btn adm-btn-xs adm-btn-primary"
+                                disabled={widgetsLoading || widgetsSaving}
+                                onclick={() => void handleSaveBankWidgets(bank.id)}
+                              >
+                                {widgetsSaving ? '保存中…' : '保存图解模板'}
+                              </button>
+                            </div>
+                          </div>
+
+                          {#if widgetsLoading}
+                            <p class="adm-muted">正在加载图解模板字典…</p>
+                          {:else}
+                            <textarea
+                              class="adm-textarea adm-mono"
+                              rows="9"
+                              aria-label="根级 widgets JSON 字典"
+                              bind:value={widgetsJsonDraft}
+                            ></textarea>
+
+                            {#if parsedWidgetsPreview.parseError}
+                              <div class="adm-banner is-error" role="alert">
+                                <AdminIcon name="alert" size={15} />
+                                <div>{parsedWidgetsPreview.parseError}</div>
+                              </div>
+                            {:else if parsedWidgetsPreview.entries.length > 0}
+                              <div class="adm-widgets-preview-list">
+                                {#each parsedWidgetsPreview.entries as item (item.key)}
+                                  <div class="adm-widgets-preview-item">
+                                    <div class="adm-widgets-preview-key">
+                                      <span class="adm-mono">{item.key}</span>
+                                      {#if item.spec}
+                                        <span class="adm-pill is-ok">{item.spec.kind}</span>
+                                      {:else}
+                                        <span class="adm-pill is-warn">校验失败</span>
+                                      {/if}
+                                    </div>
+                                    <WidgetRenderer spec={item.spec} error={item.error} raw={item.raw} />
+                                  </div>
+                                {/each}
+                              </div>
+                            {:else}
+                              <p class="adm-muted">当前无根级模板（点击上方按钮可追加 cfg 或 grid-stepper 示例）</p>
+                            {/if}
+                          {/if}
                         </div>
                       </td>
                     </tr>

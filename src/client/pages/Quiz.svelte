@@ -71,6 +71,20 @@
   let morePopoverOpen = $state(false);
   let fallbackOpenPanel = $state<'filter' | 'sheet' | 'more' | null>(null);
 
+  // Delay showing the loading skeleton by 200ms so fast memory/IndexedDB hits never flash.
+  const SKELETON_DELAY_MS = 200;
+  let showLoadingSkeleton = $state(false);
+  $effect(() => {
+    if (!loading) {
+      showLoadingSkeleton = false;
+      return;
+    }
+    const timer = setTimeout(() => {
+      showLoadingSkeleton = true;
+    }, SKELETON_DELAY_MS);
+    return () => clearTimeout(timer);
+  });
+
   // Brief confirmation pause after a correct objective answer in Practice mode so the green
   // state registers before advancing; shorter in reduced-motion / e-ink for an instant hard cut.
   const AUTO_NEXT_DELAY_MS = 400;
@@ -1183,8 +1197,29 @@
       : (quizStore.bank?.title ?? '刷题空间')}
   </h1>
   {#if loading}
-    <div class="flex flex-1 items-center justify-center p-12 text-sm" style="color: var(--text-3);">
-      正在加载题库…
+    <div class="drill-stage" aria-busy="true" aria-label="正在加载题库">
+      {#if showLoadingSkeleton}
+        <div class="drill-inner quiz-loading-skeleton" role="status" aria-live="polite">
+          <div class="quiz-skeleton-bars" aria-hidden="true">
+            <div class="quiz-skel-meta">
+              <span class="quiz-skel-bar quiz-skel-pill"></span>
+              <span class="quiz-skel-bar quiz-skel-tag"></span>
+            </div>
+            <div class="quiz-skel-stem">
+              <div class="quiz-skel-bar quiz-skel-line is-wide"></div>
+              <div class="quiz-skel-bar quiz-skel-line is-mid"></div>
+              <div class="quiz-skel-bar quiz-skel-line is-short"></div>
+            </div>
+            <div class="quiz-skel-opts">
+              <div class="quiz-skel-bar quiz-skel-opt"></div>
+              <div class="quiz-skel-bar quiz-skel-opt"></div>
+              <div class="quiz-skel-bar quiz-skel-opt"></div>
+              <div class="quiz-skel-bar quiz-skel-opt"></div>
+            </div>
+          </div>
+          <p class="quiz-loading-eink-note">正在加载题库…</p>
+        </div>
+      {/if}
     </div>
   {:else if loadError}
     <div class="empty-state">
@@ -1310,7 +1345,7 @@
                 </div>
               </div>
 
-              <RichText text={q.stem} class="q-stem" />
+              <RichText text={q.stem} widgets={quizStore.getWidgetsForQuestion(q.id)} class="q-stem" />
 
               {#if q.options && q.options.length > 0}
                 <div
@@ -1332,6 +1367,7 @@
                 mode="recite"
                 visible={isAnsVisible}
                 showPeekToggle={false}
+                widgets={quizStore.getWidgetsForQuestion(q.id)}
               />
             </article>
           {/each}
@@ -1446,7 +1482,7 @@
               </span>
             </div>
 
-            <RichText text={q.stem} class="drill-stem" />
+            <RichText text={q.stem} widgets={quizStore.getWidgetsForQuestion(q.id)} class="drill-stem" />
 
             <!-- 答题交互区：按题型分支 -->
             {#if qType === 'single' || qType === 'judge'}
@@ -1570,6 +1606,7 @@
                 hasAnswered={quizStore.hasAnswered}
                 lastSubmissionCorrect={quizStore.lastSubmissionCorrect}
                 showPeekToggle={false}
+                widgets={quizStore.getWidgetsForQuestion(q.id)}
               />
 
               {#if summary.completed}

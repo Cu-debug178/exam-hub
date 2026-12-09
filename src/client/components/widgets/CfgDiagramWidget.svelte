@@ -21,9 +21,10 @@
   let pinnedNodeId = $state<string | null>(null);
 
   // Reset interactive focus cleanly whenever the diagram spec changes (e.g. switching questions).
+  // `activePath` takes priority as the default highlighted path; falls back to `defaultPath` or `'all'`.
   $effect(() => {
     const paths = spec.paths ?? [];
-    const requested = spec.defaultPath;
+    const requested = spec.activePath ?? spec.defaultPath;
     activePathId =
       requested && requested !== 'all' && paths.some((p) => p.id === requested)
         ? requested

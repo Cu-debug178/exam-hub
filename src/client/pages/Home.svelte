@@ -1,7 +1,9 @@
 <script lang="ts">
   import {
+    cancelSubjectIntentPrefetch,
     computeSubjectStats,
     pickBookColor,
+    prefetchSubjectOnIntent,
     type BankCatalog,
   } from '../lib/banks';
   import { syncStore } from '../stores/sync.svelte';
@@ -51,6 +53,13 @@
             <button
               type="button"
               class="book-cover book-cover-subject"
+              onpointerenter={(e) => {
+                if (e.pointerType === 'mouse') prefetchSubjectOnIntent(subject, 'hover');
+              }}
+              onpointerleave={() => cancelSubjectIntentPrefetch(subject)}
+              onpointerdown={() => prefetchSubjectOnIntent(subject, 'press')}
+              onfocus={() => prefetchSubjectOnIntent(subject, 'hover')}
+              onblur={() => cancelSubjectIntentPrefetch(subject)}
               onclick={() => onOpenSubject(subject.id)}
             >
               <span class="book-cover-rule" aria-hidden="true"></span>

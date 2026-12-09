@@ -251,7 +251,7 @@
             </div>
           </div>
 
-          <RichText text={q.stem} class="q-stem" />
+          <RichText text={q.stem} widgets={quizStore.getWidgetsForQuestion(q.id)} class="q-stem" />
 
           {#if q.options && q.options.length > 0}
             <div
@@ -289,6 +289,7 @@
             hasAnswered={true}
             lastSubmissionCorrect={isObjOk}
             showPeekToggle={false}
+            widgets={quizStore.getWidgetsForQuestion(q.id)}
           />
 
           {#if subj}
