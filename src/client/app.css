@@ -4250,6 +4250,10 @@
     opacity: 0.2;
   }
 
+  .eh-cfg-edge-tag-under {
+    fill: var(--surface);
+  }
+
   .eh-cfg-edge-tag-bg {
     fill: var(--surface);
     stroke: var(--border);

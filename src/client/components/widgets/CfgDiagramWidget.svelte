@@ -233,7 +233,8 @@
         </marker>
       </defs>
 
-      <!-- Directed edges -->
+      <!-- Directed edges: paths first, then every label tag on a top layer so
+           no edge line can draw across another edge's label text. -->
       <g class="eh-cfg-edges">
         {#each orderedEdges as edge (edge.key)}
           {@const lit = isEdgeHighlighted(edge)}
@@ -251,16 +252,31 @@
               marker-end={`url(#${markerIdForEdge(edge)})`}
               class="eh-cfg-edge-path"
             />
-            {#if edge.label}
-              {@const tagW = edgeTagWidth(edge.label)}
+          </g>
+        {/each}
+        {#each orderedEdges as edge (edge.key)}
+          {#if edge.label}
+            {@const lit = isEdgeHighlighted(edge)}
+            {@const filtering = activeEdgeSet !== null}
+            {@const tagW = edgeTagWidth(edge.label)}
+            <g
+              class="eh-cfg-edge"
+              class:is-lit={filtering && lit}
+              class:is-dim={filtering && !lit}
+              class:is-true={!filtering && edge.tone === 'true'}
+              class:is-false={!filtering && edge.tone === 'false'}
+            >
               <g class="eh-cfg-edge-tag" transform={`translate(${edge.labelX.toFixed(1)}, ${edge.labelY.toFixed(1)})`}>
+                <!-- Opaque underlay: state tints are translucent in dark theme,
+                     so without this the edge line would show through the pill. -->
+                <rect x={-tagW / 2} y="-9.5" width={tagW} height="19" rx="9.5" class="eh-cfg-edge-tag-under" />
                 <rect x={-tagW / 2} y="-9.5" width={tagW} height="19" rx="9.5" class="eh-cfg-edge-tag-bg" />
                 <text x="0" y="0.5" text-anchor="middle" dominant-baseline="central" class="eh-cfg-edge-tag-txt">
                   {edge.label}
                 </text>
               </g>
-            {/if}
-          </g>
+            </g>
+          {/if}
         {/each}
       </g>
 
