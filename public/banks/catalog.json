@@ -40,14 +40,14 @@
           "file": "/banks/coa-exam.json",
           "hasExamBlueprint": true,
           "id": "coa-exam",
-          "questionCount": 210,
-          "title": "计算机组成原理 · 期末考纲与模拟真题库（210题）",
+          "questionCount": 171,
+          "title": "计算机组成原理 · 期末考纲与模拟真题库（171题）",
           "typeCounts": {
-            "application": 23,
-            "blank": 8,
-            "judge": 53,
-            "short": 30,
-            "single": 96
+            "application": 21,
+            "blank": 4,
+            "judge": 43,
+            "short": 26,
+            "single": 77
           }
         }
       ],
