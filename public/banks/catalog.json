@@ -1,60 +1,7 @@
 {
-  "subjects": [
-    {
-      "banks": [
-        {
-          "file": "/banks/sqt-401.json",
-          "hasExamBlueprint": true,
-          "id": "sqt-401",
-          "questionCount": 406,
-          "title": "软件质量测试 · 全题型精选题库（406题）",
-          "typeCounts": {
-            "application": 5,
-            "judge": 96,
-            "multi": 74,
-            "short": 92,
-            "single": 139
-          }
-        },
-        {
-          "file": "/banks/sqt-chapter-supp.json",
-          "hasExamBlueprint": false,
-          "id": "sqt-chapter-supp",
-          "questionCount": 83,
-          "title": "SQT 章节测试补充",
-          "typeCounts": {
-            "judge": 14,
-            "short": 58,
-            "single": 11
-          }
-        }
-      ],
-      "description": "含主库 406 题（支持期末真题配比随机组卷）+ 章节测试补充 83 题（单选11 / 判断14 / 简答58）",
-      "id": "sqt",
-      "name": "软件质量测试",
-      "shortName": "软测"
-    },
-    {
-      "banks": [
-        {
-          "file": "/banks/coa-exam.json",
-          "hasExamBlueprint": true,
-          "id": "coa-exam",
-          "questionCount": 134,
-          "title": "计算机组成原理 · 期末考纲与模拟真题库（134题）",
-          "typeCounts": {
-            "application": 18,
-            "judge": 34,
-            "short": 22,
-            "single": 60
-          }
-        }
-      ],
-      "description": "134题期末考纲+双模拟卷精选题库（单选60 / 判断34 / 简答22 / 计算应用18 · 含19张双形态复用交互图覆盖85题）",
-      "id": "coa",
-      "name": "计算机组成原理",
-      "shortName": "计组"
-    }
-  ],
-  "version": 2
+"subjects": [
+{"banks": [{"file": "/banks/sqt-401.json", "hasExamBlueprint": true, "id": "sqt-401", "questionCount": 406, "title": "软件质量测试 · 全题型精选题库（406题）", "typeCounts": {"application": 5, "judge": 96, "multi": 74, "short": 92, "single": 139}}, {"file": "/banks/sqt-chapter-supp.json", "hasExamBlueprint": false, "id": "sqt-chapter-supp", "questionCount": 83, "title": "SQT 章节测试补充", "typeCounts": {"judge": 14, "short": 58, "single": 11}}], "description": "含主库 406 题（支持期末真题配比随机组卷）+ 章节测试补充 83 题（单选11 / 判断14 / 简答58）", "id": "sqt", "name": "软件质量测试", "shortName": "软测"},
+{"banks": [{"file": "/banks/coa-mock-2026.json", "hasExamBlueprint": true, "id": "coa-mock-2026", "questionCount": 41, "title": "计算机组成原理 · 2026-2027-1 权威模拟卷（41题）", "typeCounts": {"application": 3, "blank": 4, "judge": 10, "short": 4, "single": 20}}, {"file": "/banks/coa-exam.json", "hasExamBlueprint": true, "id": "coa-exam", "questionCount": 169, "title": "计算机组成原理 · 期末考纲与模拟真题库（169题）", "typeCounts": {"application": 20, "blank": 4, "judge": 43, "short": 26, "single": 76}}], "description": "含权威模拟卷 41 题（固定整卷·100分全真考前复习）+ 期末考纲与真题主库 169 题（已去重并入 35 道新题 · 双形态交互图）", "id": "coa", "name": "计算机组成原理", "shortName": "计组"}
+],
+"version": 2
 }
