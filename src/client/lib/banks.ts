@@ -383,6 +383,93 @@ async function fetchJsonSafe<T>(url: string, signal?: AbortSignal): Promise<T | 
   }
 }
 
+// ---------------------------------------------------------------------------
+// Mainland relay (Beijing cache front-end) with direct-origin fallback
+// ---------------------------------------------------------------------------
+//
+// Cloudflare's free anycast routes mainland visitors to LAX (measured
+// 2026-12-10: /api/catalog TTFB 0.74-2.01s from Beijing). A small Beijing
+// server mirrors the read-only catalog and static bank files with short
+// cache TTLs (catalog 60s, banks 1h) over a keep-alive connection to the
+// origin, so classmates get a domestic first hop. The relay is only a
+// transport accelerator: the Worker/D1 remains the source of truth, bank
+// `contentVersion` hashes still gate the IndexedDB cache, and every relay
+// miss/failure falls back to the direct origin fetch. Admin and
+// `/api/banks/:id` (D1 dynamic) traffic intentionally stays direct.
+
+const RELAY_ORIGIN = 'https://relay.zhoushoutong.us.ci';
+const RELAY_TIMEOUT_MS = 1500;
+const RELAY_COOLDOWN_MS = 10 * 60 * 1000;
+const RELAY_DOWN_UNTIL_KEY = 'exam_hub_relay_down_until';
+
+function relayApplicable(): boolean {
+  // Production host only: local dev, previews, and mirrors keep direct fetches.
+  return typeof location !== 'undefined' && location.hostname === 'exam.zhoushoutong.us.ci';
+}
+
+function relayCoolingDown(): boolean {
+  try {
+    const until = Number(sessionStorage.getItem(RELAY_DOWN_UNTIL_KEY) ?? 0);
+    return Number.isFinite(until) && until > Date.now();
+  } catch {
+    return false;
+  }
+}
+
+function markRelayDown(): void {
+  try {
+    sessionStorage.setItem(RELAY_DOWN_UNTIL_KEY, String(Date.now() + RELAY_COOLDOWN_MS));
+  } catch {
+    // sessionStorage unavailable (private mode): relay is retried per request.
+  }
+}
+
+/**
+ * Fetches JSON with a hard timeout. A timeout resolves to `null` (so callers
+ * fall back), while a caller-initiated abort still propagates as AbortError.
+ */
+async function fetchJsonWithTimeout<T>(
+  url: string,
+  signal: AbortSignal | undefined,
+  timeoutMs: number
+): Promise<T | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const forwardAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) {
+      clearTimeout(timer);
+      throw new DOMException('Aborted', 'AbortError');
+    }
+    signal.addEventListener('abort', forwardAbort, { once: true });
+  }
+  try {
+    return await fetchJsonSafe<T>(url, controller.signal);
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    return null;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', forwardAbort);
+  }
+}
+
+/**
+ * Relay-first JSON fetch for read-only paths (`/api/catalog`, `/banks/*.json`).
+ * Relay failures (DNS, TLS, timeout, non-JSON) set a 10-minute cooldown so a
+ * dead relay adds at most one short timeout per session window, then the
+ * direct origin fetch serves the request unchanged.
+ */
+async function fetchJsonRelayFirst<T>(path: string, signal?: AbortSignal): Promise<T | null> {
+  if (relayApplicable() && !relayCoolingDown()) {
+    const viaRelay = await fetchJsonWithTimeout<T>(`${RELAY_ORIGIN}${path}`, signal, RELAY_TIMEOUT_MS);
+    if (viaRelay !== null) return viaRelay;
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    markRelayDown();
+  }
+  return fetchJsonSafe<T>(path, signal);
+}
+
 /**
  * Loads the active bank catalog, preferring `/api/catalog` (which merges D1 admin overrides,
  * visibility switches, `loadMode`, `contentVersion`, and `preloadBankId`) and falling back to
@@ -394,7 +481,7 @@ export async function loadCatalog(
 ): Promise<BankCatalog> {
   if (cachedCatalog && !options.forceRefresh) return cachedCatalog;
 
-  let raw = await fetchJsonSafe<BankCatalog>('/api/catalog', signal);
+  let raw = await fetchJsonRelayFirst<BankCatalog>('/api/catalog', signal);
   const fromWorkerApi = Boolean(raw && Array.isArray(raw.subjects));
   if (!fromWorkerApi) {
     const res = await fetch('/banks/catalog.json', {
@@ -483,7 +570,7 @@ async function fetchBankFromNetwork(
 
   if (loadMode === 'static') {
     const staticUrl = buildStaticBankUrl(entry, examId, contentVersion);
-    const staticBank = await fetchJsonSafe<ExamBank>(staticUrl, signal);
+    const staticBank = await fetchJsonRelayFirst<ExamBank>(staticUrl, signal);
     if (isValidExamBank(staticBank)) {
       return { bank: staticBank, loadSource: 'static' };
     }
@@ -501,7 +588,7 @@ async function fetchBankFromNetwork(
     return { bank: apiBank, loadSource: 'api' };
   }
   // Standalone `vite dev` fallback when Worker API is not running.
-  const fallbackBank = await fetchJsonSafe<ExamBank>(
+  const fallbackBank = await fetchJsonRelayFirst<ExamBank>(
     buildStaticBankUrl(entry, examId, contentVersion),
     signal
   );
