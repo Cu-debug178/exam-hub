@@ -31,10 +31,12 @@
 
   {#if catalogLoading && !catalog}
     <div class="bookshelf-grid home-shelf-grid" aria-busy="true" aria-label="正在加载书架">
-      <div class="book-slot book-skeleton">
-        <div class="book-cover-skeleton"></div>
-        <div class="book-prog-skeleton"></div>
-      </div>
+      {#each Array(6) as _, i (i)}
+        <div class="book-slot book-skeleton">
+          <div class="book-cover-skeleton"></div>
+          <div class="book-prog-skeleton"></div>
+        </div>
+      {/each}
     </div>
   {:else if catalogError && !catalog}
     <div class="empty-state">

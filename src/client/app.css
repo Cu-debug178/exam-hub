@@ -6557,6 +6557,54 @@
     color: var(--text-3);
   }
 
+  /* 空状态：图标 + 标题 + 原因说明 + 下一步动作（UI 设计笔记：空状态不能只有一句话） */
+  .empty-state-icon {
+    width: 56px;
+    height: 56px;
+    margin: 0 auto 14px;
+    display: grid;
+    place-items: center;
+    border-radius: 17px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--text-3);
+  }
+
+  .empty-state-icon svg {
+    width: 26px;
+    height: 26px;
+  }
+
+  .empty-state-title {
+    margin: 0 0 6px;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text-2, var(--text-3));
+  }
+
+  .empty-state-hint {
+    margin: 0 auto 16px;
+    max-width: 340px;
+    font-size: 13px;
+    line-height: 1.6;
+  }
+
+  .empty-state--compact {
+    padding: 32px 16px;
+  }
+
+  .empty-state--compact .empty-state-icon {
+    width: 44px;
+    height: 44px;
+    border-radius: 14px;
+    margin-bottom: 10px;
+  }
+
+  .empty-state--compact .empty-state-icon svg {
+    width: 20px;
+    height: 20px;
+  }
+
   .blank-lock-banner {
     margin-block-start: 10px;
     padding: 10px 13px;

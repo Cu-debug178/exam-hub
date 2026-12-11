@@ -1309,7 +1309,9 @@
 
         {#if quizStore.currentSet.length === 0}
           <div class="empty-state">
-            <p class="mb-4 text-sm">当前筛选下暂无题目</p>
+            <div class="empty-state-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg></div>
+            <p class="empty-state-title">当前筛选下暂无题目</p>
+            <p class="empty-state-hint">章节、题型或掌握状态的组合把题目都滤掉了，放宽筛选就能继续。</p>
             <button type="button" class="btn btn-primary" onclick={() => quizStore.resetFilter()}>
               重置筛选
             </button>
@@ -1465,7 +1467,9 @@
           {#if !quizStore.currentQuestion}
             <section class="empty-state">
               {#if quizStore.mode === 'wrong'}
-                <p class="mb-4 text-sm">暂无符合条件的错题</p>
+                <div class="empty-state-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></svg></div>
+                <p class="empty-state-title">暂无符合条件的错题</p>
+                <p class="empty-state-hint">这个范围里没有待订正的错题——要么都做对了，要么还没刷到。换个范围看看，或者直接去刷题。</p>
                 <div class="flex flex-wrap justify-center gap-2">
                   <button
                     type="button"
@@ -1479,7 +1483,9 @@
                   </button>
                 </div>
               {:else}
-                <p class="mb-4 text-sm">当前筛选下暂无题目</p>
+                <div class="empty-state-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg></div>
+                <p class="empty-state-title">当前筛选下暂无题目</p>
+                <p class="empty-state-hint">章节、题型或掌握状态的组合把题目都滤掉了，放宽筛选就能继续。</p>
                 <button type="button" class="btn btn-primary" onclick={() => quizStore.resetFilter()}>
                   重置筛选
                 </button>

@@ -263,9 +263,11 @@
     {#if debouncedQuery}
       <div class="search-results-list" role="listbox" aria-label="搜索结果">
         {#if searchResults.length === 0}
-          <p class="py-8 text-center text-sm" style="color: var(--text-3);">
-            未找到包含「{debouncedQuery}」的题目
-          </p>
+          <div class="empty-state empty-state--compact">
+            <div class="empty-state-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></div>
+            <p class="empty-state-title">未找到包含「{debouncedQuery}」的题目</p>
+            <p class="empty-state-hint">换个关键词试试，或者只输入题干、选项里的一两个字。</p>
+          </div>
         {:else}
           {#each searchResults as hit (hit.question.id)}
             {@const q = hit.question}

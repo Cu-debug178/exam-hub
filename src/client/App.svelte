@@ -956,12 +956,21 @@
     />
   {:else if catalogLoading}
     <main class="page-container" id="main-content">
-      <p class="py-12 text-center text-sm" style="color: var(--text-3);">正在加载科目书架…</p>
+      <div class="bookshelf-grid home-shelf-grid" aria-busy="true" aria-label="正在加载书架">
+        {#each Array(6) as _, i (i)}
+          <div class="book-slot book-skeleton">
+            <div class="book-cover-skeleton"></div>
+            <div class="book-prog-skeleton"></div>
+          </div>
+        {/each}
+      </div>
     </main>
   {:else}
     <main class="page-container" id="main-content">
       <div class="empty-state">
-        <p class="mb-4 text-sm">未找到对应科目</p>
+        <div class="empty-state-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg></div>
+        <p class="empty-state-title">未找到对应科目</p>
+        <p class="empty-state-hint">这个链接指向的科目不存在或已被移除，回到书架重新选一本。</p>
         <button type="button" class="btn btn-primary btn-sm" onclick={() => void backToHome()}>
           返回书架
         </button>
