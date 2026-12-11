@@ -1,5 +1,11 @@
 <script lang="ts">
-  import type { Question } from '../../shared/types';
+  import type { AiGradeResult, Question } from '../../shared/types';
+  import {
+    AiClientError,
+    fetchAiQuota,
+    getAiErrorMessage,
+    gradeAnswer,
+  } from '../lib/ai-client';
   import { QUESTION_TYPE_FULL_LABELS } from '../lib/banks';
   import { showToast } from '../lib/modern-ui';
   import {
@@ -15,12 +21,125 @@
   interface Props {
     onRedraw: () => void;
     flashQid?: string | null;
+    onRequireLogin?: () => void;
   }
 
-  let { onRedraw, flashQid = null }: Props = $props();
+  let { onRedraw, flashQid = null, onRequireLogin }: Props = $props();
 
   type ReviewFilter = 'all' | 'subjective' | 'wrong';
   let reviewFilter = $state<ReviewFilter>('all');
+
+  interface AiGradeState {
+    loading: boolean;
+    result: AiGradeResult | null;
+    error: string | null;
+    quotaExhausted: boolean;
+  }
+
+  let aiGrades = $state<Record<string, AiGradeState>>({});
+  const activeGradeControllers = new Map<string, AbortController>();
+
+  function abortAllGrades() {
+    for (const ctrl of activeGradeControllers.values()) {
+      ctrl.abort();
+    }
+    activeGradeControllers.clear();
+  }
+
+  // Clear per-paper AI grading results when switching to a different mock paper.
+  $effect(() => {
+    const _paperId = quizStore.activeMockPaperId;
+    void _paperId;
+    abortAllGrades();
+    aiGrades = {};
+    return () => {
+      abortAllGrades();
+    };
+  });
+
+  function setAiGradeState(qid: string, next: AiGradeState) {
+    aiGrades = { ...aiGrades, [qid]: next };
+  }
+
+  async function handleAiGrade(
+    bankId: string,
+    qid: string,
+    answer: string,
+    maxScore: number
+  ) {
+    if (!syncStore.isAuthenticated) {
+      onRequireLogin?.();
+      return;
+    }
+    const cleanAnswer = answer.trim();
+    if (!cleanAnswer || !bankId) return;
+
+    const prev = aiGrades[qid];
+    if (prev?.loading) return;
+
+    activeGradeControllers.get(qid)?.abort();
+    const controller = new AbortController();
+    activeGradeControllers.set(qid, controller);
+
+    const paperId = quizStore.activeMockPaperId;
+    setAiGradeState(qid, {
+      loading: true,
+      result: prev?.result ?? null,
+      error: null,
+      quotaExhausted: false,
+    });
+
+    try {
+      const result = await gradeAnswer({
+        bankId,
+        questionId: qid,
+        answer: cleanAnswer,
+        maxScore,
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted || quizStore.activeMockPaperId !== paperId) return;
+      setAiGradeState(qid, {
+        loading: false,
+        result,
+        error: null,
+        quotaExhausted: false,
+      });
+      void fetchAiQuota({ force: true }).catch(() => {});
+    } catch (err) {
+      if (err instanceof AiClientError && err.code === 'aborted') return;
+      if (quizStore.activeMockPaperId !== paperId) return;
+      if (err instanceof AiClientError && err.code === 'unauthorized') {
+        setAiGradeState(qid, {
+          loading: false,
+          result: prev?.result ?? null,
+          error: null,
+          quotaExhausted: false,
+        });
+        onRequireLogin?.();
+        return;
+      }
+      if (err instanceof AiClientError && err.code === 'quota') {
+        setAiGradeState(qid, {
+          loading: false,
+          result: prev?.result ?? null,
+          error: null,
+          quotaExhausted: true,
+        });
+        void fetchAiQuota({ force: true }).catch(() => {});
+        return;
+      }
+      setAiGradeState(qid, {
+        loading: false,
+        result: prev?.result ?? null,
+        error: getAiErrorMessage(err),
+        quotaExhausted: false,
+      });
+    } finally {
+      if (activeGradeControllers.get(qid) === controller) {
+        activeGradeControllers.delete(qid);
+      }
+    }
+  }
 
   let summary = $derived(quizStore.mockScoreSummary);
   let blueprint = $derived(quizStore.examBlueprint);
@@ -194,7 +313,9 @@
         {@const draft = quizStore.getMockDraft(q.id)}
         {@const isObjOk = !subj ? Boolean(quizStore.mockObjectiveResults[q.id]) : null}
         {@const selfScore = subj ? quizStore.getMockSelfScore(q.id) : null}
-        {@const ownerBankId = quizStore.getOwnerBankId(q.id)}
+        {@const ownerBankId = item.sourceBankId || quizStore.getOwnerBankId(q.id) || quizStore.bank?.id || ''}
+        {@const userAnswer = draft?.shortDraft?.trim() ?? ''}
+        {@const aiState = subj ? aiGrades[q.id] : undefined}
         {@const isMistake = ownerBankId ? syncStore.isMistake(ownerBankId, q.id) : false}
         {@const isMastered = ownerBankId ? syncStore.isMastered(ownerBankId, q.id) : false}
 
@@ -337,8 +458,96 @@
                     onchange={(e) => handleCustomScoreInput(q.id, item.score, e.currentTarget.value)}
                   />
                 </label>
+
+                <span class="mock-grade-sep" aria-hidden="true"></span>
+
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  disabled={!userAnswer || Boolean(aiState?.loading)}
+                  title={!userAnswer ? '请先在作答区填写答案后再使用 AI 改卷' : '使用 AI 参考评分'}
+                  onclick={() => void handleAiGrade(ownerBankId, q.id, userAnswer, item.score)}
+                >
+                  {#if aiState?.loading}
+                    AI 改卷中…
+                  {:else if aiState?.result}
+                    重新改卷
+                  {:else}
+                    AI 改卷
+                  {/if}
+                </button>
+                {#if !userAnswer}
+                  <span class="mock-ai-empty-hint">请先作答</span>
+                {/if}
               </div>
             </div>
+
+            {#if aiState?.loading}
+              <div class="mock-ai-grade-panel" aria-busy="true" aria-live="polite">
+                <div class="ai-skel-lines" aria-hidden="true">
+                  <div class="ai-skel-bar is-short"></div>
+                  <div class="ai-skel-bar is-wide"></div>
+                  <div class="ai-skel-bar is-mid"></div>
+                </div>
+                <p class="ai-eink-loading-note">AI 正在改卷…</p>
+              </div>
+            {:else if aiState?.quotaExhausted}
+              <div class="mock-ai-grade-panel" role="status">
+                <p class="ai-notice-line">今日次数已用完，明天再来</p>
+              </div>
+            {:else if aiState?.error}
+              <div class="mock-ai-grade-panel" role="status">
+                <div class="ai-error-row">
+                  <span>{aiState.error}</span>
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-sm"
+                    disabled={!userAnswer}
+                    onclick={() => void handleAiGrade(ownerBankId, q.id, userAnswer, item.score)}
+                  >
+                    重试
+                  </button>
+                </div>
+              </div>
+            {:else if aiState?.result}
+              {@const grade = aiState.result}
+              <div class="mock-ai-grade-panel" aria-label="AI 改卷参考结果">
+                <div class="mock-ai-grade-head">
+                  <div class="mock-ai-grade-score-group">
+                    <span class="mock-ai-grade-tag">AI 参考分</span>
+                    <strong class="mock-ai-grade-score">
+                      {grade.score} / {grade.maxScore} 分
+                    </strong>
+                    <span class="mock-ai-grade-note">仅供参考，不自动覆盖自评</span>
+                  </div>
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-sm"
+                    onclick={() => {
+                      quizStore.setMockSelfScore(q.id, grade.score);
+                      showToast(`已填入自评 ${grade.score} 分`);
+                    }}
+                  >
+                    填入自评
+                  </button>
+                </div>
+
+                {#if grade.deductions.length > 0}
+                  <ul class="mock-ai-deductions">
+                    {#each grade.deductions as d, idx (idx)}
+                      <li class="mock-ai-deduction-item">
+                        <span class="mock-ai-deduction-point">{d.point}</span>
+                        <span class="mock-ai-deduction-reason">{d.reason}</span>
+                      </li>
+                    {/each}
+                  </ul>
+                {/if}
+
+                {#if grade.comment}
+                  <p class="mock-ai-comment">{grade.comment}</p>
+                {/if}
+              </div>
+            {/if}
           {/if}
         </article>
       {/if}

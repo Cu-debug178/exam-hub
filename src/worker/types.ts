@@ -18,6 +18,22 @@ export interface AdminPrincipal {
 export interface WorkerBindings extends Env {
   /** Cloudflare Workers secret for `/admin` portal authentication (`wrangler secret put ADMIN_SECRET`). */
   ADMIN_SECRET?: string;
+  /** WorkBuddy gateway base URL (OpenAI-compatible), e.g. https://ai.zhoushoutong.us.ci/wb/v1 */
+  WORKBUDDY_URL?: string;
+  /** WorkBuddy model name, as listed by the gateway's /v1/models (default: deepseek-v4-flash). */
+  WORKBUDDY_MODEL?: string;
+  /** Cloudflare Workers secret: bearer key for the WorkBuddy gateway. Never commit the value. */
+  WORKBUDDY_KEY?: string;
+  /** Doubao reverse-proxy base URL (OpenAI-compatible), e.g. https://ai.zhoushoutong.us.ci/v1 */
+  AI_PROXY_URL?: string;
+  /** Doubao reverse-proxy model name (default: doubao-pro-chat). */
+  AI_PROXY_MODEL?: string;
+  /** Cloudflare Workers secret: bearer key for the Doubao reverse proxy. Never commit the value. */
+  AI_PROXY_KEY?: string;
+  /** DeepSeek official model name for fallback (default: deepseek-chat). */
+  DEEPSEEK_MODEL?: string;
+  /** Cloudflare Workers secret: DeepSeek official API key (fallback provider). Never commit the value. */
+  DEEPSEEK_API_KEY?: string;
 }
 
 export interface WorkerAppEnv {

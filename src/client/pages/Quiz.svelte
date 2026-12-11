@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick, type Snippet } from 'svelte';
   import type { Question, StudyMode } from '../../shared/types';
+  import AiPanel from '../components/AiPanel.svelte';
   import AnswerBox from '../components/AnswerBox.svelte';
   import AnswerSheetPopover from '../components/AnswerSheetPopover.svelte';
   import FilterBar from '../components/FilterBar.svelte';
@@ -60,6 +61,17 @@
   let stageEl = $state<HTMLElement | null>(null);
   let drillInnerEl = $state<HTMLElement | null>(null);
   let modeSwitchEl = $state<HTMLElement | null>(null);
+
+  // Selected-text floating "问 AI" button & active excerpt routed to AiPanel.
+  let aiSelection = $state<{ qid: string; text: string; seq: number } | null>(null);
+  let aiSelectionSeq = 0;
+  let selectionPill = $state<{
+    qid: string;
+    text: string;
+    x: number;
+    y: number;
+    below: boolean;
+  } | null>(null);
 
   // Native top-layer popover refs + open flags so heavy popover subtrees (e.g. 406 sheet buttons)
   // mount lazily on open instead of blocking mode switches.
@@ -162,7 +174,9 @@
     const _qid = quizStore.currentQuestion?.id;
     cancelAutoNext();
     hidePopover(morePopoverEl);
+    selectionPill = null;
     if (_mode !== 'recite') {
+      aiSelection = null;
       if (stageEl && stageEl.scrollTop > 0) {
         stageEl.scrollTop = 0;
       }
@@ -176,6 +190,133 @@
       cancelAutoNext();
     };
   });
+
+  // Clear recite-mode AI selection excerpt when switching bank or leaving recite mode.
+  $effect(() => {
+    const _bankId = quizStore.bank?.id;
+    const _mode = quizStore.mode;
+    void _bankId;
+    void _mode;
+    aiSelection = null;
+    selectionPill = null;
+  });
+
+  // Listen to selectionchange inside question content containers (stem + options + analysis)
+  // to show a lightweight floating "问 AI" pill; disabled during mock mode.
+  $effect(() => {
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+    if (!quizStore.bank || quizStore.mode === 'mock') {
+      selectionPill = null;
+      return;
+    }
+
+    let rafId: number | null = null;
+
+    const findContentBox = (node: Node | null): HTMLElement | null => {
+      const el = node instanceof HTMLElement ? node : node?.parentElement ?? null;
+      if (!el) return null;
+      if (el.closest('input, textarea, select, [contenteditable="true"], .ai-panel')) {
+        return null;
+      }
+      return el.closest<HTMLElement>('.quiz-question-content');
+    };
+
+    const syncSelectionPill = () => {
+      rafId = null;
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
+        selectionPill = null;
+        return;
+      }
+
+      const text = sel.toString().trim();
+      if (text.length < 2) {
+        selectionPill = null;
+        return;
+      }
+
+      const anchorBox = findContentBox(sel.anchorNode);
+      const focusBox = findContentBox(sel.focusNode);
+      if (!anchorBox || anchorBox !== focusBox) {
+        selectionPill = null;
+        return;
+      }
+
+      const qid = anchorBox.dataset.aiQid;
+      if (!qid) {
+        selectionPill = null;
+        return;
+      }
+
+      const range = sel.getRangeAt(0);
+      let rect = range.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) {
+        const firstRect = range.getClientRects()[0];
+        if (!firstRect) {
+          selectionPill = null;
+          return;
+        }
+        rect = firstRect;
+      }
+
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      if (rect.bottom < 0 || rect.top > vh) {
+        selectionPill = null;
+        return;
+      }
+
+      const edgePad = 56;
+      const x = Math.min(Math.max(rect.left + rect.width / 2, edgePad), Math.max(edgePad, vw - edgePad));
+      const below = rect.top < 76;
+      const rawY = below ? rect.bottom + 10 : rect.top - 10;
+      const y = Math.min(Math.max(rawY, 64), Math.max(64, vh - 56));
+
+      selectionPill = {
+        qid,
+        text: text.slice(0, 2000),
+        x,
+        y,
+        below,
+      };
+    };
+
+    const onSelectionChange = () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(syncSelectionPill);
+    };
+
+    const hidePill = () => {
+      if (selectionPill) selectionPill = null;
+    };
+
+    document.addEventListener('selectionchange', onSelectionChange);
+    window.addEventListener('scroll', hidePill, { passive: true, capture: true });
+    window.addEventListener('resize', hidePill, { passive: true });
+
+    return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      document.removeEventListener('selectionchange', onSelectionChange);
+      window.removeEventListener('scroll', hidePill, true);
+      window.removeEventListener('resize', hidePill);
+    };
+  });
+
+  function handleRequireLogin() {
+    showToast('请先登录账号以使用 AI 功能');
+    onOpenSettings('account');
+  }
+
+  function handleSelectionAskClick() {
+    const pill = selectionPill;
+    if (!pill) return;
+    aiSelectionSeq += 1;
+    aiSelection = { qid: pill.qid, text: pill.text, seq: aiSelectionSeq };
+    selectionPill = null;
+    if (typeof window !== 'undefined') {
+      window.getSelection()?.removeAllRanges();
+    }
+  }
 
   $effect(() => {
     if (!syncStore.autoNextOnCorrect) {
@@ -666,7 +807,8 @@
 
     const target = e.target as HTMLElement | null;
     const isTyping =
-      target !== null && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
+      target !== null &&
+      (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable);
     const openDialog = document.querySelector('dialog[open]');
 
     // Ctrl/Cmd + K opens search from anywhere when no other modal is open.
@@ -1387,29 +1529,44 @@
                 </div>
               </div>
 
-              <RichText text={q.stem} widgets={quizStore.getWidgetsForQuestion(q.id)} class="q-stem" />
+              <div class="quiz-question-content" data-ai-qid={q.id}>
+                <RichText text={q.stem} widgets={quizStore.getWidgetsForQuestion(q.id)} class="q-stem" />
 
-              {#if q.options && q.options.length > 0}
-                <div
-                  class="opt-list"
-                  class:is-multi={qType === 'multi'}
-                  class:tf-grid={qType === 'judge'}
-                >
-                  {#each q.options as opt (opt.key)}
-                    <div class={optionCssClass(q, opt.key, true, isAnsVisible)}>
-                      <span class="opt-key">{opt.key}</span>
-                      <span class="opt-text">{opt.text}</span>
-                    </div>
-                  {/each}
-                </div>
-              {/if}
+                {#if q.options && q.options.length > 0}
+                  <div
+                    class="opt-list"
+                    class:is-multi={qType === 'multi'}
+                    class:tf-grid={qType === 'judge'}
+                  >
+                    {#each q.options as opt (opt.key)}
+                      <div class={optionCssClass(q, opt.key, true, isAnsVisible)}>
+                        <span class="opt-key">{opt.key}</span>
+                        <span class="opt-text">{opt.text}</span>
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
 
-              <AnswerBox
+                <AnswerBox
+                  question={q}
+                  mode="recite"
+                  visible={isAnsVisible}
+                  showPeekToggle={false}
+                  widgets={quizStore.getWidgetsForQuestion(q.id)}
+                />
+              </div>
+
+              <AiPanel
+                bankId={quizStore.getOwnerBankId(q.id) || quizStore.bank.id}
                 question={q}
-                mode="recite"
-                visible={isAnsVisible}
-                showPeekToggle={false}
-                widgets={quizStore.getWidgetsForQuestion(q.id)}
+                loggedIn={syncStore.isAuthenticated}
+                compact={true}
+                selection={aiSelection?.qid === q.id ? aiSelection.text : null}
+                selectionSeq={aiSelection?.qid === q.id ? aiSelection.seq : 0}
+                onClearSelection={() => {
+                  if (aiSelection?.qid === q.id) aiSelection = null;
+                }}
+                onRequireLogin={handleRequireLogin}
               />
             </article>
           {/each}
@@ -1431,7 +1588,11 @@
       </section>
     {:else if quizStore.mode === 'mock' && quizStore.mockSubmitted}
       <!-- ==================== 期末模拟卷：交卷估分与全卷核对自评 ==================== -->
-      <MockReviewView onRedraw={handleRedrawMock} {flashQid} />
+      <MockReviewView
+        onRedraw={handleRedrawMock}
+        {flashQid}
+        onRequireLogin={handleRequireLogin}
+      />
     {:else}
       <!-- ==================== 刷题 / 错题 / 期末模拟卷答题聚焦视图 ==================== -->
       <progress
@@ -1528,9 +1689,10 @@
               </span>
             </div>
 
-            <RichText text={q.stem} widgets={quizStore.getWidgetsForQuestion(q.id)} class="drill-stem" />
+            <div class="quiz-question-content" data-ai-qid={q.id}>
+              <RichText text={q.stem} widgets={quizStore.getWidgetsForQuestion(q.id)} class="drill-stem" />
 
-            <!-- 答题交互区：按题型分支 -->
+              <!-- 答题交互区：按题型分支 -->
             {#if qType === 'single' || qType === 'judge'}
               <div
                 class="opt-list"
@@ -1678,6 +1840,21 @@
                 lastSubmissionCorrect={quizStore.lastSubmissionCorrect}
                 showPeekToggle={false}
                 widgets={quizStore.getWidgetsForQuestion(q.id)}
+              />
+            {/if}
+            </div>
+
+            {#if quizStore.mode !== 'mock'}
+              <AiPanel
+                bankId={quizStore.getOwnerBankId(q.id) || quizStore.bank.id}
+                question={q}
+                loggedIn={syncStore.isAuthenticated}
+                selection={aiSelection?.qid === q.id ? aiSelection.text : null}
+                selectionSeq={aiSelection?.qid === q.id ? aiSelection.seq : 0}
+                onClearSelection={() => {
+                  if (aiSelection?.qid === q.id) aiSelection = null;
+                }}
+                onRequireLogin={handleRequireLogin}
               />
 
               {#if summary.completed}
@@ -1872,3 +2049,29 @@
   onClose={() => (kbdOpen = false)}
   onCustomize={() => onOpenSettings('shortcuts')}
 />
+
+{#if selectionPill && quizStore.mode !== 'mock'}
+  <button
+    type="button"
+    class="ai-sel-pill"
+    class:is-below={selectionPill.below}
+    style={`left: ${selectionPill.x}px; top: ${selectionPill.y}px;`}
+    onpointerdown={(e) => e.preventDefault()}
+    onclick={handleSelectionAskClick}
+  >
+    <svg
+      viewBox="0 0 24 24"
+      width="13"
+      height="13"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" />
+    </svg>
+    <span>问 AI</span>
+  </button>
+{/if}

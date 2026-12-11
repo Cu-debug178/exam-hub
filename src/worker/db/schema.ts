@@ -138,6 +138,45 @@ export const visitorDevices = sqliteTable(
   ]
 );
 
+// AI 功能：题目讲解缓存（同题讲解全班复用，避免重复调用上游模型）
+export const aiCache = sqliteTable('ai_cache', {
+  cacheKey: text('cache_key').primaryKey(),
+  responseText: text('response_text').notNull(),
+  provider: text('provider').notNull().default(''),
+  createdAt: integer('created_at').notNull(),
+});
+
+// AI 功能：按用户 + 日期 + 类型的调用计数（防滥用限流，日期为北京时间）
+export const aiUsage = sqliteTable(
+  'ai_usage',
+  {
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    day: text('day').notNull(), // 'YYYY-MM-DD' (UTC+8)
+    kind: text('kind').notNull(), // 'ask' | 'grade' | 'explain'
+    count: integer('count').notNull().default(0),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.day, table.kind] })]
+);
+
+// AI 功能：每用户每日额度覆盖（NULL = 跟随全局默认，管理员后台可调）
+export const aiQuota = sqliteTable('ai_quota', {
+  userId: integer('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  dailyAsk: integer('daily_ask'),
+  dailyGrade: integer('daily_grade'),
+  dailyExplain: integer('daily_explain'),
+  updatedAt: integer('updated_at').notNull(),
+});
+
+// AI 功能：全局设置键值（quota_ask_default / quota_grade_default / quota_explain_default）
+export const aiSettings = sqliteTable('ai_settings', {
+  key: text('key').primaryKey(),
+  value: text('value').notNull(),
+});
+
 // 阶段 5：全班题库加载耗时与来源分布聚合指标（按北京时间日期 + 题库 + 来源聚合）
 export const bankLoadMetrics = sqliteTable(
   'bank_load_metrics',

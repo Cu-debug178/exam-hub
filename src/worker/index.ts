@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { adminRoutes } from './routes/admin';
+import { aiRoutes } from './routes/ai';
 import { authRoutes } from './routes/auth';
 import { contentRoutes } from './routes/content';
 import { syncRoutes } from './routes/sync';
@@ -65,6 +66,7 @@ const api = app
   .route('/auth', authRoutes)
   .route('/sync', syncRoutes)
   .route('/telemetry', telemetryRoutes)
+  .route('/ai', aiRoutes)
   .route('/admin', adminRoutes);
 
 app.all('/api/*', (c) =>

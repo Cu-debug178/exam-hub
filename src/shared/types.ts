@@ -445,3 +445,61 @@ export interface AdminTelemetryResponse {
   multiAccountAlerts: AdminMultiAccountAlert[];
   bankMetrics: AdminBankLoadMetricRow[];
 }
+
+// ---------------------------------------------------------------------------
+// AI 功能（改卷 / 讲解 / 问答）
+// ---------------------------------------------------------------------------
+
+export interface AiGradeDeduction {
+  /** 未覆盖的要点或错误之处 */
+  point: string;
+  /** 扣分原因 */
+  reason: string;
+}
+
+export interface AiGradeResult {
+  score: number;
+  maxScore: number;
+  deductions: AiGradeDeduction[];
+  comment: string;
+  /** 实际服务的上游（doubao-proxy / deepseek），仅用于调试展示 */
+  provider: string;
+}
+
+export interface AiExplainResult {
+  text: string;
+  provider: string;
+  cached: boolean;
+}
+
+export interface AiQuotaSlice {
+  used: number;
+  limit: number;
+}
+
+export interface AiQuotaInfo {
+  ask: AiQuotaSlice;
+  grade: AiQuotaSlice;
+  explain: AiQuotaSlice;
+}
+
+export interface AiLimits {
+  ask: number;
+  grade: number;
+  explain: number;
+}
+
+export interface AdminAiUserRow {
+  id: number;
+  username: string;
+  displayName: string;
+  used: AiLimits;
+  /** Per-user overrides; null = follows the global default. */
+  overrides: { ask: number | null; grade: number | null; explain: number | null };
+  limits: AiLimits;
+}
+
+export interface AdminAiOverview {
+  defaults: AiLimits;
+  users: AdminAiUserRow[];
+}

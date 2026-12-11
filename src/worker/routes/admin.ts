@@ -2,7 +2,8 @@ import { eq, gt, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { Hono } from 'hono';
 import type { ExamBank, Question } from '../../shared/types';
-import { adminBanks, questionStates, sessions, userSettings, users } from '../db/schema';
+import { adminBanks, aiQuota, aiUsage, questionStates, sessions, userSettings, users } from '../db/schema';
+import { getAiDefaults, setAiDefaults, todayUtc8 } from '../lib/ai-quota';
 import {
   buildAdminCookieHeader,
   createAdminCookieHeader,
@@ -863,6 +864,108 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       },
       200
     );
+  })
+  .get('/ai/overview', async (c) => {
+    const db = drizzle(c.env.DB);
+    const [defaults, userRows, quotaRows, usageRows] = await Promise.all([
+      getAiDefaults(c.env),
+      db
+        .select({ id: users.id, username: users.username, displayName: users.displayName })
+        .from(users)
+        .all(),
+      db.select().from(aiQuota).all(),
+      db.select().from(aiUsage).where(eq(aiUsage.day, todayUtc8())).all(),
+    ]);
+    const quotaByUser = new Map(quotaRows.map((r) => [r.userId, r]));
+    const usageByUser = new Map<number, { ask: number; grade: number; explain: number }>();
+    for (const row of usageRows) {
+      const entry = usageByUser.get(row.userId) ?? { ask: 0, grade: 0, explain: 0 };
+      if (row.kind === 'ask' || row.kind === 'grade' || row.kind === 'explain') {
+        entry[row.kind] = row.count;
+      }
+      usageByUser.set(row.userId, entry);
+    }
+    return c.json(
+      {
+        defaults,
+        users: userRows.map((u) => {
+          const override = quotaByUser.get(u.id);
+          const overrides = {
+            ask: override?.dailyAsk ?? null,
+            grade: override?.dailyGrade ?? null,
+            explain: override?.dailyExplain ?? null,
+          };
+          return {
+            id: u.id,
+            username: u.username,
+            displayName: u.displayName,
+            used: usageByUser.get(u.id) ?? { ask: 0, grade: 0, explain: 0 },
+            overrides,
+            limits: {
+              ask: overrides.ask ?? defaults.ask,
+              grade: overrides.grade ?? defaults.grade,
+              explain: overrides.explain ?? defaults.explain,
+            },
+          };
+        }),
+      },
+      200
+    );
+  })
+  .put('/ai/defaults', async (c) => {
+    const body = (await c.req.json().catch(() => null)) as {
+      ask?: number;
+      grade?: number;
+      explain?: number;
+    } | null;
+    if (!body) return c.json({ error: '请求格式错误' }, 400);
+    const current = await getAiDefaults(c.env);
+    const next = {
+      ask: typeof body.ask === 'number' ? body.ask : current.ask,
+      grade: typeof body.grade === 'number' ? body.grade : current.grade,
+      explain: typeof body.explain === 'number' ? body.explain : current.explain,
+    };
+    await setAiDefaults(c.env, next);
+    return c.json({ ok: true, defaults: await getAiDefaults(c.env) }, 200);
+  })
+  .put('/ai/quota/:userId', async (c) => {
+    const userId = Number(c.req.param('userId'));
+    if (!Number.isInteger(userId) || userId <= 0) {
+      return c.json({ error: '无效的用户 ID' }, 400);
+    }
+    const body = (await c.req.json().catch(() => null)) as {
+      ask?: number | null;
+      grade?: number | null;
+      explain?: number | null;
+    } | null;
+    if (!body) return c.json({ error: '请求格式错误' }, 400);
+    const clean = (v: number | null | undefined): number | null =>
+      typeof v === 'number' && Number.isFinite(v)
+        ? Math.min(100_000, Math.max(0, Math.floor(v)))
+        : null;
+    const db = drizzle(c.env.DB);
+    const target = await db.select({ id: users.id }).from(users).where(eq(users.id, userId)).get();
+    if (!target) return c.json({ error: '未找到指定用户' }, 404);
+    const values = {
+      userId,
+      dailyAsk: clean(body.ask),
+      dailyGrade: clean(body.grade),
+      dailyExplain: clean(body.explain),
+      updatedAt: Date.now(),
+    };
+    await db
+      .insert(aiQuota)
+      .values(values)
+      .onConflictDoUpdate({
+        target: aiQuota.userId,
+        set: {
+          dailyAsk: values.dailyAsk,
+          dailyGrade: values.dailyGrade,
+          dailyExplain: values.dailyExplain,
+          updatedAt: values.updatedAt,
+        },
+      });
+    return c.json({ ok: true }, 200);
   })
   .get('/users/:id', async (c) => {
     const userId = Number(c.req.param('id'));

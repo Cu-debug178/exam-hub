@@ -1,6 +1,8 @@
 import type {
+  AdminAiOverview,
   AdminGlobalConfig,
   AdminTelemetryResponse,
+  AiLimits,
   AnnouncementKind,
   AnnouncementLevel,
   AnnouncementRecord,
@@ -489,4 +491,30 @@ export function deleteAdminAnnouncement(
 export function fetchAdminTelemetry(days = 14): Promise<AdminTelemetryResponse> {
   const qs = new URLSearchParams({ days: String(days) });
   return requestJson<AdminTelemetryResponse>(`/api/admin/telemetry?${qs.toString()}`);
+}
+
+export function fetchAdminAiOverview(): Promise<AdminAiOverview> {
+  return requestJson<AdminAiOverview>('/api/admin/ai/overview');
+}
+
+export function updateAdminAiDefaults(
+  defaults: AiLimits
+): Promise<{ ok: boolean; defaults: AiLimits }> {
+  return requestJson<{ ok: boolean; defaults: AiLimits }>('/api/admin/ai/defaults', {
+    method: 'PUT',
+    body: JSON.stringify(defaults),
+  });
+}
+
+export function updateAdminAiUserQuota(
+  userId: number,
+  overrides: { ask: number | null; grade: number | null; explain: number | null }
+): Promise<{ ok: boolean }> {
+  return requestJson<{ ok: boolean }>(
+    `/api/admin/ai/quota/${encodeURIComponent(String(userId))}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(overrides),
+    }
+  );
 }

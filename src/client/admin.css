@@ -1774,6 +1774,37 @@
     margin-inline-start: 6px;
   }
 
+  /* ==================== AI Quota Tab ==================== */
+  .adm-ai-defaults-form {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+    gap: 12px;
+    align-items: end;
+  }
+
+  .adm-ai-defaults-submit {
+    display: flex;
+    align-items: flex-end;
+  }
+
+  .adm-ai-skel-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .adm-ai-used-cell {
+    white-space: nowrap;
+    font-size: 0.84375rem;
+  }
+
+  .adm-ai-quota-input {
+    inline-size: 84px;
+    min-block-size: 34px;
+    padding: 5px 9px;
+    text-align: right;
+  }
+
   /* ==================== Skeletons ==================== */
   .adm-skeleton-grid {
     display: grid;
@@ -1862,7 +1893,8 @@
       max-block-size: none;
     }
     .adm-bp-meta-grid,
-    .adm-detail-meta {
+    .adm-detail-meta,
+    .adm-ai-defaults-form {
       grid-template-columns: 1fr;
     }
   }

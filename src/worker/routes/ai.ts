@@ -1,0 +1,268 @@
+import { eq } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/d1';
+import { Hono } from 'hono';
+import { aiCache } from '../db/schema';
+import { requireAuth } from '../lib/auth';
+import { resolvePublicBank } from '../lib/bank-store';
+import { AiUnavailableError, aiChat, aiChatStream, type AiChatMessage } from '../lib/ai-provider';
+import { consumeAiQuota, getAiLimits, getAiUsageToday } from '../lib/ai-quota';
+import type { WorkerAppEnv } from '../types';
+import type { AiGradeResult, AiQuotaInfo, Question } from '../../shared/types';
+
+/**
+ * AI endpoints: subjective grading, cached question explanations, and
+ * streaming Q&A (including ask-about-selected-text). All require login;
+ * per-user daily quotas (admin-tunable, see lib/ai-quota.ts) protect the
+ * upstream credit balance and the relay server's traffic budget.
+ * Upstream keys live in Worker secrets only (see lib/ai-provider.ts).
+ *
+ * Answers are deliberately concise: every token costs upstream credits and
+ * relay traffic, so prompts and max_tokens both enforce brevity.
+ */
+
+async function loadQuestion(
+  request: Request,
+  env: WorkerAppEnv['Bindings'],
+  bankId: string,
+  questionId: string
+): Promise<Question | null> {
+  const bank = await resolvePublicBank(request, env, bankId);
+  if (!bank) return null;
+  return bank.questions.find((q) => q.id === questionId) ?? null;
+}
+
+function questionContext(q: Question): string {
+  const lines = [`题目：${q.stem}`];
+  if (q.options?.length) {
+    lines.push('选项：' + q.options.map((o) => `${o.key}. ${o.text}`).join('；'));
+  }
+  const answer = Array.isArray(q.correctAnswer) ? q.correctAnswer.join('、') : q.correctAnswer;
+  if (answer) lines.push(`标准答案：${answer}`);
+  if (q.answerFormats?.points?.length) {
+    lines.push('参考要点：\n' + q.answerFormats.points.map((p, i) => `${i + 1}. ${p}`).join('\n'));
+  }
+  if (q.answerFormats?.detail) lines.push(`参考解析：${q.answerFormats.detail}`);
+  return lines.join('\n');
+}
+
+async function sha256Short(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)]
+    .slice(0, 8)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function parseGradeJson(raw: string, maxScore: number): AiGradeResult | null {
+  const start = raw.indexOf('{');
+  const end = raw.lastIndexOf('}');
+  if (start === -1 || end <= start) return null;
+  try {
+    const parsed = JSON.parse(raw.slice(start, end + 1)) as Record<string, unknown>;
+    const scoreRaw = Number(parsed.score);
+    if (!Number.isFinite(scoreRaw)) return null;
+    const score = Math.min(maxScore, Math.max(0, Math.round(scoreRaw * 2) / 2));
+    const deductions = Array.isArray(parsed.deductions)
+      ? parsed.deductions
+          .filter(
+            (d): d is { point: string; reason: string } =>
+              typeof d === 'object' &&
+              d !== null &&
+              typeof (d as { point?: unknown }).point === 'string' &&
+              typeof (d as { reason?: unknown }).reason === 'string'
+          )
+          .slice(0, 10)
+      : [];
+    const comment = typeof parsed.comment === 'string' ? parsed.comment.slice(0, 300) : '';
+    return { score, maxScore, deductions, comment, provider: '' };
+  } catch {
+    return null;
+  }
+}
+
+export const aiRoutes = new Hono<WorkerAppEnv>()
+  .use('*', requireAuth)
+  .post('/grade', async (c) => {
+    const user = c.get('authUser');
+    const body = (await c.req.json().catch(() => null)) as {
+      bankId?: string;
+      questionId?: string;
+      answer?: string;
+      maxScore?: number;
+    } | null;
+    if (!body?.bankId || !body?.questionId || typeof body.answer !== 'string') {
+      return c.json({ error: '请求格式错误' }, 400);
+    }
+    const answer = body.answer.trim();
+    if (!answer) return c.json({ error: '答案不能为空' }, 400);
+    if (answer.length > 4000) return c.json({ error: '答案过长' }, 400);
+    const maxScore =
+      typeof body.maxScore === 'number' && body.maxScore > 0 && body.maxScore <= 100
+        ? body.maxScore
+        : 5;
+
+    const question = await loadQuestion(c.req.raw, c.env, body.bankId, body.questionId);
+    if (!question) return c.json({ error: '题目不存在' }, 404);
+    if (question.type !== 'short' && question.type !== 'application') {
+      return c.json({ error: '该题型不需要 AI 改卷' }, 400);
+    }
+
+    if (!(await consumeAiQuota(c.env, user.id, 'grade'))) {
+      return c.json({ error: '今日 AI 改卷次数已用完' }, 429);
+    }
+
+    const messages: AiChatMessage[] = [
+      {
+        role: 'system',
+        content:
+          '你是严格的阅卷老师。根据参考要点给学生答案打分。只输出 JSON，不要输出任何其他文字。' +
+          '评分原则：按要点覆盖给分，意思正确即可，不要求措辞与参考答案一致；' +
+          '答错、自相矛盾或与题无关的内容扣分；未覆盖的要点不得分。',
+      },
+      {
+        role: 'user',
+        content:
+          `${questionContext(question)}\n满分：${maxScore}\n学生答案：${answer}\n` +
+          '输出格式：{"score": 数字, "deductions": [{"point": "未覆盖的要点或错误", "reason": "扣分原因"}], "comment": "一句话总评"}',
+      },
+    ];
+
+    try {
+      const { text, provider } = await aiChat(c.env, messages, { maxTokens: 500 });
+      const grade = parseGradeJson(text, maxScore);
+      if (!grade) return c.json({ error: 'AI 改卷结果解析失败，请重试' }, 502);
+      grade.provider = provider;
+      return c.json({ grade });
+    } catch (err) {
+      if (err instanceof AiUnavailableError) return c.json({ error: err.message }, 503);
+      throw err;
+    }
+  })
+  .post('/explain', async (c) => {
+    const user = c.get('authUser');
+    const body = (await c.req.json().catch(() => null)) as {
+      bankId?: string;
+      questionId?: string;
+    } | null;
+    if (!body?.bankId || !body?.questionId) {
+      return c.json({ error: '请求格式错误' }, 400);
+    }
+
+    const question = await loadQuestion(c.req.raw, c.env, body.bankId, body.questionId);
+    if (!question) return c.json({ error: '题目不存在' }, 404);
+
+    const db = drizzle(c.env.DB);
+    const fingerprint = await sha256Short(
+      question.stem + (question.answerFormats?.points ?? []).join('|')
+    );
+    const cacheKey = `explain:${body.bankId}:${body.questionId}:${fingerprint}`;
+    const cached = await db
+      .select()
+      .from(aiCache)
+      .where(eq(aiCache.cacheKey, cacheKey))
+      .get();
+    if (cached) {
+      return c.json({ text: cached.responseText, provider: cached.provider, cached: true });
+    }
+
+    if (!(await consumeAiQuota(c.env, user.id, 'explain'))) {
+      return c.json({ error: '今日 AI 讲解次数已用完' }, 429);
+    }
+
+    const messages: AiChatMessage[] = [
+      {
+        role: 'system',
+        content:
+          '你是辅导老师，用中文讲解题目。结构固定为三部分，每部分不超过三句话：' +
+          '1) 这道题考什么（一句话本质）；2) 逐步推理（拆开关键术语，一步步推到答案）；' +
+          '3) 易错点。不要只报答案，要讲清为什么；不扩展无关内容。',
+      },
+      { role: 'user', content: questionContext(question) },
+    ];
+
+    try {
+      const { text, provider } = await aiChat(c.env, messages, { maxTokens: 900 });
+      await db
+        .insert(aiCache)
+        .values({ cacheKey, responseText: text, provider, createdAt: Date.now() })
+        .onConflictDoNothing();
+      return c.json({ text, provider, cached: false });
+    } catch (err) {
+      if (err instanceof AiUnavailableError) return c.json({ error: err.message }, 503);
+      throw err;
+    }
+  })
+  .post('/ask', async (c) => {
+    const user = c.get('authUser');
+    const body = (await c.req.json().catch(() => null)) as {
+      bankId?: string;
+      questionId?: string;
+      /** Text the user selected on the page; the question is about this excerpt. */
+      selection?: string;
+      messages?: { role?: string; content?: string }[];
+    } | null;
+    if (!body || !Array.isArray(body.messages) || body.messages.length === 0) {
+      return c.json({ error: '请求格式错误' }, 400);
+    }
+    const history: AiChatMessage[] = [];
+    for (const m of body.messages.slice(-12)) {
+      if ((m.role !== 'user' && m.role !== 'assistant') || typeof m.content !== 'string') {
+        return c.json({ error: '请求格式错误' }, 400);
+      }
+      const content = m.content.trim();
+      if (!content || content.length > 4000) return c.json({ error: '消息过长或为空' }, 400);
+      history.push({ role: m.role, content });
+    }
+    if (history[history.length - 1]?.role !== 'user') {
+      return c.json({ error: '最后一条消息必须是用户提问' }, 400);
+    }
+
+    if (!(await consumeAiQuota(c.env, user.id, 'ask'))) {
+      return c.json({ error: '今日 AI 提问次数已用完' }, 429);
+    }
+
+    const selection = typeof body.selection === 'string' ? body.selection.trim() : '';
+    if (selection.length > 2000) return c.json({ error: '选中文本过长' }, 400);
+
+    let system =
+      '你是学习辅导助手，围绕当前题目答疑。回答必须简短直接：先给一句话本质，再用最少的话说清关键点；' +
+      '不扩展无关内容，不重复题目，不确定就明确说不确定，不要编造。';
+    if (selection) {
+      system += `\n\n用户选中了页面上的这段文字，提问是针对它的：\n「${selection}」\n只围绕这段文字回答，不要复述全文。`;
+    }
+    if (body.bankId && body.questionId) {
+      const question = await loadQuestion(c.req.raw, c.env, body.bankId, body.questionId);
+      if (question) system += `\n\n当前题目上下文：\n${questionContext(question)}`;
+    }
+
+    try {
+      const { body: stream, provider } = await aiChatStream(
+        c.env,
+        [{ role: 'system', content: system }, ...history],
+        { maxTokens: 800 }
+      );
+      return new Response(stream, {
+        headers: {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'X-Ai-Provider': provider,
+        },
+      });
+    } catch (err) {
+      if (err instanceof AiUnavailableError) return c.json({ error: err.message }, 503);
+      throw err;
+    }
+  })
+  .get('/quota', async (c) => {
+    const user = c.get('authUser');
+    const [limits, used] = await Promise.all([
+      getAiLimits(c.env, user.id),
+      getAiUsageToday(c.env, user.id),
+    ]);
+    const info: AiQuotaInfo = {
+      ask: { used: used.ask, limit: limits.ask },
+      grade: { used: used.grade, limit: limits.grade },
+      explain: { used: used.explain, limit: limits.explain },
+    };
+    return c.json(info);
+  });
