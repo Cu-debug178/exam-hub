@@ -49,6 +49,11 @@ This repository is **Exam Hub v2**, a multi-subject exam review & cloud mistake-
 3. **Self-Evident UI, Context in Code Comments**:
    - Keep UI copy clean—no filler subtitles or obvious instructions.
    - Document design trade-offs, edge cases, and non-obvious state/layout logic in concise code comments ("explain why, not what") so future iterations do not break invariants.
+4. **Continuous-Curvature Corners (Squircle)**:
+   - Cards, buttons, inputs, dialogs, and popovers use continuous-curvature corners, never plain circular arcs: a plain arc jumps curvature from 0 on the straight edge to max at the junction and reads as "hard"; squircle eases curvature in and out like Apple's corners.
+   - The implementation lives in exactly one place: the `@supports (corner-shape: squircle)` block in the overrides layer of `src/client/app.css` (mirrored in `src/client/admin.css`). Do not scatter per-component `corner-shape` declarations, and do not remove its exemptions: true circles (50%-radius dots, avatars, round icon buttons) and the progress bar stay `round`, and e-ink mode stays plain arcs.
+   - Size new radii ~2–3px larger than the plain-arc value you would pick (squircle looks squarer at equal values), and keep nested radii concentric (inner ≈ outer − padding).
+   - **Before any frontend/visual work, read `DESIGN.md`** (design tokens, corner rules, component patterns, mode parity). This file (`AGENTS.md`) holds the enforceable rules; `DESIGN.md` holds the design system they point to.
 
 ## 改动联动清单（Impact Checklist）
 1. **改 `ExamBank` 题库结构**：必查 `src/shared/types.ts`、`src/worker/lib/bank-store.ts`（`validateExamBankPayload` 与 D1 读写/回滚完整保留字段）、`/admin` 导入导出与单题编辑、`src/client/lib/banks.ts` + `src/client/lib/bank-cache.ts` 缓存层与 `scripts/verify-and-hash-banks.mjs` 构建校验；同时提示同步更新云端题库清洗技能。

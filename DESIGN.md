@@ -1,0 +1,77 @@
+# Exam Hub Design System
+
+Design tokens, corner rules, and component patterns for Exam Hub v2. `AGENTS.md` holds the enforceable agent rules and points here; this file is the design reference behind them. Read it before frontend/visual work. Source of truth for values is `src/client/app.css` (tokens layer) — if this file and the CSS disagree, fix this file.
+
+## Visual Identity
+
+- **Apple Daylight neutrals**: light gray canvas (`--bg #f5f5f7`), white surfaces, hairline borders; True Dark palette under `[data-theme="dark"]`.
+- **One primary**: Apple System Blue (`--primary #0071e3` light / `#4da3ff` dark). Warm editorial bookmark accent (`--accent #a64b00`) for book/spine details only.
+- **No blue-purple gradients**, no neon/AI-SaaS styling, anywhere (backgrounds, buttons, cards, borders, text).
+- **One visual box layer per region**: never nest a bordered/shadowed card inside another card. Hierarchy comes from typography, whitespace, hairlines, and alignment.
+- **Zero external dependencies**: system font stacks only (SF Pro / PingFang SC / Microsoft YaHei UI; New York / Songti SC serif for book titles), no CDN fonts or assets (mainland-China direct access).
+
+## Corners: Continuous Curvature (Squircle)
+
+**Rule: every rounded surface uses continuous-curvature corners.** A plain `border-radius` arc jumps curvature from 0 on the straight edge to maximum at the junction — like snapping a steering wheel to full lock — and reads as "hard" next to Apple UI. Squircle eases curvature in and out (the same reason railways and highways use transition curves at bend entries), so corners look smooth at any size. Reference: Ludi, 《苹果圆角为什么看着更顺：连续曲率圆角》 (Notion「UI 设计」column).
+
+### Implementation (do not scatter)
+
+- One block: `@supports (corner-shape: squircle)` in the **overrides layer** of `src/client/app.css`, mirrored scoped to `.adm-root` in `src/client/admin.css`. It applies `corner-shape: squircle` universally (inert where `border-radius` is 0).
+- Browsers without `corner-shape` ignore it and keep ordinary rounded corners — progressive enhancement, zero layout impact. Never add a JS/polyfill fallback.
+- A few components (dialog, popover panel, book cover, option item, settings group) also declare `corner-shape: squircle` locally from before the universal rule; harmless duplication, do not add more.
+
+### Exemptions (stay `round`)
+
+- **True circles** (50% radius): status dots, unread dots, avatars, round icon buttons (book create/delete, quiz back/tool buttons, drill prev), option keys in single-choice mode. A superellipse would deform them into blobs. Multi-choice option keys are rounded squares and stay squircle.
+- **Progress bar** (`progress.eh-progress`): track/fill pseudo-elements use plain arcs; keep the element `round` so clip and fill agree.
+- **E-ink mode** (`html[data-eink="on"]`): all corners return to plain arcs at the reduced 2–4px radii for print-like crispness.
+- Pseudo-elements (switch knob, scrollbar thumb, progress fill) are not matched by the universal rule and keep their own arcs — do not "fix" them.
+
+### Radius sizing
+
+Squircle looks **squarer than a plain arc at the same value** (its bend starts earlier and ends later). When the universal rule landed, radii ≥ 7px were bumped ~+2–3px to preserve the previous roundness. Follow the same offset for new surfaces:
+
+| Surface | Radius |
+|---|---|
+| Pills (buttons, chips, badges, segmented tracks) | `999px` / `var(--radius-pill)` (continuous capsule) |
+| Large cards, dialogs, popovers | 17–24px (`--radius: 17px`; dialog 20px, popover 18px) |
+| Option cards, settings groups | 14px (pre-tuned with squircle, do not bump) |
+| Inputs, banners, widgets, code/table wraps | 13–16px |
+| Small controls (nav items, sheet numbers, tabs) | 10–13px |
+| Tiny details (kbd, code tags, marks, ≤6px) | unchanged; squircle is invisible at this size |
+
+- **Concentric nesting**: inner radius ≈ outer radius − padding (e.g., segmented track 13px → option 9px; auth tabs 15px → tab 11px). Check this whenever you change either side.
+- **Never** respond to "make it rounder/more premium" by only enlarging a plain radius — the curvature jump is the problem, not the size. New surfaces get squircle via the universal rule automatically; just size the radius with the +2–3px offset.
+
+## Tokens (summary; CSS is authoritative)
+
+- **Surfaces**: `--bg`, `--surface`, `--surface-2`, `--surface-hover`; glass: `--glass-bg/-stuck/-surface`, `--glass-border`, `--glass-hairline` (backdrop blur + saturate; solid under `prefers-reduced-transparency` / `prefers-contrast: more`).
+- **Text**: `--text`, `--text-2`, `--text-3` (WCAG AA ≥ 4.5:1 on surfaces). Semantic: `--green/-soft/-border`, `--red/-soft/-border`, `--amber/-soft/-border`, `--switch-on`, `--focus-ring`.
+- **Shadows**: `--shadow-sm`, `--shadow-book(-hover)`, `--shadow-md`, `--shadow-glass` — layered, physical, never neon glows. Mouse-follow cursor glow (`--mx`/`--my` radial highlight on `.eh-glow-surface` / `.book-cover`) is part of the identity; keep it, gated by `data-cursor-glow`.
+- **Type**: `--font-ui` system stack, `--font-serif` for book titles; base 0.9375rem, line-height 1.62; `text-wrap: balance` on headings.
+- **Motion**: `--ease-out cubic-bezier(0.23, 1, 0.32, 1)` for UI; **zero `ease-in` on UI**; spring approximations via `linear()` when supported; durations `--dur-tap 110ms` → `--dur-sheet 340ms`. Compositor-only `transform`/`opacity`. All `:hover` rules gated behind `@media (hover: hover) and (pointer: fine)`; immediate `:active` press response (scale ≈ 0.965) on every control.
+- **Layout**: `--container-max 1120px`, `--reading-max 740px`, `--header-height 56px`, `--gutter-inline 18px`; safe-area insets respected on sticky bars and sheets.
+
+## Components
+
+- **Buttons**: pill system (`.btn`, `.btn-primary`, `.btn-accent`, `.btn-ghost`, `.btn-danger`, `.btn-sm`, `.btn-input`); min touch height 34px, 44px on coarse pointers.
+- **Cards/surfaces**: single-layer grouped surfaces (`.settings-group`, `.opt-item`, admin `.adm-surface`); hairline separators inside, never card-in-card.
+- **Dialogs/popovers/toasts**: native `<dialog>` / `popover` top layer via `src/client/lib/modern-ui.ts`; glass surface, squircle corners, trigger-anchored origins, discrete transitions with `@starting-style`.
+- **Segmented controls**: sliding thumb (`.eh-seg-sliding` + `.eh-seg-thumb`), spring-settled; track/thumb radii concentric.
+- **Bookshelf**: hardcover book covers (spine inset shadows, page-edge, 8 cloth palettes `--book-*`), shelf ledge; covers are the home view's cards and already squircle.
+- **Widgets** (`eh-widget` blocks in answers): grid-stepper, cfg diagrams, code wraps — radii follow the table above; answer GFM tables render as real tables.
+
+## Modes & Parity
+
+- **Dark**: full token remap under `[data-theme="dark"]`; question images inverted in dark mode.
+- **E-ink** (`data-eink="on"`): pure `#fff`/`#000`, zero shadows/transitions/glow, plain-arc 2–4px corners, skeletons hidden. Any new surface needs an e-ink rule.
+- **Reduced motion / transparency / contrast**: honored via media queries in the tokens/base layers; new animation must respect them.
+- **Forced colors**: key surfaces get `CanvasText` borders in the overrides layer; add new interactive surfaces there.
+
+## Visual Change Checklist
+
+1. New rounded surface? Size radius with the squircle offset, check concentric nesting, confirm it is not a true circle that needs the `round` exemption.
+2. New color/shadow/motion? Use existing tokens first; new tokens go in the tokens layer for both light and dark, plus e-ink parity.
+3. Hover styles gated to `(hover: hover) and (pointer: fine)`; `:active` press feedback present; focus-visible ring intact.
+4. Run `npm run check` and `npm run build` (zero errors), then verify on the live site after deploy.
+5. If you change a token or rule described here, update this file in the same commit.

@@ -117,7 +117,7 @@
   .adm-avatar {
     inline-size: 34px;
     block-size: 34px;
-    border-radius: 9px;
+    border-radius: 11px;
     background: var(--text);
     color: var(--surface);
     font-size: 0.875rem;
@@ -162,7 +162,7 @@
     inline-size: 100%;
     padding: 9px 12px;
     border: 0;
-    border-radius: 9px;
+    border-radius: 11px;
     background: transparent;
     color: var(--text-2);
     font-size: 0.875rem;
@@ -355,7 +355,7 @@
   .adm-auth-badge {
     inline-size: 40px;
     block-size: 40px;
-    border-radius: 10px;
+    border-radius: 13px;
     background: var(--primary-soft);
     color: var(--primary);
     display: inline-flex;
@@ -563,7 +563,7 @@
     gap: 6px;
     min-block-size: 36px;
     padding: 6px 13px;
-    border-radius: 8px;
+    border-radius: 10px;
     border: 1px solid var(--border-strong);
     background: var(--surface);
     color: var(--text);
@@ -712,7 +712,7 @@
     display: inline-flex;
     align-items: center;
     padding: 3px;
-    border-radius: 9px;
+    border-radius: 11px;
     background: var(--surface-2);
     gap: 2px;
   }
@@ -720,7 +720,7 @@
   .adm-seg-btn {
     border: 0;
     padding: 5px 11px;
-    border-radius: 7px;
+    border-radius: 9px;
     background: transparent;
     color: var(--text-2);
     font-size: 0.8125rem;
@@ -774,7 +774,7 @@
   .adm-detail-inline-preview {
     margin-block-start: 6px;
     padding: 12px 14px;
-    border-radius: 10px;
+    border-radius: 13px;
     border: 1px dashed var(--border-strong);
     background: var(--bg);
     display: flex;
@@ -869,7 +869,7 @@
     inline-size: 100%;
     min-block-size: 36px;
     padding: 7px 11px;
-    border-radius: 8px;
+    border-radius: 10px;
     border: 1px solid var(--border-strong);
     background: var(--surface);
     color: var(--text);
@@ -976,7 +976,7 @@
   /* ==================== Banners, Toolbars & Bulk Bar ==================== */
   .adm-banner {
     padding: 11px 14px;
-    border-radius: 9px;
+    border-radius: 11px;
     font-size: 0.8125rem;
     line-height: 1.5;
     display: flex;
@@ -1049,7 +1049,7 @@
     justify-content: space-between;
     gap: 10px;
     padding: 10px 14px;
-    border-radius: 9px;
+    border-radius: 11px;
     background: var(--primary-soft);
     border: 1px solid var(--primary-border);
     color: var(--text);
@@ -1566,7 +1566,7 @@
   .adm-opt-mark {
     inline-size: 30px;
     block-size: 30px;
-    border-radius: 7px;
+    border-radius: 9px;
     border: 1px solid var(--border-strong);
     background: var(--surface);
     color: var(--text-3);
@@ -1600,7 +1600,7 @@
     position: sticky;
     inset-block-start: 0;
     padding: 16px 18px;
-    border-radius: 10px;
+    border-radius: 13px;
     background: var(--surface-2);
     display: flex;
     flex-direction: column;
@@ -1648,7 +1648,7 @@
     display: flex;
     gap: 8px;
     padding: 6px 9px;
-    border-radius: 7px;
+    border-radius: 9px;
     background: var(--surface);
     color: var(--text-2);
   }
@@ -1665,7 +1665,7 @@
 
   .adm-preview-ans {
     padding: 8px 10px;
-    border-radius: 7px;
+    border-radius: 9px;
     background: var(--green-soft);
     color: var(--green);
     font-size: 0.84375rem;
@@ -1689,7 +1689,7 @@
 
   .adm-ann-modal-preview {
     padding: 16px;
-    border-radius: 10px;
+    border-radius: 13px;
     background: var(--surface);
     display: flex;
     flex-direction: column;
@@ -1720,7 +1720,7 @@
     gap: 8px 12px;
     padding: 9px 12px;
     margin-block-end: 14px;
-    border-radius: 8px;
+    border-radius: 10px;
     background: var(--surface-2);
     font-size: 0.8125rem;
   }
@@ -1782,7 +1782,7 @@
   }
 
   .adm-skeleton-bar {
-    border-radius: 8px;
+    border-radius: 10px;
     background: var(--surface-2);
     animation: adm-pulse 1.3s ease-in-out infinite;
   }
@@ -1896,6 +1896,19 @@
 
 /* ==================== Reduced Motion & E-Ink Overrides ==================== */
 @layer overrides {
+  /* Continuous-curvature corners (squircle), matching app.css: inert where radius is
+     0, radii >= 7px bumped ~+2-3px to offset the squarer look; e-ink stays plain arcs;
+     unsupported browsers keep ordinary rounded corners. See DESIGN.md. */
+  @supports (corner-shape: squircle) {
+    .adm-root :where(*) {
+      corner-shape: squircle;
+    }
+
+    html[data-eink='on'] .adm-root :where(*) {
+      corner-shape: round;
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .adm-spin,
     .adm-skeleton-bar {
