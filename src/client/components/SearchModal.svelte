@@ -267,6 +267,9 @@
             <div class="empty-state-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></div>
             <p class="empty-state-title">未找到包含「{debouncedQuery}」的题目</p>
             <p class="empty-state-hint">换个关键词试试，或者只输入题干、选项里的一两个字。</p>
+            <button type="button" class="btn btn-primary" onclick={() => (rawQuery = '')}>
+              清空搜索
+            </button>
           </div>
         {:else}
           {#each searchResults as hit (hit.question.id)}
