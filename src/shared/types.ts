@@ -129,12 +129,36 @@ export interface ExamBlueprint {
   sections: ExamBlueprintSection[];
 }
 
+/** One fixed section of a preset paper: exact questions, exact order, fixed score each. */
+export interface PresetPaperSection {
+  id: string;
+  title: string;
+  scorePerQuestion: number;
+  questionIds: string[];
+}
+
+/**
+ * A fixed, teacher-issued paper shipped with the bank (e.g. the authoritative
+ * mock exam). Unlike blueprint draws, every student gets the same questions in
+ * the same order, so results stay comparable across the class.
+ */
+export interface PresetPaper {
+  id: string;
+  title: string;
+  description?: string;
+  durationMinutes: number;
+  totalScore: number;
+  sections: PresetPaperSection[];
+}
+
 export interface ExamBank {
   id: string;
   subjectId: string;
   title: string;
   version: number;
   examBlueprint?: ExamBlueprint;
+  /** Fixed teacher-issued papers (exact questions in exact order), shown beside random mock generation. */
+  presetPapers?: PresetPaper[];
   /** Optional bank-level reusable eh-widget template dictionary referenced via `{ "use": key }`. */
   widgets?: Record<string, unknown>;
   questions: Question[];

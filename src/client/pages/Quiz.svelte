@@ -524,6 +524,26 @@
     }
   }
 
+  /**
+   * Letter-choice blanks (连线 matching): when every expected blank is a single
+   * letter A–D, offer tap-to-pick letter buttons instead of free-text inputs.
+   * Candidate letters come from the stem's option list ("A. …" lines), falling
+   * back to the letters used by the expected answers.
+   */
+  function getBlankLetterOptions(q: Question, blanks: string[]): string[] | null {
+    if (blanks.length === 0) return null;
+    if (!blanks.every((b) => /^[A-D]$/i.test(b.trim()))) return null;
+    const fromStem = new Set<string>();
+    for (const m of (q.stem ?? '').matchAll(/^\s*([A-D])[.、．]\s/gm)) {
+      fromStem.add(m[1].toUpperCase());
+    }
+    const letters =
+      fromStem.size >= 2
+        ? Array.from(fromStem)
+        : Array.from(new Set(blanks.map((b) => b.trim().toUpperCase())));
+    return letters.sort();
+  }
+
   function handleSubmitBlank() {
     const q = quizStore.currentQuestion;
     if (!q) return;
@@ -1550,6 +1570,7 @@
               {/if}
             {:else if qType === 'blank'}
               {@const blanks = getExpectedBlanks(q)}
+              {@const letterOptions = getBlankLetterOptions(q, blanks)}
               <div class="flex flex-col gap-3">
                 {#each blanks as _, bIdx (bIdx)}
                   {@const isWrongBlank =
@@ -1566,17 +1587,41 @@
                     >
                       第 {bIdx + 1} 空
                     </label>
-                    <input
-                      id={`blank-input-${q.id}-${bIdx}`}
-                      type="text"
-                      class="blank-input"
-                      class:is-wrong={isWrongBlank}
-                      class:is-correct={isRightBlank}
-                      value={quizStore.blankInputs[bIdx] ?? ''}
-                      placeholder={`输入第 ${bIdx + 1} 空`}
-                      oninput={(e) => quizStore.setBlankInput(bIdx, e.currentTarget.value)}
-                      onkeydown={handleBlankKeydown}
-                    />
+                    {#if letterOptions}
+                      <div
+                        class="blank-letter-row"
+                        role="group"
+                        aria-label={`第 ${bIdx + 1} 空选择字母`}
+                      >
+                        {#each letterOptions as letter (letter)}
+                          {@const picked =
+                            (quizStore.blankInputs[bIdx] ?? '').trim().toUpperCase() === letter}
+                          <button
+                            type="button"
+                            class="blank-letter-btn"
+                            class:selected={picked && !isWrongBlank && !isRightBlank}
+                            class:is-wrong={picked && isWrongBlank}
+                            class:is-correct={picked && isRightBlank}
+                            aria-pressed={picked}
+                            onclick={() => quizStore.setBlankInput(bIdx, letter)}
+                          >
+                            {letter}
+                          </button>
+                        {/each}
+                      </div>
+                    {:else}
+                      <input
+                        id={`blank-input-${q.id}-${bIdx}`}
+                        type="text"
+                        class="blank-input"
+                        class:is-wrong={isWrongBlank}
+                        class:is-correct={isRightBlank}
+                        value={quizStore.blankInputs[bIdx] ?? ''}
+                        placeholder={`输入第 ${bIdx + 1} 空`}
+                        oninput={(e) => quizStore.setBlankInput(bIdx, e.currentTarget.value)}
+                        onkeydown={handleBlankKeydown}
+                      />
+                    {/if}
                   </div>
                 {/each}
 

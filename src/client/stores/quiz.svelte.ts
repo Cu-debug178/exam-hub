@@ -371,6 +371,8 @@ export class QuizStore {
   mockSubmitted = $state(false);
   mockSelfScores = $state<Record<string, number>>({});
   mockObjectiveResults = $state<Record<string, boolean>>({});
+  /** Earned fraction (0..1) per multi-blank question; full-correct blanks stay 1. */
+  mockObjectiveFractions = $state<Record<string, number>>({});
   activeMockPaperId = $state<string | null>(null);
   activeMockPaperTitle = $state<string | null>(null);
   /** Extra banks merged into the active mock session (e.g. supplementary chapter banks). */
@@ -692,7 +694,24 @@ export class QuizStore {
     }
 
     for (const item of this.mockPaper) {
-      const sec = sectionMap.get(item.sectionId);
+      // Preset papers carry their own section ids (not in the blueprint), so
+      // build any missing section summary from the item itself.
+      let sec = sectionMap.get(item.sectionId);
+      if (!sec) {
+        sec = {
+          id: item.sectionId,
+          title: item.sectionTitle,
+          type: item.type,
+          examTag: item.examTag,
+          scorePerQuestion: item.score,
+          maxScore: 0,
+          earnedScore: 0,
+          questionCount: 0,
+          answeredCount: 0,
+          items: [],
+        };
+        sectionMap.set(item.sectionId, sec);
+      }
       const subj = isSubjectiveType(item.type);
       const answered = this.isMockQuestionAnswered(item.qid);
       if (answered) answeredCount += 1;
@@ -710,9 +729,15 @@ export class QuizStore {
         objectiveMax = roundScore(objectiveMax + item.score);
         objectiveTotalCount += 1;
         if (this.mockSubmitted) {
-          if (this.mockObjectiveResults[item.qid]) {
-            earned = item.score;
+          // Multi-blank items earn their correct-blank fraction of the score.
+          const fraction =
+            this.mockObjectiveFractions[item.qid] ??
+            (this.mockObjectiveResults[item.qid] ? 1 : 0);
+          if (fraction > 0) {
+            earned = roundScore(item.score * fraction);
             objectiveScore = roundScore(objectiveScore + earned);
+          }
+          if (fraction >= 1) {
             objectiveCorrectCount += 1;
           } else {
             objectiveWrongCount += 1;
@@ -874,6 +899,7 @@ export class QuizStore {
       this.mockSubmitted = false;
       this.mockSelfScores = {};
       this.mockObjectiveResults = {};
+    this.mockObjectiveFractions = {};
       this.#persistActiveMockPaper();
     }
     this.#initDraftForCurrent();
@@ -896,6 +922,7 @@ export class QuizStore {
     this.mockSubmitted = false;
     this.mockSelfScores = {};
     this.mockObjectiveResults = {};
+    this.mockObjectiveFractions = {};
     this.activeMockPaperId = null;
     this.activeMockPaperTitle = null;
     this.#mockExtraBanks = (options.extraBanks ?? []).filter((b) => b.id !== bank.id);
@@ -1035,6 +1062,7 @@ export class QuizStore {
     this.mockSubmitted = false;
     this.mockSelfScores = {};
     this.mockObjectiveResults = {};
+    this.mockObjectiveFractions = {};
     this.activeMockPaperId = null;
     this.activeMockPaperTitle = null;
 
@@ -1169,6 +1197,7 @@ export class QuizStore {
     this.mockSubmitted = false;
     this.mockSelfScores = {};
     this.mockObjectiveResults = {};
+    this.mockObjectiveFractions = {};
     this.activeMockPaperId = null;
     this.activeMockPaperTitle = null;
 
@@ -1311,6 +1340,72 @@ export class QuizStore {
   }
 
   /**
+   * Starts a fixed preset paper (teacher-issued): exact questions in exact
+   * order with the preset's own section scores — no random drawing, so every
+   * student answers the same paper and scores stay comparable.
+   */
+  createPresetMockPaper(presetId: string, subjectId?: string): SavedMockPaper | null {
+    const bank = this.bank;
+    if (!bank) return null;
+    const preset = (bank.presetPapers ?? []).find((p) => p.id === presetId);
+    if (!preset) return null;
+
+    const items: MockPaperItem[] = [];
+    for (const sec of preset.sections) {
+      sec.questionIds.forEach((qid, i) => {
+        const q = this.#questionMap.get(qid);
+        if (!q) return;
+        items.push({
+          qid,
+          sectionId: sec.id,
+          sectionTitle: sec.title,
+          type: normalizeQuestionType(q.type),
+          examTag: (q.examTag ?? '').trim(),
+          score: sec.scorePerQuestion,
+          indexInSection: i + 1,
+          sectionCount: sec.questionIds.length,
+          globalIndex: items.length,
+          sourceBankId: bank.id,
+        });
+      });
+    }
+    if (items.length === 0) return null;
+
+    this.#setDrafts = {};
+    this.#clearDraft();
+    this.mode = 'mock';
+    this.mockSubmitted = false;
+    this.mockSelfScores = {};
+    this.mockObjectiveResults = {};
+    this.mockObjectiveFractions = {};
+    this.#mockExtraBanks = [];
+    this.mockPaper = items;
+    this.currentSetIds = items.map((item) => item.qid);
+    this.currentIndex = 0;
+    this.#initDraftForCurrent();
+
+    if (!this.#mockPapers) return null;
+    const saved = this.#mockPapers.createFromDrawn({
+      subjectId: subjectId || bank.subjectId,
+      bankId: bank.id,
+      sourceBankIds: [bank.id],
+      blueprintTitle: preset.title,
+      title: preset.title,
+      presetId: preset.id,
+      durationMinutes: preset.durationMinutes,
+      totalMax: preset.totalScore,
+      items,
+    });
+    this.activeMockPaperId = saved.id;
+    this.activeMockPaperTitle = saved.title;
+
+    if (this.currentQuestion) {
+      this.#sync.recordResumeAnchor(bank.id, 'mock', this.currentQuestion.id);
+    }
+    return saved;
+  }
+
+  /**
    * Restores a previously generated mock exam paper verbatim (drawn items, saved drafts,
    * submission state, objective grading, and subjective self-scores).
    */
@@ -1327,6 +1422,7 @@ export class QuizStore {
     this.mockSubmitted = paper.submitted;
     this.mockSelfScores = { ...paper.selfScores };
     this.mockObjectiveResults = { ...paper.objectiveResults };
+    this.mockObjectiveFractions = { ...(paper.objectiveFractions ?? {}) };
     this.activeMockPaperId = paper.id;
     this.activeMockPaperTitle = paper.title;
 
@@ -1383,6 +1479,7 @@ export class QuizStore {
     this.#saveCurrentDraftToSet();
 
     const nextResults: Record<string, boolean> = {};
+    const nextFractions: Record<string, number> = {};
     const nextDrafts: Record<string, QuestionDraft> = { ...this.#setDrafts };
     let notifyAutoClearedMistake = false;
 
@@ -1402,6 +1499,14 @@ export class QuizStore {
 
       const evaluation = this.#evaluateObjectiveDraft(q, existingDraft);
       nextResults[q.id] = evaluation.isCorrect;
+      // Multi-blank questions (e.g. 连线 matching) earn partial credit per
+      // correct blank instead of all-or-nothing; the boolean result above
+      // still drives the mistake book (only a clean sweep counts correct).
+      if (qType === 'blank') {
+        const total = getExpectedBlanks(q).length;
+        nextFractions[q.id] =
+          total > 0 ? (total - evaluation.wrongBlankIndices.length) / total : 0;
+      }
 
       if (evaluation.attempted) {
         const ownerBankId = item.sourceBankId || this.getOwnerBankId(q.id) || bank.id;
@@ -1423,6 +1528,7 @@ export class QuizStore {
 
     this.#setDrafts = nextDrafts;
     this.mockObjectiveResults = nextResults;
+    this.mockObjectiveFractions = nextFractions;
     this.mockSubmitted = true;
     this.#restoreOrInitDraftForCurrent();
     this.#persistActiveMockPaper();
@@ -2518,6 +2624,7 @@ export class QuizStore {
       submitted: this.mockSubmitted,
       selfScores: this.mockSelfScores,
       objectiveResults: this.mockObjectiveResults,
+      objectiveFractions: this.mockObjectiveFractions,
       objectiveScore: summary.objectiveScore,
       subjectiveScore: summary.subjectiveScore,
       totalScore: summary.totalScore,

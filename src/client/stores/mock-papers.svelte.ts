@@ -16,6 +16,8 @@ export interface SavedMockPaper {
   sourceBankIds?: string[];
   title: string;
   blueprintTitle: string;
+  /** Set when this attempt came from a fixed preset paper (teacher-issued). */
+  presetId?: string;
   durationMinutes: number;
   totalMax: number;
   createdAt: number;
@@ -26,6 +28,8 @@ export interface SavedMockPaper {
   submittedAt: number | null;
   selfScores: Record<string, number>;
   objectiveResults: Record<string, boolean>;
+  /** Per-question earned fraction (0..1) for multi-blank questions; absent means all-or-nothing. */
+  objectiveFractions?: Record<string, number>;
   objectiveScore: number;
   subjectiveScore: number;
   totalScore: number;
@@ -36,6 +40,9 @@ export interface CreateMockPaperInput {
   bankId: string;
   sourceBankIds?: string[];
   blueprintTitle: string;
+  /** Preset papers keep their teacher-issued title instead of the serial title. */
+  title?: string;
+  presetId?: string;
   durationMinutes: number;
   totalMax: number;
   items: MockPaperItem[];
@@ -46,6 +53,7 @@ export interface MockPaperProgressPatch {
   submitted: boolean;
   selfScores: Record<string, number>;
   objectiveResults: Record<string, boolean>;
+  objectiveFractions?: Record<string, number>;
   objectiveScore: number;
   subjectiveScore: number;
   totalScore: number;
@@ -167,6 +175,17 @@ function sanitizePaper(raw: unknown): SavedMockPaper | null {
     }
   }
 
+  const objectiveFractions: Record<string, number> = {};
+  if (isPlainObject(raw.objectiveFractions)) {
+    for (const [qid, frac] of Object.entries(raw.objectiveFractions)) {
+      if (typeof frac === 'number' && Number.isFinite(frac)) {
+        objectiveFractions[qid] = Math.min(1, Math.max(0, frac));
+      }
+    }
+  }
+  const presetId =
+    typeof raw.presetId === 'string' && raw.presetId.trim() ? raw.presetId.trim() : undefined;
+
   const serial =
     typeof raw.serial === 'number' && Number.isFinite(raw.serial) && raw.serial >= 1
       ? Math.floor(raw.serial)
@@ -208,6 +227,7 @@ function sanitizePaper(raw: unknown): SavedMockPaper | null {
     ...(sourceBankIds && sourceBankIds.length > 0 ? { sourceBankIds } : {}),
     title,
     blueprintTitle,
+    ...(presetId ? { presetId } : {}),
     durationMinutes,
     totalMax,
     createdAt,
@@ -218,6 +238,7 @@ function sanitizePaper(raw: unknown): SavedMockPaper | null {
     submittedAt,
     selfScores,
     objectiveResults,
+    ...(Object.keys(objectiveFractions).length > 0 ? { objectiveFractions } : {}),
     objectiveScore:
       typeof raw.objectiveScore === 'number' && Number.isFinite(raw.objectiveScore)
         ? raw.objectiveScore
@@ -319,8 +340,9 @@ export class MockPaperStore {
       subjectId: input.subjectId,
       bankId: input.bankId,
       sourceBankIds,
-      title: `模拟卷 · 第 ${serial} 套`,
+      title: input.title?.trim() ? input.title.trim() : `模拟卷 · 第 ${serial} 套`,
       blueprintTitle: input.blueprintTitle,
+      ...(input.presetId ? { presetId: input.presetId } : {}),
       durationMinutes: input.durationMinutes,
       totalMax: input.totalMax,
       createdAt: now,
@@ -367,6 +389,7 @@ export class MockPaperStore {
       submittedAt: patch.submitted ? (existing.submittedAt ?? now) : null,
       selfScores: { ...patch.selfScores },
       objectiveResults: { ...patch.objectiveResults },
+      objectiveFractions: { ...(patch.objectiveFractions ?? {}) },
       objectiveScore: patch.objectiveScore,
       subjectiveScore: patch.subjectiveScore,
       totalScore: patch.totalScore,

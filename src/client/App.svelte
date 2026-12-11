@@ -235,6 +235,8 @@
       filterPreset?: FilterPreset | null;
       savedMockPaper?: SavedMockPaper | null;
       generateFreshMock?: boolean;
+      /** Start a fixed preset paper (teacher-issued) instead of drawing randomly. */
+      presetPaperId?: string;
       mockSourceBanks?: ExamBank[];
       mockDisabledTopics?: string[];
       subjectId?: string | null;
@@ -248,6 +250,7 @@
       filterPreset = null,
       savedMockPaper = null,
       generateFreshMock = false,
+      presetPaperId,
       mockSourceBanks,
       mockDisabledTopics,
       typeParam = null,
@@ -273,7 +276,24 @@
       const finalSubjectId = resolvedSubjectId ?? bank.subjectId;
       activeSubjectId = finalSubjectId;
 
-      if (generateFreshMock) {
+      if (presetPaperId) {
+        quizStore.loadBank(bank, { mode: 'practice' });
+        const created = quizStore.createPresetMockPaper(presetPaperId, finalSubjectId);
+        if (created) {
+          showToast(`已打开「${created.title}」`);
+          syncUrl(
+            {
+              subject: finalSubjectId,
+              exam: examId,
+              mode: 'mock',
+              paper: created.id,
+            },
+            pushHistory
+          );
+        } else {
+          showToast('预置试卷加载失败，请刷新后重试');
+        }
+      } else if (generateFreshMock) {
         const mergedSourceBanks =
           mockSourceBanks && mockSourceBanks.length > 0 ? mockSourceBanks : [bank];
         quizStore.loadBank(bank, {
@@ -483,6 +503,18 @@
       savedMockPaper: paper,
       subjectId: paper.subjectId,
     });
+  }
+
+  function handleStartPresetPaper(bankId: string, presetId: string) {
+    // Reopen an unfinished attempt of the same preset instead of stacking duplicates.
+    const existing = mockPaperStore.papers.find(
+      (p) => p.bankId === bankId && p.presetId === presetId && !p.submitted
+    );
+    if (existing) {
+      handleOpenSavedMockPaper(existing);
+      return;
+    }
+    void openBank(bankId, 'mock', { presetPaperId: presetId });
   }
 
   function cycleTheme() {
@@ -918,6 +950,7 @@
       onOpenTypeBook={handleOpenTypeBook}
       onGenerateMockPaper={handleGenerateMockPaper}
       onOpenSavedMockPaper={handleOpenSavedMockPaper}
+      onStartPresetPaper={handleStartPresetPaper}
       onResumeLast={(examId, mode, qid) =>
         void openBank(examId, mode, { startQid: qid, subjectId: activeSubject.id })}
     />

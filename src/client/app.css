@@ -2555,6 +2555,55 @@
     background: var(--red-soft);
   }
 
+  /* Letter-choice blanks (连线 matching): tap a letter instead of typing it.
+     States mirror .opt-item so grading feedback reads identically. */
+  .blank-letter-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .blank-letter-btn {
+    min-inline-size: 52px;
+    min-block-size: 44px;
+    padding: 8px 14px;
+    border: 1.5px solid var(--border-strong);
+    border-radius: 13px;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 1rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition:
+      border-color var(--dur-fast) var(--ease-out),
+      background-color var(--dur-fast) var(--ease-out),
+      transform var(--dur-tap) var(--ease-out);
+  }
+
+  .blank-letter-btn:active:not(:disabled) {
+    transform: scale(0.965);
+  }
+
+  .blank-letter-btn.selected {
+    border-color: var(--primary);
+    background: var(--primary-soft);
+  }
+
+  .blank-letter-btn.is-correct {
+    border-color: var(--green);
+    background: var(--green-soft);
+  }
+
+  .blank-letter-btn.is-wrong {
+    border-color: var(--red);
+    background: var(--red-soft);
+  }
+
+  .blank-letter-btn:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
   .essay-input {
     min-block-size: 104px;
     resize: vertical;

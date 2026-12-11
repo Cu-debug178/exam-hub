@@ -544,6 +544,59 @@ function main() {
         }
       }
 
+      // Validate optional fixed preset papers: referenced questions must exist,
+      // appear once per paper, and section scores must sum to the paper total.
+      if (bank.presetPapers !== undefined) {
+        if (!Array.isArray(bank.presetPapers)) {
+          errors.push(`${bankLabel}: presetPapers 必须是数组`);
+        } else {
+          const seenPaperIds = new Set();
+          for (const p of bank.presetPapers) {
+            if (!isPlainObject(p)) {
+              errors.push(`${bankLabel}: presetPapers 元素必须是对象`);
+              continue;
+            }
+            const pid = typeof p.id === 'string' ? p.id.trim() : '';
+            if (!pid || seenPaperIds.has(pid)) {
+              errors.push(`${bankLabel}: 预置试卷 ID "${pid}" 为空或重复`);
+              continue;
+            }
+            seenPaperIds.add(pid);
+            if (!Array.isArray(p.sections) || p.sections.length === 0) {
+              errors.push(`${bankLabel}: 预置试卷 "${pid}" 缺少 sections`);
+              continue;
+            }
+            const seenInPaper = new Set();
+            let computedTotal = 0;
+            for (const s of p.sections) {
+              if (!isPlainObject(s) || !Array.isArray(s.questionIds) || s.questionIds.length === 0) {
+                errors.push(`${bankLabel}: 预置试卷 "${pid}" 大题缺少 questionIds`);
+                continue;
+              }
+              const spq = Number(s.scorePerQuestion);
+              if (!Number.isFinite(spq) || spq < 0) {
+                errors.push(`${bankLabel}: 预置试卷 "${pid}" 大题单题分值无效`);
+                continue;
+              }
+              for (const qid of s.questionIds) {
+                if (!seenQids.has(qid)) {
+                  errors.push(`${bankLabel}: 预置试卷 "${pid}" 引用了不存在的题目 "${qid}"`);
+                } else if (seenInPaper.has(qid)) {
+                  errors.push(`${bankLabel}: 预置试卷 "${pid}" 题目 "${qid}" 重复出现`);
+                }
+                seenInPaper.add(qid);
+              }
+              computedTotal = Math.round((computedTotal + s.questionIds.length * spq) * 10) / 10;
+            }
+            if (Math.abs(Number(p.totalScore) - computedTotal) > 0.01) {
+              errors.push(
+                `${bankLabel}: 预置试卷 "${pid}" totalScore=${p.totalScore} 与大题分值之和 ${computedTotal} 不一致`
+              );
+            }
+          }
+        }
+      }
+
       const shortHash = createHash('sha256').update(rawBuf).digest('hex').slice(0, 8);
       hashes[bankId] = shortHash;
       totalQuestions += bank.questions.length;

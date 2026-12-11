@@ -11,6 +11,7 @@ import type {
   ExamBlueprint,
   ExamBlueprintSection,
   MockSourceConfig,
+  PresetPaper,
   Question,
   QuestionType,
 } from '../../shared/types';
@@ -506,6 +507,109 @@ export function validateExamBlueprintPayload(
   };
 }
 
+/**
+ * Validates optional fixed preset papers (teacher-issued papers with exact
+ * question order). Every referenced question must exist in the bank, appear
+ * once per paper, and section scores must add up to the paper total so the
+ * client never renders a paper it cannot grade.
+ */
+export function validatePresetPapersPayload(
+  raw: unknown,
+  questionIds: ReadonlySet<string>
+): { ok: true; presetPapers?: PresetPaper[] } | { ok: false; error: string } {
+  if (raw === undefined || raw === null) return { ok: true };
+  if (!Array.isArray(raw)) {
+    return { ok: false, error: 'presetPapers 必须是数组' };
+  }
+  if (raw.length === 0) return { ok: true };
+
+  const seenPaperIds = new Set<string>();
+  const papers: PresetPaper[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const p = raw[i];
+    if (!isPlainObject(p)) {
+      return { ok: false, error: `第 ${i + 1} 套预置试卷必须是对象` };
+    }
+    const id = typeof p.id === 'string' ? p.id.trim() : '';
+    if (!id || !SAFE_ID_RE.test(id) || seenPaperIds.has(id)) {
+      return { ok: false, error: `预置试卷 ID "${id}" 无效或重复` };
+    }
+    seenPaperIds.add(id);
+    const title = typeof p.title === 'string' ? p.title.trim() : '';
+    if (!title) {
+      return { ok: false, error: `预置试卷 ${id} 缺少标题 title` };
+    }
+    const durationMinutes = Number(p.durationMinutes);
+    if (!Number.isFinite(durationMinutes) || durationMinutes <= 0) {
+      return { ok: false, error: `预置试卷「${title}」时长 durationMinutes 必须为正数` };
+    }
+    if (!Array.isArray(p.sections) || p.sections.length === 0) {
+      return { ok: false, error: `预置试卷「${title}」至少需要 1 个大题 section` };
+    }
+
+    const seenSecIds = new Set<string>();
+    const seenQids = new Set<string>();
+    const sections: PresetPaper['sections'] = [];
+    let computedTotal = 0;
+    for (let j = 0; j < p.sections.length; j++) {
+      const s = p.sections[j];
+      if (!isPlainObject(s)) {
+        return { ok: false, error: `预置试卷「${title}」第 ${j + 1} 个大题必须是对象` };
+      }
+      const secId = typeof s.id === 'string' ? s.id.trim() : `sec-${j + 1}`;
+      if (!secId || seenSecIds.has(secId)) {
+        return { ok: false, error: `预置试卷「${title}」大题 ID "${secId}" 为空或重复` };
+      }
+      seenSecIds.add(secId);
+      const secTitle = typeof s.title === 'string' ? s.title.trim() : '';
+      if (!secTitle) {
+        return { ok: false, error: `预置试卷「${title}」大题 ${secId} 缺少标题 title` };
+      }
+      const scorePerQuestion = Number(s.scorePerQuestion);
+      if (!Number.isFinite(scorePerQuestion) || scorePerQuestion < 0) {
+        return { ok: false, error: `预置试卷「${title}」大题「${secTitle}」单题分值必须为非负数` };
+      }
+      if (!Array.isArray(s.questionIds) || s.questionIds.length === 0) {
+        return { ok: false, error: `预置试卷「${title}」大题「${secTitle}」缺少 questionIds` };
+      }
+      const qids: string[] = [];
+      for (const rawQid of s.questionIds) {
+        const qid = typeof rawQid === 'string' ? rawQid.trim() : '';
+        if (!qid || !questionIds.has(qid)) {
+          return { ok: false, error: `预置试卷「${title}」引用了不存在的题目 "${qid}"` };
+        }
+        if (seenQids.has(qid)) {
+          return { ok: false, error: `预置试卷「${title}」题目 "${qid}" 重复出现` };
+        }
+        seenQids.add(qid);
+        qids.push(qid);
+      }
+      computedTotal = Math.round((computedTotal + qids.length * scorePerQuestion) * 10) / 10;
+      sections.push({ id: secId, title: secTitle, scorePerQuestion, questionIds: qids });
+    }
+
+    const totalScore = Number(p.totalScore);
+    if (!Number.isFinite(totalScore) || Math.abs(totalScore - computedTotal) > 0.01) {
+      return {
+        ok: false,
+        error: `预置试卷「${title}」总分 totalScore (${p.totalScore}) 与大题分值之和 (${computedTotal}) 不一致`,
+      };
+    }
+    const description =
+      typeof p.description === 'string' && p.description.trim() ? p.description.trim() : undefined;
+    papers.push({
+      id,
+      title,
+      ...(description ? { description } : {}),
+      durationMinutes: Math.floor(durationMinutes),
+      totalScore,
+      sections,
+    });
+  }
+
+  return { ok: true, presetPapers: papers };
+}
+
 export function validateBlueprintPool(
   blueprint: ExamBlueprint,
   questions: readonly Question[]
@@ -883,6 +987,11 @@ export function validateExamBankPayload(
     examBlueprint = bpRes.blueprint;
   }
 
+  // Validate & preserve optional fixed preset papers so D1 overrides never strip them.
+  const presetRes = validatePresetPapersPayload(raw.presetPapers, seenIds);
+  if (!presetRes.ok) return presetRes;
+  const presetPapers = presetRes.presetPapers;
+
   // Validate & preserve optional root-level `widgets` dictionary so D1 overrides never strip templates.
   const widgetsRes = validateBankWidgetsMap(raw.widgets);
   if (!widgetsRes.ok) return widgetsRes;
@@ -906,6 +1015,7 @@ export function validateExamBankPayload(
       title,
       version,
       ...(examBlueprint ? { examBlueprint } : {}),
+      ...(presetPapers ? { presetPapers } : {}),
       ...(widgets ? { widgets } : {}),
       questions,
     },

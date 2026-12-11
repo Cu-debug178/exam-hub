@@ -8034,5 +8034,92 @@
       ],
       "title": "5 级标量流水线执行与 RAW/WAR/WAW 数据冒险"
     }
-  }
+  },
+  "presetPapers": [
+    {
+      "id": "coa-mock-2026-paper",
+      "title": "2026-2027-1 权威模拟卷（老师原卷）",
+      "description": "老师原卷 · 固定题序，人人同一套",
+      "durationMinutes": 120,
+      "totalScore": 100,
+      "sections": [
+        {
+          "id": "m26-sec-single",
+          "title": "一、单选题（每题 1 分，共 20 分）",
+          "scorePerQuestion": 1,
+          "questionIds": [
+            "coa-135",
+            "coa-136",
+            "coa-137",
+            "coa-138",
+            "coa-139",
+            "coa-140",
+            "coa-141",
+            "coa-142",
+            "coa-m26-9",
+            "coa-75",
+            "coa-143",
+            "coa-77",
+            "coa-144",
+            "coa-145",
+            "coa-146",
+            "coa-147",
+            "coa-148",
+            "coa-83",
+            "coa-149",
+            "coa-150"
+          ]
+        },
+        {
+          "id": "m26-sec-judge",
+          "title": "二、判断题（每题 1 分，共 10 分）",
+          "scorePerQuestion": 1,
+          "questionIds": [
+            "coa-115",
+            "coa-151",
+            "coa-152",
+            "coa-153",
+            "coa-154",
+            "coa-155",
+            "coa-156",
+            "coa-157",
+            "coa-158",
+            "coa-159"
+          ]
+        },
+        {
+          "id": "m26-sec-short",
+          "title": "三、简答题（每题 5 分，共 20 分）",
+          "scorePerQuestion": 5,
+          "questionIds": [
+            "coa-160",
+            "coa-161",
+            "coa-162",
+            "coa-163"
+          ]
+        },
+        {
+          "id": "m26-sec-calc",
+          "title": "四、计算题（每题 10 分，共 30 分）",
+          "scorePerQuestion": 10,
+          "questionIds": [
+            "coa-164",
+            "coa-165",
+            "coa-m26-37"
+          ]
+        },
+        {
+          "id": "m26-sec-match",
+          "title": "五、连线题（填空匹配，每题 5 分，共 20 分）",
+          "scorePerQuestion": 5,
+          "questionIds": [
+            "coa-166",
+            "coa-167",
+            "coa-168",
+            "coa-169"
+          ]
+        }
+      ]
+    }
+  ]
 }

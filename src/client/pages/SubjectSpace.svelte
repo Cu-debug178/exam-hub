@@ -52,6 +52,7 @@
     onOpenTypeBook: (bankId: string, type: QuestionType) => void;
     onGenerateMockPaper: (payload: GenerateMockPayload) => void;
     onOpenSavedMockPaper: (paper: SavedMockPaper) => void;
+    onStartPresetPaper: (bankId: string, presetId: string) => void;
     onResumeLast: (examId: string, mode: StudyMode, qid: string | null) => void;
   }
 
@@ -62,6 +63,7 @@
     onOpenTypeBook,
     onGenerateMockPaper,
     onOpenSavedMockPaper,
+    onStartPresetPaper,
     onResumeLast,
   }: Props = $props();
 
@@ -325,6 +327,17 @@
   });
 
   let savedPapers = $derived(mockPaperStore.listBySubject(subject.id));
+  // Fixed teacher-issued papers shipped with the blueprint bank (exact order for everyone).
+  let presetPapers = $derived(loadedBlueprintBank?.presetPapers ?? []);
+  function presetAttempt(presetId: string): SavedMockPaper | null {
+    return (
+      savedPapers.find((p) => p.presetId === presetId && !p.submitted) ??
+      savedPapers.find((p) => p.presetId === presetId) ??
+      null
+    );
+  }
+  // Preset attempts live on their preset card, not in the generated-papers shelf.
+  let generatedPapers = $derived(savedPapers.filter((p) => !p.presetId));
 
   let subjectResumeAnchor = $derived.by(() => {
     const { lastExamId, lastMode, lastQid } = syncStore.settings;
@@ -662,8 +675,8 @@
       <div class="shelf-group-head">
         <h2 id="shelf-mock-heading" class="shelf-group-title">期末模拟卷</h2>
         <span class="shelf-sub">
-          {#if savedPapers.length > 0}
-            已生成 {savedPapers.length} 套
+          {#if generatedPapers.length > 0}
+            已生成 {generatedPapers.length} 套
           {:else if blueprint}
             {blueprint.totalScore} 分 · {blueprint.durationMinutes} 分钟
           {:else}
@@ -673,7 +686,46 @@
       </div>
 
       <div class="bookshelf-grid">
-        <!-- 首位：生成模拟卷书本槽 -->
+        <!-- 首位：老师原卷（固定题序，人人同一套） -->
+        {#each presetPapers as preset, pIdx (preset.id)}
+          {@const attempt = presetAttempt(preset.id)}
+          {@const questionTotal = preset.sections.reduce((n, s) => n + s.questionIds.length, 0)}
+          <div
+            class="book-slot book-slot-mock book-stagger book-c-teal"
+            style={`--stagger-i: ${pIdx};`}
+          >
+            <button
+              type="button"
+              class="book-cover"
+              onpointerenter={(e) => {
+                if (e.pointerType === 'mouse') prefetchBankOnIntent(blueprintBankEntry.id, 'hover');
+              }}
+              onpointerleave={() => cancelBankIntentPrefetch(blueprintBankEntry.id)}
+              onpointerdown={() => prefetchBankOnIntent(blueprintBankEntry.id, 'press')}
+              onclick={() => onStartPresetPaper(blueprintBankEntry.id, preset.id)}
+            >
+              <span class="book-ribbon">
+                {#if attempt?.submitted}
+                  {attempt.totalScore} 分
+                {:else if attempt}
+                  进行中
+                {:else}
+                  老师原卷
+                {/if}
+              </span>
+              <span class="book-cover-rule" aria-hidden="true"></span>
+              <span class="book-cover-title">{preset.title}</span>
+              <span class="book-cover-meta">
+                {questionTotal} 题 · 满分 {preset.totalScore} 分 · {preset.durationMinutes} 分钟
+              </span>
+            </button>
+            <div class="book-create-caption">
+              {preset.description ?? '固定题序，全体同一套卷'}
+            </div>
+          </div>
+        {/each}
+
+        <!-- 生成模拟卷书本槽 -->
         <div class="book-slot book-stagger" style="--stagger-i: 0;">
           <button
             type="button"
@@ -709,7 +761,7 @@
         </div>
 
         <!-- 每次生成的模拟卷均以独立书本呈现 -->
-        {#each savedPapers as paper, idx (paper.id)}
+        {#each generatedPapers as paper, idx (paper.id)}
           {@const answered = getMockPaperAnsweredCount(paper)}
           {@const pct = getMockPaperProgressPct(paper)}
           {@const colorName = pickBookColor(idx + 1, idx % 2 === 0 ? 'ochre' : 'plum')}
