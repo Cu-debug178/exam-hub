@@ -401,10 +401,15 @@ const RELAY_ORIGIN = 'https://relay.zhoushoutong.us.ci';
 const RELAY_TIMEOUT_MS = 1500;
 const RELAY_COOLDOWN_MS = 10 * 60 * 1000;
 const RELAY_DOWN_UNTIL_KEY = 'exam_hub_relay_down_until';
+// 2026-12-11: the Beijing relay host hung and its traffic budget is under
+// audit, so relay-first fetching is disabled and every read goes direct to
+// the origin (the pre-relay behavior). Flip back to true to restore the
+// accelerator once the host is verified stable and its traffic is accounted.
+const RELAY_ENABLED = false;
 
 function relayApplicable(): boolean {
   // Production host only: local dev, previews, and mirrors keep direct fetches.
-  return typeof location !== 'undefined' && location.hostname === 'exam.zhoushoutong.us.ci';
+  return RELAY_ENABLED && typeof location !== 'undefined' && location.hostname === 'exam.zhoushoutong.us.ci';
 }
 
 function relayCoolingDown(): boolean {

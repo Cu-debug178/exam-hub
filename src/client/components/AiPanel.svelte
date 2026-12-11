@@ -7,6 +7,9 @@
     content: string;
     selection?: string;
     streaming?: boolean;
+    /** Distinguishes structured `/api/ai/explain` replies from multi-turn chat turns. */
+    kind?: 'chat' | 'explain';
+    loading?: boolean;
   }
 
   const MAX_SESSION_CACHE = 30;
@@ -45,11 +48,17 @@
   interface Props {
     bankId: string;
     question: Question;
+    /** Optional question index badge (used in Recite list mode to identify active card). */
+    questionLabel?: string;
+    open: boolean;
     loggedIn?: boolean;
     selection?: string | null;
     selectionSeq?: number;
-    /** Collapsed single-row trigger in list views (e.g. Recite mode) until interacted with. */
-    compact?: boolean;
+    /** Top/bottom clearance on >=768px so the right drawer stays strictly between topbar and bottombar. */
+    topOffset?: number;
+    bottomOffset?: number;
+    onToggle?: () => void;
+    onClose?: () => void;
     onClearSelection?: () => void;
     onRequireLogin?: () => void;
   }
@@ -57,10 +66,15 @@
   let {
     bankId,
     question,
+    questionLabel,
+    open,
     loggedIn,
     selection = null,
     selectionSeq = 0,
-    compact = false,
+    topOffset = 56,
+    bottomOffset = 0,
+    onToggle,
+    onClose,
     onClearSelection,
     onRequireLogin,
   }: Props = $props();
@@ -69,14 +83,11 @@
   let questionKey = $derived(`${bankId}:${question.id}`);
   let activeSelection = $derived((selection ?? '').trim());
 
-  let panelEl = $state<HTMLElement | null>(null);
+  let drawerEl = $state<HTMLElement | null>(null);
+  let headEl = $state<HTMLElement | null>(null);
+  let bodyEl = $state<HTMLElement | null>(null);
   let inputEl = $state<HTMLTextAreaElement | null>(null);
 
-  let expanded = $state(false);
-  let isOpen = $derived(!compact || expanded);
-
-  let explainResult = $state<AiExplainResult | null>(null);
-  let explainExpanded = $state(true);
   let explainLoading = $state(false);
   let explainError = $state<string | null>(null);
   let explainQuotaExhausted = $state(false);
@@ -89,6 +100,13 @@
 
   let quota = $state<AiQuotaInfo | null>(getCachedAiQuota());
   let quotaLoading = $state(false);
+
+  // Mobile (<768px) pull-down-to-dismiss state on the bottom sheet grabber/header.
+  let sheetDragY = $state(0);
+  let sheetDragging = $state(false);
+  let dragPointerId: number | null = null;
+  let dragStartY = 0;
+  let dragStartTime = 0;
 
   let explainController: AbortController | null = null;
   let askController: AbortController | null = null;
@@ -105,7 +123,27 @@
     }
   }
 
-  // Subscribe to shared quota cache and fetch once when logged in.
+  function scrollThreadToBottom(force = false): void {
+    const el = bodyEl;
+    if (!el) return;
+    if (!force) {
+      const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+      if (distanceFromBottom > 120) return;
+    }
+    el.scrollTo({
+      top: el.scrollHeight,
+      behavior: isMotionSuppressed() ? 'auto' : 'smooth',
+    });
+  }
+
+  function resizeInput(): void {
+    const el = inputEl;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
+  }
+
+  // Subscribe to shared quota cache.
   $effect(() => {
     const unsubscribe = subscribeAiQuota((next) => {
       quota = next;
@@ -113,15 +151,17 @@
     return unsubscribe;
   });
 
+  // Fetch quota lazily only when logged in and drawer is open.
   $effect(() => {
     if (!isLoggedIn) {
       clearCachedAiQuota();
       quota = null;
       return;
     }
-    if (!isOpen) return;
-    if (getCachedAiQuota()) {
-      quota = getCachedAiQuota();
+    if (!open) return;
+    const cached = getCachedAiQuota();
+    if (cached) {
+      quota = cached;
       return;
     }
     quotaLoading = true;
@@ -130,7 +170,7 @@
         quota = info;
       })
       .catch(() => {
-        // Quota footer degrades silently when offline or unavailable.
+        // Quota line degrades silently when offline or unavailable.
       })
       .finally(() => {
         quotaLoading = false;
@@ -142,42 +182,67 @@
     const key = questionKey;
     abortInFlight();
 
-    const cachedExplain = explainSessionCache.get(key) ?? null;
     const cachedChat = chatSessionCache.get(key) ?? [];
 
-    explainResult = cachedExplain;
-    explainExpanded = Boolean(cachedExplain);
     explainLoading = false;
     explainError = null;
     explainQuotaExhausted = false;
 
-    messages = cachedChat.map((m) => ({ ...m, streaming: false }));
+    messages = cachedChat
+      .filter((m) => !m.loading && m.content.trim().length > 0)
+      .map((m) => ({ ...m, streaming: false, loading: false }));
     inputText = '';
     streaming = false;
     askError = null;
     askQuotaExhausted = false;
 
-    if (compact) {
-      expanded = Boolean(cachedExplain || cachedChat.length > 0);
-    }
+    void tick().then(() => {
+      resizeInput();
+      if (bodyEl) bodyEl.scrollTop = bodyEl.scrollHeight;
+    });
 
     return () => {
       abortInFlight();
     };
   });
 
-  // Auto-expand, scroll into view, and focus input whenever Quiz passes a new selection.
+  // Reset mobile drag offset whenever drawer closes or viewport changes.
+  $effect(() => {
+    if (!open) {
+      sheetDragY = 0;
+      sheetDragging = false;
+      dragPointerId = null;
+      // If focus remained inside the drawer while closing, blur it before `inert` takes over.
+      if (typeof document !== 'undefined' && drawerEl?.contains(document.activeElement)) {
+        (document.activeElement as HTMLElement | null)?.blur?.();
+      }
+    }
+  });
+
+  // Attach mobile pull-down gesture listeners directly to the header container so the
+  // heading/buttons inside keep clean landmark semantics without redundant static roles.
+  $effect(() => {
+    const el = headEl;
+    if (!el) return;
+    el.addEventListener('pointerdown', handleSheetPointerDown);
+    el.addEventListener('pointermove', handleSheetPointerMove);
+    el.addEventListener('pointerup', handleSheetPointerEnd);
+    el.addEventListener('pointercancel', handleSheetPointerEnd);
+    return () => {
+      el.removeEventListener('pointerdown', handleSheetPointerDown);
+      el.removeEventListener('pointermove', handleSheetPointerMove);
+      el.removeEventListener('pointerup', handleSheetPointerEnd);
+      el.removeEventListener('pointercancel', handleSheetPointerEnd);
+    };
+  });
+
+  // Focus input whenever Quiz routes a newly selected excerpt to the open drawer.
   $effect(() => {
     const seq = selectionSeq;
     const text = activeSelection;
-    if (seq > 0 && seq !== handledSelectionSeq && text) {
+    if (open && seq > 0 && seq !== handledSelectionSeq && text) {
       handledSelectionSeq = seq;
-      expanded = true;
       void tick().then(() => {
-        panelEl?.scrollIntoView({
-          behavior: isMotionSuppressed() ? 'auto' : 'smooth',
-          block: 'nearest',
-        });
         inputEl?.focus();
       });
     }
@@ -196,12 +261,13 @@
 
   function persistMessages(key: string, list: AiChatEntry[]): void {
     const clean = list
-      .filter((m) => m.content.trim().length > 0)
+      .filter((m) => !m.loading && m.content.trim().length > 0)
       .map((m) => ({
         id: m.id,
         role: m.role,
         content: m.content,
         ...(m.selection ? { selection: m.selection } : {}),
+        ...(m.kind ? { kind: m.kind } : {}),
       }));
     if (clean.length > 0) {
       setBounded(chatSessionCache, key, clean);
@@ -215,23 +281,57 @@
       onRequireLogin?.();
       return;
     }
-    if (compact && !expanded) {
-      expanded = true;
-    }
-    if (explainResult && !explainLoading) {
-      explainExpanded = !explainExpanded;
-      return;
-    }
     if (explainLoading) return;
 
     const targetKey = questionKey;
     const targetBankId = bankId;
     const targetQid = question.id;
 
+    // Cache hit: reuse session explanation without spending quota or firing a network request.
+    const cachedExplain = explainSessionCache.get(targetKey);
+    if (cachedExplain) {
+      explainError = null;
+      explainQuotaExhausted = false;
+      const existing = messages.find((m) => m.kind === 'explain' && !m.loading && m.content.trim());
+      if (existing) {
+        await tick();
+        const existingEl = bodyEl?.querySelector<HTMLElement>(`[data-ai-msg-id="${existing.id}"]`);
+        existingEl?.scrollIntoView({
+          behavior: isMotionSuppressed() ? 'auto' : 'smooth',
+          block: 'start',
+        });
+        return;
+      }
+      const entry: AiChatEntry = {
+        id: nextEntryId++,
+        role: 'assistant',
+        kind: 'explain',
+        content: cachedExplain.text,
+      };
+      messages = [...messages, entry];
+      persistMessages(targetKey, messages);
+      await tick();
+      scrollThreadToBottom(true);
+      return;
+    }
+
     explainLoading = true;
-    explainExpanded = true;
     explainError = null;
     explainQuotaExhausted = false;
+
+    const placeholderId = nextEntryId++;
+    messages = [
+      ...messages,
+      {
+        id: placeholderId,
+        role: 'assistant',
+        kind: 'explain',
+        content: '',
+        loading: true,
+      },
+    ];
+    await tick();
+    scrollThreadToBottom(true);
 
     explainController?.abort();
     const controller = new AbortController();
@@ -240,12 +340,20 @@
     try {
       const res = await explainQuestion(targetBankId, targetQid, controller.signal);
       if (controller.signal.aborted || questionKey !== targetKey) return;
-      explainResult = res;
       setBounded(explainSessionCache, targetKey, res);
+      messages = messages.map((m) =>
+        m.id === placeholderId ? { ...m, content: res.text, loading: false } : m
+      );
+      persistMessages(targetKey, messages);
       if (!res.cached) {
         refreshQuotaSoon();
       }
+      await tick();
+      scrollThreadToBottom(true);
     } catch (err) {
+      if (questionKey === targetKey) {
+        messages = messages.filter((m) => m.id !== placeholderId);
+      }
       if (err instanceof AiClientError && err.code === 'aborted') return;
       if (questionKey !== targetKey) return;
       if (err instanceof AiClientError && err.code === 'unauthorized') {
@@ -274,18 +382,15 @@
     const text = (promptOverride ?? inputText).trim();
     if (!text) return;
 
-    if (compact && !expanded) {
-      expanded = true;
-    }
-
     const targetKey = questionKey;
     const targetBankId = bankId;
     const targetQid = question.id;
     const attachedSelection = activeSelection || undefined;
 
-    // Build history: recent 6 turns (up to 11 prior messages + this user message = 12).
+    // Preserve `/api/ai/ask` request semantics: send only multi-turn chat turns (up to 11 prior + this user turn = 12).
+    // Structured `/api/ai/explain` entries stay excluded so long explanations or assistant-first turns never trigger 400s.
     const priorHistory: AiChatMessage[] = messages
-      .filter((m) => !m.streaming && m.content.trim().length > 0)
+      .filter((m) => !m.streaming && !m.loading && m.kind !== 'explain' && m.content.trim().length > 0)
       .slice(-11)
       .map((m) => ({ role: m.role, content: m.content.trim() }));
 
@@ -294,6 +399,7 @@
     const userEntry: AiChatEntry = {
       id: nextEntryId++,
       role: 'user',
+      kind: 'chat',
       content: text,
       ...(attachedSelection ? { selection: attachedSelection } : {}),
     };
@@ -301,6 +407,7 @@
     const assistantEntry: AiChatEntry = {
       id: assistantId,
       role: 'assistant',
+      kind: 'chat',
       content: '',
       streaming: true,
     };
@@ -308,6 +415,7 @@
     messages = [...messages, userEntry, assistantEntry];
     if (promptOverride === undefined) {
       inputText = '';
+      void tick().then(resizeInput);
     }
     if (attachedSelection) {
       onClearSelection?.();
@@ -316,6 +424,9 @@
     askError = null;
     askQuotaExhausted = false;
     streaming = true;
+
+    await tick();
+    scrollThreadToBottom(true);
 
     askController?.abort();
     const controller = new AbortController();
@@ -335,6 +446,7 @@
           messages = messages.map((m) =>
             m.id === assistantId ? { ...m, content: m.content + delta } : m
           );
+          void tick().then(() => scrollThreadToBottom(false));
         }
       );
 
@@ -344,6 +456,8 @@
         .filter((m) => !(m.id === assistantId && !m.content.trim()));
       persistMessages(targetKey, messages);
       refreshQuotaSoon();
+      await tick();
+      scrollThreadToBottom(false);
     } catch (err) {
       if (questionKey !== targetKey) return;
       if (err instanceof AiClientError && err.code === 'aborted') {
@@ -359,7 +473,10 @@
       const hadPartial = messages.some((m) => m.id === assistantId && m.content.trim().length > 0);
       if (!hadPartial) {
         messages = messages.filter((m) => m.id !== assistantId && m.id !== userEntry.id);
-        if (promptOverride === undefined) inputText = text;
+        if (promptOverride === undefined) {
+          inputText = text;
+          void tick().then(resizeInput);
+        }
       } else {
         messages = messages.map((m) => (m.id === assistantId ? { ...m, streaming: false } : m));
         persistMessages(targetKey, messages);
@@ -386,10 +503,12 @@
   }
 
   function handleClearChat(): void {
-    if (streaming) return;
+    if (streaming || explainLoading) return;
     messages = [];
     askError = null;
     askQuotaExhausted = false;
+    explainError = null;
+    explainQuotaExhausted = false;
     chatSessionCache.delete(questionKey);
   }
 
@@ -401,11 +520,45 @@
     }
   }
 
-  function handleOpenAskCompact(): void {
-    expanded = true;
-    void tick().then(() => {
-      inputEl?.focus();
-    });
+  // Mobile bottom-sheet pull-down gesture on grabber / header (strictly <768px).
+  function isMobileViewport(): boolean {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+    return window.matchMedia('(max-width: 767.98px)').matches;
+  }
+
+  function handleSheetPointerDown(e: PointerEvent): void {
+    if (!open || !isMobileViewport()) return;
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, a, input, textarea')) return;
+
+    dragPointerId = e.pointerId;
+    dragStartY = e.clientY;
+    dragStartTime = performance.now();
+    sheetDragging = true;
+    sheetDragY = 0;
+    (e.currentTarget as HTMLElement | null)?.setPointerCapture?.(e.pointerId);
+  }
+
+  function handleSheetPointerMove(e: PointerEvent): void {
+    if (!sheetDragging || e.pointerId !== dragPointerId) return;
+    const delta = e.clientY - dragStartY;
+    sheetDragY = delta > 0 ? delta : 0;
+  }
+
+  function handleSheetPointerEnd(e: PointerEvent): void {
+    if (!sheetDragging || e.pointerId !== dragPointerId) return;
+    const delta = sheetDragY;
+    const elapsed = Math.max(1, performance.now() - dragStartTime);
+    const shouldClose = delta > 96 || (delta > 44 && elapsed < 260);
+
+    sheetDragging = false;
+    sheetDragY = 0;
+    dragPointerId = null;
+
+    if (shouldClose) {
+      onClose?.();
+    }
   }
 
   let askRemaining = $derived(quota ? Math.max(0, quota.ask.limit - quota.ask.used) : null);
@@ -413,191 +566,127 @@
     quota ? Math.max(0, quota.explain.limit - quota.explain.used) : null
   );
   let gradeRemaining = $derived(quota ? Math.max(0, quota.grade.limit - quota.grade.used) : null);
+  let hasExplainInThread = $derived(
+    messages.some((m) => m.kind === 'explain' && !m.loading && m.content.trim().length > 0)
+  );
+  let drawerStyle = $derived.by(() => {
+    const vars = [`--ai-drawer-top: ${topOffset}px`, `--ai-drawer-bottom: ${bottomOffset}px`];
+    if (sheetDragY > 0) {
+      vars.push(`--ai-sheet-drag-y: ${Math.round(sheetDragY)}px`);
+    }
+    return vars.join('; ');
+  });
 </script>
 
-<section
-  bind:this={panelEl}
-  class="ai-panel"
-  class:is-compact={compact && !expanded}
-  aria-label="AI 辅导助手"
+<!-- Mobile (<768px) light dismiss scrim behind bottom sheet (hidden on >=768px so desktop/tablet stays unobstructed) -->
+<div
+  class="ai-drawer-scrim"
+  class:is-open={open}
+  aria-hidden="true"
+  onclick={() => onClose?.()}
+></div>
+
+<!-- Desktop / tablet (>=768px) fixed right-edge vertical tab; slides in lockstep with the drawer -->
+<button
+  type="button"
+  class="ai-edge-tab"
+  class:is-open={open}
+  style={drawerStyle}
+  aria-expanded={open}
+  aria-controls="ehAiDrawer"
+  aria-label={open ? '收起 AI 辅导' : '打开 AI 辅导'}
+  title={open ? '收起 AI 辅导 (Esc)' : '打开 AI 辅导'}
+  onclick={() => onToggle?.()}
 >
-  <div class="ai-panel-head">
-    <div class="ai-panel-title-wrap">
-      <svg
-        class="ai-panel-icon"
-        viewBox="0 0 24 24"
-        width="15"
-        height="15"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.9"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        aria-hidden="true"
-      >
-        <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" />
-        <path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z" />
-      </svg>
-      <span class="ai-panel-title">AI 辅导</span>
+  <svg
+    class="ai-edge-tab-icon"
+    viewBox="0 0 24 24"
+    width="14"
+    height="14"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" />
+    <path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z" />
+  </svg>
+  <span class="ai-edge-tab-en">AI</span><span class="ai-edge-tab-zh">辅导</span>
+</button>
+
+<!-- Unified AI drawer (>=768px right slide-out) / bottom sheet (<768px 70dvh slide-up) -->
+<aside
+  bind:this={drawerEl}
+  id="ehAiDrawer"
+  class="ai-drawer"
+  class:is-open={open}
+  class:is-dragging={sheetDragging}
+  style={drawerStyle}
+  aria-label="AI 辅导"
+  aria-hidden={!open}
+  inert={!open}
+>
+  <!-- Mobile pull-down handle & header drag region -->
+  <div class="ai-drawer-head" bind:this={headEl}>
+    <div class="ai-sheet-grabber-bar" aria-hidden="true">
+      <span class="ai-sheet-grabber"></span>
     </div>
 
-    <div class="ai-panel-actions">
-      <button
-        type="button"
-        class="btn btn-sm"
-        disabled={explainLoading}
-        aria-expanded={explainResult ? explainExpanded : undefined}
-        onclick={() => void handleExplain()}
-      >
-        {#if explainLoading}
-          讲解中…
-        {:else if explainResult}
-          {explainExpanded ? '收起讲解' : '查看讲解'}
-        {:else}
-          讲讲这道题
-        {/if}
-      </button>
-
-      {#if compact && !expanded}
-        <button type="button" class="btn btn-ghost btn-sm" onclick={handleOpenAskCompact}>
-          提问
-        </button>
-      {:else if messages.length > 0 && !streaming}
-        <button type="button" class="btn btn-ghost btn-sm" onclick={handleClearChat}>
-          清空对话
-        </button>
-      {/if}
-    </div>
-  </div>
-
-  {#if isOpen}
-    <!-- AI 讲解结果 / 骨架屏 -->
-    {#if explainLoading}
-      <div class="ai-explain-block" aria-busy="true" aria-live="polite">
-        <div class="ai-skel-lines" aria-hidden="true">
-          <div class="ai-skel-bar is-wide"></div>
-          <div class="ai-skel-bar is-mid"></div>
-          <div class="ai-skel-bar is-short"></div>
-        </div>
-        <p class="ai-eink-loading-note">正在生成题目讲解…</p>
-      </div>
-    {:else if explainQuotaExhausted}
-      <p class="ai-notice-line" role="status">今日次数已用完，明天再来</p>
-    {:else if explainError}
-      <div class="ai-error-row" role="status">
-        <span>{explainError}</span>
-        <button type="button" class="btn btn-ghost btn-sm" onclick={() => void handleExplain()}>
-          重试
-        </button>
-      </div>
-    {:else if explainResult && explainExpanded}
-      <div class="ai-explain-block">
-        <RichText text={explainResult.text} class="ai-prose" />
-      </div>
-    {/if}
-
-    <!-- 多轮流式问答区 -->
-    {#if messages.length > 0}
-      <div class="ai-thread" role="log" aria-live="polite" aria-label="AI 对话记录">
-        {#each messages as entry (entry.id)}
-          <div class="ai-msg" class:is-user={entry.role === 'user'} class:is-assistant={entry.role === 'assistant'}>
-            <div class="ai-msg-role">{entry.role === 'user' ? '我' : 'AI'}</div>
-            <div class="ai-msg-body">
-              {#if entry.selection}
-                <div class="ai-msg-quote" title={entry.selection}>{entry.selection}</div>
-              {/if}
-              {#if entry.role === 'assistant'}
-                {#if entry.streaming}
-                  <!-- Stream plain pre-wrap text while tokens arrive so RichText's block cache isn't churned on every delta. -->
-                  {#if entry.content}
-                    <div class="ai-stream-text">{entry.content}</div>
-                  {:else}
-                    <div class="ai-thinking-note">思考中…</div>
-                  {/if}
-                {:else}
-                  <RichText text={entry.content} class="ai-prose" />
-                {/if}
-              {:else}
-                <div class="ai-user-text">{entry.content}</div>
-              {/if}
-            </div>
-          </div>
-        {/each}
-      </div>
-    {/if}
-
-    {#if askQuotaExhausted}
-      <p class="ai-notice-line" role="status">今日次数已用完，明天再来</p>
-    {:else if askError}
-      <div class="ai-error-row" role="status">
-        <span>{askError}</span>
-      </div>
-    {/if}
-
-    <!-- 选中文本引用条 + 快捷提示词 -->
-    {#if activeSelection}
-      <div class="ai-quote-chip">
-        <div class="ai-quote-copy">
-          <span class="ai-quote-label">选中内容</span>
-          <span class="ai-quote-text" title={activeSelection}>{activeSelection}</span>
-        </div>
-        <div class="ai-quote-actions">
-          <button
-            type="button"
-            class="btn btn-sm"
-            disabled={streaming}
-            onclick={() => void sendQuestion('解释这段话')}
-          >
-            解释这段话
-          </button>
-          <button
-            type="button"
-            class="ai-quote-clear"
-            aria-label="清除选中内容"
-            title="清除选中内容"
-            onclick={() => onClearSelection?.()}
-          >
-            ×
-          </button>
-        </div>
-      </div>
-    {/if}
-
-    <!-- 提问输入行 -->
-    <form
-      class="ai-composer"
-      onsubmit={(e) => {
-        e.preventDefault();
-        void sendQuestion();
-      }}
-    >
-      <textarea
-        bind:this={inputEl}
-        class="ai-input"
-        rows="1"
-        maxlength="4000"
-        aria-label="向 AI 提问"
-        placeholder={activeSelection ? '针对选中内容输入问题…' : '围绕这道题向 AI 提问…'}
-        bind:value={inputText}
-        onkeydown={handleInputKeydown}
-      ></textarea>
-
-      {#if streaming}
-        <button type="button" class="btn btn-sm" onclick={handleCancelStream}>
-          停止
-        </button>
-      {:else}
-        <button
-          type="submit"
-          class="btn btn-primary btn-sm"
-          disabled={!inputText.trim()}
+    <div class="ai-drawer-head-row">
+      <div class="ai-panel-title-wrap">
+        <svg
+          class="ai-panel-icon"
+          viewBox="0 0 24 24"
+          width="16"
+          height="16"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.9"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
         >
-          发送
-        </button>
-      {/if}
-    </form>
+          <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" />
+          <path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z" />
+        </svg>
+        <h2 class="ai-drawer-title">AI辅导</h2>
+        {#if questionLabel}
+          <span class="ai-drawer-qtag">{questionLabel}</span>
+        {/if}
+      </div>
 
-    <!-- 底部额度行 -->
+      <div class="ai-drawer-head-actions">
+        {#if messages.length > 0 && !streaming && !explainLoading}
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm ai-clear-btn"
+            onclick={handleClearChat}
+          >
+            清空
+          </button>
+        {/if}
+        <button
+          type="button"
+          class="eh-icon-close ai-drawer-close"
+          aria-label="关闭 AI 辅导"
+          title="关闭 (Esc)"
+          onclick={() => onClose?.()}
+        >
+          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+            <path
+              d="M6 6l12 12M18 6L6 18"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+            />
+          </svg>
+        </button>
+      </div>
+    </div>
+
     <div class="ai-quota-bar">
       {#if !isLoggedIn}
         <span>登录后可使用 AI 讲解与答疑</span>
@@ -616,5 +705,173 @@
         <span>正在读取今日额度…</span>
       {/if}
     </div>
+  </div>
+
+  <!-- Quick action bar -->
+  {#if isLoggedIn}
+    <div class="ai-quick-bar">
+      <button
+        type="button"
+        class="ai-chip"
+        class:is-done={hasExplainInThread}
+        disabled={explainLoading}
+        onclick={() => void handleExplain()}
+      >
+        <svg
+          viewBox="0 0 24 24"
+          width="14"
+          height="14"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M12 3l1.7 4.6L18.3 9.3l-4.6 1.7L12 15.6l-1.7-4.6-4.6-1.7 4.6-1.7L12 3z" />
+        </svg>
+        <span>{explainLoading ? '讲解中…' : '讲讲这道题'}</span>
+      </button>
+    </div>
   {/if}
-</section>
+
+  <!-- Scrollable conversation flow -->
+  <div class="ai-drawer-body" bind:this={bodyEl}>
+    {#if !isLoggedIn && messages.length === 0}
+      <div class="ai-login-prompt">
+        <p class="ai-login-prompt-title">登录即可使用 AI 辅导</p>
+        <p class="ai-login-prompt-desc">支持一键题目讲解、划选引用答疑与多轮追问。</p>
+        <button
+          type="button"
+          class="btn btn-primary btn-sm"
+          onclick={() => onRequireLogin?.()}
+        >
+          去登录
+        </button>
+      </div>
+    {:else if messages.length === 0 && !explainError && !explainQuotaExhausted && !askError && !askQuotaExhausted}
+      <div class="ai-empty-hint">
+        <p>点上方「讲讲这道题」，或直接输入疑问；划选题目文字可引用提问。</p>
+      </div>
+    {:else if messages.length > 0}
+      <div class="ai-thread" role="log" aria-live="polite" aria-label="AI 对话记录">
+        {#each messages as entry (entry.id)}
+          <div
+            class="ai-msg"
+            class:is-user={entry.role === 'user'}
+            class:is-assistant={entry.role === 'assistant'}
+            class:is-explain={entry.kind === 'explain'}
+            data-ai-msg-id={entry.id}
+          >
+            <div class="ai-msg-role">{entry.role === 'user' ? '我' : 'AI'}</div>
+            <div class="ai-msg-body">
+              {#if entry.kind === 'explain'}
+                <div class="ai-msg-kind">题目讲解</div>
+              {/if}
+              {#if entry.selection}
+                <div class="ai-msg-quote" title={entry.selection}>{entry.selection}</div>
+              {/if}
+              {#if entry.role === 'assistant'}
+                {#if entry.loading}
+                  <div class="ai-msg-loading" aria-busy="true">
+                    <div class="ai-skel-lines" aria-hidden="true">
+                      <div class="ai-skel-bar is-wide"></div>
+                      <div class="ai-skel-bar is-mid"></div>
+                      <div class="ai-skel-bar is-short"></div>
+                    </div>
+                    <p class="ai-eink-loading-note">正在生成题目讲解…</p>
+                  </div>
+                {:else if entry.streaming}
+                  <!-- Stream plain pre-wrap text while tokens arrive so RichText's block cache isn't churned on every delta. -->
+                  {#if entry.content}
+                    <div class="ai-stream-text">{entry.content}</div>
+                  {:else}
+                    <div class="ai-thinking-note">思考中…</div>
+                  {/if}
+                {:else}
+                  <RichText text={entry.content} class="ai-prose" />
+                {/if}
+              {:else}
+                <div class="ai-user-text">{entry.content}</div>
+              {/if}
+            </div>
+          </div>
+        {/each}
+      </div>
+    {/if}
+
+    {#if explainQuotaExhausted || askQuotaExhausted}
+      <p class="ai-notice-line ai-drawer-status" role="status">今日次数已用完，明天再来</p>
+    {/if}
+
+    {#if explainError}
+      <div class="ai-error-row ai-drawer-status" role="status">
+        <span>{explainError}</span>
+        <button type="button" class="btn btn-ghost btn-sm" onclick={() => void handleExplain()}>
+          重试
+        </button>
+      </div>
+    {/if}
+
+    {#if askError}
+      <div class="ai-error-row ai-drawer-status" role="status">
+        <span>{askError}</span>
+      </div>
+    {/if}
+  </div>
+
+  <!-- Bottom selection quote + single composer -->
+  <div class="ai-drawer-foot">
+    {#if activeSelection}
+      <div class="ai-quote-chip">
+        <div class="ai-quote-copy">
+          <span class="ai-quote-label">选中内容</span>
+          <span class="ai-quote-text" title={activeSelection}>{activeSelection}</span>
+        </div>
+        <button
+          type="button"
+          class="ai-quote-clear"
+          aria-label="清除选中内容"
+          title="清除选中内容"
+          onclick={() => onClearSelection?.()}
+        >
+          ×
+        </button>
+      </div>
+    {/if}
+
+    <form
+      class="ai-composer"
+      onsubmit={(e) => {
+        e.preventDefault();
+        void sendQuestion();
+      }}
+    >
+      <textarea
+        bind:this={inputEl}
+        class="ai-input"
+        rows="1"
+        maxlength="4000"
+        aria-label="向 AI 提问"
+        placeholder={activeSelection ? '针对选中内容输入问题…' : '围绕这道题向 AI 提问…'}
+        bind:value={inputText}
+        oninput={resizeInput}
+        onkeydown={handleInputKeydown}
+      ></textarea>
+
+      {#if streaming}
+        <button type="button" class="btn btn-sm ai-send-btn" onclick={handleCancelStream}>
+          停止
+        </button>
+      {:else}
+        <button
+          type="submit"
+          class="btn btn-primary btn-sm ai-send-btn"
+          disabled={!inputText.trim()}
+        >
+          发送
+        </button>
+      {/if}
+    </form>
+  </div>
+</aside>

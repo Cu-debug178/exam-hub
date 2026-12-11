@@ -62,7 +62,31 @@
   let drillInnerEl = $state<HTMLElement | null>(null);
   let modeSwitchEl = $state<HTMLElement | null>(null);
 
-  // Selected-text floating "问 AI" button & active excerpt routed to AiPanel.
+  // Selected-text floating "问 AI" button & active excerpt routed to the unified AiPanel drawer.
+  const AI_DRAWER_STORAGE_KEY = 'eh_ai_drawer_open';
+
+  function readAiDrawerOpen(): boolean {
+    try {
+      return typeof sessionStorage !== 'undefined' && sessionStorage.getItem(AI_DRAWER_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  function writeAiDrawerOpen(next: boolean): void {
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.setItem(AI_DRAWER_STORAGE_KEY, next ? '1' : '0');
+      }
+    } catch {
+      // Ignore storage quota or private-mode access errors.
+    }
+  }
+
+  let aiDrawerOpen = $state(readAiDrawerOpen());
+  let reciteAiQid = $state<string | null>(null);
+  let topbarHeight = $state(56);
+  let bottomBarHeight = $state(61);
   let aiSelection = $state<{ qid: string; text: string; seq: number } | null>(null);
   let aiSelectionSeq = 0;
   let selectionPill = $state<{
@@ -215,7 +239,7 @@
     const findContentBox = (node: Node | null): HTMLElement | null => {
       const el = node instanceof HTMLElement ? node : node?.parentElement ?? null;
       if (!el) return null;
-      if (el.closest('input, textarea, select, [contenteditable="true"], .ai-panel')) {
+      if (el.closest('input, textarea, select, [contenteditable="true"], .ai-panel, .ai-drawer')) {
         return null;
       }
       return el.closest<HTMLElement>('.quiz-question-content');
@@ -307,12 +331,55 @@
     onOpenSettings('account');
   }
 
+  function setAiDrawerOpen(next: boolean) {
+    if (next) {
+      cancelAutoNext();
+      hidePopover(filterPopoverEl);
+      hidePopover(sheetPopoverEl);
+      hidePopover(morePopoverEl);
+    }
+    aiDrawerOpen = next;
+    writeAiDrawerOpen(next);
+  }
+
+  function pickVisibleReciteQid(): string | null {
+    if (typeof document !== 'undefined') {
+      const cards = document.querySelectorAll<HTMLElement>('.recite-container .q-item[id^="q-"]');
+      const threshold = (topbarHeight || 56) + 24;
+      for (const card of cards) {
+        const rect = card.getBoundingClientRect();
+        if (rect.bottom > threshold) {
+          return card.id.slice(2);
+        }
+      }
+    }
+    return quizStore.currentSet[0]?.id ?? null;
+  }
+
+  function handleToggleAiDrawer() {
+    if (!aiDrawerOpen && quizStore.mode === 'recite') {
+      reciteAiQid = pickVisibleReciteQid();
+    }
+    setAiDrawerOpen(!aiDrawerOpen);
+  }
+
+  function handleOpenAiForQuestion(qid?: string) {
+    if (quizStore.mode === 'recite') {
+      reciteAiQid = qid ?? pickVisibleReciteQid();
+    }
+    setAiDrawerOpen(true);
+  }
+
   function handleSelectionAskClick() {
     const pill = selectionPill;
     if (!pill) return;
+    if (quizStore.mode === 'recite') {
+      reciteAiQid = pill.qid;
+    }
     aiSelectionSeq += 1;
     aiSelection = { qid: pill.qid, text: pill.text, seq: aiSelectionSeq };
     selectionPill = null;
+    setAiDrawerOpen(true);
     if (typeof window !== 'undefined') {
       window.getSelection()?.removeAllRanges();
     }
@@ -810,6 +877,26 @@
       target !== null &&
       (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable);
     const openDialog = document.querySelector('dialog[open]');
+    const hasOpenPopover = hasNativePopover
+      ? Boolean(
+          filterPopoverEl?.matches(':popover-open') ||
+            sheetPopoverEl?.matches(':popover-open') ||
+            morePopoverEl?.matches(':popover-open')
+        )
+      : fallbackOpenPanel !== null;
+
+    // Esc closes the AI drawer even while typing inside its composer, unless a higher modal/popover is open.
+    if (
+      e.key === 'Escape' &&
+      !openDialog &&
+      !hasOpenPopover &&
+      aiDrawerOpen &&
+      quizStore.mode !== 'mock'
+    ) {
+      e.preventDefault();
+      setAiDrawerOpen(false);
+      return;
+    }
 
     // Ctrl/Cmd + K opens search from anywhere when no other modal is open.
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -835,13 +922,6 @@
     if (isTyping || e.ctrlKey || e.metaKey || e.altKey) return;
 
     // Avoid firing quiz shortcuts while any top-layer popover is open.
-    const hasOpenPopover = hasNativePopover
-      ? Boolean(
-          filterPopoverEl?.matches(':popover-open') ||
-            sheetPopoverEl?.matches(':popover-open') ||
-            morePopoverEl?.matches(':popover-open')
-        )
-      : fallbackOpenPanel !== null;
     if (hasOpenPopover) return;
 
     if (normKey === shortcuts.search) {
@@ -982,12 +1062,30 @@
     }
     return `${summary.answered}/${summary.total}`;
   });
+
+  let aiTargetQuestion = $derived.by<Question | null>(() => {
+    if (!quizStore.bank || quizStore.mode === 'mock') return null;
+    if (quizStore.mode === 'recite') {
+      if (reciteAiQid) {
+        const found = quizStore.currentSet.find((q) => q.id === reciteAiQid);
+        if (found) return found;
+      }
+      return quizStore.currentSet[0] ?? null;
+    }
+    return quizStore.currentQuestion ?? null;
+  });
+
+  let aiTargetLabel = $derived.by<string | undefined>(() => {
+    if (quizStore.mode !== 'recite' || !aiTargetQuestion) return undefined;
+    const idx = quizStore.currentSet.findIndex((q) => q.id === aiTargetQuestion.id);
+    return idx >= 0 ? `第 ${idx + 1} 题` : undefined;
+  });
 </script>
 
 <svelte:window onkeydown={handleWindowKeydown} />
 
 <!-- 极简单行顶部栏：模式切换 + 筛选 / 答题卡 / 搜索 / 设置（不放独立快捷键按钮） -->
-<header class="topbar quiz-topbar">
+<header class="topbar quiz-topbar" bind:offsetHeight={topbarHeight}>
   <div class="topbar-inner quiz-topbar-inner">
     <div class="quiz-topbar-left">
       <button
@@ -1510,6 +1608,29 @@
                 <div class="q-actions">
                   <button
                     type="button"
+                    class="ai-mobile-trigger"
+                    aria-label="打开 AI 辅导"
+                    aria-expanded={aiDrawerOpen && aiTargetQuestion?.id === q.id}
+                    aria-controls="ehAiDrawer"
+                    onclick={() => handleOpenAiForQuestion(q.id)}
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      width="13"
+                      height="13"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" />
+                    </svg>
+                    <span>AI辅导</span>
+                  </button>
+                  <button
+                    type="button"
                     class="btn btn-sm"
                     class:btn-active-mistake={isMistake}
                     aria-pressed={isMistake}
@@ -1555,19 +1676,6 @@
                   widgets={quizStore.getWidgetsForQuestion(q.id)}
                 />
               </div>
-
-              <AiPanel
-                bankId={quizStore.getOwnerBankId(q.id) || quizStore.bank.id}
-                question={q}
-                loggedIn={syncStore.isAuthenticated}
-                compact={true}
-                selection={aiSelection?.qid === q.id ? aiSelection.text : null}
-                selectionSeq={aiSelection?.qid === q.id ? aiSelection.seq : 0}
-                onClearSelection={() => {
-                  if (aiSelection?.qid === q.id) aiSelection = null;
-                }}
-                onRequireLogin={handleRequireLogin}
-              />
             </article>
           {/each}
 
@@ -1684,9 +1792,36 @@
                   {/if}
                 {/if}
               </div>
-              <span class="drill-count">
-                {quizStore.currentIndex + 1} / {quizStore.currentSet.length}
-              </span>
+              <div class="drill-meta-right">
+                {#if quizStore.mode !== 'mock'}
+                  <button
+                    type="button"
+                    class="ai-mobile-trigger"
+                    aria-label="打开 AI 辅导"
+                    aria-expanded={aiDrawerOpen}
+                    aria-controls="ehAiDrawer"
+                    onclick={() => handleOpenAiForQuestion()}
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      width="13"
+                      height="13"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" />
+                    </svg>
+                    <span>AI辅导</span>
+                  </button>
+                {/if}
+                <span class="drill-count">
+                  {quizStore.currentIndex + 1} / {quizStore.currentSet.length}
+                </span>
+              </div>
             </div>
 
             <div class="quiz-question-content" data-ai-qid={q.id}>
@@ -1845,18 +1980,6 @@
             </div>
 
             {#if quizStore.mode !== 'mock'}
-              <AiPanel
-                bankId={quizStore.getOwnerBankId(q.id) || quizStore.bank.id}
-                question={q}
-                loggedIn={syncStore.isAuthenticated}
-                selection={aiSelection?.qid === q.id ? aiSelection.text : null}
-                selectionSeq={aiSelection?.qid === q.id ? aiSelection.seq : 0}
-                onClearSelection={() => {
-                  if (aiSelection?.qid === q.id) aiSelection = null;
-                }}
-                onRequireLogin={handleRequireLogin}
-              />
-
               {#if summary.completed}
                 <div class="set-complete-strip" role="status">
                   <span>
@@ -1906,7 +2029,11 @@
       </div>
 
       <!-- 桌面与移动端共用的底部触控操作栏（移动端单行拇指区 + 次要按钮收进「更多」） -->
-      <footer class="drill-bottombar" aria-label={quizStore.mode === 'mock' ? '模拟卷操作栏' : '刷题操作栏'}>
+      <footer
+        class="drill-bottombar"
+        bind:offsetHeight={bottomBarHeight}
+        aria-label={quizStore.mode === 'mock' ? '模拟卷操作栏' : '刷题操作栏'}
+      >
         <div class="drill-bottombar-inner" class:is-mock={quizStore.mode === 'mock'}>
           <div class="drill-group drill-group-left">
             <button
@@ -2049,6 +2176,26 @@
   onClose={() => (kbdOpen = false)}
   onCustomize={() => onOpenSettings('shortcuts')}
 />
+
+{#if quizStore.bank && quizStore.mode !== 'mock' && aiTargetQuestion}
+  <AiPanel
+    bankId={quizStore.getOwnerBankId(aiTargetQuestion.id) || quizStore.bank.id}
+    question={aiTargetQuestion}
+    questionLabel={aiTargetLabel}
+    open={aiDrawerOpen}
+    loggedIn={syncStore.isAuthenticated}
+    selection={aiSelection?.qid === aiTargetQuestion.id ? aiSelection.text : null}
+    selectionSeq={aiSelection?.qid === aiTargetQuestion.id ? aiSelection.seq : 0}
+    topOffset={topbarHeight || 56}
+    bottomOffset={quizStore.mode === 'recite' ? 0 : bottomBarHeight || 61}
+    onToggle={handleToggleAiDrawer}
+    onClose={() => setAiDrawerOpen(false)}
+    onClearSelection={() => {
+      if (aiSelection?.qid === aiTargetQuestion.id) aiSelection = null;
+    }}
+    onRequireLogin={handleRequireLogin}
+  />
+{/if}
 
 {#if selectionPill && quizStore.mode !== 'mock'}
   <button
