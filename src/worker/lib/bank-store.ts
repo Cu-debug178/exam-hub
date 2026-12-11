@@ -30,6 +30,8 @@ const VALID_QUESTION_TYPES = new Set<string>([
   'application',
 ]);
 const SAFE_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+// Entry-preload default when the admin has not picked a bank (see sanitizeAdminConfig).
+const DEFAULT_PRELOAD_BANK_ID = 'coa-exam';
 
 export interface AdminBankHistoryMeta {
   id: number;
@@ -106,7 +108,7 @@ export function emptyAdminConfig(): AdminGlobalConfig {
     hiddenBanks: [],
     hiddenTopics: {},
     defaultMockSources: {},
-    preloadBankId: null,
+    preloadBankId: DEFAULT_PRELOAD_BANK_ID,
   };
 }
 
@@ -190,7 +192,12 @@ export function sanitizeAdminConfig(raw: unknown): AdminGlobalConfig {
 
   const rawPreload =
     typeof raw.preloadBankId === 'string' ? raw.preloadBankId.trim() : '';
-  const preloadBankId = rawPreload && SAFE_ID_RE.test(rawPreload) ? rawPreload : null;
+  // Default entry preload: the COA bank carries the definitely-tested final
+  // questions, so first-time visitors warm it immediately. An explicit admin
+  // choice always wins; clearing the admin field falls back to this default
+  // (there is no admin-side "disable preload" state by design).
+  const preloadBankId =
+    rawPreload && SAFE_ID_RE.test(rawPreload) ? rawPreload : DEFAULT_PRELOAD_BANK_ID;
 
   return { hiddenSubjects, hiddenBanks, hiddenTopics, defaultMockSources, preloadBankId };
 }
