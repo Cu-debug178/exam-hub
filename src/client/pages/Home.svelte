@@ -38,11 +38,20 @@
         </div>
       {/each}
     </div>
+    <p class="bookshelf-loading-eink-note" role="status">正在加载书架…</p>
   {:else if catalogError && !catalog}
     <div class="empty-state">
-      <p class="mb-3 text-sm" style="color: var(--red);">{catalogError}</p>
+      <div class="empty-state-icon is-error" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 8v4" />
+          <path d="M12 16h.01" />
+        </svg>
+      </div>
+      <p class="empty-state-title">书架加载失败</p>
+      <p class="empty-state-hint">{catalogError}</p>
       <button type="button" class="btn btn-primary btn-sm" onclick={onRetryCatalog}>
-        重试
+        重新加载
       </button>
     </div>
   {:else if catalog}

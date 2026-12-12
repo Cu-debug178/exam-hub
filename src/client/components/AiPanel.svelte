@@ -101,16 +101,22 @@
   let quota = $state<AiQuotaInfo | null>(getCachedAiQuota());
   let quotaLoading = $state(false);
 
-  // Mobile (<768px) pull-down-to-dismiss state on the bottom sheet grabber/header.
+  // Mobile (<768px) pull-down-to-dismiss state on the bottom sheet grabber/header,
+  // plus visualViewport keyboard-inset tracking so iOS Safari lifts the sheet cleanly.
   let sheetDragY = $state(0);
   let sheetDragging = $state(false);
+  let mobileKbInset = $state(0);
+  let mobileVvHeight = $state<number | null>(null);
   let dragPointerId: number | null = null;
   let dragStartY = 0;
-  let dragStartTime = 0;
+  let dragLastY = 0;
+  let dragLastTime = 0;
+  let dragVelocity = 0;
 
   let explainController: AbortController | null = null;
   let askController: AbortController | null = null;
   let handledSelectionSeq = 0;
+  let streamScrollRaf = 0;
 
   function abortInFlight(): void {
     if (explainController) {
@@ -123,16 +129,34 @@
     }
   }
 
-  function scrollThreadToBottom(force = false): void {
+  function cancelStreamScrollRaf(): void {
+    if (streamScrollRaf) {
+      cancelAnimationFrame(streamScrollRaf);
+      streamScrollRaf = 0;
+    }
+  }
+
+  function scrollThreadToBottom(force = false, instant = false): void {
     const el = bodyEl;
     if (!el) return;
     if (!force) {
       const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-      if (distanceFromBottom > 120) return;
+      if (distanceFromBottom > 140) return;
     }
-    el.scrollTo({
-      top: el.scrollHeight,
-      behavior: isMotionSuppressed() ? 'auto' : 'smooth',
+    // Streaming tokens arrive at high frequency: instant scrollTop avoids restarting smooth-scroll
+    // animations on every chunk while preserving smooth scroll for discrete user actions.
+    if (instant || isMotionSuppressed()) {
+      el.scrollTop = el.scrollHeight;
+    } else {
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    }
+  }
+
+  function scheduleStreamScrollFollow(): void {
+    if (streamScrollRaf) return;
+    streamScrollRaf = requestAnimationFrame(() => {
+      streamScrollRaf = 0;
+      scrollThreadToBottom(false, true);
     });
   }
 
@@ -202,6 +226,7 @@
     });
 
     return () => {
+      cancelStreamScrollRaf();
       abortInFlight();
     };
   });
@@ -209,14 +234,41 @@
   // Reset mobile drag offset whenever drawer closes or viewport changes.
   $effect(() => {
     if (!open) {
-      sheetDragY = 0;
-      sheetDragging = false;
-      dragPointerId = null;
+      resetSheetDrag();
       // If focus remained inside the drawer while closing, blur it before `inert` takes over.
       if (typeof document !== 'undefined' && drawerEl?.contains(document.activeElement)) {
         (document.activeElement as HTMLElement | null)?.blur?.();
       }
     }
+  });
+
+  // Track visualViewport on mobile while open so iOS Safari's software keyboard lifts the
+  // bottom sheet cleanly instead of covering the composer (Android resizes `dvh` natively).
+  $effect(() => {
+    if (!open || typeof window === 'undefined' || !window.visualViewport) {
+      mobileKbInset = 0;
+      mobileVvHeight = null;
+      return;
+    }
+    const vv = window.visualViewport;
+    const syncViewport = () => {
+      if (!isMobileViewport()) {
+        mobileKbInset = 0;
+        mobileVvHeight = null;
+        return;
+      }
+      const inset = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+      // Ignore small browser chrome shifts (<48px) so address-bar collapse never jitters the sheet.
+      mobileKbInset = inset >= 48 ? inset : 0;
+      mobileVvHeight = inset >= 48 ? Math.round(vv.height) : null;
+    };
+    syncViewport();
+    vv.addEventListener('resize', syncViewport);
+    vv.addEventListener('scroll', syncViewport);
+    return () => {
+      vv.removeEventListener('resize', syncViewport);
+      vv.removeEventListener('scroll', syncViewport);
+    };
   });
 
   // Attach mobile pull-down gesture listeners directly to the header container so the
@@ -227,12 +279,12 @@
     el.addEventListener('pointerdown', handleSheetPointerDown);
     el.addEventListener('pointermove', handleSheetPointerMove);
     el.addEventListener('pointerup', handleSheetPointerEnd);
-    el.addEventListener('pointercancel', handleSheetPointerEnd);
+    el.addEventListener('pointercancel', handleSheetPointerCancel);
     return () => {
       el.removeEventListener('pointerdown', handleSheetPointerDown);
       el.removeEventListener('pointermove', handleSheetPointerMove);
       el.removeEventListener('pointerup', handleSheetPointerEnd);
-      el.removeEventListener('pointercancel', handleSheetPointerEnd);
+      el.removeEventListener('pointercancel', handleSheetPointerCancel);
     };
   });
 
@@ -446,7 +498,7 @@
           messages = messages.map((m) =>
             m.id === assistantId ? { ...m, content: m.content + delta } : m
           );
-          void tick().then(() => scrollThreadToBottom(false));
+          void tick().then(scheduleStreamScrollFollow);
         }
       );
 
@@ -526,15 +578,25 @@
     return window.matchMedia('(max-width: 767.98px)').matches;
   }
 
+  function resetSheetDrag(): void {
+    sheetDragging = false;
+    sheetDragY = 0;
+    dragPointerId = null;
+    dragVelocity = 0;
+  }
+
   function handleSheetPointerDown(e: PointerEvent): void {
     if (!open || !isMobileViewport()) return;
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     const target = e.target as HTMLElement | null;
     if (target?.closest('button, a, input, textarea')) return;
 
+    const now = performance.now();
     dragPointerId = e.pointerId;
     dragStartY = e.clientY;
-    dragStartTime = performance.now();
+    dragLastY = e.clientY;
+    dragLastTime = now;
+    dragVelocity = 0;
     sheetDragging = true;
     sheetDragY = 0;
     (e.currentTarget as HTMLElement | null)?.setPointerCapture?.(e.pointerId);
@@ -542,6 +604,15 @@
 
   function handleSheetPointerMove(e: PointerEvent): void {
     if (!sheetDragging || e.pointerId !== dragPointerId) return;
+    const now = performance.now();
+    const dt = now - dragLastTime;
+    if (dt > 0) {
+      const instantV = (e.clientY - dragLastY) / dt;
+      // Exponential smoothing dampens single-frame touch jitter while preserving flick velocity.
+      dragVelocity = dragVelocity * 0.35 + instantV * 0.65;
+      dragLastY = e.clientY;
+      dragLastTime = now;
+    }
     const delta = e.clientY - dragStartY;
     sheetDragY = delta > 0 ? delta : 0;
   }
@@ -549,16 +620,23 @@
   function handleSheetPointerEnd(e: PointerEvent): void {
     if (!sheetDragging || e.pointerId !== dragPointerId) return;
     const delta = sheetDragY;
-    const elapsed = Math.max(1, performance.now() - dragStartTime);
-    const shouldClose = delta > 96 || (delta > 44 && elapsed < 260);
+    const velocity = dragVelocity;
+    const sheetH = drawerEl?.offsetHeight || 420;
+    const distanceThreshold = Math.min(120, Math.max(84, sheetH * 0.24));
+    // Close on proportional drag distance or crisp downward flick; cancel if flicking back up.
+    const shouldClose =
+      velocity > -0.35 && (delta >= distanceThreshold || (delta > 32 && velocity > 0.5));
 
-    sheetDragging = false;
-    sheetDragY = 0;
-    dragPointerId = null;
+    resetSheetDrag();
 
     if (shouldClose) {
       onClose?.();
     }
+  }
+
+  function handleSheetPointerCancel(e: PointerEvent): void {
+    if (!sheetDragging || e.pointerId !== dragPointerId) return;
+    resetSheetDrag();
   }
 
   let askRemaining = $derived(quota ? Math.max(0, quota.ask.limit - quota.ask.used) : null);
@@ -574,7 +652,19 @@
     if (sheetDragY > 0) {
       vars.push(`--ai-sheet-drag-y: ${Math.round(sheetDragY)}px`);
     }
+    if (mobileKbInset > 0) {
+      vars.push(`--ai-kb-inset: ${mobileKbInset}px`);
+    }
+    if (mobileVvHeight !== null) {
+      vars.push(`--ai-vv-h: ${mobileVvHeight}px`);
+    }
     return vars.join('; ');
+  });
+  let scrimStyle = $derived.by(() => {
+    if (!sheetDragging || sheetDragY <= 0) return undefined;
+    const sheetH = drawerEl?.offsetHeight || 420;
+    const ratio = Math.max(0.15, 1 - sheetDragY / Math.max(240, sheetH * 0.9));
+    return `--ai-sheet-scrim-ratio: ${ratio.toFixed(3)}`;
   });
 </script>
 
@@ -582,6 +672,8 @@
 <div
   class="ai-drawer-scrim"
   class:is-open={open}
+  class:is-dragging={sheetDragging}
+  style={scrimStyle}
   aria-hidden="true"
   onclick={() => onClose?.()}
 ></div>
@@ -616,13 +708,14 @@
   <span class="ai-edge-tab-en">AI</span><span class="ai-edge-tab-zh">辅导</span>
 </button>
 
-<!-- Unified AI drawer (>=768px right slide-out) / bottom sheet (<768px 70dvh slide-up) -->
+<!-- Unified AI drawer (>=768px right slide-out) / bottom sheet (<768px slide-up with keyboard-aware dvh) -->
 <aside
   bind:this={drawerEl}
   id="ehAiDrawer"
   class="ai-drawer"
   class:is-open={open}
   class:is-dragging={sheetDragging}
+  class:is-kb-open={mobileKbInset > 0}
   style={drawerStyle}
   aria-label="AI 辅导"
   aria-hidden={!open}
@@ -651,7 +744,7 @@
           <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" />
           <path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z" />
         </svg>
-        <h2 class="ai-drawer-title">AI辅导</h2>
+        <h2 class="ai-drawer-title">AI 辅导</h2>
         {#if questionLabel}
           <span class="ai-drawer-qtag">{questionLabel}</span>
         {/if}
@@ -698,8 +791,17 @@
           去登录
         </button>
       {:else if quota}
-        <span>
-          今日剩余：提问 {askRemaining}/{quota.ask.limit} · 讲解 {explainRemaining}/{quota.explain.limit} · 改卷 {gradeRemaining}/{quota.grade.limit}
+        <span class="ai-quota-prefix">今日余量</span>
+        <span class="ai-quota-item" class:is-empty={askRemaining === 0}>
+          提问 <strong>{askRemaining}</strong>/{quota.ask.limit}
+        </span>
+        <span class="ai-quota-sep" aria-hidden="true">·</span>
+        <span class="ai-quota-item" class:is-empty={explainRemaining === 0}>
+          讲解 <strong>{explainRemaining}</strong>/{quota.explain.limit}
+        </span>
+        <span class="ai-quota-sep" aria-hidden="true">·</span>
+        <span class="ai-quota-item" class:is-empty={gradeRemaining === 0}>
+          改卷 <strong>{gradeRemaining}</strong>/{quota.grade.limit}
         </span>
       {:else if quotaLoading}
         <span>正在读取今日额度…</span>
@@ -714,33 +816,66 @@
         type="button"
         class="ai-chip"
         class:is-done={hasExplainInThread}
+        class:is-loading={explainLoading}
         disabled={explainLoading}
+        title={hasExplainInThread ? '已生成本题讲解，点击定位' : '由 AI 拆解这道题的思路与考点'}
         onclick={() => void handleExplain()}
       >
-        <svg
-          viewBox="0 0 24 24"
-          width="14"
-          height="14"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M12 3l1.7 4.6L18.3 9.3l-4.6 1.7L12 15.6l-1.7-4.6-4.6-1.7 4.6-1.7L12 3z" />
-        </svg>
+        {#if explainLoading}
+          <span class="ai-chip-spinner" aria-hidden="true"></span>
+        {:else if hasExplainInThread}
+          <svg
+            viewBox="0 0 24 24"
+            width="14"
+            height="14"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M5 13l4 4L19 7" />
+          </svg>
+        {:else}
+          <svg
+            viewBox="0 0 24 24"
+            width="14"
+            height="14"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M12 3l1.7 4.6L18.3 9.3l-4.6 1.7L12 15.6l-1.7-4.6-4.6-1.7 4.6-1.7L12 3z" />
+          </svg>
+        {/if}
         <span>{explainLoading ? '讲解中…' : '讲讲这道题'}</span>
       </button>
     </div>
   {/if}
 
-  <!-- Scrollable conversation flow -->
+  <!-- Scrollable solid reading body (single-glass shell chrome + solid content canvas) -->
   <div class="ai-drawer-body" bind:this={bodyEl}>
     {#if !isLoggedIn && messages.length === 0}
-      <div class="ai-login-prompt">
-        <p class="ai-login-prompt-title">登录即可使用 AI 辅导</p>
-        <p class="ai-login-prompt-desc">支持一键题目讲解、划选引用答疑与多轮追问。</p>
+      <div class="empty-state empty-state--compact ai-empty-state">
+        <div class="empty-state-icon" aria-hidden="true">
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" />
+            <path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z" />
+          </svg>
+        </div>
+        <p class="empty-state-title">登录即可使用 AI 辅导</p>
+        <p class="empty-state-hint">支持一键讲解本题、划选文字引用答疑与多轮追问。</p>
         <button
           type="button"
           class="btn btn-primary btn-sm"
@@ -750,8 +885,42 @@
         </button>
       </div>
     {:else if messages.length === 0 && !explainError && !explainQuotaExhausted && !askError && !askQuotaExhausted}
-      <div class="ai-empty-hint">
-        <p>点上方「讲讲这道题」，或直接输入疑问；划选题目文字可引用提问。</p>
+      <div class="empty-state empty-state--compact ai-empty-state">
+        <div class="empty-state-icon" aria-hidden="true">
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" />
+            <path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z" />
+          </svg>
+        </div>
+        {#if activeSelection}
+          <p class="empty-state-title">已引用题目片段</p>
+          <p class="empty-state-hint">在下方输入问题，AI 会围绕所选内容作答。</p>
+          <button
+            type="button"
+            class="btn btn-primary btn-sm"
+            onclick={() => inputEl?.focus()}
+          >
+            输入问题
+          </button>
+        {:else}
+          <p class="empty-state-title">对这道题有疑问？</p>
+          <p class="empty-state-hint">划选题目文字可引用提问，或直接让 AI 拆解思路。</p>
+          <button
+            type="button"
+            class="btn btn-primary btn-sm"
+            disabled={explainLoading}
+            onclick={() => void handleExplain()}
+          >
+            {explainLoading ? '讲解中…' : '讲讲这道题'}
+          </button>
+        {/if}
       </div>
     {:else if messages.length > 0}
       <div class="ai-thread" role="log" aria-live="polite" aria-label="AI 对话记录">
@@ -763,11 +932,17 @@
             class:is-explain={entry.kind === 'explain'}
             data-ai-msg-id={entry.id}
           >
-            <div class="ai-msg-role">{entry.role === 'user' ? '我' : 'AI'}</div>
+            {#if entry.role === 'assistant'}
+              <div class="ai-msg-meta">
+                <span class="ai-msg-role">AI</span>
+                {#if entry.kind === 'explain'}
+                  <span class="ai-msg-kind">题目讲解</span>
+                {/if}
+              </div>
+            {:else}
+              <span class="visually-hidden">我</span>
+            {/if}
             <div class="ai-msg-body">
-              {#if entry.kind === 'explain'}
-                <div class="ai-msg-kind">题目讲解</div>
-              {/if}
               {#if entry.selection}
                 <div class="ai-msg-quote" title={entry.selection}>{entry.selection}</div>
               {/if}
@@ -777,6 +952,7 @@
                     <div class="ai-skel-lines" aria-hidden="true">
                       <div class="ai-skel-bar is-wide"></div>
                       <div class="ai-skel-bar is-mid"></div>
+                      <div class="ai-skel-bar is-wide"></div>
                       <div class="ai-skel-bar is-short"></div>
                     </div>
                     <p class="ai-eink-loading-note">正在生成题目讲解…</p>
@@ -784,9 +960,16 @@
                 {:else if entry.streaming}
                   <!-- Stream plain pre-wrap text while tokens arrive so RichText's block cache isn't churned on every delta. -->
                   {#if entry.content}
-                    <div class="ai-stream-text">{entry.content}</div>
+                    <div class="ai-stream-text is-streaming">{entry.content}</div>
                   {:else}
-                    <div class="ai-thinking-note">思考中…</div>
+                    <div class="ai-thinking-note" aria-live="polite">
+                      <span class="ai-thinking-dots" aria-hidden="true">
+                        <span class="ai-thinking-dot"></span>
+                        <span class="ai-thinking-dot"></span>
+                        <span class="ai-thinking-dot"></span>
+                      </span>
+                      <span>正在思考…</span>
+                    </div>
                   {/if}
                 {:else}
                   <RichText text={entry.content} class="ai-prose" />
@@ -801,13 +984,56 @@
     {/if}
 
     {#if explainQuotaExhausted || askQuotaExhausted}
-      <p class="ai-notice-line ai-drawer-status" role="status">今日次数已用完，明天再来</p>
+      <div class="ai-quota-notice ai-drawer-status" role="status">
+        <div class="ai-status-copy">
+          {#if explainQuotaExhausted && !askQuotaExhausted && (askRemaining ?? 0) > 0}
+            <strong>今日讲解次数已用完</strong>
+            <span>明天 0 点重置，仍可直接提问（余 {askRemaining} 次）。</span>
+          {:else if askQuotaExhausted && !explainQuotaExhausted && (explainRemaining ?? 0) > 0}
+            <strong>今日提问次数已用完</strong>
+            <span>明天 0 点重置，仍可使用本题讲解（余 {explainRemaining} 次）。</span>
+          {:else}
+            <strong>今日 AI 次数已用完</strong>
+            <span>明天 0 点重置，可先查看参考解析。</span>
+          {/if}
+        </div>
+        {#if explainQuotaExhausted && !askQuotaExhausted && (askRemaining ?? 0) > 0}
+          <button
+            type="button"
+            class="btn btn-sm ai-status-action"
+            onclick={() => inputEl?.focus()}
+          >
+            去提问
+          </button>
+        {:else if askQuotaExhausted && !explainQuotaExhausted && (explainRemaining ?? 0) > 0}
+          <button
+            type="button"
+            class="btn btn-sm ai-status-action"
+            disabled={explainLoading}
+            onclick={() => void handleExplain()}
+          >
+            讲讲这道题
+          </button>
+        {:else}
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm ai-status-action"
+            onclick={() => onClose?.()}
+          >
+            收起
+          </button>
+        {/if}
+      </div>
     {/if}
 
     {#if explainError}
       <div class="ai-error-row ai-drawer-status" role="status">
-        <span>{explainError}</span>
-        <button type="button" class="btn btn-ghost btn-sm" onclick={() => void handleExplain()}>
+        <span class="ai-error-text">{explainError}</span>
+        <button
+          type="button"
+          class="btn btn-sm ai-status-action"
+          onclick={() => void handleExplain()}
+        >
           重试
         </button>
       </div>
@@ -815,7 +1041,24 @@
 
     {#if askError}
       <div class="ai-error-row ai-drawer-status" role="status">
-        <span>{askError}</span>
+        <span class="ai-error-text">{askError}</span>
+        {#if inputText.trim()}
+          <button
+            type="button"
+            class="btn btn-sm ai-status-action"
+            onclick={() => void sendQuestion()}
+          >
+            重试
+          </button>
+        {:else}
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm ai-status-action"
+            onclick={() => (askError = null)}
+          >
+            知道了
+          </button>
+        {/if}
       </div>
     {/if}
   </div>
@@ -835,7 +1078,15 @@
           title="清除选中内容"
           onclick={() => onClearSelection?.()}
         >
-          ×
+          <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true">
+            <path
+              d="M6 6l12 12M18 6L6 18"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.2"
+              stroke-linecap="round"
+            />
+          </svg>
         </button>
       </div>
     {/if}
@@ -860,8 +1111,15 @@
       ></textarea>
 
       {#if streaming}
-        <button type="button" class="btn btn-sm ai-send-btn" onclick={handleCancelStream}>
-          停止
+        <button
+          type="button"
+          class="btn btn-sm ai-send-btn ai-stop-btn"
+          onclick={handleCancelStream}
+        >
+          <svg viewBox="0 0 24 24" width="11" height="11" aria-hidden="true">
+            <rect x="5" y="5" width="14" height="14" rx="2.5" fill="currentColor" />
+          </svg>
+          <span>停止</span>
         </button>
       {:else}
         <button

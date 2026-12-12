@@ -1503,10 +1503,18 @@
     </div>
   {:else if loadError}
     <div class="empty-state">
-      <p style="color: var(--red);">{loadError}</p>
-      <div class="flex justify-center gap-2">
-        <button type="button" class="btn" onclick={onBackHome}>返回书架</button>
-        <button type="button" class="btn btn-primary" onclick={onRetryLoad}>重试</button>
+      <div class="empty-state-icon is-error" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 8v4" />
+          <path d="M12 16h.01" />
+        </svg>
+      </div>
+      <p class="empty-state-title">题库加载失败</p>
+      <p class="empty-state-hint">{loadError}</p>
+      <div class="flex flex-wrap justify-center gap-2">
+        <button type="button" class="btn btn-primary btn-sm" onclick={onRetryLoad}>重新加载</button>
+        <button type="button" class="btn btn-sm" onclick={onBackHome}>返回书架</button>
       </div>
     </div>
   {:else if quizStore.bank}

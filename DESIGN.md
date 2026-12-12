@@ -8,6 +8,7 @@ Design tokens, corner rules, and component patterns for Exam Hub v2. `AGENTS.md`
 - **One primary**: Apple System Blue (`--primary #0071e3` light / `#4da3ff` dark). Warm editorial bookmark accent (`--accent #a64b00`) for book/spine details only.
 - **No blue-purple gradients**, no neon/AI-SaaS styling, anywhere (backgrounds, buttons, cards, borders, text).
 - **One visual box layer per region**: never nest a bordered/shadowed card inside another card. Hierarchy comes from typography, whitespace, hairlines, and alignment.
+- **Single glass layer only**: translucent `backdrop-filter` applies to at most one floating surface layer at a time (e.g., dialog panel, popover panel, sticky bar, or AI drawer chrome). Never stack glass over glass (modal `::backdrop` stays dimmed without blur; AI edge tab, floating pill, reading body, bubbles, and quote blocks use solid surfaces + hairlines).
 - **Zero external dependencies**: system font stacks only (SF Pro / PingFang SC / Microsoft YaHei UI; New York / Songti SC serif for book titles), no CDN fonts or assets (mainland-China direct access).
 
 ## Corners: Continuous Curvature (Squircle)
@@ -22,7 +23,7 @@ Design tokens, corner rules, and component patterns for Exam Hub v2. `AGENTS.md`
 
 ### Exemptions (stay `round`)
 
-- **True circles** (50% radius): status dots, unread dots, avatars, round icon buttons (book create/delete, quiz back/tool buttons, drill prev), option keys in single-choice mode. A superellipse would deform them into blobs. Multi-choice option keys are rounded squares and stay squircle.
+- **True circles** (50% radius): status dots, unread dots, avatars, round icon buttons (book create/delete, quiz back/tool buttons, drill prev, AI quote clear, AI thinking dots & spinner), option keys in single-choice mode. A superellipse would deform them into blobs. Multi-choice option keys are rounded squares and stay squircle.
 - **Progress bar** (`progress.eh-progress`): track/fill pseudo-elements use plain arcs; keep the element `round` so clip and fill agree.
 - **E-ink mode** (`html[data-eink="on"]`): all corners return to plain arcs at the reduced 2–4px radii for print-like crispness.
 - Pseudo-elements (switch knob, scrollbar thumb, progress fill) are not matched by the universal rule and keep their own arcs — do not "fix" them.
@@ -45,7 +46,7 @@ Squircle looks **squarer than a plain arc at the same value** (its bend starts e
 
 ## Tokens (summary; CSS is authoritative)
 
-- **Surfaces**: `--bg`, `--surface`, `--surface-2`, `--surface-hover`; glass: `--glass-bg/-stuck/-surface`, `--glass-border`, `--glass-hairline` (backdrop blur + saturate; solid under `prefers-reduced-transparency` / `prefers-contrast: more`).
+- **Surfaces**: `--bg`, `--surface`, `--surface-2`, `--surface-hover`, `--primary-surface` (opaque primary-tinted surface safe over underlying text in dark mode); glass: `--glass-bg/-stuck/-surface`, `--glass-border`, `--glass-hairline` (backdrop blur + saturate; solid under `prefers-reduced-transparency` / `prefers-contrast: more`).
 - **Text**: `--text`, `--text-2`, `--text-3` (WCAG AA ≥ 4.5:1 on surfaces). Semantic: `--green/-soft/-border`, `--red/-soft/-border`, `--amber/-soft/-border`, `--switch-on`, `--focus-ring`.
 - **Shadows**: `--shadow-sm`, `--shadow-book(-hover)`, `--shadow-md`, `--shadow-glass` — layered, physical, never neon glows. Mouse-follow cursor glow (`--mx`/`--my` radial highlight on `.eh-glow-surface` / `.book-cover`) is part of the identity; keep it, gated by `data-cursor-glow`.
 - **Type**: `--font-ui` system stack, `--font-serif` for book titles; base 0.9375rem, line-height 1.62; `text-wrap: balance` on headings.

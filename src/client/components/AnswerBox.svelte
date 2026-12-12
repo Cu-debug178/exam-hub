@@ -341,10 +341,7 @@
     {/if}
   </section>
 {:else if mode === 'recite'}
-  <div
-    class="mt-3 flex items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-xs"
-    style="border: 1px dashed var(--border-strong); color: var(--text-3);"
-  >
+  <div class="ans-hidden-placeholder">
     <span>答案已隐藏</span>
     <button
       type="button"

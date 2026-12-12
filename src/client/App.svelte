@@ -891,7 +891,15 @@
     {:catch}
       <main class="page-container" id="main-content">
         <div class="empty-state">
-          <p class="mb-4 text-sm">管理后台加载失败</p>
+          <div class="empty-state-icon is-error" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 8v4" />
+              <path d="M12 16h.01" />
+            </svg>
+          </div>
+          <p class="empty-state-title">管理后台加载失败</p>
+          <p class="empty-state-hint">可能是网络波动或资源更新所致，返回首页后可重新进入。</p>
           <button type="button" class="btn btn-primary btn-sm" onclick={() => void exitAdminToHome()}>
             返回首页
           </button>
@@ -964,6 +972,7 @@
           </div>
         {/each}
       </div>
+      <p class="bookshelf-loading-eink-note" role="status">正在加载书架…</p>
     </main>
   {:else}
     <main class="page-container" id="main-content">

@@ -299,8 +299,28 @@
   </div>
 
   {#if visibleItems.length === 0}
-    <div class="empty-state">
-      <p class="text-sm">该筛选下暂无题目</p>
+    <div class="empty-state empty-state--compact">
+      <div class="empty-state-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+          <path d="m9 11 3 3L22 4" />
+        </svg>
+      </div>
+      {#if reviewFilter === 'wrong'}
+        <p class="empty-state-title">暂无错题与待评题目</p>
+        <p class="empty-state-hint">客观题已全部答对，主观题也已完成自评。</p>
+      {:else if reviewFilter === 'subjective'}
+        <p class="empty-state-title">本卷无主观或应用题</p>
+        <p class="empty-state-hint">当前模拟卷均为客观题，系统已自动完成批改。</p>
+      {:else}
+        <p class="empty-state-title">该筛选下暂无题目</p>
+        <p class="empty-state-hint">切换筛选即可回看本卷完整题目与解析。</p>
+      {/if}
+      {#if reviewFilter !== 'all'}
+        <button type="button" class="btn btn-primary btn-sm" onclick={() => (reviewFilter = 'all')}>
+          查看全部题目
+        </button>
+      {/if}
     </div>
   {:else}
     {#each visibleItems as item, listIdx (item.qid)}
