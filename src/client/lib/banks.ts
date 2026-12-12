@@ -401,11 +401,12 @@ const RELAY_ORIGIN = 'https://relay.zhoushoutong.us.ci';
 const RELAY_TIMEOUT_MS = 1500;
 const RELAY_COOLDOWN_MS = 10 * 60 * 1000;
 const RELAY_DOWN_UNTIL_KEY = 'exam_hub_relay_down_until';
-// 2026-12-11: the Beijing relay host hung and its traffic budget is under
-// audit, so relay-first fetching is disabled and every read goes direct to
-// the origin (the pre-relay behavior). Flip back to true to restore the
-// accelerator once the host is verified stable and its traffic is accounted.
-const RELAY_ENABLED = false;
+// 2026-12-11: relay-first fetching was disabled while the Beijing host's
+// traffic-billed bandwidth was suspended for a ¥0.01 arrears (guest was
+// healthy; audit showed negligible traffic). Re-enabled 2026-12-12 after
+// the account was topped up and the host verified reachable again. Flip to
+// false to fall back to origin-direct reads (the pre-relay behavior).
+const RELAY_ENABLED = true;
 
 function relayApplicable(): boolean {
   // Production host only: local dev, previews, and mirrors keep direct fetches.
