@@ -133,6 +133,7 @@ export function createDefaultFilter(): FilterConfig {
     practiceOrder: DEFAULT_PRACTICE_ORDER,
     crossDeviceResume: true,
     autoNextOnCorrect: true,
+    shuffleOptions: true,
     cursorGlow: true,
   };
 }
@@ -188,6 +189,7 @@ function cloneFilter(filter: FilterConfig): FilterConfig {
     practiceOrder: sanitizePracticeOrder(filter.practiceOrder),
     crossDeviceResume: filter.crossDeviceResume !== false,
     autoNextOnCorrect: filter.autoNextOnCorrect !== false,
+    shuffleOptions: filter.shuffleOptions !== false,
     cursorGlow: filter.cursorGlow !== false,
     ...(Object.keys(shortcuts).length > 0 ? { shortcuts } : {}),
   };
@@ -276,6 +278,7 @@ function sanitizeFilter(raw: unknown): FilterConfig {
     practiceOrder: sanitizePracticeOrder(raw.practiceOrder),
     crossDeviceResume: raw.crossDeviceResume !== false,
     autoNextOnCorrect: raw.autoNextOnCorrect !== false,
+    shuffleOptions: raw.shuffleOptions !== false,
     cursorGlow: raw.cursorGlow !== false,
     ...(Object.keys(shortcuts).length > 0 ? { shortcuts } : {}),
   };
@@ -407,6 +410,7 @@ export class SyncStore {
   practiceOrder = $derived<PracticeOrder>(sanitizePracticeOrder(this.settings.filter.practiceOrder));
   crossDeviceResumeEnabled = $derived<boolean>(this.settings.filter.crossDeviceResume !== false);
   autoNextOnCorrect = $derived<boolean>(this.settings.filter.autoNextOnCorrect !== false);
+  shuffleOptions = $derived<boolean>(this.settings.filter.shuffleOptions !== false);
   cursorGlowEnabled = $derived<boolean>(this.settings.filter.cursorGlow !== false);
   shortcuts = $derived<ShortcutMap>(resolveShortcutMap(this.settings.filter.shortcuts));
 

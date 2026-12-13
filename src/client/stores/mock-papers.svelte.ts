@@ -24,6 +24,8 @@ export interface SavedMockPaper {
   updatedAt: number;
   items: MockPaperItem[];
   drafts: Record<string, SavedMockPaperDraft>;
+  /** Per-question shuffled option order (canonical originKeys), local-only so review matches exam layout. */
+  optionOrders?: Record<string, string[]>;
   submitted: boolean;
   submittedAt: number | null;
   selfScores: Record<string, number>;
@@ -46,10 +48,12 @@ export interface CreateMockPaperInput {
   durationMinutes: number;
   totalMax: number;
   items: MockPaperItem[];
+  optionOrders?: Record<string, string[]>;
 }
 
 export interface MockPaperProgressPatch {
   drafts: Record<string, SavedMockPaperDraft>;
+  optionOrders?: Record<string, string[]>;
   submitted: boolean;
   selfScores: Record<string, number>;
   objectiveResults: Record<string, boolean>;
@@ -133,6 +137,19 @@ function sanitizeItem(raw: unknown, fallbackIdx: number): MockPaperItem | null {
   };
 }
 
+function sanitizeOptionOrders(raw: unknown): Record<string, string[]> | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const out: Record<string, string[]> = {};
+  for (const [qid, order] of Object.entries(raw)) {
+    if (!Array.isArray(order)) continue;
+    const cleaned = order.filter((k): k is string => typeof k === 'string' && k.trim().length > 0);
+    if (cleaned.length > 1) {
+      out[qid] = cleaned;
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 function sanitizePaper(raw: unknown): SavedMockPaper | null {
   if (!isPlainObject(raw)) return null;
   const id = typeof raw.id === 'string' ? raw.id.trim() : '';
@@ -156,6 +173,7 @@ function sanitizePaper(raw: unknown): SavedMockPaper | null {
       if (clean) drafts[qid] = clean;
     }
   }
+  const optionOrders = sanitizeOptionOrders(raw.optionOrders);
 
   const selfScores: Record<string, number> = {};
   if (isPlainObject(raw.selfScores)) {
@@ -234,6 +252,7 @@ function sanitizePaper(raw: unknown): SavedMockPaper | null {
     updatedAt,
     items,
     drafts,
+    ...(optionOrders ? { optionOrders } : {}),
     submitted,
     submittedAt,
     selfScores,
@@ -334,6 +353,7 @@ export class MockPaperStore {
       ? Array.from(new Set(input.sourceBankIds.filter(Boolean)))
       : [input.bankId];
 
+    const cleanOrders = sanitizeOptionOrders(input.optionOrders);
     const paper: SavedMockPaper = {
       id,
       serial,
@@ -349,6 +369,7 @@ export class MockPaperStore {
       updatedAt: now,
       items: input.items.map((item) => ({ ...item })),
       drafts: {},
+      ...(cleanOrders ? { optionOrders: cleanOrders } : {}),
       submitted: false,
       submittedAt: null,
       selfScores: {},
@@ -381,10 +402,13 @@ export class MockPaperStore {
       }
     }
 
+    const nextOptionOrders =
+      patch.optionOrders !== undefined ? sanitizeOptionOrders(patch.optionOrders) : existing.optionOrders;
     const updated: SavedMockPaper = {
       ...existing,
       updatedAt: now,
       drafts: compactDrafts,
+      ...(nextOptionOrders ? { optionOrders: nextOptionOrders } : { optionOrders: undefined }),
       submitted: patch.submitted,
       submittedAt: patch.submitted ? (existing.submittedAt ?? now) : null,
       selfScores: { ...patch.selfScores },

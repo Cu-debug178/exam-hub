@@ -1728,7 +1728,161 @@ async function runTests() {
       console.log('✓ Test 18 passed: eh-widget grid-stepper parsing, root widgets reuse & validation');
     }
 
-    console.log('\nAll 18 store verification suites passed (Svelte 5 client signal mode)!');
+    // -------------------------------------------------------------------------
+    // Test 19: Option Shuffling (`shuffleOptions` default true, canonical grading,
+    //          answer letter remapping, recite/judge exclusions, mock paper persistence)
+    // -------------------------------------------------------------------------
+    {
+      const banksMod = await server.ssrLoadModule('/src/client/lib/banks.ts');
+      const { resolveDisplayedCorrectAnswer } = banksMod;
+
+      const storage = new MemoryStorage();
+      const mockStorage = new MemoryStorage();
+      const sync = createSyncStore({ storage, autoAttachListeners: false });
+      const mockPapers = createMockPaperStore({ storage: mockStorage });
+
+      // Sequence PRNG so shuffles are deterministic and change across rounds.
+      let rngTick = 0;
+      const seqRng = () => {
+        rngTick += 1;
+        return ((rngTick * 0.371) % 1);
+      };
+      const quiz = createQuizStore({ sync, mockPapers, rng: seqRng, storage });
+
+      // Default enabled
+      assert.equal(sync.shuffleOptions, true);
+      assert.equal(quiz.shuffleOptions, true);
+
+      quiz.loadBank(mockBank, { mode: 'practice', batchSize: 5, ordered: true });
+      const singleQ = mockBank.questions[0]; // correctAnswer: 'B'
+      const multiQ = mockBank.questions[1]; // correctAnswer: ['A', 'B', 'C']
+      const judgeQ = mockBank.questions[2]; // T / F
+
+      // Single & multi options are visibly shuffled while displayKey stays A,B,C,D
+      const singleOpts = quiz.getDisplayOptions(singleQ);
+      assert.deepEqual(
+        singleOpts.map((o) => o.displayKey),
+        ['A', 'B', 'C', 'D']
+      );
+      assert.notDeepEqual(
+        singleOpts.map((o) => o.originKey),
+        ['A', 'B', 'C', 'D'],
+        'single options should not remain in identity order when shuffleOptions is on'
+      );
+      // Every option's text matches its originKey
+      for (const opt of singleOpts) {
+        const canon = singleQ.options.find((o) => o.key === opt.originKey);
+        assert.ok(canon);
+        assert.equal(opt.text, canon.text);
+      }
+
+      // Multi options also shuffle and answer resolver sorts displayed letters in visual order
+      const multiOpts = quiz.getDisplayOptions(multiQ);
+      assert.deepEqual(
+        multiOpts.map((o) => o.displayKey),
+        ['A', 'B', 'C', 'D']
+      );
+      assert.notDeepEqual(
+        multiOpts.map((o) => o.originKey),
+        ['A', 'B', 'C', 'D']
+      );
+      const multiResolved = resolveDisplayedCorrectAnswer(multiQ, multiOpts);
+      assert.equal(multiResolved.originalText, 'A、B、C');
+      const expectedMultiVisual = multiOpts
+        .filter((o) => ['A', 'B', 'C'].includes(o.originKey))
+        .map((o) => o.displayKey)
+        .join('、');
+      assert.equal(multiResolved.displayText, expectedMultiVisual);
+
+      // Single answer resolution maps canonical 'B' to its current visual letter
+      const singleResolved = resolveDisplayedCorrectAnswer(singleQ, singleOpts);
+      const correctVisualSlot = singleOpts.find((o) => o.originKey === 'B');
+      assert.equal(singleResolved.displayText, correctVisualSlot.displayKey);
+      assert.equal(singleResolved.originalText, 'B');
+      assert.equal(singleResolved.isRemapped, correctVisualSlot.displayKey !== 'B');
+
+      // Judge options (T / F) are NEVER shuffled
+      const judgeOpts = quiz.getDisplayOptions(judgeQ);
+      assert.deepEqual(
+        judgeOpts.map((o) => o.originKey),
+        ['T', 'F']
+      );
+      assert.deepEqual(
+        judgeOpts.map((o) => o.displayKey),
+        ['T', 'F']
+      );
+
+      // Canonical grading works regardless of visual slot
+      quiz.goToQuestion(singleQ.id);
+      const gradeRes = quiz.selectOption(correctVisualSlot.originKey);
+      assert.equal(gradeRes?.ok, true);
+
+      // Order remains stable while navigating away & back within the same set
+      quiz.nextQuestion();
+      quiz.prevQuestion();
+      assert.deepEqual(
+        quiz.getDisplayOptions(singleQ).map((o) => o.originKey),
+        singleOpts.map((o) => o.originKey)
+      );
+
+      // Recite mode always shows original canonical order, and returning to practice preserves batch order
+      quiz.setMode('recite');
+      assert.deepEqual(
+        quiz.getDisplayOptions(singleQ).map((o) => o.originKey),
+        ['A', 'B', 'C', 'D']
+      );
+      quiz.setMode('practice');
+      assert.deepEqual(
+        quiz.getDisplayOptions(singleQ).map((o) => o.originKey),
+        singleOpts.map((o) => o.originKey)
+      );
+
+      // Disabling shuffle immediately restores original order while preserving answered state
+      quiz.setShuffleOptions(false);
+      assert.equal(sync.shuffleOptions, false);
+      assert.deepEqual(
+        quiz.getDisplayOptions(singleQ).map((o) => o.originKey),
+        ['A', 'B', 'C', 'D']
+      );
+      assert.equal(quiz.lastSubmissionCorrect, true);
+
+      // `resetFilter()` preserves `shuffleOptions` preference
+      quiz.resetFilter();
+      assert.equal(sync.shuffleOptions, false);
+
+      // Re-enabling shuffle immediately shuffles again and persists to storage
+      quiz.setShuffleOptions(true);
+      assert.equal(sync.shuffleOptions, true);
+      const reshuffled = quiz.getDisplayOptions(singleQ).map((o) => o.originKey);
+      assert.notDeepEqual(reshuffled, ['A', 'B', 'C', 'D']);
+
+      // Mock paper saves and restores its per-paper optionOrders verbatim
+      quiz.loadBank(BLUEPRINT_FIXTURE_BANK, { mode: 'mock' });
+      const mockSingleQ = BLUEPRINT_FIXTURE_BANK.questions.find(
+        (q) => q.id === quiz.mockPaper[0].qid
+      );
+      const mockInitialOrder = quiz.getDisplayOptions(mockSingleQ).map((o) => o.originKey);
+      assert.notDeepEqual(mockInitialOrder, ['A', 'B', 'C', 'D']);
+
+      const savedPaper = mockPapers.getById(quiz.activeMockPaperId);
+      assert.ok(savedPaper?.optionOrders?.[mockSingleQ.id]);
+      assert.deepEqual(savedPaper.optionOrders[mockSingleQ.id], mockInitialOrder);
+
+      // Reloading saved mock paper preserves the exact same option order
+      const quizReloaded = createQuizStore({ sync, mockPapers, rng: () => 0.123, storage });
+      quizReloaded.loadBank(BLUEPRINT_FIXTURE_BANK, {
+        mode: 'mock',
+        savedMockPaper: savedPaper,
+      });
+      assert.deepEqual(
+        quizReloaded.getDisplayOptions(mockSingleQ).map((o) => o.originKey),
+        mockInitialOrder
+      );
+
+      console.log('✓ Test 19 passed: shuffleOptions default on, canonical grading, answer remapping & mock persistence');
+    }
+
+    console.log('\nAll 19 store verification suites passed (Svelte 5 client signal mode)!');
   } finally {
     await server.close();
   }

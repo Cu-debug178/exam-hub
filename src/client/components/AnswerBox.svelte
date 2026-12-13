@@ -1,10 +1,15 @@
 <script lang="ts">
   import type { AnswerFormat, Question, StudyMode } from '../../shared/types';
-  import { formatCorrectAnswerText } from '../lib/banks';
-  import { showToast } from '../lib/modern-ui';
+  import { formatCorrectAnswerText, resolveDisplayedCorrectAnswer } from '../lib/banks';
+  import { showToast, wireSegmentControl } from '../lib/modern-ui';
   import { formatShortcutKey } from '../lib/shortcuts';
   import { extractWidgetSpecs, stripWidgetBlocks } from '../lib/widgets';
-  import { isSubjectiveType, normalizeQuestionType, quizStore } from '../stores/quiz.svelte';
+  import {
+    isSubjectiveType,
+    normalizeQuestionType,
+    quizStore,
+    type DisplayOption,
+  } from '../stores/quiz.svelte';
   import { syncStore } from '../stores/sync.svelte';
   import RichText from './RichText.svelte';
   import WidgetRenderer from './WidgetRenderer.svelte';
@@ -17,6 +22,7 @@
     lastSubmissionCorrect?: boolean | null;
     showPeekToggle?: boolean;
     widgets?: Record<string, unknown>;
+    displayOptions?: readonly DisplayOption[];
   }
 
   let {
@@ -27,6 +33,7 @@
     lastSubmissionCorrect = null,
     showPeekToggle = true,
     widgets,
+    displayOptions,
   }: Props = $props();
 
   const FORMAT_TABS: Array<{ value: AnswerFormat; label: string }> = [
@@ -52,7 +59,9 @@
   let isSubjective = $derived(isSubjectiveType(qType));
   // Gate subscription on `isSubjective` so toggling formats never invalidates objective cards.
   let activeFormat = $derived<AnswerFormat>(isSubjective ? syncStore.answerFormat : 'points');
-  let refKey = $derived(formatCorrectAnswerText(question).trim());
+  let originalRefKey = $derived(formatCorrectAnswerText(question).trim());
+  let resolvedAnswer = $derived(resolveDisplayedCorrectAnswer(question, displayOptions));
+  let refKey = $derived(resolvedAnswer.displayText);
   let shortcuts = $derived(syncStore.shortcuts);
 
   let pointsList = $derived(
@@ -60,28 +69,36 @@
   );
   let rawDetail = $derived(question.answerFormats?.detail?.trim() ?? '');
   let briefText = $derived(
-    question.answerFormats?.brief?.trim() || pointsList[0] || rawDetail || refKey
+    question.answerFormats?.brief?.trim() || pointsList[0] || rawDetail || originalRefKey
   );
   let effectiveWidgets = $derived(widgets ?? quizStore.getWidgetsForQuestion(question.id));
   let detailWidgets = $derived(extractWidgetSpecs(rawDetail, effectiveWidgets));
   let pointsAlreadyHasWidget = $derived(pointsList.some((p) => p.includes('eh-widget')));
   let briefWidgetOpen = $state(false);
+  let formatToggleEl = $state<HTMLElement | null>(null);
 
   $effect(() => {
     void question.id;
     briefWidgetOpen = false;
   });
 
+  // Enable Liquid Glass sliding thumb in single-card drill/mock views while keeping Recite lists observer-free.
+  $effect(() => {
+    if (!formatToggleEl || mode === 'recite') return;
+    return wireSegmentControl(formatToggleEl);
+  });
+
   // Objective questions show standard answer + clean analysis without repeating the key.
+  // Strip against `originalRefKey` because bank explanations were authored with canonical letters.
   let objectiveAnalysis = $derived.by(() => {
-    const fromDetail = stripLeadingAnswer(rawDetail, refKey);
+    const fromDetail = stripLeadingAnswer(rawDetail, originalRefKey);
     if (fromDetail) return fromDetail;
     if (pointsList.length > 0) {
       const joined = pointsList.join('\n');
-      const stripped = stripLeadingAnswer(joined, refKey);
+      const stripped = stripLeadingAnswer(joined, originalRefKey);
       if (stripped) return stripped;
     }
-    return stripLeadingAnswer(question.answerFormats?.brief ?? '', refKey);
+    return stripLeadingAnswer(question.answerFormats?.brief ?? '', originalRefKey);
   });
 
   function normalizeForOverlap(text: string): string {
@@ -116,7 +133,7 @@
   // When `detail` is a formatted version of `refKey`, render the structured `detail` once to avoid
   // printing the same answer twice; when they differ genuinely (e.g. concise key + analysis), keep both sections.
   let subjectiveContent = $derived.by(() => {
-    const cleanRef = refKey;
+    const cleanRef = originalRefKey;
     const cleanDetail = rawDetail;
     const fallbackPoints = pointsList.join('\n');
 
@@ -200,7 +217,12 @@
       <div class="ans-title">{boxTitle}</div>
 
       {#if isSubjective}
-        <div class="ans-format-toggle" role="group" aria-label="切换答案形式">
+        <div
+          bind:this={formatToggleEl}
+          class="ans-format-toggle"
+          role="group"
+          aria-label="切换答案形式"
+        >
           {#each FORMAT_TABS as tab (tab.value)}
             <button
               type="button"
@@ -221,7 +243,12 @@
       {#if refKey}
         <div class="ans-section">
           <div class="ans-section-label">标准答案</div>
-          <div class="ans-ref-key">{refKey}</div>
+          <div class="ans-ref-row">
+            <div class="ans-ref-key">{refKey}</div>
+            {#if resolvedAnswer.isRemapped}
+              <span class="ans-orig-key">原选项 {resolvedAnswer.originalText}</span>
+            {/if}
+          </div>
         </div>
       {/if}
 

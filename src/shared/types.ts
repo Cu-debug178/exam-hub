@@ -195,6 +195,8 @@ export interface FilterConfig {
   crossDeviceResume?: boolean;
   /** 刷题模式客观题答对自动跳下一题（默认 true）；随 user_settings.filter_json 同步 */
   autoNextOnCorrect?: boolean;
+  /** 单选/多选题作答时自动打乱选项顺序（默认 true）；随 user_settings.filter_json 同步 */
+  shuffleOptions?: boolean;
   /** 鼠标跟随微光开关（默认 true）；随 user_settings.filter_json 同步 */
   cursorGlow?: boolean;
   /** 自定义快捷键覆盖映射；同时保存在 localStorage 并随 user_settings.filter_json 同步 */

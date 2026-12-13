@@ -969,3 +969,68 @@ export function formatCorrectAnswerText(question: Question): string {
   }
   return String(raw ?? '');
 }
+
+export interface DisplayedAnswerResolution {
+  /** Answer text matching the currently rendered option labels (e.g. `C` or `A、D`). */
+  displayText: string;
+  /** Canonical answer text from the question bank (e.g. `B` or `A、B`). */
+  originalText: string;
+  /** True when option shuffling moved at least one correct option to a different display key. */
+  isRemapped: boolean;
+}
+
+/**
+ * Resolves the standard answer text against the active displayed option order so the
+ * highlighted option badges on the card and the "标准答案" line always agree.
+ */
+export function resolveDisplayedCorrectAnswer(
+  question: Question,
+  displayOptions?: readonly { displayKey: string; originKey: string }[]
+): DisplayedAnswerResolution {
+  const originalText = formatCorrectAnswerText(question).trim();
+  if (!displayOptions || displayOptions.length === 0) {
+    return { displayText: originalText, originalText, isRemapped: false };
+  }
+
+  const qType = normalizeQuestionType(question.type);
+  if (qType !== 'single' && qType !== 'multi') {
+    return { displayText: originalText, originalText, isRemapped: false };
+  }
+
+  const originToVisual = new Map<string, { displayKey: string; idx: number }>();
+  displayOptions.forEach((opt, idx) => {
+    originToVisual.set(opt.originKey.trim().toUpperCase(), {
+      displayKey: opt.displayKey.trim().toUpperCase(),
+      idx,
+    });
+  });
+
+  const raw = question.correctAnswer;
+  if (qType === 'single') {
+    const canon = String(Array.isArray(raw) ? (raw[0] ?? '') : (raw ?? ''))
+      .trim()
+      .toUpperCase();
+    const mapped = originToVisual.get(canon)?.displayKey ?? originalText;
+    return {
+      displayText: mapped,
+      originalText,
+      isRemapped: Boolean(mapped && originalText && mapped !== originalText),
+    };
+  }
+
+  const expectedList = (Array.isArray(raw) ? raw : [String(raw ?? '')])
+    .map((k) => String(k).trim().toUpperCase())
+    .filter(Boolean);
+  const mappedEntries = expectedList.map((canon) => {
+    const found = originToVisual.get(canon);
+    return found ?? { displayKey: canon, idx: Number.MAX_SAFE_INTEGER };
+  });
+  mappedEntries.sort((a, b) => a.idx - b.idx);
+  const displayText = mappedEntries.map((e) => e.displayKey).join('、');
+
+  return {
+    displayText: displayText || originalText,
+    originalText,
+    isRemapped: Boolean(displayText && originalText && displayText !== originalText),
+  };
+}

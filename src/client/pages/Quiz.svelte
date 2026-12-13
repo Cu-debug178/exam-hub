@@ -4,6 +4,7 @@
   import AiPanel from '../components/AiPanel.svelte';
   import AnswerBox from '../components/AnswerBox.svelte';
   import AnswerSheetPopover from '../components/AnswerSheetPopover.svelte';
+  import AppleSwitch from '../components/AppleSwitch.svelte';
   import FilterBar from '../components/FilterBar.svelte';
   import KeyboardHelpModal from '../components/KeyboardHelpModal.svelte';
   import MockReviewView from '../components/MockReviewView.svelte';
@@ -15,7 +16,6 @@
   import {
     closePopoverAnimated,
     hasNativePopover,
-    markNativeSwitches,
     refreshSegmentedControls,
     runScopedDirectionalTransition,
     showToast,
@@ -388,14 +388,6 @@
   $effect(() => {
     if (!syncStore.autoNextOnCorrect) {
       cancelAutoNext();
-    }
-  });
-
-  $effect(() => {
-    if (morePanelVisible && morePopoverEl) {
-      queueMicrotask(() => {
-        if (morePopoverEl) markNativeSwitches(morePopoverEl);
-      });
     }
   });
 
@@ -847,14 +839,14 @@
   }
 
   function resolveOptionByShortcut(q: Question, normKey: string): string | null {
-    const opts = q.options ?? [];
+    const opts = quizStore.getDisplayOptions(q);
     if (!opts.length) return null;
 
-    // 1. Check active custom/default option bindings (default A / S / D / F / G / H).
+    // 1. Check active custom/default option bindings (default A / S / D / F / G / H) in visual order.
     for (let i = 0; i < OPTION_SHORTCUT_ACTIONS.length; i++) {
       const action = OPTION_SHORTCUT_ACTIONS[i];
       if (shortcuts[action] === normKey) {
-        return opts[i]?.key ?? null;
+        return opts[i]?.originKey ?? null;
       }
     }
 
@@ -862,7 +854,7 @@
     if (/^[1-6]$/.test(normKey)) {
       const boundElsewhere = Object.values(shortcuts).includes(normKey);
       if (!boundElsewhere) {
-        return opts[Number(normKey) - 1]?.key ?? null;
+        return opts[Number(normKey) - 1]?.originKey ?? null;
       }
     }
 
@@ -1429,16 +1421,24 @@
           <label class="more-sheet-switch-label" for="ehMoreAutoNext">
             <span>做对自动下一题</span>
           </label>
-          <input
+          <AppleSwitch
             id="ehMoreAutoNext"
-            type="checkbox"
-            {...({ switch: '' } as Record<string, string>)}
-            class="eh-native-switch"
             checked={syncStore.autoNextOnCorrect}
-            onchange={(e) => syncStore.updateFilter({ autoNextOnCorrect: e.currentTarget.checked })}
+            onChange={(next) => syncStore.updateFilter({ autoNextOnCorrect: next })}
           />
         </div>
       {/if}
+
+      <div class="more-sheet-row">
+        <label class="more-sheet-switch-label" for="ehMoreShuffleOptions">
+          <span>打乱选项顺序</span>
+        </label>
+        <AppleSwitch
+          id="ehMoreShuffleOptions"
+          checked={syncStore.shuffleOptions}
+          onChange={(next) => quizStore.setShuffleOptions(next)}
+        />
+      </div>
 
       <div class="more-sheet-actions">
         <button
@@ -1773,6 +1773,7 @@
             {@const qType = normalizeQuestionType(q.type)}
             {@const topicLabel = getQuestionTopicLabel(q, qType)}
             {@const mockItem = quizStore.currentMockItem}
+            {@const displayedOptions = quizStore.getDisplayOptions(q)}
 
             {#if quizStore.mode === 'mock' && mockItem}
               <div class="mock-section-banner">
@@ -1839,30 +1840,30 @@
             {#if qType === 'single' || qType === 'judge'}
               <div
                 class="opt-list"
-                class:tf-grid={qType === 'judge' && (q.options?.length ?? 0) === 2}
+                class:tf-grid={qType === 'judge' && displayedOptions.length === 2}
               >
-                {#each q.options ?? [] as opt (opt.key)}
+                {#each displayedOptions as opt (opt.originKey)}
                   <button
                     type="button"
-                    class={optionCssClass(q, opt.key)}
+                    class={optionCssClass(q, opt.originKey)}
                     class:is-readonly={quizStore.mode !== 'mock' && quizStore.hasAnswered}
-                    onclick={() => handleOptionClick(opt.key)}
+                    onclick={() => handleOptionClick(opt.originKey)}
                   >
-                    <span class="opt-key">{opt.key}</span>
+                    <span class="opt-key">{opt.displayKey}</span>
                     <span class="opt-text">{opt.text}</span>
                   </button>
                 {/each}
               </div>
             {:else if qType === 'multi'}
               <div class="opt-list is-multi">
-                {#each q.options ?? [] as opt (opt.key)}
+                {#each displayedOptions as opt (opt.originKey)}
                   <button
                     type="button"
-                    class={optionCssClass(q, opt.key)}
+                    class={optionCssClass(q, opt.originKey)}
                     class:is-readonly={quizStore.mode !== 'mock' && quizStore.hasAnswered}
-                    onclick={() => handleOptionClick(opt.key)}
+                    onclick={() => handleOptionClick(opt.originKey)}
                   >
-                    <span class="opt-key">{opt.key}</span>
+                    <span class="opt-key">{opt.displayKey}</span>
                     <span class="opt-text">{opt.text}</span>
                   </button>
                 {/each}
@@ -1983,6 +1984,7 @@
                 lastSubmissionCorrect={quizStore.lastSubmissionCorrect}
                 showPeekToggle={false}
                 widgets={quizStore.getWidgetsForQuestion(q.id)}
+                displayOptions={displayedOptions}
               />
             {/if}
             </div>

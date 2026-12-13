@@ -287,22 +287,95 @@ function flushDeferredToast(): void {
   setTimeout(() => showToast(msg), 60);
 }
 
-/* ==================== Apple Sliding Segmented Controls ==================== */
+/* ==================== Apple Liquid Glass Sliding Segmented Controls ==================== */
+interface SegmentState {
+  x: number;
+  w: number;
+  r: string;
+  activeEl: HTMLElement | null;
+  glassTimer: ReturnType<typeof setTimeout> | null;
+  isPressed: boolean;
+  isDragging: boolean;
+  suppressNextClick: boolean;
+  suppressClickTimer: ReturnType<typeof setTimeout> | null;
+}
+
 const wiredSegments = new WeakSet<HTMLElement>();
-const lastThumbMetrics = new WeakMap<HTMLElement, { x: number; w: number; r: string }>();
+const segmentStates = new WeakMap<HTMLElement, SegmentState>();
 const SEG_SELECTOR = '.mode-switch, .eh-tabs, .eh-auth-tabs, .eh-seg-pill';
+const SEG_ACTIVE_SELECTOR =
+  ":scope > .active, :scope > [aria-selected='true'], :scope > [aria-pressed='true']";
+const SEG_ITEM_SELECTOR = ':scope > button, :scope > [role="tab"]';
+const SEG_ITEM_CLOSEST_SELECTOR = 'button, [role="tab"]';
+const SEG_DRAG_THRESHOLD_PX = 6;
+const SEG_GLASS_GLIDE_MS = 340;
+const SEG_GLASS_TAP_MS = 240;
+
+function getOrCreateSegmentState(container: HTMLElement): SegmentState {
+  let state = segmentStates.get(container);
+  if (!state) {
+    state = {
+      x: 0,
+      w: 0,
+      r: '999px',
+      activeEl: null,
+      glassTimer: null,
+      isPressed: false,
+      isDragging: false,
+      suppressNextClick: false,
+      suppressClickTimer: null,
+    };
+    segmentStates.set(container, state);
+  }
+  return state;
+}
+
+function rubberbandOffset(overshoot: number, dimension: number, constant = 0.45): number {
+  return (overshoot * dimension * constant) / (dimension + constant * Math.abs(overshoot));
+}
+
+function projectSegmentVelocity(velocityPxPerSec: number, decelerationRate = 0.985): number {
+  return (velocityPxPerSec / 1000) * (decelerationRate / (1 - decelerationRate));
+}
+
+function refreshSegmentGlass(container: HTMLElement, state: SegmentState): void {
+  const active =
+    !isEinkActive() &&
+    !isMotionSuppressed() &&
+    (state.isPressed || state.isDragging || state.glassTimer !== null);
+  container.classList.toggle('is-glass', active);
+}
+
+function triggerSegmentGlass(
+  container: HTMLElement,
+  state: SegmentState,
+  durationMs = SEG_GLASS_GLIDE_MS
+): void {
+  if (isEinkActive() || isMotionSuppressed()) return;
+  if (state.glassTimer !== null) clearTimeout(state.glassTimer);
+  state.glassTimer = setTimeout(() => {
+    state.glassTimer = null;
+    refreshSegmentGlass(container, state);
+  }, durationMs);
+  refreshSegmentGlass(container, state);
+}
 
 export function updateSegmentThumb(container: HTMLElement | null): void {
   if (!container || !container.isConnected) return;
+  const state = getOrCreateSegmentState(container);
   if (isEinkActive()) {
-    if (container.classList.contains('is-ready')) {
-      container.classList.remove('is-ready');
+    if (state.glassTimer !== null) {
+      clearTimeout(state.glassTimer);
+      state.glassTimer = null;
     }
+    state.isPressed = false;
+    state.isDragging = false;
+    container.classList.remove('is-ready', 'is-glass', 'is-dragging');
     return;
   }
-  const active = container.querySelector<HTMLElement>(
-    ":scope > .active, :scope > [aria-selected='true'], :scope > [aria-pressed='true']"
-  );
+  if (state.isDragging) return;
+
+  const active = container.querySelector<HTMLElement>(SEG_ACTIVE_SELECTOR);
   const thumb = container.querySelector<HTMLElement>(':scope > .eh-seg-thumb');
   if (!active || !thumb) return;
 
@@ -312,14 +385,25 @@ export function updateSegmentThumb(container: HTMLElement | null): void {
   const left = active.offsetLeft;
   const radius = getComputedStyle(active).borderRadius || '999px';
 
-  const prev = lastThumbMetrics.get(thumb);
-  if (!prev || prev.x !== left || prev.w !== width || prev.r !== radius) {
-    lastThumbMetrics.set(thumb, { x: left, w: width, r: radius });
-    thumb.style.setProperty('--seg-x', `${left}px`);
-    thumb.style.setProperty('--seg-w', `${width}px`);
-    thumb.style.setProperty('--seg-r', radius);
+  const wasReady = container.classList.contains('is-ready');
+  const switchedOption = wasReady && state.activeEl !== null && state.activeEl !== active;
+
+  if (state.x !== left || state.w !== width || state.r !== radius || state.activeEl !== active) {
+    state.x = left;
+    state.w = width;
+    state.r = radius;
+    state.activeEl = active;
+    // Write shared CSS vars on container so both `.eh-seg-thumb` and `.eh-seg-glass` move in lockstep.
+    container.style.setProperty('--seg-x', `${left}px`);
+    container.style.setProperty('--seg-w', `${width}px`);
+    container.style.setProperty('--seg-r', radius);
   }
-  if (!container.classList.contains('is-ready')) {
+
+  if (switchedOption) {
+    triggerSegmentGlass(container, state, SEG_GLASS_GLIDE_MS);
+  }
+
+  if (!wasReady) {
     requestAnimationFrame(() => {
       if (!isEinkActive()) {
         container.classList.add('is-ready');
@@ -335,6 +419,7 @@ export function wireSegmentControl(container: HTMLElement): () => void {
   }
   wiredSegments.add(container);
   container.classList.add('eh-seg-sliding');
+  const state = getOrCreateSegmentState(container);
 
   let thumb = container.querySelector<HTMLElement>(':scope > .eh-seg-thumb');
   if (!thumb) {
@@ -342,6 +427,14 @@ export function wireSegmentControl(container: HTMLElement): () => void {
     thumb.className = 'eh-seg-thumb';
     thumb.setAttribute('aria-hidden', 'true');
     container.prepend(thumb);
+  }
+
+  let glass = container.querySelector<HTMLElement>(':scope > .eh-seg-glass');
+  if (!glass) {
+    glass = document.createElement('span');
+    glass.className = 'eh-seg-glass';
+    glass.setAttribute('aria-hidden', 'true');
+    container.append(glass);
   }
 
   let rafPending = false;
@@ -353,6 +446,211 @@ export function wireSegmentControl(container: HTMLElement): () => void {
       updateSegmentThumb(container);
     });
   };
+
+  // Interactive press & 1:1 horizontal drag across options with Liquid Glass lens feedback.
+  let activePointerId: number | null = null;
+  let startClientX = 0;
+  let startThumbX = 0;
+  let grabbedActive = false;
+  let containerRect: DOMRect | null = null;
+  let itemMetrics: Array<{ el: HTMLElement; left: number; width: number; center: number }> = [];
+  let minX = 0;
+  let maxRight = 0;
+  let currentDragX = 0;
+  let currentDragW = 0;
+  let samples: Array<{ x: number; t: number }> = [];
+  let programmaticClick = false;
+
+  const computeDragVelocity = (): number => {
+    if (samples.length < 2) return 0;
+    const last = samples[samples.length - 1];
+    let first = samples[0];
+    for (let i = samples.length - 2; i >= 0; i--) {
+      if (last.t - samples[i].t <= 80) {
+        first = samples[i];
+      } else {
+        break;
+      }
+    }
+    const dt = last.t - first.t;
+    if (dt < 4) return 0;
+    return ((last.x - first.x) / dt) * 1000;
+  };
+
+  const findNearestItem = (centerX: number) => {
+    let best = itemMetrics[0] ?? null;
+    let bestDist = Number.POSITIVE_INFINITY;
+    for (const item of itemMetrics) {
+      const d = Math.abs(centerX - item.center);
+      if (d < bestDist) {
+        bestDist = d;
+        best = item;
+      }
+    }
+    return best;
+  };
+
+  const armSuppressNextClick = () => {
+    state.suppressNextClick = true;
+    if (state.suppressClickTimer !== null) clearTimeout(state.suppressClickTimer);
+    state.suppressClickTimer = setTimeout(() => {
+      state.suppressClickTimer = null;
+      state.suppressNextClick = false;
+    }, 140);
+  };
+
+  const detachWindowPointerListeners = () => {
+    window.removeEventListener('pointermove', onWindowPointerMove);
+    window.removeEventListener('pointerup', onWindowPointerUp);
+    window.removeEventListener('pointercancel', onWindowPointerCancel);
+  };
+
+  const onWindowPointerMove = (e: PointerEvent) => {
+    if (activePointerId !== e.pointerId || !containerRect) return;
+    const dx = e.clientX - startClientX;
+
+    if (!state.isDragging) {
+      if (Math.abs(dx) < SEG_DRAG_THRESHOLD_PX || itemMetrics.length < 2) return;
+      state.isDragging = true;
+      container.classList.add('is-dragging');
+    }
+
+    const now = performance.now();
+    samples.push({ x: e.clientX, t: now });
+    if (samples.length > 6) samples.shift();
+
+    const rawCenter = grabbedActive
+      ? startThumbX + dx + currentDragW / 2
+      : e.clientX - containerRect.left;
+    const targetItem = findNearestItem(rawCenter);
+    const nextW = targetItem ? targetItem.width : currentDragW;
+
+    const rawLeft = grabbedActive
+      ? startThumbX + dx
+      : e.clientX - containerRect.left - nextW / 2;
+    const maxLeft = Math.max(minX, maxRight - nextW);
+
+    let clampedLeft = rawLeft;
+    if (rawLeft < minX) {
+      clampedLeft = minX - rubberbandOffset(minX - rawLeft, 18);
+    } else if (rawLeft > maxLeft) {
+      clampedLeft = maxLeft + rubberbandOffset(rawLeft - maxLeft, 18);
+    }
+
+    currentDragX = clampedLeft;
+    currentDragW = nextW;
+    container.style.setProperty('--seg-x', `${clampedLeft.toFixed(2)}px`);
+    container.style.setProperty('--seg-w', `${nextW}px`);
+  };
+
+  const finishPointer = (e: PointerEvent, commit: boolean) => {
+    if (activePointerId !== e.pointerId) return;
+    activePointerId = null;
+    detachWindowPointerListeners();
+
+    const wasDragging = state.isDragging;
+    state.isPressed = false;
+    state.isDragging = false;
+    container.classList.remove('is-dragging');
+
+    if (!wasDragging) {
+      if (commit && !isEinkActive() && !isMotionSuppressed()) {
+        // Keep a brief glass tail even when clicking the already-active option so presses feel alive.
+        triggerSegmentGlass(container, state, SEG_GLASS_TAP_MS);
+      } else {
+        refreshSegmentGlass(container, state);
+      }
+      return;
+    }
+
+    armSuppressNextClick();
+
+    if (commit && itemMetrics.length > 0) {
+      const currentCenter = currentDragX + currentDragW / 2;
+      const projectedCenter = currentCenter + projectSegmentVelocity(computeDragVelocity());
+      const targetItem = findNearestItem(projectedCenter);
+      triggerSegmentGlass(container, state, SEG_GLASS_GLIDE_MS);
+
+      if (targetItem && targetItem.el !== state.activeEl && !targetItem.el.hasAttribute('disabled')) {
+        programmaticClick = true;
+        try {
+          targetItem.el.click();
+        } finally {
+          programmaticClick = false;
+        }
+        // Sync immediately in case the consumer didn't mutate synchronously.
+        sync();
+        return;
+      }
+    }
+
+    // Snap back cleanly to the active option.
+    container.style.setProperty('--seg-x', `${state.x}px`);
+    container.style.setProperty('--seg-w', `${state.w}px`);
+    refreshSegmentGlass(container, state);
+  };
+
+  const onWindowPointerUp = (e: PointerEvent) => finishPointer(e, true);
+  const onWindowPointerCancel = (e: PointerEvent) => finishPointer(e, false);
+
+  const onPointerDown = (e: PointerEvent) => {
+    if (isEinkActive() || isMotionSuppressed()) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (!container.classList.contains('is-ready')) return;
+
+    const rawTarget = e.target;
+    if (!(rawTarget instanceof Element)) return;
+    const pressedBtn = rawTarget.closest<HTMLElement>(SEG_ITEM_CLOSEST_SELECTOR);
+    if (!pressedBtn || pressedBtn.parentElement !== container || pressedBtn.hasAttribute('disabled')) {
+      return;
+    }
+
+    activePointerId = e.pointerId;
+    startClientX = e.clientX;
+    startThumbX = state.x;
+    currentDragX = state.x;
+    currentDragW = state.w || pressedBtn.offsetWidth;
+    grabbedActive = pressedBtn === state.activeEl;
+    containerRect = container.getBoundingClientRect();
+    samples = [{ x: e.clientX, t: performance.now() }];
+
+    itemMetrics = Array.from(container.querySelectorAll<HTMLElement>(SEG_ITEM_SELECTOR))
+      .filter((el) => el.offsetWidth > 0)
+      .map((el) => ({
+        el,
+        left: el.offsetLeft,
+        width: el.offsetWidth,
+        center: el.offsetLeft + el.offsetWidth / 2,
+      }));
+    if (itemMetrics.length > 0) {
+      minX = itemMetrics[0].left;
+      const last = itemMetrics[itemMetrics.length - 1];
+      maxRight = last.left + last.width;
+    }
+
+    state.isPressed = true;
+    refreshSegmentGlass(container, state);
+
+    window.addEventListener('pointermove', onWindowPointerMove, { passive: true });
+    window.addEventListener('pointerup', onWindowPointerUp);
+    window.addEventListener('pointercancel', onWindowPointerCancel);
+  };
+
+  const onClickCapture = (e: MouseEvent) => {
+    if (programmaticClick) return;
+    if (state.suppressNextClick) {
+      state.suppressNextClick = false;
+      if (state.suppressClickTimer !== null) {
+        clearTimeout(state.suppressClickTimer);
+        state.suppressClickTimer = null;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  };
+
+  container.addEventListener('pointerdown', onPointerDown);
+  container.addEventListener('click', onClickCapture, true);
 
   let mo: MutationObserver | null = null;
   if (typeof MutationObserver === 'function') {
@@ -380,6 +678,18 @@ export function wireSegmentControl(container: HTMLElement): () => void {
   sync();
 
   return () => {
+    wiredSegments.delete(container);
+    detachWindowPointerListeners();
+    container.removeEventListener('pointerdown', onPointerDown);
+    container.removeEventListener('click', onClickCapture, true);
+    if (state.glassTimer !== null) {
+      clearTimeout(state.glassTimer);
+      state.glassTimer = null;
+    }
+    if (state.suppressClickTimer !== null) {
+      clearTimeout(state.suppressClickTimer);
+      state.suppressClickTimer = null;
+    }
     mo?.disconnect();
     ro?.disconnect();
   };

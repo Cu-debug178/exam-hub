@@ -39,6 +39,15 @@ export const AUTO_CLEAR_MISTAKE_NOTICED_KEY = 'exam_hub_v2_auto_clear_mistake_no
 export type TypeFilterState = 'neutral' | 'include' | 'exclude';
 export type SetQuestionOutcome = 'unanswered' | 'correct' | 'other';
 
+export interface DisplayOption {
+  /** Visual badge (`A`, `B`, `C`, `D`...) assigned sequentially top-to-bottom. */
+  displayKey: string;
+  /** Canonical key from the question bank (`question.options[i].key`), used for grading & drafts. */
+  originKey: string;
+  /** Option content text. */
+  text: string;
+}
+
 export interface QuestionDraft {
   isAnswerVisible: boolean;
   hasPeeked: boolean;
@@ -252,6 +261,67 @@ function shuffleItems<T>(items: readonly T[], rng: () => number): T[] {
   return arr;
 }
 
+/** Only `single` and `multi` questions with >= 2 options shuffle; `judge` (T/F) stays fixed. */
+function isShuffleableQuestion(question: Question | null): boolean {
+  if (!question?.options || question.options.length < 2) return false;
+  const qType = normalizeQuestionType(question.type);
+  return qType === 'single' || qType === 'multi';
+}
+
+/**
+ * Fisher-Yates shuffle that avoids returning the exact original identity order for `n >= 2`
+ * in O(n) without retry loops (safe even with constant deterministic test PRNGs).
+ */
+function shuffleOptionKeys(keys: readonly string[], rng: () => number): string[] {
+  const shuffled = shuffleItems(keys, rng);
+  if (keys.length >= 2 && shuffled.every((k, idx) => k === keys[idx])) {
+    const raw = rng();
+    const clamped = Number.isFinite(raw) ? Math.max(0, Math.min(0.999999, raw)) : 0;
+    const swapIdx = 1 + Math.floor(clamped * (keys.length - 1));
+    const tmp = shuffled[0];
+    shuffled[0] = shuffled[swapIdx];
+    shuffled[swapIdx] = tmp;
+  }
+  return shuffled;
+}
+
+/** Pure, side-effect-free fallback permutation when `shuffleOptions` flips via remote sync mid-render. */
+function deterministicOptionShuffle(seed: string, keys: readonly string[]): string[] {
+  let state = 2166136261 >>> 0;
+  for (let i = 0; i < seed.length; i++) {
+    state ^= seed.charCodeAt(i);
+    state = Math.imul(state, 16777619) >>> 0;
+  }
+  const nextRng = () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  return shuffleOptionKeys(keys, nextRng);
+}
+
+function cloneOptionOrders(source: Record<string, string[]>): Record<string, string[]> {
+  const copy: Record<string, string[]> = {};
+  for (const [qid, keys] of Object.entries(source)) {
+    copy[qid] = [...keys];
+  }
+  return copy;
+}
+
+function isValidOrderForQuestion(question: Question, order: readonly string[] | undefined): boolean {
+  if (!order || !question.options || order.length !== question.options.length) return false;
+  const expected = new Set(question.options.map((o) => normalizeOptionKey(o.key)));
+  if (expected.size !== order.length) return false;
+  const seen = new Set<string>();
+  for (const key of order) {
+    const norm = normalizeOptionKey(key);
+    if (!expected.has(norm) || seen.has(norm)) return false;
+    seen.add(norm);
+  }
+  return true;
+}
+
 function getDefaultStorage(): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null {
   if (typeof window === 'undefined') return null;
   try {
@@ -345,6 +415,9 @@ export class QuizStore {
 
   /** In-memory per-set drafts keyed by `qid` — retained while working through the active set, never persisted/synced. */
   #setDrafts = $state<Record<string, QuestionDraft>>({});
+  /** In-memory per-set shuffled option orders (`qid -> ordered canonical originKeys`), regenerated per attempt. */
+  #optionOrders = $state<Record<string, string[]>>({});
+  #optionOrderEpoch = $state(0);
   #currentSetOutcome = $state<SetQuestionOutcome>('unanswered');
 
   /** LocalStorage-backed per-question consecutive-correct streak counter (`examId\u001fqid` -> count). */
@@ -397,6 +470,7 @@ export class QuizStore {
     currentSetIds: string[];
     currentIndex: number;
     setDrafts: Record<string, QuestionDraft>;
+    optionOrders: Record<string, string[]>;
   } | null = null;
 
   /** Reactive view of the persisted/synced filter configuration. */
@@ -410,6 +484,9 @@ export class QuizStore {
 
   /** Drill ordering (`'by-type'` default, `'by-type-topic'` sequential type+chapter, or `'random'`). */
   practiceOrder = $derived<PracticeOrder>(this.#sync.practiceOrder);
+
+  /** Whether single/multi option contents are automatically shuffled per attempt (default `true`). */
+  shuffleOptions = $derived<boolean>(this.#sync.shuffleOptions);
 
   /** True when the loaded bank defines a multi-section `examBlueprint` for final mock exams. */
   hasExamBlueprint = $derived<boolean>(
@@ -818,6 +895,108 @@ export class QuizStore {
     this.#sync.updateFilter({ masteryThreshold: threshold });
   }
 
+  /**
+   * Enables or disables automatic option shuffling for single/multi questions.
+   * Turning ON generates fresh option permutations for the active practice/wrong/unsubmitted-mock set
+   * while keeping canonical `selectedOptions` and grading state 100% consistent.
+   */
+  setShuffleOptions(enabled: boolean): void {
+    const prev = this.shuffleOptions;
+    this.#sync.updateFilter({ shuffleOptions: enabled });
+    if (enabled === prev) return;
+    if (enabled && this.mode !== 'recite' && this.currentSetIds.length > 0) {
+      if (this.mode === 'mock' && this.mockSubmitted) {
+        this.#rebuildOptionOrdersForIds(this.currentSetIds, true);
+      } else {
+        this.#optionOrderEpoch += 1;
+        this.#rebuildOptionOrdersForIds(this.currentSetIds, false);
+        if (this.mode === 'mock') {
+          this.#persistActiveMockPaper();
+        }
+      }
+    }
+  }
+
+  toggleShuffleOptions(): boolean {
+    const next = !this.shuffleOptions;
+    this.setShuffleOptions(next);
+    return next;
+  }
+
+  /**
+   * Returns options in display order with sequential visual labels (`A`, `B`, `C`...)
+   * paired with canonical `originKey`s for grading, drafts, and answer mapping.
+   * Recite mode and `judge` questions always stay in canonical order.
+   */
+  getDisplayOptions(
+    question: Question | null,
+    options?: { mode?: StudyMode }
+  ): DisplayOption[] {
+    if (!question?.options?.length) return [];
+    const effectiveMode = options?.mode ?? this.mode;
+    if (effectiveMode === 'recite' || !this.shuffleOptions || !isShuffleableQuestion(question)) {
+      return question.options.map((opt) => ({
+        displayKey: opt.key,
+        originKey: opt.key,
+        text: opt.text,
+      }));
+    }
+
+    const byNormKey = new Map<string, { key: string; text: string }>();
+    for (const opt of question.options) {
+      byNormKey.set(normalizeOptionKey(opt.key), opt);
+    }
+
+    const stored = this.#optionOrders[question.id];
+    const orderedKeys = isValidOrderForQuestion(question, stored)
+      ? stored
+      : deterministicOptionShuffle(
+          `${this.#optionOrderEpoch}:${question.id}`,
+          question.options.map((o) => o.key)
+        );
+
+    return orderedKeys.map((originKey, idx) => {
+      const orig = byNormKey.get(normalizeOptionKey(originKey)) ?? question.options![idx];
+      return {
+        displayKey: question.options![idx].key,
+        originKey: orig.key,
+        text: orig.text,
+      };
+    });
+  }
+
+  #rebuildOptionOrdersForIds(ids: readonly string[], preserveExisting = false): void {
+    const next: Record<string, string[]> = {};
+    for (const qid of ids) {
+      const q = this.#questionMap.get(qid);
+      if (!q || !isShuffleableQuestion(q)) continue;
+      const existing = this.#optionOrders[qid];
+      if (preserveExisting && isValidOrderForQuestion(q, existing)) {
+        next[qid] = [...existing];
+      } else {
+        next[qid] = shuffleOptionKeys(
+          q.options!.map((o) => o.key),
+          this.#rng
+        );
+      }
+    }
+    this.#optionOrders = next;
+  }
+
+  #ensureOptionOrderForQuestion(qid: string): void {
+    if (this.mode === 'recite' || !this.shuffleOptions) return;
+    const q = this.#questionMap.get(qid);
+    if (!q || !isShuffleableQuestion(q)) return;
+    if (isValidOrderForQuestion(q, this.#optionOrders[qid])) return;
+    this.#optionOrders = {
+      ...this.#optionOrders,
+      [qid]: shuffleOptionKeys(
+        q.options!.map((o) => o.key),
+        this.#rng
+      ),
+    };
+  }
+
   // ---------------------------------------------------------------------------
   // Set Draft Inspection & Clearing
   // ---------------------------------------------------------------------------
@@ -895,11 +1074,17 @@ export class QuizStore {
   clearSetDrafts(): void {
     this.#setDrafts = {};
     this.#clearDraft();
+    this.#optionOrderEpoch += 1;
+    if (this.mode !== 'recite' && this.shuffleOptions && this.currentSetIds.length > 0) {
+      this.#rebuildOptionOrdersForIds(this.currentSetIds, false);
+    } else {
+      this.#optionOrders = {};
+    }
     if (this.mode === 'mock') {
       this.mockSubmitted = false;
       this.mockSelfScores = {};
       this.mockObjectiveResults = {};
-    this.mockObjectiveFractions = {};
+      this.mockObjectiveFractions = {};
       this.#persistActiveMockPaper();
     }
     this.#initDraftForCurrent();
@@ -917,6 +1102,8 @@ export class QuizStore {
     const switchingBank = this.bank !== null && this.bank.id !== bank.id;
     this.#savedPracticeSession = null;
     this.#setDrafts = {};
+    this.#optionOrders = {};
+    this.#optionOrderEpoch += 1;
     this.#clearDraft();
     this.mockPaper = [];
     this.mockSubmitted = false;
@@ -991,6 +1178,11 @@ export class QuizStore {
     if (useOrdered) {
       this.currentSetIds = this.eligibleQuestions.map((q) => q.id);
       this.currentIndex = 0;
+      if (this.mode !== 'recite' && this.shuffleOptions) {
+        this.#rebuildOptionOrdersForIds(this.currentSetIds, false);
+      } else {
+        this.#optionOrders = {};
+      }
       this.#initDraftForCurrent();
     } else {
       this.nextSet({ force: true });
@@ -1033,12 +1225,14 @@ export class QuizStore {
           currentSetIds: [...this.currentSetIds],
           currentIndex: this.currentIndex,
           setDrafts: cloneDraftMap(this.#setDrafts),
+          optionOrders: cloneOptionOrders(this.#optionOrders),
         };
       }
       this.#rollbackUnansweredFromCycle();
     }
 
     this.#setDrafts = {};
+    this.#optionOrders = {};
     this.#clearDraft();
 
     this.mode = nextMode;
@@ -1080,6 +1274,10 @@ export class QuizStore {
         this.currentSetIds = validIds;
         this.currentIndex = Math.max(0, Math.min(saved.currentIndex, validIds.length - 1));
         this.#setDrafts = cloneDraftMap(saved.setDrafts);
+        this.#optionOrders = cloneOptionOrders(saved.optionOrders);
+        if (this.shuffleOptions) {
+          this.#rebuildOptionOrdersForIds(validIds, true);
+        }
         const seenSet = new Set(this.#seenInCycleIds);
         for (const id of validIds) seenSet.add(id);
         this.#seenInCycleIds = Array.from(seenSet);
@@ -1093,6 +1291,12 @@ export class QuizStore {
     if (useOrdered) {
       this.currentSetIds = this.eligibleQuestions.map((q) => q.id);
       this.currentIndex = 0;
+      if (nextMode !== 'recite' && this.shuffleOptions) {
+        this.#optionOrderEpoch += 1;
+        this.#rebuildOptionOrdersForIds(this.currentSetIds, false);
+      } else {
+        this.#optionOrders = {};
+      }
       this.#initDraftForCurrent();
       this.#sync.recordResumeAnchor(this.bank.id, this.mode, this.currentQuestion?.id ?? null);
     } else {
@@ -1193,6 +1397,8 @@ export class QuizStore {
    */
   drawMockPaper(options: MockDrawOptions = {}): MockPaperItem[] {
     this.#setDrafts = {};
+    this.#optionOrders = {};
+    this.#optionOrderEpoch += 1;
     this.#clearDraft();
     this.mockSubmitted = false;
     this.mockSelfScores = {};
@@ -1285,6 +1491,9 @@ export class QuizStore {
     this.mockPaper = items;
     this.currentSetIds = items.map((item) => item.qid);
     this.currentIndex = 0;
+    if (this.shuffleOptions) {
+      this.#rebuildOptionOrdersForIds(this.currentSetIds, false);
+    }
     this.#initDraftForCurrent();
 
     if (this.currentQuestion) {
@@ -1333,6 +1542,9 @@ export class QuizStore {
       durationMinutes: bp.durationMinutes,
       totalMax: bp.totalScore || this.mockScoreSummary.totalMax,
       items,
+      ...(Object.keys(this.#optionOrders).length > 0
+        ? { optionOrders: cloneOptionOrders(this.#optionOrders) }
+        : {}),
     });
     this.activeMockPaperId = saved.id;
     this.activeMockPaperTitle = saved.title;
@@ -1372,6 +1584,8 @@ export class QuizStore {
     if (items.length === 0) return null;
 
     this.#setDrafts = {};
+    this.#optionOrders = {};
+    this.#optionOrderEpoch += 1;
     this.#clearDraft();
     this.mode = 'mock';
     this.mockSubmitted = false;
@@ -1382,6 +1596,9 @@ export class QuizStore {
     this.mockPaper = items;
     this.currentSetIds = items.map((item) => item.qid);
     this.currentIndex = 0;
+    if (this.shuffleOptions) {
+      this.#rebuildOptionOrdersForIds(this.currentSetIds, false);
+    }
     this.#initDraftForCurrent();
 
     if (!this.#mockPapers) return null;
@@ -1395,6 +1612,9 @@ export class QuizStore {
       durationMinutes: preset.durationMinutes,
       totalMax: preset.totalScore,
       items,
+      ...(Object.keys(this.#optionOrders).length > 0
+        ? { optionOrders: cloneOptionOrders(this.#optionOrders) }
+        : {}),
     });
     this.activeMockPaperId = saved.id;
     this.activeMockPaperTitle = saved.title;
@@ -1451,7 +1671,11 @@ export class QuizStore {
     }
 
     this.#setDrafts = restoredDrafts;
+    this.#optionOrders = paper.optionOrders ? cloneOptionOrders(paper.optionOrders) : {};
     this.currentSetIds = this.mockPaper.map((item) => item.qid);
+    if (this.shuffleOptions) {
+      this.#rebuildOptionOrdersForIds(this.currentSetIds, true);
+    }
     this.currentIndex = 0;
     this.#restoreOrInitDraftForCurrent();
 
@@ -1675,7 +1899,7 @@ export class QuizStore {
 
   /**
    * Resets only active question-bank filters while preserving user preferences
-   * (`masteryThreshold`, `batchSize`, `practiceOrder`, `crossDeviceResume`, `cursorGlow`, `shortcuts`).
+   * (`masteryThreshold`, `batchSize`, `practiceOrder`, `crossDeviceResume`, `autoNextOnCorrect`, `shuffleOptions`, `cursorGlow`, `shortcuts`).
    */
   resetFilter(): void {
     this.#applyFilter({
@@ -1770,6 +1994,8 @@ export class QuizStore {
     this.#savedPracticeSession = null;
     this.#finalizeCurrentQuestionBeforeLeave();
     this.#setDrafts = {};
+    this.#optionOrders = {};
+    this.#optionOrderEpoch += 1;
     this.#clearDraft();
 
     const eligible = this.eligibleQuestions;
@@ -1826,6 +2052,9 @@ export class QuizStore {
     this.cycleResetNotice = notice;
     this.currentSetIds = drawn.map((q) => q.id);
     this.currentIndex = 0;
+    if (this.mode !== 'recite' && this.shuffleOptions) {
+      this.#rebuildOptionOrdersForIds(this.currentSetIds, false);
+    }
     this.#initDraftForCurrent();
 
     if (this.currentQuestion) {
@@ -2281,6 +2510,7 @@ export class QuizStore {
     }
 
     this.currentIndex = idx;
+    this.#ensureOptionOrderForQuestion(qid);
     this.#restoreOrInitDraftForCurrent();
     this.#sync.recordResumeAnchor(this.bank.id, this.mode, qid);
     return true;
@@ -2621,6 +2851,7 @@ export class QuizStore {
     const summary = this.mockScoreSummary;
     this.#mockPapers.syncProgress(this.activeMockPaperId, {
       drafts: compactDrafts,
+      optionOrders: cloneOptionOrders(this.#optionOrders),
       submitted: this.mockSubmitted,
       selfScores: this.mockSelfScores,
       objectiveResults: this.mockObjectiveResults,

@@ -338,6 +338,7 @@
         {@const aiState = subj ? aiGrades[q.id] : undefined}
         {@const isMistake = ownerBankId ? syncStore.isMistake(ownerBankId, q.id) : false}
         {@const isMastered = ownerBankId ? syncStore.isMastered(ownerBankId, q.id) : false}
+        {@const displayedOptions = quizStore.getDisplayOptions(q)}
 
         {#if showSectionBanner}
           <div class="mock-section-banner">
@@ -394,15 +395,15 @@
 
           <RichText text={q.stem} widgets={quizStore.getWidgetsForQuestion(q.id)} class="q-stem" />
 
-          {#if q.options && q.options.length > 0}
+          {#if displayedOptions.length > 0}
             <div
               class="opt-list"
               class:is-multi={qType === 'multi'}
               class:tf-grid={qType === 'judge'}
             >
-              {#each q.options as opt (opt.key)}
-                <div class={optionReviewClass(q, opt.key, draft?.selectedOptions ?? [])}>
-                  <span class="opt-key">{opt.key}</span>
+              {#each displayedOptions as opt (opt.originKey)}
+                <div class={optionReviewClass(q, opt.originKey, draft?.selectedOptions ?? [])}>
+                  <span class="opt-key">{opt.displayKey}</span>
                   <span class="opt-text">{opt.text}</span>
                 </div>
               {/each}
@@ -431,6 +432,7 @@
             lastSubmissionCorrect={isObjOk}
             showPeekToggle={false}
             widgets={quizStore.getWidgetsForQuestion(q.id)}
+            displayOptions={displayedOptions}
           />
 
           {#if subj}

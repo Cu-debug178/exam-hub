@@ -1,13 +1,14 @@
 <script lang="ts">
   import type { QuestionType } from '../../shared/types';
   import { QUESTION_TYPE_LABELS } from '../lib/banks';
-  import { markNativeSwitches, showToast } from '../lib/modern-ui';
+  import { showToast } from '../lib/modern-ui';
   import {
     quizStore,
     STANDARD_QUESTION_TYPES,
     type TypeFilterState,
   } from '../stores/quiz.svelte';
   import { syncStore } from '../stores/sync.svelte';
+  import AppleSwitch from './AppleSwitch.svelte';
   import BatchSizeControl from './BatchSizeControl.svelte';
 
   interface Props {
@@ -18,11 +19,6 @@
 
   let topicsExpanded = $state(false);
   let filterDirty = $state(false);
-  let panelEl = $state<HTMLElement | null>(null);
-
-  $effect(() => {
-    if (panelEl) markNativeSwitches(panelEl);
-  });
 
   // Reset pending-draw state when switching banks or entering recite mode (which updates live).
   $effect(() => {
@@ -92,9 +88,13 @@
     markDirtyIfDrill();
   }
 
-  function handleToggleSkipMastered() {
-    quizStore.toggleSkipMastered();
+  function handleSetSkipMastered(next: boolean) {
+    quizStore.setSkipMastered(next);
     markDirtyIfDrill();
+  }
+
+  function handleSetShuffleOptions(next: boolean) {
+    quizStore.setShuffleOptions(next);
   }
 
   function handleBatchSizeChange(size: number) {
@@ -119,7 +119,7 @@
   }
 </script>
 
-<div class="popover-panel-inner" bind:this={panelEl}>
+<div class="popover-panel-inner">
   <div class="popover-head">
     <div class="flex items-baseline gap-2">
       <h2 class="popover-title">筛选</h2>
@@ -287,15 +287,26 @@
       <label class="skip-mastered-label" for="ehSkipMasteredSwitch">
         <span>跳过已掌握</span>
       </label>
-      <input
+      <AppleSwitch
         id="ehSkipMasteredSwitch"
-        type="checkbox"
-        {...({ switch: '' } as Record<string, string>)}
-        class="eh-native-switch"
         checked={syncStore.settings.filter.skipMastered}
-        onchange={handleToggleSkipMastered}
+        onChange={handleSetSkipMastered}
       />
     </div>
+
+    <!-- ⑥ 打乱选项顺序开关（作答模式即时生效） -->
+    {#if quizStore.mode !== 'recite'}
+      <div class="filter-section filter-switch-row">
+        <label class="skip-mastered-label" for="ehFilterShuffleOptionsSwitch">
+          <span>打乱选项顺序</span>
+        </label>
+        <AppleSwitch
+          id="ehFilterShuffleOptionsSwitch"
+          checked={syncStore.shuffleOptions}
+          onChange={handleSetShuffleOptions}
+        />
+      </div>
+    {/if}
   </div>
 
   {#if quizStore.mode !== 'recite'}

@@ -25,6 +25,7 @@ const defaults = {
   practiceOrder: 'by-type',
   crossDeviceResume: true,
   autoNextOnCorrect: true,
+  shuffleOptions: true,
   cursorGlow: true,
 } as const;
 
@@ -108,7 +109,7 @@ export function validateFilterConfig(value: unknown): ValidationResult<FilterCon
     batchSize: Math.floor(batchSize),
     practiceOrder,
   };
-  for (const key of ['crossDeviceResume', 'autoNextOnCorrect', 'cursorGlow'] as const) {
+  for (const key of ['crossDeviceResume', 'autoNextOnCorrect', 'shuffleOptions', 'cursorGlow'] as const) {
     const flag = value[key];
     if (flag === undefined) continue;
     if (typeof flag !== 'boolean') {

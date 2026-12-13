@@ -101,3 +101,33 @@ test('filter.practiceOrder accepts by-type-topic and rejects unknown values', as
   );
   assert.equal(invalid.status, 400);
 });
+
+test('filter.shuffleOptions defaults to true, accepts booleans, and rejects non-booleans', async () => {
+  const { cookie } = await register('shuffle-options-test');
+  const baseFilter = {
+    includeTypes: [],
+    excludeTypes: [],
+    examTags: [],
+    topics: [],
+    skipMastered: false,
+  };
+
+  const defaulted = await post('/api/sync', { settings: { filter: baseFilter, updatedAt: 100 } }, cookie);
+  assert.equal(defaulted.status, 200);
+  assert.equal((await defaulted.json()).settings.filter.shuffleOptions, true);
+
+  const disabled = await post(
+    '/api/sync',
+    { settings: { filter: { ...baseFilter, shuffleOptions: false }, updatedAt: 200 } },
+    cookie
+  );
+  assert.equal(disabled.status, 200);
+  assert.equal((await disabled.json()).settings.filter.shuffleOptions, false);
+
+  const invalid = await post(
+    '/api/sync',
+    { settings: { filter: { ...baseFilter, shuffleOptions: 'yes' }, updatedAt: 300 } },
+    cookie
+  );
+  assert.equal(invalid.status, 400);
+});

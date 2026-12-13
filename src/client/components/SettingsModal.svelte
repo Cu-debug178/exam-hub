@@ -12,7 +12,6 @@
   } from '../../shared/types';
   import {
     closeDialog,
-    markNativeSwitches,
     openDialog,
     refreshSegmentedControls,
     showToast,
@@ -28,6 +27,7 @@
   } from '../lib/shortcuts';
   import { quizStore } from '../stores/quiz.svelte';
   import { syncStore } from '../stores/sync.svelte';
+  import AppleSwitch from './AppleSwitch.svelte';
   import BatchSizeControl from './BatchSizeControl.svelte';
 
   interface Props {
@@ -124,7 +124,6 @@
     if (open && !dlg.open) {
       openDialog(dlg);
       queueMicrotask(() => {
-        markNativeSwitches(dlg);
         refreshSegmentedControls(dlg);
       });
     } else if (!open && dlg.open) {
@@ -133,7 +132,7 @@
   });
 
   $effect(() => {
-    // Re-sync native switch markers & sliding segmented thumbs whenever active pane re-renders.
+    // Re-sync sliding segmented thumbs whenever active pane re-renders.
     const _sec = activeSection;
     const _auth = authMode;
     const _authed = syncStore.isAuthenticated;
@@ -141,7 +140,6 @@
     if (dialogEl?.open) {
       requestAnimationFrame(() => {
         if (dialogEl) {
-          markNativeSwitches(dialogEl);
           refreshSegmentedControls(dialogEl);
         }
       });
@@ -676,14 +674,10 @@
           <div class="settings-group">
             <div class="settings-row">
               <label class="settings-label" for="ehCrossDeviceResume">跨端进度提醒</label>
-              <input
+              <AppleSwitch
                 id="ehCrossDeviceResume"
-                type="checkbox"
-                {...({ switch: '' } as Record<string, string>)}
-                class="eh-native-switch"
                 checked={syncStore.crossDeviceResumeEnabled}
-                onchange={(e) =>
-                  syncStore.updateFilter({ crossDeviceResume: e.currentTarget.checked })}
+                onChange={(next) => syncStore.updateFilter({ crossDeviceResume: next })}
               />
             </div>
           </div>
@@ -732,25 +726,28 @@
 
             <div class="settings-row">
               <label class="settings-label" for="ehSettingsSkipMastered">默认跳过已掌握</label>
-              <input
+              <AppleSwitch
                 id="ehSettingsSkipMastered"
-                type="checkbox"
-                {...({ switch: '' } as Record<string, string>)}
-                class="eh-native-switch"
                 checked={syncStore.settings.filter.skipMastered}
-                onchange={(e) => quizStore.setSkipMastered(e.currentTarget.checked)}
+                onChange={(next) => quizStore.setSkipMastered(next)}
               />
             </div>
 
             <div class="settings-row">
               <label class="settings-label" for="ehSettingsAutoNext">刷题做对自动下一题</label>
-              <input
+              <AppleSwitch
                 id="ehSettingsAutoNext"
-                type="checkbox"
-                {...({ switch: '' } as Record<string, string>)}
-                class="eh-native-switch"
                 checked={syncStore.autoNextOnCorrect}
-                onchange={(e) => syncStore.updateFilter({ autoNextOnCorrect: e.currentTarget.checked })}
+                onChange={(next) => syncStore.updateFilter({ autoNextOnCorrect: next })}
+              />
+            </div>
+
+            <div class="settings-row">
+              <label class="settings-label" for="ehSettingsShuffleOptions">打乱选项顺序</label>
+              <AppleSwitch
+                id="ehSettingsShuffleOptions"
+                checked={syncStore.shuffleOptions}
+                onChange={(next) => quizStore.setShuffleOptions(next)}
               />
             </div>
 
@@ -851,14 +848,11 @@
 
             <div class="settings-row" class:is-disabled={isEink}>
               <label class="settings-label" for="ehCursorGlow">鼠标跟随微光</label>
-              <input
+              <AppleSwitch
                 id="ehCursorGlow"
-                type="checkbox"
-                {...({ switch: '' } as Record<string, string>)}
-                class="eh-native-switch"
                 disabled={isEink}
                 checked={!isEink && syncStore.cursorGlowEnabled}
-                onchange={(e) => syncStore.updateFilter({ cursorGlow: e.currentTarget.checked })}
+                onChange={(next) => syncStore.updateFilter({ cursorGlow: next })}
               />
             </div>
           </div>
