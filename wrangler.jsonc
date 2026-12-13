@@ -19,7 +19,7 @@
   "vars": {
     "DEEPSEEK_BASE_URL": "https://api2.futureppo.top/v1",
     "DEEPSEEK_MODEL": "deepseek-v4.1-flash",
-    "WORKBUDDY_URL": "https://gen-begin-backed-jewelry.trycloudflare.com/v1"
+    "WORKBUDDY_URL": "https://execute-remedies-rabbit-elect.trycloudflare.com/v1"
   },
   "observability": {
     "enabled": true,
