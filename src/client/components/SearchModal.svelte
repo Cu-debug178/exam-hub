@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { ExamBank, Question } from '../../shared/types';
   import { QUESTION_TYPE_LABELS } from '../lib/banks';
+  import type { ExportOpenOverrides } from '../lib/export/discoverability';
   import { closeDialog, openDialog, wireDialog } from '../lib/modern-ui';
   import { normalizeQuestionType } from '../stores/quiz.svelte';
   import { syncStore } from '../stores/sync.svelte';
@@ -10,6 +11,7 @@
     bank: ExamBank | null;
     onClose: () => void;
     onSelectQuestion: (qid: string) => void;
+    onOpenExport?: (overrides?: ExportOpenOverrides) => void;
   }
 
   interface SearchHit {
@@ -36,7 +38,7 @@
     match: boolean;
   }
 
-  let { open, bank, onClose, onSelectQuestion }: Props = $props();
+  let { open, bank, onClose, onSelectQuestion, onOpenExport }: Props = $props();
 
   let dialogEl = $state<HTMLDialogElement | null>(null);
   let inputEl = $state<HTMLInputElement | null>(null);
@@ -204,9 +206,59 @@
     return hits;
   });
 
+  const EXPORT_CMD_RE = /(导出|打印|export|pdf|word|docx|markdown|md|anki|apkg|tsv|txt|试卷)/i;
+
+  let matchedExportCommand = $derived.by(() => {
+    if (!onOpenExport || !debouncedQuery) return null;
+    const q = debouncedQuery.trim();
+    if (!EXPORT_CMD_RE.test(q)) return null;
+    const lower = q.toLowerCase();
+    if (lower.includes('word') || lower.includes('docx')) {
+      return {
+        label: '导出当前题库为 Word (.docx)',
+        overrides: { initialFormat: 'docx' as const },
+      };
+    }
+    if (lower.includes('pdf') || lower.includes('打印')) {
+      return {
+        label: '导出当前题库为 PDF / 打印',
+        overrides: { initialFormat: 'print-pdf' as const },
+      };
+    }
+    if (lower.includes('apkg')) {
+      return {
+        label: '导出当前题库为 Anki 牌组 (.apkg)',
+        overrides: { initialFormat: 'anki-apkg' as const },
+      };
+    }
+    if (lower.includes('anki') || lower.includes('tsv')) {
+      return {
+        label: '导出当前题库为 Anki 卡片 (.tsv / .apkg)',
+        overrides: { initialFormat: 'anki-tsv' as const },
+      };
+    }
+    if (lower.includes('markdown') || lower === 'md') {
+      return {
+        label: '导出当前题库为 Markdown (.md)',
+        overrides: { initialFormat: 'markdown' as const },
+      };
+    }
+    return {
+      label: '打开导出窗口（PDF / Word / Markdown / Anki）',
+      overrides: undefined,
+    };
+  });
+
   function pickQuestion(qid: string) {
     onSelectQuestion(qid);
     requestClose();
+  }
+
+  function triggerExportFromSearch() {
+    const cmd = matchedExportCommand;
+    if (!cmd || !onOpenExport) return;
+    requestClose();
+    setTimeout(() => onOpenExport(cmd.overrides), 180);
   }
 </script>
 
@@ -262,7 +314,24 @@
 
     {#if debouncedQuery}
       <div class="search-results-list" role="listbox" aria-label="搜索结果">
-        {#if searchResults.length === 0}
+        {#if matchedExportCommand}
+          <button
+            type="button"
+            class="search-hit eh-search-cmd-hit"
+            onclick={triggerExportFromSearch}
+          >
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="q-type-pill">快捷命令</span>
+                <span class="text-sm font-semibold" style="color: var(--text);">
+                  {matchedExportCommand.label}
+                </span>
+              </div>
+              <kbd class="eh-ctx-kbd">Shift+E</kbd>
+            </div>
+          </button>
+        {/if}
+        {#if searchResults.length === 0 && !matchedExportCommand}
           <div class="empty-state empty-state--compact">
             <div class="empty-state-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></div>
             <p class="empty-state-title">未找到包含「{debouncedQuery}」的题目</p>

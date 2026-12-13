@@ -13,8 +13,11 @@
     "db:migrate:local": "wrangler d1 migrations apply exam-hub-db --local"
   },
   "dependencies": {
+    "anki-apkg-export": "^5.0.0",
+    "docx": "^9.16.2",
     "drizzle-orm": "^0.45.4",
-    "hono": "^4.13.23"
+    "hono": "^4.13.23",
+    "latex-to-docx": "^0.1.1"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.3",

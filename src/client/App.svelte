@@ -2,8 +2,12 @@
   import { tick } from 'svelte';
   import type { AnnouncementRecord, QuestionType, StudyMode, UserSettingsRecord } from '../shared/types';
   import AnnouncementModals from './components/AnnouncementModals.svelte';
+  import CommandPaletteModal from './components/CommandPaletteModal.svelte';
+  import ExportContextMenu from './components/export/ExportContextMenu.svelte';
   import GuideModal, { shouldAutoShowGuide } from './components/GuideModal.svelte';
+  import KeyboardHelpModal from './components/KeyboardHelpModal.svelte';
   import SettingsModal, { type SettingsSection } from './components/SettingsModal.svelte';
+  import type ExportModalType from './components/ExportModal.svelte';
   import {
     ANNOUNCEMENT_LEVEL_LABELS,
     formatAnnouncementExcerpt,
@@ -30,6 +34,13 @@
     STUDY_MODE_LABELS,
     type BankCatalog,
   } from './lib/banks';
+  import {
+    markExportDiscovered,
+    type ExportContextMenuRequest,
+    type ExportOpenOverrides,
+  } from './lib/export/discoverability';
+  import type { ExportContext } from './lib/export/types';
+  import { normalizeKeyEvent } from './lib/shortcuts';
   import { reportBankLoadMetric, reportVisitHeartbeat } from './lib/telemetry';
   import { applyCursorGlowToDom, applyThemeToDom, detectEinkDevice } from './lib/eink';
   import {
@@ -67,6 +78,17 @@
   let settingsOpen = $state(false);
   let settingsSection = $state<SettingsSection>('account');
   let guideOpen = $state(false);
+  let kbdHelpOpen = $state(false);
+  let cmdPaletteOpen = $state(false);
+
+  // 导出弹窗按需懒加载：首屏零导出代码，首次触发 Shift+E / Cmd+K / Cmd+P / 右键时加载
+  let exportOpen = $state(false);
+  let exportOverrides = $state<ExportOpenOverrides>({});
+  let ExportModalComponent = $state<typeof ExportModalType | null>(null);
+  let exportLoadPromise: Promise<void> | null = null;
+  let contextMenuReq = $state<ExportContextMenuRequest | null>(null);
+  let paletteJumpReq = $state<{ qid: string; seq: number } | null>(null);
+  let paletteJumpSeq = 0;
 
   // Active site announcements & per-browser seen version map (`id -> version`).
   let announcements = $state<AnnouncementRecord[]>([]);
@@ -530,6 +552,37 @@
     settingsOpen = true;
   }
 
+  function ensureExportModalLoaded(): void {
+    if (ExportModalComponent || exportLoadPromise) return;
+    exportLoadPromise = import('./components/ExportModal.svelte')
+      .then((m) => {
+        ExportModalComponent = m.default;
+      })
+      .catch((err) => {
+        exportLoadPromise = null;
+        exportOpen = false;
+        showToast(err instanceof Error ? `导出模块加载失败：${err.message}` : '导出模块加载失败');
+      });
+  }
+
+  function openExport(overrides: ExportOpenOverrides = {}) {
+    if (view === 'admin') return;
+    contextMenuReq = null;
+    markExportDiscovered();
+    // 若在模拟卷作答/估分中立即呼出导出，先把防抖草稿刷入本地存储，确保复盘导出为最新状态
+    if (view === 'quiz' && quizStore.mode === 'mock') {
+      quizStore.flushPendingMockPersist();
+    }
+    exportOverrides = overrides;
+    exportOpen = true;
+    ensureExportModalLoaded();
+  }
+
+  function handlePaletteJumpToQuestion(qid: string) {
+    paletteJumpSeq += 1;
+    paletteJumpReq = { qid, seq: paletteJumpSeq };
+  }
+
   async function handleAcceptRemoteResume() {
     const anchor = quizStore.applyRemoteResumeAndJump();
     if (!anchor) return;
@@ -637,9 +690,80 @@
         void fetchAnnouncements(false);
       }
     };
+    const onGlobalKeydown = (e: KeyboardEvent) => {
+      if (view === 'admin') return;
+      // 严守 IME 输入法合成期与长按连发守卫
+      if (e.isComposing || e.keyCode === 229 || e.repeat) return;
+
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target !== null &&
+        (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable);
+      const openDialog = document.querySelector('dialog[open]');
+      const hasOpenPopover = Boolean(
+        document.querySelector(
+          '.eh-popover-panel:is(:popover-open, .eh-popover-open, .\\:popover-open)'
+        )
+      );
+
+      // 1. Cmd/Ctrl + K：全局命令面板（搜「导出」及刷题页内快速搜题）
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
+        if (!openDialog || cmdPaletteOpen) {
+          e.preventDefault();
+          e.stopPropagation();
+          contextMenuReq = null;
+          cmdPaletteOpen = !cmdPaletteOpen;
+        }
+        return;
+      }
+
+      // 2. Cmd/Ctrl + P：温和拦截呼出 PDF/打印导出（保留弹窗内「浏览器原生打印」入口与 Shift+Cmd/Ctrl+P 直通）
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'p') {
+        if (!openDialog) {
+          e.preventDefault();
+          e.stopPropagation();
+          openExport({
+            initialFormat: 'print-pdf',
+            triggeredByPrintShortcut: true,
+          });
+        }
+        return;
+      }
+
+      // 3. Shift + E：导出主入口（非输入焦点、无弹窗/浮层时触发）
+      if (
+        e.shiftKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        (e.key === 'E' || e.key === 'e' || e.code === 'KeyE')
+      ) {
+        if (!isTyping && !openDialog && !hasOpenPopover) {
+          e.preventDefault();
+          e.stopPropagation();
+          openExport();
+        }
+        return;
+      }
+
+      // 4. ?（或用户自定义帮助键）：全站呼出桌面快捷键速查（含导出与命令面板说明）
+      if (!isTyping && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const normKey = normalizeKeyEvent(e);
+        if (normKey && normKey === syncStore.shortcuts.help) {
+          if (!openDialog || kbdHelpOpen) {
+            e.preventDefault();
+            e.stopPropagation();
+            contextMenuReq = null;
+            kbdHelpOpen = !kbdHelpOpen;
+          }
+        }
+      }
+    };
     window.addEventListener('popstate', onPopState);
     window.addEventListener('pagehide', onPageHide);
     document.addEventListener('visibilitychange', onVisibilityChange);
+    // 捕获阶段注册全局快捷键，确保 Shift+E 等组合键先于子页面单键快捷键处理
+    window.addEventListener('keydown', onGlobalKeydown, true);
 
     void syncStore.checkSession();
     if (!isAdminPathname()) {
@@ -672,6 +796,7 @@
       window.removeEventListener('popstate', onPopState);
       window.removeEventListener('pagehide', onPageHide);
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('keydown', onGlobalKeydown, true);
     };
   });
 
@@ -717,9 +842,15 @@
       (a) => a.kind === 'banner' && (!a.dismissible || !isAnnouncementSeen(a, seenAnnouncements))
     ) ?? null
   );
-  // Suppress auto-modal while onboarding guide, settings, or notice center is open.
+  // Suppress auto-modal while onboarding guide, settings, notice center, export, or command palette is open.
   let activeModalAnnouncement = $derived(
-    view === 'admin' || guideOpen || settingsOpen || noticeCenterOpen
+    view === 'admin' ||
+      guideOpen ||
+      settingsOpen ||
+      noticeCenterOpen ||
+      exportOpen ||
+      cmdPaletteOpen ||
+      kbdHelpOpen
       ? null
       : (scopedAnnouncements.find(
           (a) => a.kind === 'modal' && !isAnnouncementSeen(a, seenAnnouncements)
@@ -728,6 +859,34 @@
   let unreadAnnouncementCount = $derived(
     announcements.filter((a) => !isAnnouncementSeen(a, seenAnnouncements)).length
   );
+
+  let currentMistakeCount = $derived.by(() => {
+    if (view === 'quiz' && quizStore.bank) {
+      return syncStore.getExamStats(quizStore.bank.id).mistakes;
+    }
+    if (view === 'subject' && activeSubject) {
+      return activeSubject.banks.reduce((sum, b) => sum + syncStore.getExamStats(b.id).mistakes, 0);
+    }
+    return 0;
+  });
+
+  let exportContext = $derived.by<ExportContext>(() => ({
+    view: view === 'admin' ? 'home' : view,
+    catalog,
+    subject: activeSubject,
+    bank: view === 'quiz' ? quizStore.bank : null,
+    extraBanks: view === 'quiz' ? [...quizStore.mockExtraBanks] : [],
+    studyMode: view === 'quiz' ? quizStore.mode : null,
+    currentSetIds: view === 'quiz' ? [...quizStore.currentSetIds] : [],
+    activeFilterTopics: view === 'quiz' ? [...syncStore.settings.filter.topics] : [],
+    activeFilterExamTags: view === 'quiz' ? [...(syncStore.settings.filter.examTags ?? [])] : [],
+    activeMockPaper:
+      view === 'quiz' && quizStore.activeMockPaperId
+        ? mockPaperStore.getById(quizStore.activeMockPaperId)
+        : null,
+    savedMockPapers: mockPaperStore.papers,
+    ...exportOverrides,
+  }));
 </script>
 
 {#snippet resumeBanner()}
@@ -928,6 +1087,7 @@
     {catalogError}
     onRetryCatalog={() => void fetchCatalog()}
     onOpenSubject={(subjectId) => void openSubject(subjectId)}
+    onOpenContextMenu={(req) => (contextMenuReq = req)}
   />
 {:else if view === 'subject'}
   <header class="topbar">
@@ -961,6 +1121,7 @@
       onStartPresetPaper={handleStartPresetPaper}
       onResumeLast={(examId, mode, qid) =>
         void openBank(examId, mode, { startQid: qid, subjectId: activeSubject.id })}
+      onOpenContextMenu={(req) => (contextMenuReq = req)}
     />
   {:else if catalogLoading}
     <main class="page-container" id="main-content">
@@ -1005,6 +1166,9 @@
         },
         false
       )}
+    onOpenExport={(overrides) => openExport(overrides)}
+    onOpenContextMenu={(req) => (contextMenuReq = req)}
+    externalJump={paletteJumpReq}
     {resumeBanner}
   />
 {/if}
@@ -1015,9 +1179,47 @@
   onClose={() => (settingsOpen = false)}
   onOpenGuide={() => (guideOpen = true)}
   onOpenAdmin={openAdminPortal}
+  onOpenExport={(overrides) => openExport(overrides)}
 />
 
 <GuideModal open={guideOpen} onClose={() => (guideOpen = false)} />
+
+<KeyboardHelpModal
+  open={kbdHelpOpen}
+  onClose={() => (kbdHelpOpen = false)}
+  onCustomize={() => openSettings('shortcuts')}
+/>
+
+{#if view !== 'admin'}
+  <CommandPaletteModal
+    open={cmdPaletteOpen}
+    view={view}
+    bank={view === 'quiz' ? quizStore.bank : null}
+    subjectName={activeSubject?.name ?? ''}
+    themeLabel={THEME_LABEL_MAP[syncStore.settings.theme]}
+    mistakeCount={currentMistakeCount}
+    onClose={() => (cmdPaletteOpen = false)}
+    onOpenExport={(overrides) => openExport(overrides)}
+    onCycleTheme={cycleTheme}
+    onOpenSettings={(section) => openSettings(section)}
+    onOpenKeyboardHelp={() => (kbdHelpOpen = true)}
+    onSelectQuestion={view === 'quiz' ? handlePaletteJumpToQuestion : undefined}
+  />
+
+  <ExportContextMenu
+    request={contextMenuReq}
+    onClose={() => (contextMenuReq = null)}
+    onSelect={(overrides) => openExport(overrides)}
+  />
+
+  {#if ExportModalComponent}
+    <ExportModalComponent
+      open={exportOpen}
+      context={exportContext}
+      onClose={() => (exportOpen = false)}
+    />
+  {/if}
+{/if}
 
 <AnnouncementModals
   activeModal={activeModalAnnouncement}

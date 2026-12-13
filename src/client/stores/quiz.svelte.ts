@@ -450,6 +450,11 @@ export class QuizStore {
   activeMockPaperTitle = $state<string | null>(null);
   /** Extra banks merged into the active mock session (e.g. supplementary chapter banks). */
   #mockExtraBanks = $state<ExamBank[]>([]);
+
+  /** Read-only view of supplementary banks loaded for multi-bank mock papers (used by export IR). */
+  get mockExtraBanks(): readonly ExamBank[] {
+    return this.#mockExtraBanks;
+  }
   #lastMockDisabledTopics: string[] = [];
   #lastMockSourceBanks: ExamBank[] = [];
 

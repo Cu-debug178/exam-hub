@@ -6,13 +6,19 @@
   import AnswerSheetPopover from '../components/AnswerSheetPopover.svelte';
   import AppleSwitch from '../components/AppleSwitch.svelte';
   import FilterBar from '../components/FilterBar.svelte';
-  import KeyboardHelpModal from '../components/KeyboardHelpModal.svelte';
   import MockReviewView from '../components/MockReviewView.svelte';
   import RichText from '../components/RichText.svelte';
   import SearchModal from '../components/SearchModal.svelte';
   import type { SettingsSection } from '../components/SettingsModal.svelte';
   import { QUESTION_TYPE_FULL_LABELS, QUESTION_TYPE_LABELS } from '../lib/banks';
   import { isEinkActive, isMotionSuppressed } from '../lib/eink';
+  import {
+    getModKeyLabel,
+    maybeShowExportDiscoveryToast,
+    shouldIgnoreCustomContextMenu,
+    type ExportContextMenuRequest,
+    type ExportOpenOverrides,
+  } from '../lib/export/discoverability';
   import {
     closePopoverAnimated,
     hasNativePopover,
@@ -41,6 +47,9 @@
     onRetryLoad: () => void;
     onOpenSettings: (section?: SettingsSection) => void;
     onModeSync?: (mode: StudyMode) => void;
+    onOpenExport?: (overrides?: ExportOpenOverrides) => void;
+    onOpenContextMenu?: (req: ExportContextMenuRequest) => void;
+    externalJump?: { qid: string; seq: number } | null;
     resumeBanner?: Snippet;
   }
 
@@ -52,12 +61,17 @@
     onRetryLoad,
     onOpenSettings,
     onModeSync,
+    onOpenExport,
+    onOpenContextMenu,
+    externalJump = null,
     resumeBanner,
   }: Props = $props();
 
+  const modKey = getModKeyLabel();
+
   let searchOpen = $state(false);
-  let kbdOpen = $state(false);
   let flashQid = $state<string | null>(null);
+  let lastExternalJumpSeq = 0;
   let stageEl = $state<HTMLElement | null>(null);
   let drillInnerEl = $state<HTMLElement | null>(null);
   let modeSwitchEl = $state<HTMLElement | null>(null);
@@ -649,6 +663,81 @@
     }
   }
 
+  // 响应全局命令面板（Cmd/Ctrl+K）选中的题目跳转请求
+  $effect(() => {
+    const req = externalJump;
+    if (!req || req.seq === lastExternalJumpSeq) return;
+    lastExternalJumpSeq = req.seq;
+    void jumpToQuestionFromSearch(req.qid);
+  });
+
+  // 高意图可发现性：进入错题本且当前题库错题数 ≥ 5 时，展示一次性轻量快捷键提示
+  $effect(() => {
+    const bank = quizStore.bank;
+    if (!bank || quizStore.mode !== 'wrong') return;
+    if (syncStore.getExamStats(bank.id).mistakes >= 5) {
+      maybeShowExportDiscoveryToast('mistakes-threshold', 900);
+    }
+  });
+
+  function checkMistakeThresholdTip() {
+    const bank = quizStore.bank;
+    if (!bank) return;
+    if (syncStore.getExamStats(bank.id).mistakes >= 5) {
+      maybeShowExportDiscoveryToast('mistakes-threshold', 2200);
+    }
+  }
+
+  function handleQuizContextMenu(e: MouseEvent) {
+    if (!onOpenContextMenu || !quizStore.bank || shouldIgnoreCustomContextMenu(e)) return;
+    const target = e.target as HTMLElement | null;
+    if (
+      !target ||
+      target.closest('button, .topbar, .drill-bottombar, .ai-drawer, .ai-edge-tab, .eh-popover-panel')
+    ) {
+      return;
+    }
+    e.preventDefault();
+    const bank = quizStore.bank;
+    const mistakes = syncStore.getExamStats(bank.id).mistakes;
+    if (quizStore.mode === 'mock') {
+      onOpenContextMenu({
+        x: e.clientX,
+        y: e.clientY,
+        label: quizStore.activeMockPaperTitle || '当前模拟卷',
+        overrides: {
+          initialBankId: bank.id,
+          initialScope: 'mock-paper',
+          initialMockPaperId: quizStore.activeMockPaperId,
+        },
+        mistakeCount: mistakes,
+      });
+      return;
+    }
+    if (quizStore.mode === 'wrong') {
+      onOpenContextMenu({
+        x: e.clientX,
+        y: e.clientY,
+        label: `${bank.title} · 错题本`,
+        overrides: {
+          initialBankId: bank.id,
+          initialScope: 'mistakes',
+        },
+        mistakeCount: mistakes,
+      });
+      return;
+    }
+    onOpenContextMenu({
+      x: e.clientX,
+      y: e.clientY,
+      label: bank.title,
+      overrides: {
+        initialBankId: bank.id,
+      },
+      mistakeCount: mistakes,
+    });
+  }
+
   function handleSubmitMock() {
     const res = quizStore.submitMockExam();
     if (res.notifyAutoClearedMistake) {
@@ -660,6 +749,7 @@
         2800
       );
     }
+    maybeShowExportDiscoveryToast('mock-submit', 3400);
   }
 
   function optionCssClass(
@@ -706,6 +796,7 @@
     const wasAnswerVisible = quizStore.isAnswerVisible;
     const res = quizStore.selectOption(optKey);
     notifyGradeOutcome(res);
+    if (res && !res.ok) checkMistakeThresholdTip();
     // Auto-advance strictly in Practice mode when an unseen objective item is answered right.
     if (!wasAnswered && !wasAnswerVisible && res?.ok && quizStore.mode === 'practice') {
       scheduleAutoNext(q.id);
@@ -719,6 +810,7 @@
     const wasAnswerVisible = quizStore.isAnswerVisible;
     const res = quizStore.submitMultiAnswer();
     notifyGradeOutcome(res);
+    if (!res.ok) checkMistakeThresholdTip();
     if (!wasAnswered && !wasAnswerVisible && res.ok && quizStore.mode === 'practice') {
       scheduleAutoNext(q.id);
     }
@@ -753,6 +845,7 @@
     const res = quizStore.submitBlankAnswer();
     if (!res.ok) {
       showToast('存在错误空位，已记入错题并锁定下一题');
+      checkMistakeThresholdTip();
     } else if (quizStore.blankFailedOnce) {
       showToast('订正通过，已解锁下一题');
     } else {
@@ -808,6 +901,7 @@
     }
     const next = quizStore.toggleMistake(qid);
     showToast(next ? '已加入错题' : '已移出错题');
+    if (next) checkMistakeThresholdTip();
   }
 
   function handleToggleMastered(qid?: string) {
@@ -890,28 +984,14 @@
       return;
     }
 
-    // Ctrl/Cmd + K opens search from anywhere when no other modal is open.
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-      if (!openDialog && quizStore.bank) {
-        e.preventDefault();
-        searchOpen = true;
-      }
-      return;
-    }
-
     const normKey = normalizeKeyEvent(e);
     if (!normKey) return;
 
-    if (normKey === shortcuts.help) {
-      if (isTyping || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (openDialog && !kbdOpen) return;
-      e.preventDefault();
-      kbdOpen = !kbdOpen;
-      return;
-    }
-
     if (openDialog) return;
     if (isTyping || e.ctrlKey || e.metaKey || e.altKey) return;
+
+    // 放行 Shift + 字母组合（例如 Shift+E 全局导出），避免误触发单键字母快捷键（如主观自评 e）
+    if (e.shiftKey && /^[a-zA-Z]$/.test(e.key)) return;
 
     // Avoid firing quiz shortcuts while any top-layer popover is open.
     if (hasOpenPopover) return;
@@ -1021,6 +1101,7 @@
       const res = quizStore.gradeCurrentResult(false);
       if (res) {
         showToast('已记入错题');
+        checkMistakeThresholdTip();
       }
     }
   }
@@ -1466,11 +1547,27 @@
           换一组 →
         </button>
       </div>
+
+      {#if onOpenExport}
+        <!-- 仅触屏设备（pointer: coarse）显示，桌面端保持零导出按钮 -->
+        <div class="more-sheet-touch-export">
+          <button
+            type="button"
+            class="btn btn-sm w-full"
+            onclick={() => {
+              hidePopover(morePopoverEl);
+              onOpenExport();
+            }}
+          >
+            导出试题（PDF / Word / Anki）
+          </button>
+        </div>
+      {/if}
     </div>
   {/if}
 </div>
 
-<main class="quiz-shell" id="main-content">
+<main class="quiz-shell" id="main-content" oncontextmenu={handleQuizContextMenu}>
   <h1 class="visually-hidden">
     {quizStore.activeMockPaperTitle
       ? `${quizStore.activeMockPaperTitle} · ${quizStore.bank?.title ?? '学习空间'}`
@@ -1701,6 +1798,10 @@
             </div>
           {/if}
         {/if}
+
+        <footer class="eh-subtle-footer" aria-label="快捷操作提示">
+          <span>按 <kbd>Shift</kbd>+<kbd>E</kbd> 或 <kbd>{modKey}</kbd>+<kbd>P</kbd> 导出背诵版试卷 · <kbd>{modKey}</kbd>+<kbd>K</kbd> 命令面板 · <kbd>?</kbd> 快捷键</span>
+        </footer>
       </section>
     {:else if quizStore.mode === 'mock' && quizStore.mockSubmitted}
       <!-- ==================== 期末模拟卷：交卷估分与全卷核对自评 ==================== -->
@@ -1709,6 +1810,9 @@
         {flashQid}
         onRequireLogin={handleRequireLogin}
       />
+      <footer class="eh-subtle-footer eh-subtle-footer--contained" aria-label="快捷操作提示">
+        <span>按 <kbd>Shift</kbd>+<kbd>E</kbd> 导出本套模考复盘版 PDF / Word · <kbd>{modKey}</kbd>+<kbd>K</kbd> 命令面板</span>
+      </footer>
     {:else}
       <!-- ==================== 刷题 / 错题 / 期末模拟卷答题聚焦视图 ==================== -->
       <progress
@@ -2179,12 +2283,7 @@
   bank={quizStore.bank}
   onClose={() => (searchOpen = false)}
   onSelectQuestion={(qid) => void jumpToQuestionFromSearch(qid)}
-/>
-
-<KeyboardHelpModal
-  open={kbdOpen}
-  onClose={() => (kbdOpen = false)}
-  onCustomize={() => onOpenSettings('shortcuts')}
+  {onOpenExport}
 />
 
 {#if quizStore.bank && quizStore.mode !== 'mock' && aiTargetQuestion}

@@ -2,10 +2,17 @@
   import {
     cancelSubjectIntentPrefetch,
     computeSubjectStats,
+    getSubjectPrimaryBankId,
     pickBookColor,
     prefetchSubjectOnIntent,
     type BankCatalog,
+    type CatalogSubject,
   } from '../lib/banks';
+  import {
+    getModKeyLabel,
+    shouldIgnoreCustomContextMenu,
+    type ExportContextMenuRequest,
+  } from '../lib/export/discoverability';
   import { syncStore } from '../stores/sync.svelte';
 
   interface Props {
@@ -14,6 +21,7 @@
     catalogError: string | null;
     onRetryCatalog: () => void;
     onOpenSubject: (subjectId: string) => void;
+    onOpenContextMenu?: (req: ExportContextMenuRequest) => void;
   }
 
   let {
@@ -22,7 +30,29 @@
     catalogError,
     onRetryCatalog,
     onOpenSubject,
+    onOpenContextMenu,
   }: Props = $props();
+
+  const modKey = getModKeyLabel();
+
+  function handleSubjectContextMenu(
+    e: MouseEvent,
+    subject: CatalogSubject,
+    mistakeCount: number
+  ) {
+    if (!onOpenContextMenu || shouldIgnoreCustomContextMenu(e)) return;
+    e.preventDefault();
+    onOpenContextMenu({
+      x: e.clientX,
+      y: e.clientY,
+      label: subject.name,
+      overrides: {
+        initialBankId: getSubjectPrimaryBankId(subject),
+        initialScope: 'bank',
+      },
+      mistakeCount,
+    });
+  }
 </script>
 
 <!-- 极简首页书架：仅展示考试科目实体书本及其下方进度条，剔除一切冗余浮条与模式胶囊 -->
@@ -72,6 +102,7 @@
               onfocus={() => prefetchSubjectOnIntent(subject, 'hover')}
               onblur={() => cancelSubjectIntentPrefetch(subject)}
               onclick={() => onOpenSubject(subject.id)}
+              oncontextmenu={(e) => handleSubjectContextMenu(e, subject, stats.mistakes)}
             >
               <span class="book-cover-rule" aria-hidden="true"></span>
               <span class="book-cover-title">{subject.name}</span>
@@ -94,5 +125,9 @@
         {/each}
       </div>
     </section>
+
+    <footer class="eh-subtle-footer" aria-label="快捷操作提示">
+      <span>按 <kbd>Shift</kbd>+<kbd>E</kbd> 或 <kbd>{modKey}</kbd>+<kbd>K</kbd> 导出试卷 · 右键书本快速导出 · <kbd>?</kbd> 快捷键</span>
+    </footer>
   {/if}
 </main>

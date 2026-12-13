@@ -30,6 +30,12 @@
     loadSubjectMockSourcePref,
     saveSubjectMockSourcePref,
   } from '../lib/mock-sources';
+  import {
+    getModKeyLabel,
+    shouldIgnoreCustomContextMenu,
+    type ExportContextMenuRequest,
+    type ExportOpenOverrides,
+  } from '../lib/export/discoverability';
   import { closeDialog, openDialog, showToast, wireDialog } from '../lib/modern-ui';
   import {
     getMockPaperAnsweredCount,
@@ -54,6 +60,7 @@
     onOpenSavedMockPaper: (paper: SavedMockPaper) => void;
     onStartPresetPaper: (bankId: string, presetId: string) => void;
     onResumeLast: (examId: string, mode: StudyMode, qid: string | null) => void;
+    onOpenContextMenu?: (req: ExportContextMenuRequest) => void;
   }
 
   let {
@@ -65,7 +72,27 @@
     onOpenSavedMockPaper,
     onStartPresetPaper,
     onResumeLast,
+    onOpenContextMenu,
   }: Props = $props();
+
+  const modKey = getModKeyLabel();
+
+  function openBookContextMenu(
+    e: MouseEvent,
+    label: string,
+    overrides: ExportOpenOverrides,
+    mistakeCount = 0
+  ) {
+    if (!onOpenContextMenu || shouldIgnoreCustomContextMenu(e)) return;
+    e.preventDefault();
+    onOpenContextMenu({
+      x: e.clientX,
+      y: e.clientY,
+      label,
+      overrides,
+      mistakeCount,
+    });
+  }
 
   let loadedBanks = $state<Record<string, ExamBank>>({});
   let selectedBankId = $state<string | null>(null);
@@ -577,6 +604,13 @@
             onpointerleave={() => cancelBankIntentPrefetch(authoritativeMockBank.id)}
             onpointerdown={() => prefetchBankOnIntent(authoritativeMockBank.id, 'press')}
             onclick={() => onOpenFullBank(authoritativeMockBank.id, 'practice')}
+            oncontextmenu={(e) =>
+              openBookContextMenu(
+                e,
+                authoritativeMockBank.title,
+                { initialBankId: authoritativeMockBank.id, initialScope: 'bank' },
+                authStats.mistakes
+              )}
           >
             <span class="book-ribbon">权威模拟</span>
             <span class="book-cover-rule" aria-hidden="true"></span>
@@ -611,6 +645,13 @@
             onpointerleave={() => cancelBankIntentPrefetch(activeBankEntry.id)}
             onpointerdown={() => prefetchBankOnIntent(activeBankEntry.id, 'press')}
             onclick={() => onOpenFullBank(activeBankEntry.id, 'practice')}
+            oncontextmenu={(e) =>
+              openBookContextMenu(
+                e,
+                activeBankEntry.title,
+                { initialBankId: activeBankEntry.id, initialScope: 'bank' },
+                activeBankStats.mistakes
+              )}
           >
             <span class="book-ribbon">{activeBankEntry.hasExamBlueprint ? '主库全量' : '补充全量'}</span>
             <span class="book-cover-rule" aria-hidden="true"></span>
@@ -648,6 +689,12 @@
               onpointerleave={() => cancelBankIntentPrefetch(activeBankEntry.id)}
               onpointerdown={() => prefetchBankOnIntent(activeBankEntry.id, 'press')}
               onclick={() => onOpenTypeBook(activeBankEntry.id, tb.type)}
+              oncontextmenu={(e) =>
+                openBookContextMenu(e, `${activeBankEntry.title} · ${tb.title}`, {
+                  initialBankId: activeBankEntry.id,
+                  initialScope: 'bank',
+                  initialTypes: [tb.type],
+                })}
             >
               <span class="book-cover-rule" aria-hidden="true"></span>
               <span class="book-cover-title">{tb.title}</span>
@@ -703,6 +750,12 @@
               onpointerleave={() => cancelBankIntentPrefetch(blueprintBankEntry.id)}
               onpointerdown={() => prefetchBankOnIntent(blueprintBankEntry.id, 'press')}
               onclick={() => onStartPresetPaper(blueprintBankEntry.id, preset.id)}
+              oncontextmenu={(e) =>
+                openBookContextMenu(e, preset.title, {
+                  initialBankId: blueprintBankEntry.id,
+                  initialScope: 'mock-paper',
+                  initialMockPaperId: attempt?.id ?? `preset:${preset.id}`,
+                })}
             >
               <span class="book-ribbon">
                 {#if attempt?.submitted}
@@ -783,6 +836,12 @@
                 }
               }}
               onclick={() => onOpenSavedMockPaper(paper)}
+              oncontextmenu={(e) =>
+                openBookContextMenu(e, paper.title, {
+                  initialBankId: paper.bankId,
+                  initialScope: 'mock-paper',
+                  initialMockPaperId: paper.id,
+                })}
             >
               <span class="book-ribbon">
                 {#if paper.submitted}
@@ -842,6 +901,10 @@
       </div>
     </section>
   {/if}
+
+  <footer class="eh-subtle-footer" aria-label="快捷操作提示">
+    <span>按 <kbd>Shift</kbd>+<kbd>E</kbd> 或 <kbd>{modKey}</kbd>+<kbd>K</kbd> 导出本科目题库与模拟卷 · 右键书本快速导出 · <kbd>?</kbd> 快捷键</span>
+  </footer>
 </main>
 
 <!-- 生成模拟卷自定义来源与蓝图校验弹窗 -->

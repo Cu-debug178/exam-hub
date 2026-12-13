@@ -11,6 +11,10 @@
     UserSettingsRecord,
   } from '../../shared/types';
   import {
+    getModKeyLabel,
+    type ExportOpenOverrides,
+  } from '../lib/export/discoverability';
+  import {
     closeDialog,
     openDialog,
     refreshSegmentedControls,
@@ -36,9 +40,19 @@
     onClose: () => void;
     onOpenGuide: () => void;
     onOpenAdmin?: () => void;
+    onOpenExport?: (overrides?: ExportOpenOverrides) => void;
   }
 
-  let { open, initialSection = 'account', onClose, onOpenGuide, onOpenAdmin }: Props = $props();
+  let {
+    open,
+    initialSection = 'account',
+    onClose,
+    onOpenGuide,
+    onOpenAdmin,
+    onOpenExport,
+  }: Props = $props();
+
+  const modKey = getModKeyLabel();
 
   let dialogEl = $state<HTMLDialogElement | null>(null);
   let activeSection = $state<SettingsSection>('account');
@@ -828,6 +842,22 @@
               {/each}
             </div>
           {/each}
+
+          <div class="kbd-group-title">全局导出与命令（内置）</div>
+          <div class="settings-group">
+            <div class="settings-row kbd-setting-row">
+              <span class="settings-label">导出试题 / 错题 / 模拟卷</span>
+              <span class="eh-kbd-readonly"><kbd>Shift</kbd>+<kbd>E</kbd></span>
+            </div>
+            <div class="settings-row kbd-setting-row">
+              <span class="settings-label">命令面板（搜索 / 导出）</span>
+              <span class="eh-kbd-readonly"><kbd>{modKey}</kbd>+<kbd>K</kbd></span>
+            </div>
+            <div class="settings-row kbd-setting-row">
+              <span class="settings-label">快速导出 PDF / 打印</span>
+              <span class="eh-kbd-readonly"><kbd>{modKey}</kbd>+<kbd>P</kbd></span>
+            </div>
+          </div>
         {:else if activeSection === 'appearance'}
           <div class="settings-group">
             <div class="settings-row settings-row-wrap">
@@ -858,6 +888,22 @@
           </div>
         {:else}
           <div class="settings-group">
+            {#if onOpenExport}
+              <div class="settings-row eh-touch-only-row">
+                <span class="settings-label">导出试题（PDF / Word / Anki）</span>
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  onclick={() => {
+                    requestClose();
+                    setTimeout(() => onOpenExport(), 180);
+                  }}
+                >
+                  打开
+                </button>
+              </div>
+            {/if}
+
             <div class="settings-row">
               <span class="settings-label">使用引导</span>
               <button type="button" class="btn btn-sm" onclick={handleOpenGuide}>查看</button>

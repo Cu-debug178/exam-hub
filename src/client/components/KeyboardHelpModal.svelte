@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getModKeyLabel } from '../lib/export/discoverability';
   import { closeDialog, openDialog, wireDialog } from '../lib/modern-ui';
   import { formatOptionShortcutRange, formatShortcutKey } from '../lib/shortcuts';
   import { syncStore } from '../stores/sync.svelte';
@@ -13,6 +14,7 @@
   let dialogEl = $state<HTMLDialogElement | null>(null);
   let closeBtnEl = $state<HTMLButtonElement | null>(null);
 
+  const modKey = getModKeyLabel();
   let s = $derived(syncStore.shortcuts);
 
   $effect(() => {
@@ -109,6 +111,18 @@
       <div>
         <span>全文搜索</span>
         <span><kbd>{formatShortcutKey(s.search)}</kbd></span>
+      </div>
+      <div>
+        <span>命令面板（搜索 / 导出）</span>
+        <span><kbd>{modKey}</kbd> + <kbd>K</kbd></span>
+      </div>
+      <div>
+        <span>导出试题 / 错题 / 模拟卷</span>
+        <span><kbd>Shift</kbd> + <kbd>E</kbd></span>
+      </div>
+      <div>
+        <span>快速导出 PDF / 打印</span>
+        <span><kbd>{modKey}</kbd> + <kbd>P</kbd></span>
       </div>
       <div>
         <span>打开 / 关闭此帮助</span>
