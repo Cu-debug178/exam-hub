@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { AnswerFormat, Question, StudyMode } from '../../shared/types';
   import { formatCorrectAnswerText, resolveDisplayedCorrectAnswer } from '../lib/banks';
-  import { showToast, wireSegmentControl } from '../lib/modern-ui';
+  import { showToast } from '../lib/modern-ui';
   import { formatShortcutKey } from '../lib/shortcuts';
   import { extractWidgetSpecs, stripWidgetBlocks } from '../lib/widgets';
   import {
@@ -75,17 +75,10 @@
   let detailWidgets = $derived(extractWidgetSpecs(rawDetail, effectiveWidgets));
   let pointsAlreadyHasWidget = $derived(pointsList.some((p) => p.includes('eh-widget')));
   let briefWidgetOpen = $state(false);
-  let formatToggleEl = $state<HTMLElement | null>(null);
 
   $effect(() => {
     void question.id;
     briefWidgetOpen = false;
-  });
-
-  // Enable Liquid Glass sliding thumb in single-card drill/mock views while keeping Recite lists observer-free.
-  $effect(() => {
-    if (!formatToggleEl || mode === 'recite') return;
-    return wireSegmentControl(formatToggleEl);
   });
 
   // Objective questions show standard answer + clean analysis without repeating the key.
@@ -217,12 +210,7 @@
       <div class="ans-title">{boxTitle}</div>
 
       {#if isSubjective}
-        <div
-          bind:this={formatToggleEl}
-          class="ans-format-toggle"
-          role="group"
-          aria-label="切换答案形式"
-        >
+        <div class="ans-format-toggle" role="group" aria-label="切换答案形式">
           {#each FORMAT_TABS as tab (tab.value)}
             <button
               type="button"

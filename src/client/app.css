@@ -65,19 +65,6 @@
     --seg-track: rgb(118 118 128 / 0.12);
     --seg-thumb: #ffffff;
     --seg-thumb-shadow: 0 2px 6px rgb(0 0 0 / 0.1), 0 0.5px 1px rgb(0 0 0 / 0.06);
-    --seg-glass-bg:
-      radial-gradient(76% 48% at 50% 8%, rgb(255 255 255 / 0.92) 0%, rgb(255 255 255 / 0.3) 48%, transparent 78%),
-      radial-gradient(66% 36% at 50% 96%, rgb(255 255 255 / 0.5) 0%, transparent 72%),
-      linear-gradient(180deg, rgb(255 255 255 / 0.44) 0%, rgb(255 255 255 / 0.12) 52%, rgb(255 255 255 / 0.28) 100%);
-    --seg-glass-shadow:
-      0 6px 18px rgb(0 0 0 / 0.15),
-      0 1.5px 4px rgb(0 0 0 / 0.09),
-      0 0 0 0.75px rgb(0 0 0 / 0.09),
-      inset 0 1.5px 1.5px rgb(255 255 255 / 0.98),
-      inset 0 -1.5px 1.5px rgb(255 255 255 / 0.66),
-      inset 1.5px 0 1.5px rgb(255 255 255 / 0.56),
-      inset -1.5px 0 1.5px rgb(255 255 255 / 0.56);
-    --seg-glass-filter: blur(3px) saturate(195%) brightness(1.08) contrast(1.06);
 
     /* Architectural bookshelf ledge */
     --shelf-wood: #e4e4e9;
@@ -226,19 +213,6 @@
     --seg-track: rgb(118 118 128 / 0.28);
     --seg-thumb: #3a3a3c;
     --seg-thumb-shadow: 0 3px 10px rgb(0 0 0 / 0.38), 0 0.5px 0 rgb(255 255 255 / 0.14) inset;
-    --seg-glass-bg:
-      radial-gradient(76% 48% at 50% 8%, rgb(255 255 255 / 0.44) 0%, rgb(255 255 255 / 0.12) 48%, transparent 78%),
-      radial-gradient(66% 36% at 50% 96%, rgb(255 255 255 / 0.2) 0%, transparent 72%),
-      linear-gradient(180deg, rgb(255 255 255 / 0.16) 0%, rgb(255 255 255 / 0.04) 52%, rgb(255 255 255 / 0.11) 100%);
-    --seg-glass-shadow:
-      0 8px 22px rgb(0 0 0 / 0.54),
-      0 2px 6px rgb(0 0 0 / 0.34),
-      0 0 0 0.75px rgb(255 255 255 / 0.38),
-      inset 0 1.5px 1.5px rgb(255 255 255 / 0.78),
-      inset 0 -1.5px 1.5px rgb(255 255 255 / 0.28),
-      inset 1.5px 0 1.5px rgb(255 255 255 / 0.24),
-      inset -1.5px 0 1.5px rgb(255 255 255 / 0.24);
-    --seg-glass-filter: blur(3px) saturate(195%) brightness(1.14) contrast(1.06);
     --shelf-wood: #27272a;
     --shelf-highlight: rgb(255 255 255 / 0.08);
     --shelf-shadow: rgb(0 0 0 / 0.54);
@@ -944,113 +918,35 @@
     background: #ffffff;
   }
 
-  /* ==================== Apple Liquid Glass Sliding Segmented Control ==================== */
-  /* Calm opaque pill at rest ("正常没有感觉", zero permanent backdrop-filter); on press,
-     1:1 drag, or option switch, the solid backing melts away while `.eh-seg-glass` blooms into
-     a translucent refractive lens gliding over the labels and settles cleanly back to solid. */
+  /* ==================== Apple Sliding Segmented Control ==================== */
   .eh-seg-sliding {
     position: relative;
     isolation: isolate;
-    touch-action: pan-y;
-    --seg-inset: 3px;
-    --seg-glass-sx: 1.07;
-    --seg-glass-sy: 1.24;
   }
 
-  .eh-seg-thumb,
-  .eh-seg-glass {
+  .eh-seg-thumb {
     position: absolute;
-    inset-block: var(--seg-inset);
+    inset-block: 3px;
     inset-inline-start: 0;
     inline-size: var(--seg-w, 0px);
     translate: var(--seg-x, 0px) 0;
     border-radius: var(--seg-r, 999px);
-    pointer-events: none;
-    transform-origin: center;
-    scale: 1;
-  }
-
-  .eh-seg-thumb {
     background: var(--seg-thumb);
     box-shadow: var(--seg-thumb-shadow);
+    pointer-events: none;
     z-index: 0;
     opacity: 0;
     transition:
-      translate 280ms var(--spring-snappy),
-      inline-size 280ms var(--spring-snappy),
-      scale 220ms var(--ease-out),
-      opacity 170ms var(--ease-out);
+      translate 240ms var(--spring-gentle),
+      inline-size 240ms var(--spring-gentle),
+      opacity 140ms var(--ease-out);
   }
 
   .eh-seg-sliding.is-ready > .eh-seg-thumb {
     opacity: 1;
   }
 
-  .eh-seg-sliding.is-ready.is-glass > .eh-seg-thumb {
-    opacity: 0.06;
-    scale: var(--seg-glass-sx) var(--seg-glass-sy);
-    transition:
-      translate 280ms var(--spring-snappy),
-      inline-size 280ms var(--spring-snappy),
-      scale 190ms var(--spring-snappy),
-      opacity 100ms var(--ease-out);
-  }
-
-  /* Keep the refractive glass body behind button labels (z-index: 0, painted after .eh-seg-thumb)
-     so track edges refract cleanly through the overhanging capsule while CJK text stays razor-sharp. */
-  .eh-seg-glass {
-    background: var(--seg-glass-bg);
-    box-shadow: var(--seg-glass-shadow);
-    backdrop-filter: var(--seg-glass-filter);
-    -webkit-backdrop-filter: var(--seg-glass-filter);
-    z-index: 0;
-    opacity: 0;
-    visibility: hidden;
-    transition:
-      translate 280ms var(--spring-snappy),
-      inline-size 280ms var(--spring-snappy),
-      scale 220ms var(--ease-out),
-      opacity 180ms var(--ease-out),
-      visibility 0s linear 180ms;
-  }
-
-  .eh-seg-glass::after {
-    content: "";
-    position: absolute;
-    inset: 1.5px 6px auto;
-    block-size: 42%;
-    border-radius: inherit;
-    background: linear-gradient(180deg, rgb(255 255 255 / 0.68), rgb(255 255 255 / 0));
-    pointer-events: none;
-  }
-
-  .eh-seg-sliding.is-ready.is-glass > .eh-seg-glass {
-    opacity: 1;
-    visibility: visible;
-    scale: var(--seg-glass-sx) var(--seg-glass-sy);
-    transition:
-      translate 280ms var(--spring-snappy),
-      inline-size 280ms var(--spring-snappy),
-      scale 190ms var(--spring-snappy),
-      opacity 100ms var(--ease-out),
-      visibility 0s;
-  }
-
-  /* 1:1 pointer drag: remove translation lag while keeping smooth width morph across uneven labels */
-  .eh-seg-sliding.is-dragging > .eh-seg-thumb,
-  .eh-seg-sliding.is-dragging > .eh-seg-glass {
-    transition:
-      inline-size 160ms var(--ease-out),
-      scale 190ms var(--spring-snappy),
-      opacity 100ms var(--ease-out),
-      visibility 0s;
-  }
-
-  .eh-seg-sliding.is-dragging > :not(.eh-seg-thumb):not(.eh-seg-glass):active {
-    transform: none;
-  }
-
-  .eh-seg-sliding > :not(.eh-seg-thumb):not(.eh-seg-glass) {
+  .eh-seg-sliding > :not(.eh-seg-thumb) {
     position: relative;
     z-index: 1;
   }
@@ -2506,9 +2402,10 @@
     padding: 2px;
     gap: 2px;
     flex-shrink: 0;
-    --seg-inset: 2px;
-    --seg-glass-sx: 1.08;
-    --seg-glass-sy: 1.26;
+  }
+
+  .mode-switch > .eh-seg-thumb {
+    inset-block: 2px;
   }
 
   .mode-btn {
@@ -2535,7 +2432,9 @@
     .mode-switch {
       min-block-size: 38px;
       padding: 3px;
-      --seg-inset: 3px;
+    }
+    .mode-switch > .eh-seg-thumb {
+      inset-block: 3px;
     }
     .mode-btn {
       min-block-size: 32px;
@@ -2954,9 +2853,6 @@
     padding: 2px;
     border-radius: var(--radius-pill);
     background: var(--seg-track);
-    --seg-inset: 2px;
-    --seg-glass-sx: 1.08;
-    --seg-glass-sy: 1.24;
   }
 
   .ans-format-btn {
@@ -2985,11 +2881,6 @@
     color: var(--text);
     font-weight: 700;
     box-shadow: var(--seg-thumb-shadow);
-  }
-
-  .ans-format-toggle.eh-seg-sliding.is-ready .ans-format-btn.is-active {
-    background: transparent;
-    box-shadow: none;
   }
 
   @media (pointer: coarse) {
@@ -3721,8 +3612,6 @@
     margin: 12px 0;
     background: var(--seg-track);
     border-radius: 15px;
-    --seg-glass-sx: 1.03;
-    --seg-glass-sy: 1.18;
   }
 
   .eh-auth-tab {
@@ -8520,7 +8409,10 @@
     .quiz-topbar-inner .mode-switch {
       min-block-size: 36px;
       padding: 3px;
-      --seg-inset: 3px;
+    }
+
+    .quiz-topbar-inner .mode-switch > .eh-seg-thumb {
+      inset-block: 3px;
     }
 
     .quiz-topbar-inner .mode-btn {
@@ -9725,8 +9617,7 @@
       outline: 3px solid Highlight;
       outline-offset: 2px;
     }
-    .eh-seg-thumb,
-    .eh-seg-glass {
+    .eh-seg-thumb {
       display: none;
     }
     .drill-more-dot {
@@ -9771,27 +9662,24 @@
   }
 
   @media (prefers-reduced-transparency: reduce) {
-    :where(.topbar, .drill-bottombar, dialog.eh-dialog, dialog.eh-dialog.eh-export-dialog, .eh-popover-panel[popover], .eh-toast[popover], .eh-ctx-menu, .book-delete-btn, .ai-drawer, .eh-switch-thumb-glass, .eh-seg-glass) {
+    :where(.topbar, .drill-bottombar, dialog.eh-dialog, dialog.eh-dialog.eh-export-dialog, .eh-popover-panel[popover], .eh-toast[popover], .eh-ctx-menu, .book-delete-btn, .ai-drawer, .eh-switch-thumb-glass) {
       backdrop-filter: none;
       -webkit-backdrop-filter: none;
     }
     dialog.eh-dialog.eh-export-dialog {
       background: var(--surface);
     }
-    .eh-switch.is-glass .eh-switch-thumb-solid,
-    .eh-seg-sliding.is-ready.is-glass > .eh-seg-thumb {
+    .eh-switch.is-glass .eh-switch-thumb-solid {
       opacity: 0.92;
     }
   }
 
   @media (prefers-contrast: more) {
-    .eh-switch-thumb-glass,
-    .eh-seg-glass {
+    .eh-switch-thumb-glass {
       backdrop-filter: none;
       -webkit-backdrop-filter: none;
     }
-    .eh-switch.is-glass .eh-switch-thumb-solid,
-    .eh-seg-sliding.is-ready.is-glass > .eh-seg-thumb {
+    .eh-switch.is-glass .eh-switch-thumb-solid {
       opacity: 0.92;
     }
   }
@@ -9837,8 +9725,6 @@
       transition: none;
     }
     .eh-switch.is-glass .eh-switch-thumb,
-    .eh-seg-sliding.is-ready.is-glass > .eh-seg-thumb,
-    .eh-seg-sliding.is-ready.is-glass > .eh-seg-glass,
     input.eh-native-switch[type="checkbox"]:not(.eh-has-native-switch):active::before {
       scale: none;
     }
@@ -9848,7 +9734,6 @@
     }
     .eh-fold-body,
     .eh-seg-thumb,
-    .eh-seg-glass,
     .ai-drawer,
     .ai-edge-tab,
     .ai-drawer-scrim,
@@ -9982,7 +9867,6 @@
   }
 
   html[data-eink="on"] .eh-seg-thumb,
-  html[data-eink="on"] .eh-seg-glass,
   html[data-eink="on"] .book-cover::before,
   html[data-eink="on"] .eh-glow-surface::before {
     display: none;

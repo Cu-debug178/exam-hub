@@ -46,7 +46,7 @@ Squircle looks **squarer than a plain arc at the same value** (its bend starts e
 
 ## Tokens (summary; CSS is authoritative)
 
-- **Surfaces**: `--bg`, `--surface`, `--surface-2`, `--surface-hover`, `--primary-surface` (opaque primary-tinted surface safe over underlying text in dark mode); glass: `--glass-bg/-stuck/-surface`, `--glass-border`, `--glass-hairline`, `--seg-glass-bg/-shadow/-filter` (backdrop blur + saturate; solid under `prefers-reduced-transparency` / `prefers-contrast: more`).
+- **Surfaces**: `--bg`, `--surface`, `--surface-2`, `--surface-hover`, `--primary-surface` (opaque primary-tinted surface safe over underlying text in dark mode); glass: `--glass-bg/-stuck/-surface`, `--glass-border`, `--glass-hairline` (backdrop blur + saturate; solid under `prefers-reduced-transparency` / `prefers-contrast: more`).
 - **Text**: `--text`, `--text-2`, `--text-3` (WCAG AA ≥ 4.5:1 on surfaces). Semantic: `--green/-soft/-border`, `--red/-soft/-border`, `--amber/-soft/-border`, `--switch-on`, `--switch-track-off/-border`, `--switch-thumb-shadow`, `--switch-glass-bg/-shadow`, `--focus-ring`.
 - **Shadows**: `--shadow-sm`, `--shadow-book(-hover)`, `--shadow-md`, `--shadow-glass` — layered, physical, never neon glows. Mouse-follow cursor glow (`--mx`/`--my` radial highlight on `.eh-glow-surface` / `.book-cover`) is part of the identity; keep it, gated by `data-cursor-glow`.
 - **Type**: `--font-ui` system stack, `--font-serif` for book titles; base 0.9375rem, line-height 1.62; `text-wrap: balance` on headings.
@@ -58,7 +58,7 @@ Squircle looks **squarer than a plain arc at the same value** (its bend starts e
 - **Buttons**: pill system (`.btn`, `.btn-primary`, `.btn-accent`, `.btn-ghost`, `.btn-danger`, `.btn-sm`, `.btn-input`); min touch height 34px, 44px on coarse pointers.
 - **Cards/surfaces**: single-layer grouped surfaces (`.settings-group`, `.opt-item`, admin `.adm-surface`); hairline separators inside, never card-in-card.
 - **Dialogs/popovers/toasts**: native `<dialog>` / `popover` top layer via `src/client/lib/modern-ui.ts`; glass surface, squircle corners, trigger-anchored origins, discrete transitions with `@starting-style`.
-- **Segmented controls**: sliding thumb (`.eh-seg-sliding` + `.eh-seg-thumb` + transient `.eh-seg-glass`), quiet opaque pill at rest; on press, 1:1 pointer drag (with rubber-banding + momentum projection), or option switch, the thumb briefly blooms into a translucent Liquid Glass lens gliding over the labels before settling back to solid; track/thumb radii concentric.
+- **Segmented controls**: sliding thumb (`.eh-seg-sliding` + `.eh-seg-thumb`), spring-settled opaque pill (Liquid Glass is reserved for switches only); track/thumb radii concentric.
 - **Switches** (`AppleSwitch.svelte` / `.eh-switch`): Apple Liquid Glass toggle — quiet opaque white pill on neutral/green capsule track at rest (zero permanent `backdrop-filter`, honoring the single-glass rule); on press, drag (1:1 pointer tracking + rubber-banding + momentum projection), or click-glide, the thumb briefly blooms into a translucent refractive glass lens overhanging the track before settling back to solid white. E-ink renders crisp `#000`/`#fff` 4px/2px square toggle with zero motion or glass.
 - **Bookshelf**: hardcover book covers (spine inset shadows, page-edge, 8 cloth palettes `--book-*`), shelf ledge; covers are the home view's cards and already squircle.
 - **Widgets** (`eh-widget` blocks in answers): grid-stepper, cfg diagrams, code wraps — radii follow the table above; answer GFM tables render as real tables.
