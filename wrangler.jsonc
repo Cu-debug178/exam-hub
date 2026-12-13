@@ -16,6 +16,10 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*"]
   },
+  "vars": {
+    "DEEPSEEK_BASE_URL": "https://api2.futureppo.top/v1",
+    "DEEPSEEK_MODEL": "deepseek-v4.1-flash"
+  },
   "observability": {
     "enabled": true,
     "traces": {

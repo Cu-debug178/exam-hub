@@ -68,7 +68,7 @@ function providerChain(env: WorkerBindings): ProviderConfig[] {
   if (env.DEEPSEEK_API_KEY) {
     chain.push({
       name: 'deepseek',
-      url: 'https://api.deepseek.com/chat/completions',
+      url: `${(env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com').replace(/\/$/, '')}/chat/completions`,
       apiKey: env.DEEPSEEK_API_KEY,
       model: env.DEEPSEEK_MODEL || 'deepseek-chat',
       timeoutMs: 30_000,

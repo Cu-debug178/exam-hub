@@ -32,6 +32,8 @@ export interface WorkerBindings extends Env {
   AI_PROXY_KEY?: string;
   /** DeepSeek official model name for fallback (default: deepseek-chat). */
   DEEPSEEK_MODEL?: string;
+  /** DeepSeek-compatible base URL override (default: https://api.deepseek.com). */
+  DEEPSEEK_BASE_URL?: string;
   /** Cloudflare Workers secret: DeepSeek official API key (fallback provider). Never commit the value. */
   DEEPSEEK_API_KEY?: string;
 }
