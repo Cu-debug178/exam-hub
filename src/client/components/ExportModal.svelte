@@ -60,6 +60,7 @@
   let { open, context, onClose, onTriggerNativePrint }: Props = $props();
 
   const REDUCED_TRANSPARENCY_KEY = 'exam_hub_v2_export_reduced_transparency';
+  const PREVIEW_INITIAL_CAP = 12;
   const PREVIEW_SOFT_CAP = 50;
 
   function readReducedTransparency(): boolean {
@@ -114,6 +115,10 @@
 
   // 预览与导出执行状态
   let previewShowAll = $state(false);
+  // 错帧渲染控制：弹窗打开首帧仅渲染壳层与配置栏，让 <dialog> 进场动画零卡顿；
+  // 随后先挂载首屏 12 题（足够填满可见 A4 视口），空闲帧再增量补齐至 50 题。
+  let previewReady = $state(false);
+  let previewRenderCap = $state(PREVIEW_INITIAL_CAP);
   let pairPreviewTab = $state<'blank' | 'answer'>('blank');
   let ankiPreviewTab = $state<'table' | 'raw'>('table');
   let paperZoomMode = $state<'fit' | 'actual'>('fit');
@@ -233,6 +238,8 @@
   $effect(() => {
     if (!open) {
       wasOpen = false;
+      previewReady = false;
+      previewRenderCap = PREVIEW_INITIAL_CAP;
       if (statusNoticeTimer !== null) {
         clearTimeout(statusNoticeTimer);
         statusNoticeTimer = null;
@@ -248,6 +255,8 @@
       exportStatusNotice = null;
       exportProgressLabel = '';
       previewShowAll = false;
+      previewReady = false;
+      previewRenderCap = PREVIEW_INITIAL_CAP;
       pairPreviewTab = 'blank';
       ankiPreviewTab = 'table';
       mobilePane = 'config';
@@ -276,6 +285,60 @@
         activeBank = context.bank;
       }
     });
+
+    // 与 <dialog> 开窗动画错开两帧再挂载右侧重型 A4/源码预览，避免首帧同步布局阻塞进场过渡
+    let raf1 = 0;
+    let raf2 = 0;
+    raf1 = requestAnimationFrame(() => {
+      raf1 = 0;
+      raf2 = requestAnimationFrame(() => {
+        raf2 = 0;
+        previewReady = true;
+      });
+    });
+
+    return () => {
+      if (raf1) cancelAnimationFrame(raf1);
+      if (raf2) cancelAnimationFrame(raf2);
+    };
+  });
+
+  // 预览增量扩容：每次参数或题库变化先快速渲染首屏 12 题（响应点击），再在空闲帧平滑补齐至 50 题
+  $effect(() => {
+    if (!open || !previewReady || previewShowAll) return;
+    void activeBank;
+    void options;
+    void pairPreviewTab;
+
+    previewRenderCap = PREVIEW_INITIAL_CAP;
+
+    let rafId = 0;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+    rafId = requestAnimationFrame(() => {
+      rafId = 0;
+      timerId = setTimeout(() => {
+        timerId = null;
+        if (open && previewReady && !previewShowAll) {
+          previewRenderCap = PREVIEW_SOFT_CAP;
+        }
+      }, 64);
+    });
+
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      if (timerId !== null) clearTimeout(timerId);
+    };
+  });
+
+  // 条件挂载的分段控件（答案位置 / 简答形式 / 大题分组 / 纸面字号 / 预览切换）切换出现后自动接管弹簧滑块
+  $effect(() => {
+    const dlg = dialogEl;
+    if (!open || !dlg) return;
+    void options.format;
+    void options.pairExport;
+    void options.scope;
+    void options.answerPlacement;
+    queueMicrotask(() => refreshSegmentedControls(dlg));
   });
 
   // 若打开时目录尚未就绪，目录抵达后自动补载首选题库
@@ -298,25 +361,36 @@
     }
   });
 
-  // 监听右侧预览视口与纸面高度，平滑计算 210mm A4 缩放比例
+  // 监听右侧预览视口与纸面高度，rAF 合并测量以平滑计算 210mm A4 缩放比例，避免频繁同步重排
   $effect(() => {
-    if (!open || typeof ResizeObserver !== 'function') return;
+    if (!open || !previewReady || typeof ResizeObserver !== 'function') return;
     const vp = previewViewportEl;
     const paper = previewPaperEl;
     if (!vp) return;
 
-    const updateMetrics = () => {
-      viewportWidth = Math.max(240, vp.clientWidth - 28);
+    let rafId = 0;
+    const measureNow = () => {
+      rafId = 0;
+      const nextW = Math.max(240, vp.clientWidth - 28);
+      if (nextW !== viewportWidth) viewportWidth = nextW;
       if (paper) {
-        naturalPaperHeight = Math.max(400, paper.scrollHeight);
+        const nextH = Math.max(400, paper.scrollHeight);
+        if (nextH !== naturalPaperHeight) naturalPaperHeight = nextH;
       }
     };
-    updateMetrics();
+    const scheduleMeasure = () => {
+      if (rafId) return;
+      rafId = requestAnimationFrame(measureNow);
+    };
+    scheduleMeasure();
 
-    const ro = new ResizeObserver(updateMetrics);
+    const ro = new ResizeObserver(scheduleMeasure);
     ro.observe(vp);
     if (paper) ro.observe(paper);
-    return () => ro.disconnect();
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      ro.disconnect();
+    };
   });
 
   // 当选中包含跨库题目的已保存模拟卷时，按需预加载其来源附加题库
@@ -356,7 +430,7 @@
   });
 
   let availableTopics = $derived.by(() => {
-    if (!activeBank) return [] as Array<{ name: string; count: number }>;
+    if (!open || !activeBank) return [] as Array<{ name: string; count: number }>;
     const map = new Map<string, number>();
     for (const q of activeBank.questions) {
       const t = q.topic.trim();
@@ -367,7 +441,7 @@
   });
 
   let availableExamTags = $derived.by(() => {
-    if (!activeBank) return [] as Array<{ name: string; count: number }>;
+    if (!open || !activeBank) return [] as Array<{ name: string; count: number }>;
     const map = new Map<string, number>();
     for (const q of activeBank.questions) {
       const tag = (q.examTag ?? '').trim();
@@ -378,7 +452,7 @@
   });
 
   let availableTypes = $derived.by(() => {
-    if (!activeBank) return [] as Array<{ type: QuestionType; count: number }>;
+    if (!open || !activeBank) return [] as Array<{ type: QuestionType; count: number }>;
     const counts: Record<QuestionType, number> = {
       single: 0,
       multi: 0,
@@ -397,7 +471,7 @@
   });
 
   let bankCounts = $derived.by(() => {
-    if (!activeBank) {
+    if (!open || !activeBank) {
       return { total: 0, mistakes: 0, mastered: 0, unmastered: 0 };
     }
     let mistakes = 0;
@@ -416,7 +490,7 @@
   });
 
   let mockCandidates = $derived(
-    listMockCandidates(activeBank, context.savedMockPapers)
+    open ? listMockCandidates(activeBank, context.savedMockPapers) : []
   );
 
   let hasCurrentSet = $derived(
@@ -443,7 +517,7 @@
   let extraBanksList = $derived(Object.values(extraBanksMap));
 
   let irBuildParams = $derived.by(() => {
-    if (!activeBank) return null;
+    if (!open || !previewReady || !activeBank) return null;
     return {
       bank: activeBank,
       extraBanks: extraBanksList,
@@ -1424,8 +1498,8 @@
         </div>
 
         <div class="eh-exp-preview-stage" bind:this={previewViewportEl}>
-          {#if bankLoading}
-            <div class="eh-exp-empty">正在加载题库内容…</div>
+          {#if bankLoading || (open && !previewReady)}
+            <div class="eh-exp-empty">{bankLoading ? '正在加载题库内容…' : '正在准备预览…'}</div>
           {:else if bankError}
             <div class="eh-exp-empty is-error">{bankError}</div>
           {:else if !activePreviewIR || activePreviewIR.flatItems.length === 0}
@@ -1447,7 +1521,7 @@
               >
                 <ExportPaperView
                   ir={activePreviewIR}
-                  maxPreviewItems={previewShowAll ? undefined : PREVIEW_SOFT_CAP}
+                  maxPreviewItems={previewShowAll ? undefined : previewRenderCap}
                   bind:paperEl={previewPaperEl}
                 />
               </div>

@@ -54,6 +54,8 @@
     loggedIn?: boolean;
     selection?: string | null;
     selectionSeq?: number;
+    /** Incrementing token from parent to immediately trigger `/api/ai/explain` for the current question. */
+    explainSeq?: number;
     /** Top/bottom clearance on >=768px so the right drawer stays strictly between topbar and bottombar. */
     topOffset?: number;
     bottomOffset?: number;
@@ -71,6 +73,7 @@
     loggedIn,
     selection = null,
     selectionSeq = 0,
+    explainSeq = 0,
     topOffset = 56,
     bottomOffset = 0,
     onToggle,
@@ -116,6 +119,7 @@
   let explainController: AbortController | null = null;
   let askController: AbortController | null = null;
   let handledSelectionSeq = 0;
+  let handledExplainSeq = 0;
   let streamScrollRaf = 0;
 
   function abortInFlight(): void {
@@ -296,6 +300,22 @@
       handledSelectionSeq = seq;
       void tick().then(() => {
         inputEl?.focus();
+      });
+    }
+  });
+
+  // Auto-trigger structured AI explanation when Quiz's inline「AI讲解」quick button is clicked.
+  // Deferring by one tick guarantees the question-change reset effect completes first so in-flight
+  // request cancellation never aborts the newly triggered explain request.
+  $effect(() => {
+    const seq = explainSeq;
+    const targetKey = questionKey;
+    if (open && seq > 0 && seq !== handledExplainSeq) {
+      handledExplainSeq = seq;
+      void tick().then(() => {
+        if (open && questionKey === targetKey) {
+          void handleExplain();
+        }
       });
     }
   });

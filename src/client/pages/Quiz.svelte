@@ -100,9 +100,12 @@
   let aiDrawerOpen = $state(readAiDrawerOpen());
   let reciteAiQid = $state<string | null>(null);
   let topbarHeight = $state(56);
+  let bottomBarEl = $state<HTMLElement | null>(null);
   let bottomBarHeight = $state(61);
   let aiSelection = $state<{ qid: string; text: string; seq: number } | null>(null);
   let aiSelectionSeq = 0;
+  let aiExplainReq = $state<{ qid: string; seq: number } | null>(null);
+  let aiExplainSeq = 0;
   let selectionPill = $state<{
     qid: string;
     text: string;
@@ -149,10 +152,12 @@
   // canceling auto-next or returning via "上一题" reveals the saved answer immediately.
   let answerDisplayVisible = $derived(quizStore.isAnswerVisible && !autoNextPending);
 
-  // Progressive rendering in Recite mode: mount 15 items initially and expand on scroll via
-  // IntersectionObserver instead of dumping all 406 cards into the DOM at once.
+  // Progressive rendering in Recite mode: mount an initial 6-item viewport slice on the switch
+  // frame so the mode-switch spring never stalls, then expand to 15 items on an idle frame and
+  // keep expanding via IntersectionObserver as the user scrolls.
+  const RECITE_INITIAL_SIZE = 6;
   const RECITE_PAGE_SIZE = 15;
-  let reciteLimit = $state(RECITE_PAGE_SIZE);
+  let reciteLimit = $state(RECITE_INITIAL_SIZE);
   let reciteSentinelEl = $state<HTMLElement | null>(null);
 
   let reciteVisibleItems = $derived(
@@ -162,15 +167,46 @@
     quizStore.mode === 'recite' ? Math.max(0, quizStore.currentSet.length - reciteLimit) : 0
   );
 
-  // Reset progressive render window whenever bank, mode, or filtered question set changes.
+  // Measure bottom bar height only while the AI drawer is open (avoids ResizeObserver churn on
+  // every 刷题 <-> 背题 mode switch when the drawer is closed).
+  $effect(() => {
+    if (!aiDrawerOpen || quizStore.mode === 'recite' || !bottomBarEl) return;
+    const el = bottomBarEl;
+    const measure = () => {
+      if (el.offsetHeight > 0) bottomBarHeight = el.offsetHeight;
+    };
+    measure();
+    if (typeof ResizeObserver !== 'function') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  });
+
+  // Reset progressive render window whenever bank, mode, or filtered question set changes,
+  // then lazily top up the initial 6-item viewport slice to RECITE_PAGE_SIZE after paint settles.
   $effect(() => {
     const _bankId = quizStore.bank?.id;
-    const _mode = quizStore.mode;
-    const _set = quizStore.currentSetIds;
-    reciteLimit = RECITE_PAGE_SIZE;
+    const mode = quizStore.mode;
+    const setIds = quizStore.currentSetIds;
+    reciteLimit = RECITE_INITIAL_SIZE;
     void _bankId;
-    void _mode;
-    void _set;
+    if (mode !== 'recite' || setIds.length <= RECITE_INITIAL_SIZE) return;
+
+    let rafId = 0;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+    rafId = requestAnimationFrame(() => {
+      rafId = 0;
+      timerId = setTimeout(() => {
+        timerId = null;
+        if (reciteLimit < RECITE_PAGE_SIZE) {
+          reciteLimit = Math.min(setIds.length, RECITE_PAGE_SIZE);
+        }
+      }, 48);
+    });
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      if (timerId !== null) clearTimeout(timerId);
+    };
   });
 
   // Auto-append next recite chunk smoothly as user nears the bottom of rendered cards.
@@ -229,13 +265,14 @@
     };
   });
 
-  // Clear recite-mode AI selection excerpt when switching bank or leaving recite mode.
+  // Clear recite-mode AI selection excerpt & explain trigger when switching bank or mode.
   $effect(() => {
     const _bankId = quizStore.bank?.id;
     const _mode = quizStore.mode;
     void _bankId;
     void _mode;
     aiSelection = null;
+    aiExplainReq = null;
     selectionPill = null;
   });
 
@@ -381,6 +418,20 @@
     if (quizStore.mode === 'recite') {
       reciteAiQid = qid ?? pickVisibleReciteQid();
     }
+    setAiDrawerOpen(true);
+  }
+
+  function handleOpenAiExplain(qid?: string) {
+    const targetQid =
+      quizStore.mode === 'recite'
+        ? (qid ?? pickVisibleReciteQid())
+        : (qid ?? quizStore.currentQuestion?.id ?? null);
+    if (!targetQid) return;
+    if (quizStore.mode === 'recite') {
+      reciteAiQid = targetQid;
+    }
+    aiExplainSeq += 1;
+    aiExplainReq = { qid: targetQid, seq: aiExplainSeq };
     setAiDrawerOpen(true);
   }
 
@@ -552,6 +603,7 @@
   }
 
   function handleModeSwitch(nextMode: StudyMode) {
+    if (nextMode === quizStore.mode && quizStore.currentSetIds.length > 0) return;
     cancelAutoNext();
     hidePopover(filterPopoverEl);
     hidePopover(sheetPopoverEl);
@@ -1713,6 +1765,31 @@
                 <div class="q-actions">
                   <button
                     type="button"
+                    class="ai-explain-trigger"
+                    aria-label="查看本题 AI 讲解"
+                    aria-controls="ehAiDrawer"
+                    title="直接打开 AI 讲解本题"
+                    onclick={() => handleOpenAiExplain(q.id)}
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      width="13"
+                      height="13"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M9 18h6" />
+                      <path d="M10 22h4" />
+                      <path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z" />
+                    </svg>
+                    <span>AI讲解</span>
+                  </button>
+                  <button
+                    type="button"
                     class="ai-mobile-trigger"
                     aria-label="打开 AI 辅导"
                     aria-expanded={aiDrawerOpen && aiTargetQuestion?.id === q.id}
@@ -1907,6 +1984,31 @@
               </div>
               <div class="drill-meta-right">
                 {#if quizStore.mode !== 'mock'}
+                  <button
+                    type="button"
+                    class="ai-explain-trigger"
+                    aria-label="查看本题 AI 讲解"
+                    aria-controls="ehAiDrawer"
+                    title="直接打开 AI 讲解本题"
+                    onclick={() => handleOpenAiExplain(q.id)}
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      width="13"
+                      height="13"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M9 18h6" />
+                      <path d="M10 22h4" />
+                      <path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z" />
+                    </svg>
+                    <span>AI讲解</span>
+                  </button>
                   <button
                     type="button"
                     class="ai-mobile-trigger"
@@ -2145,7 +2247,7 @@
       <!-- 桌面与移动端共用的底部触控操作栏（移动端单行拇指区 + 次要按钮收进「更多」） -->
       <footer
         class="drill-bottombar"
-        bind:offsetHeight={bottomBarHeight}
+        bind:this={bottomBarEl}
         aria-label={quizStore.mode === 'mock' ? '模拟卷操作栏' : '刷题操作栏'}
       >
         <div class="drill-bottombar-inner" class:is-mock={quizStore.mode === 'mock'}>
@@ -2295,6 +2397,7 @@
     loggedIn={syncStore.isAuthenticated}
     selection={aiSelection?.qid === aiTargetQuestion.id ? aiSelection.text : null}
     selectionSeq={aiSelection?.qid === aiTargetQuestion.id ? aiSelection.seq : 0}
+    explainSeq={aiExplainReq?.qid === aiTargetQuestion.id ? aiExplainReq.seq : 0}
     topOffset={topbarHeight || 56}
     bottomOffset={quizStore.mode === 'recite' ? 0 : bottomBarHeight || 61}
     onToggle={handleToggleAiDrawer}

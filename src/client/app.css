@@ -456,9 +456,11 @@
 
   @media (prefers-reduced-motion: no-preference) {
     .eh-stage-enter-forward {
+      will-change: transform, opacity;
       animation: 220ms var(--ease-out) both eh-vt-in-right;
     }
     .eh-stage-enter-backward {
+      will-change: transform, opacity;
       animation: 220ms var(--ease-out) both eh-vt-in-left;
     }
   }
@@ -928,18 +930,16 @@
     position: absolute;
     inset-block: 3px;
     inset-inline-start: 0;
-    inline-size: var(--seg-w, 0px);
-    translate: var(--seg-x, 0px) 0;
     border-radius: var(--seg-r, 999px);
     background: var(--seg-thumb);
     box-shadow: var(--seg-thumb-shadow);
     pointer-events: none;
     z-index: 0;
     opacity: 0;
-    transition:
-      translate 240ms var(--spring-gentle),
-      inline-size 240ms var(--spring-gentle),
-      opacity 140ms var(--ease-out);
+    /* Transform is driven frame-by-frame by the two-edge JS spring (transform-origin at left-center);
+       never transition transform/inline-size in CSS or it fights the physics integrator. */
+    transform-origin: 0 50%;
+    transition: opacity 140ms var(--ease-out);
   }
 
   .eh-seg-sliding.is-ready > .eh-seg-thumb {
@@ -957,6 +957,7 @@
     inset-block-start: 0;
     z-index: 40;
     flex-shrink: 0;
+    contain: layout style;
     padding-block-start: env(safe-area-inset-top, 0px);
     background: var(--glass-bg);
     -webkit-backdrop-filter: blur(22px) saturate(180%);
@@ -1749,6 +1750,10 @@
     .book-stagger {
       animation: eh-book-enter 280ms var(--ease-out) both;
       animation-delay: calc(min(var(--stagger-i, 0), 8) * 35ms);
+    }
+    /* Avoid stacking per-card box-shadow stagger animations on top of full-page View Transitions. */
+    html:active-view-transition .book-stagger {
+      animation: none;
     }
   }
 
@@ -5911,6 +5916,7 @@
     .ai-edge-tab:hover .ai-edge-tab-icon {
       opacity: 1;
     }
+    .ai-explain-trigger:hover,
     .ai-mobile-trigger:hover {
       background: var(--surface-hover);
       border-color: var(--primary-border);
@@ -6056,16 +6062,24 @@
     border-inline-end: 0;
     border-radius: 18px 0 0 18px;
     background: var(--glass-surface);
-    -webkit-backdrop-filter: blur(24px) saturate(180%);
-    backdrop-filter: blur(24px) saturate(180%);
+    /* Only enable backdrop-filter & heavy shadow while open/dragging so a closed offscreen
+       drawer never burns GPU blur fill-rate during scrolling, mode switches, or page transitions. */
     color: var(--text);
-    box-shadow: var(--shadow-md), 0 1px 0 var(--glass-border) inset;
     transform: translateX(100%);
     visibility: hidden;
     pointer-events: none;
+    contain: layout style paint;
     transition:
       transform var(--dur-sheet) var(--ease-drawer),
       visibility 0s linear var(--dur-sheet);
+  }
+
+  .ai-drawer.is-open,
+  .ai-drawer.is-dragging {
+    -webkit-backdrop-filter: blur(24px) saturate(180%);
+    backdrop-filter: blur(24px) saturate(180%);
+    box-shadow: var(--shadow-md), 0 1px 0 var(--glass-border) inset;
+    will-change: transform;
   }
 
   .ai-drawer.is-open {
@@ -6084,13 +6098,14 @@
     }
   }
 
-  /* Mobile (<768px) inline trigger pill inside question meta/actions row */
+  /* Inline「AI讲解」quick badge (visible on desktop & mobile in drill + recite views)
+     and mobile-only「AI辅导」trigger pill; solid surface + hairline border, zero glass stacking */
+  .ai-explain-trigger,
   .ai-mobile-trigger {
-    display: none;
     position: relative;
     align-items: center;
     gap: 4px;
-    min-block-size: 32px;
+    min-block-size: 30px;
     padding: 0 10px;
     border: 1px solid var(--border);
     border-radius: var(--radius-pill);
@@ -6109,17 +6124,33 @@
       transform var(--dur-tap) var(--ease-out);
   }
 
+  .ai-explain-trigger {
+    display: inline-flex;
+  }
+
+  .q-actions .ai-explain-trigger,
+  .ai-mobile-trigger {
+    min-block-size: 32px;
+  }
+
+  .ai-mobile-trigger {
+    display: none;
+  }
+
+  .ai-explain-trigger::after,
   .ai-mobile-trigger::after {
     content: '';
     position: absolute;
     inset: -6px -4px;
   }
 
+  .ai-explain-trigger svg,
   .ai-mobile-trigger svg {
     color: var(--primary);
     flex-shrink: 0;
   }
 
+  .ai-explain-trigger:active,
   .ai-mobile-trigger:active {
     transform: scale(0.965);
   }
@@ -6966,9 +6997,11 @@
     .ai-edge-tab {
       min-inline-size: 44px;
     }
+    .ai-explain-trigger,
     .ai-mobile-trigger {
       min-block-size: 34px;
     }
+    .ai-explain-trigger::after,
     .ai-mobile-trigger::after {
       inset: -5px -4px;
     }
@@ -7004,7 +7037,7 @@
   }
 
   /* ==================== Export Center: Tier-1 Liquid Glass + Opaque A4 Preview ==================== */
-  /* 仅弹窗壳层使用单层液态玻璃（blur 18px + saturate 165% + 72% 白），内部零嵌套玻璃，右侧 A4 纸纯白不透明 */
+  /* 仅弹窗壳层使用单层液态玻璃（blur 14px + saturate 165% + 72% 白），内部零嵌套玻璃，右侧 A4 纸纯白不透明 */
   dialog.eh-dialog.eh-export-dialog {
     inline-size: min(1160px, calc(100dvw - 24px));
     max-inline-size: calc(100dvw - 24px);
@@ -7012,9 +7045,9 @@
     max-block-size: calc(100dvh - 24px);
     overflow: hidden;
     border-radius: 22px;
-    background: rgb(255 255 255 / 0.72);
-    -webkit-backdrop-filter: blur(18px) saturate(165%);
-    backdrop-filter: blur(18px) saturate(165%);
+    background: rgb(255 255 255 / 0.76);
+    -webkit-backdrop-filter: blur(14px) saturate(165%);
+    backdrop-filter: blur(14px) saturate(165%);
     border: 1px solid rgb(255 255 255 / 0.65);
     box-shadow: var(--shadow-md), 0 0.5px 0 rgb(255 255 255 / 0.85) inset;
   }
@@ -7092,6 +7125,7 @@
   .eh-export-config {
     overflow-y: auto;
     overscroll-behavior: contain;
+    contain: layout style paint;
     padding: 14px 18px 20px;
     border-inline-end: 1px solid var(--border);
     display: flex;
@@ -7374,6 +7408,11 @@
     box-shadow: var(--seg-thumb-shadow);
   }
 
+  .eh-exp-seg.eh-seg-sliding.is-ready .eh-exp-seg-btn.is-active {
+    background: transparent;
+    box-shadow: none;
+  }
+
   .eh-exp-seed-row {
     display: flex;
     align-items: center;
@@ -7397,6 +7436,7 @@
     flex-direction: column;
     min-inline-size: 0;
     min-block-size: 0;
+    contain: layout style paint;
     background: rgb(240 240 245 / 0.56);
   }
 
@@ -7481,6 +7521,8 @@
     inset-inline-start: 0;
     inline-size: 794px;
     min-block-size: 1122px;
+    contain: layout style;
+    will-change: transform;
     transform-origin: top left;
     background: #ffffff;
     color: #111111;
@@ -7565,6 +7607,11 @@
     display: block;
     margin-block-end: 10pt;
     padding-block-end: 6pt;
+  }
+  /* Skip layout & paint for off-screen preview cards only (never affect hidden print staging). */
+  .eh-exp-a4-sheet .exp-q-card:nth-of-type(n + 6) {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 130px;
   }
   .exp-q-head {
     display: block;
@@ -8885,6 +8932,7 @@
 
   .drill-stage {
     flex: 1 1 auto;
+    contain: layout style;
     padding-block: 24px 32px;
     padding-inline: max(var(--gutter-inline), env(safe-area-inset-left, 0px)) max(var(--gutter-inline), env(safe-area-inset-right, 0px));
   }
@@ -9150,6 +9198,7 @@
     position: sticky;
     inset-block-end: 0;
     z-index: 30;
+    contain: layout style;
     background: var(--glass-bg-stuck);
     -webkit-backdrop-filter: blur(22px) saturate(180%);
     backdrop-filter: blur(22px) saturate(180%);
@@ -9224,6 +9273,7 @@
     max-inline-size: calc(var(--reading-max) + var(--gutter-inline) * 2);
     width: 100%;
     margin-inline: auto;
+    contain: layout style;
     padding-block: 14px calc(84px + env(safe-area-inset-bottom, 0px));
     padding-inline: max(var(--gutter-inline), env(safe-area-inset-left, 0px)) max(var(--gutter-inline), env(safe-area-inset-right, 0px));
   }
@@ -9292,6 +9342,7 @@
   .q-actions {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 8px;
   }
 
@@ -9589,6 +9640,7 @@
     .eh-toast[popover],
     .ai-drawer,
     .ai-edge-tab,
+    .ai-explain-trigger,
     .ai-mobile-trigger,
     .ai-chip,
     .ai-sel-pill,
@@ -9737,6 +9789,7 @@
     .ai-drawer,
     .ai-edge-tab,
     .ai-drawer-scrim,
+    .ai-explain-trigger,
     .ai-mobile-trigger,
     .ai-chip,
     progress.eh-progress::-webkit-progress-value,
@@ -9771,6 +9824,7 @@
       transform: translate(-50%, 0);
     }
     .ai-quote-clear:active,
+    .ai-explain-trigger:active,
     .ai-mobile-trigger:active,
     .ai-chip:active,
     .eh-exp-format-btn:active,
@@ -10592,6 +10646,7 @@
     opacity: 1;
   }
 
+  html[data-eink="on"] .ai-explain-trigger,
   html[data-eink="on"] .ai-mobile-trigger,
   html[data-eink="on"] .ai-chip {
     min-block-size: 44px;
@@ -10603,6 +10658,7 @@
     box-shadow: none;
   }
 
+  html[data-eink="on"] .ai-explain-trigger:active,
   html[data-eink="on"] .ai-mobile-trigger:active,
   html[data-eink="on"] .ai-chip:active {
     transform: none;

@@ -59,21 +59,36 @@
   let isSubjective = $derived(isSubjectiveType(qType));
   // Gate subscription on `isSubjective` so toggling formats never invalidates objective cards.
   let activeFormat = $derived<AnswerFormat>(isSubjective ? syncStore.answerFormat : 'points');
-  let originalRefKey = $derived(formatCorrectAnswerText(question).trim());
-  let resolvedAnswer = $derived(resolveDisplayedCorrectAnswer(question, displayOptions));
-  let refKey = $derived(resolvedAnswer.displayText);
   let shortcuts = $derived(syncStore.shortcuts);
 
+  // Skip answer parsing, widget extraction, and overlap deduplication while the answer box is
+  // collapsed (default in Recite mode & unanswered Practice mode) to eliminate mode-switch jank.
+  let originalRefKey = $derived(visible ? formatCorrectAnswerText(question).trim() : '');
+  let resolvedAnswer = $derived(
+    visible
+      ? resolveDisplayedCorrectAnswer(question, displayOptions)
+      : { displayText: '', originalText: '', isRemapped: false }
+  );
+  let refKey = $derived(resolvedAnswer.displayText);
+
   let pointsList = $derived(
-    (question.answerFormats?.points ?? []).map((p) => p.trim()).filter(Boolean)
+    visible ? (question.answerFormats?.points ?? []).map((p) => p.trim()).filter(Boolean) : []
   );
-  let rawDetail = $derived(question.answerFormats?.detail?.trim() ?? '');
+  let rawDetail = $derived(visible ? (question.answerFormats?.detail?.trim() ?? '') : '');
   let briefText = $derived(
-    question.answerFormats?.brief?.trim() || pointsList[0] || rawDetail || originalRefKey
+    visible
+      ? question.answerFormats?.brief?.trim() || pointsList[0] || rawDetail || originalRefKey
+      : ''
   );
-  let effectiveWidgets = $derived(widgets ?? quizStore.getWidgetsForQuestion(question.id));
-  let detailWidgets = $derived(extractWidgetSpecs(rawDetail, effectiveWidgets));
-  let pointsAlreadyHasWidget = $derived(pointsList.some((p) => p.includes('eh-widget')));
+  let effectiveWidgets = $derived(
+    visible ? (widgets ?? quizStore.getWidgetsForQuestion(question.id)) : undefined
+  );
+  let detailWidgets = $derived(
+    visible && isSubjective ? extractWidgetSpecs(rawDetail, effectiveWidgets) : []
+  );
+  let pointsAlreadyHasWidget = $derived(
+    visible && isSubjective && pointsList.some((p) => p.includes('eh-widget'))
+  );
   let briefWidgetOpen = $state(false);
 
   $effect(() => {
@@ -84,6 +99,7 @@
   // Objective questions show standard answer + clean analysis without repeating the key.
   // Strip against `originalRefKey` because bank explanations were authored with canonical letters.
   let objectiveAnalysis = $derived.by(() => {
+    if (!visible || isSubjective) return '';
     const fromDetail = stripLeadingAnswer(rawDetail, originalRefKey);
     if (fromDetail) return fromDetail;
     if (pointsList.length > 0) {
@@ -126,6 +142,7 @@
   // When `detail` is a formatted version of `refKey`, render the structured `detail` once to avoid
   // printing the same answer twice; when they differ genuinely (e.g. concise key + analysis), keep both sections.
   let subjectiveContent = $derived.by(() => {
+    if (!visible || !isSubjective) return { primary: '', analysis: '' };
     const cleanRef = originalRefKey;
     const cleanDetail = rawDetail;
     const fallbackPoints = pointsList.join('\n');
@@ -140,9 +157,9 @@
   });
 
   let questionTags = $derived(
-    (question.tags ?? []).map((t) => t.trim()).filter(Boolean)
+    visible ? (question.tags ?? []).map((t) => t.trim()).filter(Boolean) : []
   );
-  let questionSource = $derived((question.source ?? '').trim());
+  let questionSource = $derived(visible ? (question.source ?? '').trim() : '');
 
   let boxTone = $derived.by<'ok' | 'wrong' | 'neutral'>(() => {
     if (mode === 'recite') return 'ok';

@@ -287,41 +287,255 @@ function flushDeferredToast(): void {
   setTimeout(() => showToast(msg), 60);
 }
 
-/* ==================== Apple Sliding Segmented Controls ==================== */
+/* ==================== Apple Two-Edge Spring Segmented Controls ==================== */
+// Two independent springs drive the thumb's left and right edges:
+// - Leading edge (response ≈ 0.26s, damping 1.0): arrives first with zero overshoot so the
+//   front boundary stays pinned to the target slot without crossing track bounds.
+// - Trailing edge (response ≈ 0.37s, damping ≈ 0.72): lags behind in flight (stretching the
+//   pill & subtly thinning scaleY) then overshoots ~3% of travel for trailing-side landing
+//   compression (1-slot ≈ 0.95x, 2-slot ≈ 0.89x, 4-slot ≈ 0.79x), settling in <0.4s.
+// Semi-implicit Euler with clamped sub-steps preserves velocity seamlessly across rapid
+// clicks / mid-flight reversals and drives compositor-only `transform` in a single shared rAF loop.
+interface SegmentSpringState {
+  container: HTMLElement;
+  thumb: HTMLElement;
+  activeEl: HTMLElement | null;
+  left: number;
+  right: number;
+  vLeft: number;
+  vRight: number;
+  targetLeft: number;
+  targetRight: number;
+  baseW: number;
+  radius: string;
+  dir: 1 | -1;
+  initialized: boolean;
+}
+
+const SEG_LEAD_OMEGA = (2 * Math.PI) / 0.26;
+const SEG_LEAD_K = SEG_LEAD_OMEGA * SEG_LEAD_OMEGA;
+const SEG_LEAD_C = 2 * 1.0 * SEG_LEAD_OMEGA;
+
+const SEG_TRAIL_OMEGA = (2 * Math.PI) / 0.37;
+const SEG_TRAIL_K = SEG_TRAIL_OMEGA * SEG_TRAIL_OMEGA;
+const SEG_TRAIL_C = 2 * 0.72 * SEG_TRAIL_OMEGA;
+
+const SEG_MAX_DT = 1 / 30;
+const SEG_MAX_SUBSTEP = 1 / 120;
+const SEG_POS_EPS = 0.15;
+const SEG_VEL_EPS = 1.5;
+
 const wiredSegments = new WeakSet<HTMLElement>();
-const lastThumbMetrics = new WeakMap<HTMLElement, { x: number; w: number; r: string }>();
-const SEG_SELECTOR = '.mode-switch, .eh-tabs, .eh-auth-tabs, .eh-seg-pill';
+const segmentStates = new WeakMap<HTMLElement, SegmentSpringState>();
+const activeSegAnimations = new Set<SegmentSpringState>();
+let segRafId = 0;
+let segLastFrameMs = 0;
+
+const SEG_SELECTOR = '.mode-switch, .eh-tabs, .eh-auth-tabs, .eh-seg-pill, .eh-exp-seg';
+const SEG_ACTIVE_SELECTOR =
+  ":scope > .active, :scope > .is-active, :scope > [aria-selected='true'], :scope > [aria-pressed='true']";
+
+function applyThumbTransform(state: SegmentSpringState, settled: boolean): void {
+  const baseW = state.baseW;
+  if (baseW <= 0) return;
+
+  if (settled) {
+    state.thumb.style.transform = `translate3d(${state.targetLeft.toFixed(2)}px, 0, 0)`;
+    state.thumb.style.willChange = '';
+    return;
+  }
+
+  const rawW = state.right - state.left;
+  const minW = Math.max(8, baseW * 0.55);
+  const clampedW = Math.max(minW, rawW);
+  // Keep leading edge pinned if width ever clamps near extreme jumps.
+  const drawLeft = state.dir > 0 ? state.right - clampedW : state.left;
+  const widthRatio = clampedW / baseW;
+  const scaleY = widthRatio > 1 ? Math.max(0.94, 1 - 0.35 * (widthRatio - 1)) : 1;
+
+  state.thumb.style.transform = `translate3d(${drawLeft.toFixed(2)}px, 0, 0) scale(${widthRatio.toFixed(4)}, ${scaleY.toFixed(4)})`;
+}
+
+function stepSegmentSpring(state: SegmentSpringState, dt: number): boolean {
+  const steps = Math.max(1, Math.ceil(dt / SEG_MAX_SUBSTEP));
+  const h = dt / steps;
+
+  // Moving right (+1): right edge leads, left edge trails.
+  // Moving left (-1): left edge leads, right edge trails.
+  const kL = state.dir < 0 ? SEG_LEAD_K : SEG_TRAIL_K;
+  const cL = state.dir < 0 ? SEG_LEAD_C : SEG_TRAIL_C;
+  const kR = state.dir > 0 ? SEG_LEAD_K : SEG_TRAIL_K;
+  const cR = state.dir > 0 ? SEG_LEAD_C : SEG_TRAIL_C;
+
+  let l = state.left;
+  let vl = state.vLeft;
+  let r = state.right;
+  let vr = state.vRight;
+  const tl = state.targetLeft;
+  const tr = state.targetRight;
+
+  for (let i = 0; i < steps; i++) {
+    const aL = -kL * (l - tl) - cL * vl;
+    vl += aL * h;
+    l += vl * h;
+
+    const aR = -kR * (r - tr) - cR * vr;
+    vr += aR * h;
+    r += vr * h;
+  }
+
+  state.left = l;
+  state.vLeft = vl;
+  state.right = r;
+  state.vRight = vr;
+
+  const settled =
+    Math.abs(l - tl) <= SEG_POS_EPS &&
+    Math.abs(r - tr) <= SEG_POS_EPS &&
+    Math.abs(vl) <= SEG_VEL_EPS &&
+    Math.abs(vr) <= SEG_VEL_EPS;
+
+  if (settled) {
+    state.left = tl;
+    state.right = tr;
+    state.vLeft = 0;
+    state.vRight = 0;
+    applyThumbTransform(state, true);
+    return true;
+  }
+
+  applyThumbTransform(state, false);
+  return false;
+}
+
+function stepAllSegments(now: number): void {
+  segRafId = 0;
+  const rawDt = segLastFrameMs > 0 ? (now - segLastFrameMs) / 1000 : 1 / 60;
+  segLastFrameMs = now;
+  const dt = Math.max(1 / 240, Math.min(SEG_MAX_DT, rawDt));
+
+  for (const state of activeSegAnimations) {
+    if (!state.container.isConnected || !state.thumb.isConnected || isEinkActive()) {
+      state.thumb.style.willChange = '';
+      activeSegAnimations.delete(state);
+      continue;
+    }
+    if (isMotionSuppressed()) {
+      state.left = state.targetLeft;
+      state.right = state.targetRight;
+      state.vLeft = 0;
+      state.vRight = 0;
+      applyThumbTransform(state, true);
+      activeSegAnimations.delete(state);
+      continue;
+    }
+    if (stepSegmentSpring(state, dt)) {
+      activeSegAnimations.delete(state);
+    }
+  }
+
+  if (activeSegAnimations.size > 0) {
+    segRafId = requestAnimationFrame(stepAllSegments);
+  } else {
+    segLastFrameMs = 0;
+  }
+}
+
+function scheduleSegmentSpring(state: SegmentSpringState): void {
+  state.thumb.style.willChange = 'transform';
+  activeSegAnimations.add(state);
+  if (!segRafId) {
+    segLastFrameMs = performance.now();
+    segRafId = requestAnimationFrame(stepAllSegments);
+  }
+}
 
 export function updateSegmentThumb(container: HTMLElement | null): void {
   if (!container || !container.isConnected) return;
+  const existingState = segmentStates.get(container);
   if (isEinkActive()) {
+    if (existingState) {
+      activeSegAnimations.delete(existingState);
+      existingState.thumb.style.willChange = '';
+    }
     if (container.classList.contains('is-ready')) {
       container.classList.remove('is-ready');
     }
     return;
   }
-  const active = container.querySelector<HTMLElement>(
-    ":scope > .active, :scope > [aria-selected='true'], :scope > [aria-pressed='true']"
-  );
+  const active = container.querySelector<HTMLElement>(SEG_ACTIVE_SELECTOR);
   const thumb = container.querySelector<HTMLElement>(':scope > .eh-seg-thumb');
   if (!active || !thumb) return;
 
-  // Batch layout reads before style writes and skip redundant mutations when metrics are unchanged.
+  // Batch layout reads before style writes.
   const width = active.offsetWidth;
   if (!width) return;
   const left = active.offsetLeft;
+  const right = left + width;
   const radius = getComputedStyle(active).borderRadius || '999px';
 
-  const prev = lastThumbMetrics.get(thumb);
-  if (!prev || prev.x !== left || prev.w !== width || prev.r !== radius) {
-    lastThumbMetrics.set(thumb, { x: left, w: width, r: radius });
-    thumb.style.setProperty('--seg-x', `${left}px`);
-    thumb.style.setProperty('--seg-w', `${width}px`);
+  let state = existingState;
+  if (!state) {
+    state = {
+      container,
+      thumb,
+      activeEl: active,
+      left,
+      right,
+      vLeft: 0,
+      vRight: 0,
+      targetLeft: left,
+      targetRight: right,
+      baseW: width,
+      radius,
+      dir: 1,
+      initialized: false,
+    };
+    segmentStates.set(container, state);
+  }
+
+  if (state.baseW !== width || !state.initialized) {
+    state.baseW = width;
+    thumb.style.inlineSize = `${width}px`;
+  }
+  if (state.radius !== radius || !state.initialized) {
+    state.radius = radius;
     thumb.style.setProperty('--seg-r', radius);
   }
-  if (!container.classList.contains('is-ready')) {
+
+  const wasReady = container.classList.contains('is-ready');
+  const switchedOption = state.initialized && wasReady && state.activeEl !== active;
+  const targetChanged = state.targetLeft !== left || state.targetRight !== right;
+  state.activeEl = active;
+
+  if (!state.initialized || !wasReady || isMotionSuppressed() || !switchedOption) {
+    // Initial mount, reduced motion, or pure container resize: snap without spurious spring bounce.
+    if (targetChanged || !state.initialized) {
+      activeSegAnimations.delete(state);
+      state.left = left;
+      state.right = right;
+      state.vLeft = 0;
+      state.vRight = 0;
+      state.targetLeft = left;
+      state.targetRight = right;
+      state.initialized = true;
+      applyThumbTransform(state, true);
+    }
+  } else if (targetChanged) {
+    // Selection changed while ready: preserve live edge positions & velocities for seamless
+    // interruptibility across rapid clicks and mid-flight direction reversals.
+    const currCenter = (state.left + state.right) * 0.5;
+    const nextCenter = (left + right) * 0.5;
+    state.dir = nextCenter >= currCenter ? 1 : -1;
+    state.targetLeft = left;
+    state.targetRight = right;
+    applyThumbTransform(state, false);
+    scheduleSegmentSpring(state);
+  }
+
+  if (!wasReady) {
     requestAnimationFrame(() => {
-      if (!isEinkActive()) {
+      if (!isEinkActive() && container.isConnected) {
         container.classList.add('is-ready');
       }
     });
@@ -345,11 +559,23 @@ export function wireSegmentControl(container: HTMLElement): () => void {
   }
 
   let rafPending = false;
-  const sync = () => {
+  const syncRaf = () => {
     if (rafPending) return;
     rafPending = true;
     requestAnimationFrame(() => {
       rafPending = false;
+      updateSegmentThumb(container);
+    });
+  };
+
+  // Coalesce attribute mutations in a microtask so selection clicks launch the spring on
+  // the very next paint frame (zero 16ms input lag), while ResizeObserver stays rAF-throttled.
+  let microPending = false;
+  const syncMicro = () => {
+    if (microPending) return;
+    microPending = true;
+    queueMicrotask(() => {
+      microPending = false;
       updateSegmentThumb(container);
     });
   };
@@ -359,7 +585,7 @@ export function wireSegmentControl(container: HTMLElement): () => void {
     mo = new MutationObserver((records) => {
       for (const r of records) {
         if (r.target !== container) {
-          sync();
+          syncMicro();
           break;
         }
       }
@@ -373,15 +599,20 @@ export function wireSegmentControl(container: HTMLElement): () => void {
 
   let ro: ResizeObserver | null = null;
   if (typeof ResizeObserver === 'function') {
-    ro = new ResizeObserver(sync);
+    ro = new ResizeObserver(syncRaf);
     ro.observe(container);
   }
 
-  sync();
+  syncRaf();
 
   return () => {
     mo?.disconnect();
     ro?.disconnect();
+    const st = segmentStates.get(container);
+    if (st) {
+      activeSegAnimations.delete(st);
+      st.thumb.style.willChange = '';
+    }
   };
 }
 

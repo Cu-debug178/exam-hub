@@ -363,6 +363,15 @@
 
     const readyImmediately = Boolean(cachedBank && allExtraCached);
 
+    const immediateLoadedInfo =
+      readyImmediately && cachedBank
+        ? {
+            bankId: cachedBank.id,
+            subjectId: resolvedSubjectId ?? cachedBank.subjectId,
+            wasPreloaded: consumeMemoryHitPreloadFlag(examId),
+          }
+        : null;
+
     const enterQuiz = async () => {
       view = 'quiz';
       activeSubjectId = resolvedSubjectId;
@@ -370,16 +379,7 @@
       bankLoadError = null;
       if (readyImmediately && cachedBank) {
         bankLoading = false;
-        const wasPreloaded = consumeMemoryHitPreloadFlag(examId);
         applyLoadedBank(cachedBank, cachedExtraBanks);
-        reportBankLoadMetric({
-          bankId: cachedBank.id,
-          loadSource: 'memory',
-          waitMs: 0,
-          preloadHit: wasPreloaded,
-        });
-        const parentSubj = findSubjectById(resolvedSubjectId ?? cachedBank.subjectId, catalog);
-        scheduleIdleSubjectPreload(parentSubj, [cachedBank.id]);
       } else {
         bankLoading = true;
       }
@@ -419,6 +419,17 @@
       await runDirectionalViewTransition('forward', enterQuiz);
     } else {
       await enterQuiz();
+    }
+
+    if (immediateLoadedInfo) {
+      reportBankLoadMetric({
+        bankId: immediateLoadedInfo.bankId,
+        loadSource: 'memory',
+        waitMs: 0,
+        preloadHit: immediateLoadedInfo.wasPreloaded,
+      });
+      const parentSubj = findSubjectById(immediateLoadedInfo.subjectId, catalog);
+      scheduleIdleSubjectPreload(parentSubj, [immediateLoadedInfo.bankId]);
     }
 
     if (readyImmediately || !bankFetchPromise) return;
@@ -552,7 +563,7 @@
     settingsOpen = true;
   }
 
-  function ensureExportModalLoaded(): void {
+  function ensureExportModalLoaded(silent = false): void {
     if (ExportModalComponent || exportLoadPromise) return;
     exportLoadPromise = import('./components/ExportModal.svelte')
       .then((m) => {
@@ -560,9 +571,50 @@
       })
       .catch((err) => {
         exportLoadPromise = null;
-        exportOpen = false;
-        showToast(err instanceof Error ? `导出模块加载失败：${err.message}` : '导出模块加载失败');
+        if (!silent) {
+          exportOpen = false;
+          showToast(err instanceof Error ? `导出模块加载失败：${err.message}` : '导出模块加载失败');
+        }
       });
+  }
+
+  function scheduleExportModalPrefetch(): () => void {
+    if (typeof window === 'undefined' || ExportModalComponent || exportLoadPromise) return () => {};
+    // Respect Save-Data preference so low-bandwidth users only fetch ExportModal on explicit trigger.
+    const nav = navigator as Navigator & { connection?: { saveData?: boolean } };
+    if (nav.connection?.saveData) return () => {};
+
+    let cancelled = false;
+    let idleHandle: number | null = null;
+    let timerHandle: ReturnType<typeof setTimeout> | null = null;
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+
+    const run = () => {
+      if (cancelled || isAdminPathname()) return;
+      ensureExportModalLoaded(true);
+    };
+
+    // Wait until initial boot & bank preload settle before warming the ExportModal chunk.
+    timerHandle = setTimeout(() => {
+      timerHandle = null;
+      if (cancelled) return;
+      if (typeof win.requestIdleCallback === 'function') {
+        idleHandle = win.requestIdleCallback(run, { timeout: 3000 });
+      } else {
+        run();
+      }
+    }, 2400);
+
+    return () => {
+      cancelled = true;
+      if (timerHandle !== null) clearTimeout(timerHandle);
+      if (idleHandle !== null && typeof win.cancelIdleCallback === 'function') {
+        win.cancelIdleCallback(idleHandle);
+      }
+    };
   }
 
   function openExport(overrides: ExportOpenOverrides = {}) {
@@ -787,9 +839,12 @@
       guideOpen = true;
     }
 
+    const cancelExportPrefetch = isAdminPathname() ? () => {} : scheduleExportModalPrefetch();
+
     void applyRouteFromUrl(false);
 
     return () => {
+      cancelExportPrefetch();
       stopGlow();
       stopSticky();
       stopResume();
