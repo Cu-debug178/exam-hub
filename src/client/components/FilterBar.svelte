@@ -1,10 +1,10 @@
 <script lang="ts">
-  import type { QuestionType } from '../../shared/types';
+  import type { FilterQuestionType } from '../../shared/types';
   import { QUESTION_TYPE_LABELS } from '../lib/banks';
   import { showToast } from '../lib/modern-ui';
   import {
     quizStore,
-    STANDARD_QUESTION_TYPES,
+    FILTER_QUESTION_TYPES,
     type TypeFilterState,
   } from '../stores/quiz.svelte';
   import { syncStore } from '../stores/sync.svelte';
@@ -50,7 +50,7 @@
     return Math.min(quizStore.batchSize, total);
   });
 
-  function typeStateAriaLabel(type: QuestionType, count: number, state: TypeFilterState): string {
+  function typeStateAriaLabel(type: FilterQuestionType, count: number, state: TypeFilterState): string {
     const label = `${QUESTION_TYPE_LABELS[type]} ${count}`;
     const stateDesc = state === 'include' ? '仅看' : state === 'exclude' ? '已排除' : '全部';
     const nextDesc = state === 'neutral' ? '仅看' : state === 'include' ? '排除' : '全部';
@@ -63,7 +63,7 @@
     }
   }
 
-  function handleCycleType(type: QuestionType) {
+  function handleCycleType(type: FilterQuestionType) {
     quizStore.cycleTypeFilter(type);
     markDirtyIfDrill();
   }
@@ -157,7 +157,7 @@
     <div class="filter-section">
       <div class="filter-section-label">题型</div>
       <div class="filter-type-group" role="group" aria-label="题型筛选">
-        {#each STANDARD_QUESTION_TYPES as qType (qType)}
+        {#each FILTER_QUESTION_TYPES as qType (qType)}
           {@const triState = quizStore.getTypeFilterState(qType)}
           {@const count = quizStore.typeCounts[qType]}
           {@const accessibleDesc = typeStateAriaLabel(qType, count, triState)}

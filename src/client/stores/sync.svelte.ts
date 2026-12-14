@@ -2,13 +2,13 @@ import { hc } from 'hono/client';
 import type {
   AnswerFormat,
   FilterConfig,
+  FilterQuestionType,
   IncrementalSyncRequest,
   IncrementalSyncResponse,
   MasteryThreshold,
   PracticeOrder,
   QuestionResult,
   QuestionStateRecord,
-  QuestionType,
   ShortcutAction,
   ShortcutMap,
   StudyMode,
@@ -91,11 +91,12 @@ const KEEPALIVE_MAX_BYTES = 56 * 1024;
 const STATE_KEY_SEPARATOR = '\u001f';
 const ADMIN_USERNAME = 'zhoushoutong';
 
-const VALID_QUESTION_TYPES = new Set<QuestionType>([
+const VALID_QUESTION_TYPES = new Set<FilterQuestionType>([
   'single',
   'multi',
   'judge',
   'blank',
+  'matching',
   'short',
   'application',
 ]);
@@ -214,29 +215,29 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 function sanitizeFilter(raw: unknown): FilterConfig {
   if (!isPlainObject(raw)) return createDefaultFilter();
 
-  const includeTypes: QuestionType[] = [];
+  const includeTypes: FilterQuestionType[] = [];
   if (Array.isArray(raw.includeTypes)) {
     for (const item of raw.includeTypes) {
       if (
         typeof item === 'string' &&
-        VALID_QUESTION_TYPES.has(item as QuestionType) &&
-        !includeTypes.includes(item as QuestionType)
+        VALID_QUESTION_TYPES.has(item as FilterQuestionType) &&
+        !includeTypes.includes(item as FilterQuestionType)
       ) {
-        includeTypes.push(item as QuestionType);
+        includeTypes.push(item as FilterQuestionType);
       }
     }
   }
 
-  const excludeTypes: QuestionType[] = [];
+  const excludeTypes: FilterQuestionType[] = [];
   if (Array.isArray(raw.excludeTypes)) {
     for (const item of raw.excludeTypes) {
       if (
         typeof item === 'string' &&
-        VALID_QUESTION_TYPES.has(item as QuestionType) &&
-        !excludeTypes.includes(item as QuestionType) &&
-        !includeTypes.includes(item as QuestionType)
+        VALID_QUESTION_TYPES.has(item as FilterQuestionType) &&
+        !excludeTypes.includes(item as FilterQuestionType) &&
+        !includeTypes.includes(item as FilterQuestionType)
       ) {
-        excludeTypes.push(item as QuestionType);
+        excludeTypes.push(item as FilterQuestionType);
       }
     }
   }

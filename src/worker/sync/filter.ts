@@ -1,14 +1,14 @@
 import type {
   FilterConfig,
+  FilterQuestionType,
   MasteryThreshold,
   PracticeOrder,
-  QuestionType,
   ShortcutAction,
   ShortcutMap,
 } from '../../shared/types';
 import { isMember, isPlainObject, MAX_ID_LENGTH, type ValidationResult } from './validation';
 
-const QUESTION_TYPES = new Set<QuestionType>(['single', 'multi', 'judge', 'blank', 'short', 'application']);
+const QUESTION_TYPES = new Set<FilterQuestionType>(['single', 'multi', 'judge', 'blank', 'matching', 'short', 'application']);
 const PRACTICE_ORDERS = new Set<PracticeOrder>(['by-type', 'by-type-topic', 'random']);
 const MASTERY_THRESHOLDS = new Set<MasteryThreshold>([0, 1, 2, 3]);
 const SHORTCUT_ACTIONS = new Set<ShortcutAction>([
@@ -33,11 +33,11 @@ export function defaultFilter(): FilterConfig {
   return { includeTypes: [], excludeTypes: [], examTags: [], topics: [], skipMastered: false, ...defaults };
 }
 
-function questionTypes(value: unknown, field: string): ValidationResult<QuestionType[]> {
+function questionTypes(value: unknown, field: string): ValidationResult<FilterQuestionType[]> {
   if (!Array.isArray(value)) {
     return { ok: false, error: `settings.filter.${field} 必须为数组` };
   }
-  const unique = new Set<QuestionType>();
+  const unique = new Set<FilterQuestionType>();
   for (const item of value) {
     if (!isMember(QUESTION_TYPES, item)) {
       return { ok: false, error: `settings.filter.${field} 包含无效题型` };

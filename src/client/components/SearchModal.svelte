@@ -3,7 +3,7 @@
   import { QUESTION_TYPE_LABELS } from '../lib/banks';
   import type { ExportOpenOverrides } from '../lib/export/discoverability';
   import { closeDialog, openDialog, wireDialog } from '../lib/modern-ui';
-  import { normalizeQuestionType } from '../stores/quiz.svelte';
+  import { questionFilterType } from '../stores/quiz.svelte';
   import { syncStore } from '../stores/sync.svelte';
 
   interface Props {
@@ -343,7 +343,7 @@
         {:else}
           {#each searchResults as hit (hit.question.id)}
             {@const q = hit.question}
-            {@const qType = normalizeQuestionType(q.type)}
+            {@const qType = questionFilterType(q)}
             {@const isMistake = bank ? syncStore.isMistake(bank.id, q.id) : false}
             {@const isMastered = bank ? syncStore.isMastered(bank.id, q.id) : false}
             <button

@@ -1,6 +1,7 @@
 import type {
   ExamBank,
   ExamBlueprint,
+  FilterQuestionType,
   FilterConfig,
   MasteryThreshold,
   PracticeOrder,
@@ -33,6 +34,17 @@ export const STANDARD_QUESTION_TYPES = [
   'short',
   'application',
 ] as const satisfies readonly QuestionType[];
+
+/** 筛选栏题型顺序：连线紧跟填空（数据上是 blank 的子类，筛选时互斥计数）。 */
+export const FILTER_QUESTION_TYPES = [
+  'single',
+  'multi',
+  'judge',
+  'blank',
+  'matching',
+  'short',
+  'application',
+] as const satisfies readonly FilterQuestionType[];
 
 export const AUTO_CLEAR_MISTAKE_NOTICED_KEY = 'exam_hub_v2_auto_clear_mistake_noticed';
 
@@ -225,6 +237,18 @@ function sortQuestionsByType(
  */
 export function normalizeQuestionType(rawType: string): QuestionType {
   return VALID_TYPE_SET.has(rawType) ? (rawType as QuestionType) : 'short';
+}
+
+/**
+ * 筛选层题型：连线题在题库里存为 blank + 题干【连线匹配】（每空填字母），
+ * 筛选/计数时归为 'matching'，普通填空不再包含它，两栏不重复计数。
+ * 判题、模拟卷组卷仍按 blank 处理，不受影响。
+ */
+export function questionFilterType(question: Question): FilterQuestionType {
+  if (normalizeQuestionType(question.type) === 'blank' && question.stem.includes('【连线匹配】')) {
+    return 'matching';
+  }
+  return normalizeQuestionType(question.type);
 }
 
 export function isSubjectiveType(type: QuestionType): boolean {
@@ -614,11 +638,12 @@ export class QuizStore {
 
   /** Per-standard-type total counts in the current bank (or mistake pool in `wrong` mode). */
   typeCounts = $derived.by(() => {
-    const counts: Record<QuestionType, number> = {
+    const counts: Record<FilterQuestionType, number> = {
       single: 0,
       multi: 0,
       judge: 0,
       blank: 0,
+      matching: 0,
       short: 0,
       application: 0,
     };
@@ -627,7 +652,7 @@ export class QuizStore {
       if (this.mode === 'wrong' && !this.#sync.isMistake(this.bank.id, q.id)) {
         continue;
       }
-      counts[normalizeQuestionType(q.type)] += 1;
+      counts[questionFilterType(q)] += 1;
     }
     return counts;
   });
@@ -647,7 +672,7 @@ export class QuizStore {
         return false;
       }
 
-      const normalizedType = normalizeQuestionType(q.type);
+      const normalizedType = questionFilterType(q);
       if (includeSet && !includeSet.has(normalizedType)) {
         return false;
       }
@@ -1798,13 +1823,13 @@ export class QuizStore {
   // Tier-1 Type Filters (include / exclude) + ExamTag Filter + Topic Filter + Skip Mastered
   // ---------------------------------------------------------------------------
 
-  getTypeFilterState(type: QuestionType): TypeFilterState {
+  getTypeFilterState(type: FilterQuestionType): TypeFilterState {
     if (this.filter.includeTypes.includes(type)) return 'include';
     if (this.filter.excludeTypes.includes(type)) return 'exclude';
     return 'neutral';
   }
 
-  toggleIncludeType(type: QuestionType): void {
+  toggleIncludeType(type: FilterQuestionType): void {
     const current = this.filter;
     const isIncluded = current.includeTypes.includes(type);
     const includeTypes = isIncluded
@@ -1814,7 +1839,7 @@ export class QuizStore {
     this.#applyFilter({ ...current, includeTypes, excludeTypes });
   }
 
-  toggleExcludeType(type: QuestionType): void {
+  toggleExcludeType(type: FilterQuestionType): void {
     const current = this.filter;
     const isExcluded = current.excludeTypes.includes(type);
     const excludeTypes = isExcluded
@@ -1827,7 +1852,7 @@ export class QuizStore {
   /**
    * Cycles a standard question type across `neutral -> include -> exclude -> neutral`.
    */
-  cycleTypeFilter(type: QuestionType): TypeFilterState {
+  cycleTypeFilter(type: FilterQuestionType): TypeFilterState {
     const state = this.getTypeFilterState(type);
     if (state === 'neutral') {
       this.toggleIncludeType(type);

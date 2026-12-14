@@ -1,6 +1,8 @@
 // 前后端共享的核心数据契约，避免字段命名不一致
 
 export type QuestionType = 'single' | 'multi' | 'judge' | 'blank' | 'short' | 'application';
+/** 筛选层虚拟题型：连线题数据上是 blank + 题干【连线匹配】，筛选/计数时单列「连线」且不计入普通填空，避免重复。 */
+export type FilterQuestionType = QuestionType | 'matching';
 export type AnswerFormat = 'points' | 'brief' | 'detail';
 export type StudyMode = 'practice' | 'recite' | 'wrong' | 'mock';
 export type PracticeOrder = 'by-type' | 'by-type-topic' | 'random';
@@ -176,9 +178,9 @@ export interface QuestionStateRecord {
 
 export interface FilterConfig {
   /** 仅包含的题型（为空表示不限） */
-  includeTypes: QuestionType[];
+  includeTypes: FilterQuestionType[];
   /** 明确剔除的题型 */
-  excludeTypes: QuestionType[];
+  excludeTypes: FilterQuestionType[];
   /** 可选期末考点（examTag）过滤 */
   examTags?: string[];
   /** 可选专题过滤 */

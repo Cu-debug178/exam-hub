@@ -7,6 +7,7 @@ import type {
   ExamBank,
   Question,
   QuestionStateRecord,
+  FilterQuestionType,
   QuestionType,
   StudyMode,
 } from '../../shared/types';
@@ -17,20 +18,22 @@ export type { BankCatalog, BankLoadMode, BankLoadSource, CatalogBankEntry, Catal
 
 export const AUTHORITATIVE_MOCK_ID = 'llm-mock-01';
 
-export const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
+export const QUESTION_TYPE_LABELS: Record<FilterQuestionType, string> = {
   single: '单选',
   multi: '多选',
   judge: '判断',
   blank: '填空',
+  matching: '连线',
   short: '简答',
   application: '应用',
 };
 
-export const QUESTION_TYPE_FULL_LABELS: Record<QuestionType, string> = {
+export const QUESTION_TYPE_FULL_LABELS: Record<FilterQuestionType, string> = {
   single: '单选题',
   multi: '多选题',
   judge: '判断题',
   blank: '填空题',
+  matching: '连线题',
   short: '简答题',
   application: '应用题',
 };
