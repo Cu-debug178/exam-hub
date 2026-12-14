@@ -54,3 +54,14 @@ Exam Hub 是多科目复习刷题与云端错题本平台，五个班的同学�
 技术栈：Svelte 5 + TypeScript + Hono + Drizzle ORM，部署于 Cloudflare Workers + D1；题库为静态 JSON 资产，带内容 hash 缓存与管理员可配置的预加载调度（入口题库优先、其余空闲加载），题库变大也不拖慢打开速度。推送 `main` 分支即自动部署。
 
 访问地址：https://exam.zhoushoutong.us.ci/
+
+## Contributing
+
+Issues and pull requests are welcome. Question-bank corrections are especially
+appreciated — please cite the source (textbook chapter or exam paper) so the
+fix can be verified. Run `npm run check` and `npm run verify:banks` before
+opening a PR.
+
+## License
+
+[MIT](LICENSE)
