@@ -194,3 +194,21 @@ export const bankLoadMetrics = sqliteTable(
     index('idx_bank_load_metrics_day').on(table.day),
   ]
 );
+
+// 密码重置码：管理员生成、用户一次性使用；只保存摘要，不保存明文
+export const passwordResetCodes = sqliteTable(
+  'password_reset_codes',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    codeHash: text('code_hash').notNull(),
+    createdAt: integer('created_at').notNull(),
+    expiresAt: integer('expires_at').notNull(),
+    usedAt: integer('used_at'),
+    attempts: integer('attempts').notNull().default(0),
+    createdBy: text('created_by').notNull().default('admin'),
+  },
+  (table) => [index('idx_password_reset_codes_user').on(table.userId, table.expiresAt)]
+);

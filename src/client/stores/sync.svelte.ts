@@ -815,6 +815,32 @@ export class SyncStore {
     }
   }
 
+  /** 使用管理员发放的一次性重置码设置新密码；成功后服务端会直接登录当前设备。 */
+  async resetPassword(
+    username: string,
+    code: string,
+    newPassword: string
+  ): Promise<AuthActionResult> {
+    try {
+      const res = await this.#api.api.auth['reset-password'].$post({
+        json: { username, code, newPassword },
+      });
+      if (!res.ok) {
+        const error = await extractErrorMessage(res, '重置密码失败，请稍后重试');
+        return { ok: false, error };
+      }
+      const data = await res.json();
+      this.user = data.user;
+      this.authReady = true;
+      this.#prepareForAuthenticatedUser(data.user.id);
+      reportAuthLink();
+      await this.syncNow('login');
+      return { ok: true, user: data.user };
+    } catch {
+      return { ok: false, error: '网络连接失败，请稍后重试' };
+    }
+  }
+
   async logout(): Promise<void> {
     this.#clearDebounceTimer();
     this.#flushPendingPersist();

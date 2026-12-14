@@ -56,7 +56,9 @@
 
   let dialogEl = $state<HTMLDialogElement | null>(null);
   let activeSection = $state<SettingsSection>('account');
-  let authMode = $state<'login' | 'register'>('login');
+  let authMode = $state<'login' | 'register' | 'reset'>('login');
+  let resetCode = $state('');
+  let resetConfirm = $state('');
 
   let username = $state('');
   let displayName = $state('');
@@ -118,6 +120,8 @@
     if (open) {
       activeSection = initialSection;
       authError = '';
+      resetCode = '';
+      resetConfirm = '';
       recordingAction = null;
       pendingConflict = null;
       nowTs = Date.now();
@@ -165,6 +169,10 @@
   });
 
   function handleDialogClose() {
+    // 关闭后下次打开回到登录页；不能放在 open 的 $effect 里，否则会读取 authMode 并在切到重置页时立刻被重置回登录
+    if (authMode === 'reset') authMode = 'login';
+    resetCode = '';
+    resetConfirm = '';
     recordingAction = null;
     pendingConflict = null;
     if (open) onClose();
@@ -281,9 +289,49 @@
     quizStore.setPracticeOrder(order);
   }
 
+  async function handleResetSubmit() {
+    const trimmedUser = username.trim();
+    if (!/^[\w\u4e00-\u9fa5-]{2,24}$/.test(trimmedUser)) {
+      authError = '用户名需为 2–24 位字符';
+      return;
+    }
+    if (!resetCode.trim()) {
+      authError = '请输入重置码';
+      return;
+    }
+    if (password.length < 4 || password.length > 64) {
+      authError = '新密码需为 4–64 位';
+      return;
+    }
+    if (password !== resetConfirm) {
+      authError = '两次输入的新密码不一致';
+      return;
+    }
+    authSubmitting = true;
+    try {
+      const res = await syncStore.resetPassword(trimmedUser, resetCode.trim(), password);
+      if (!res.ok) {
+        authError = res.error;
+        return;
+      }
+      password = '';
+      resetCode = '';
+      resetConfirm = '';
+      authMode = 'login';
+      nowTs = Date.now();
+      showToast('密码已重置，已登录');
+    } finally {
+      authSubmitting = false;
+    }
+  }
+
   async function handleAuthSubmit(e: SubmitEvent) {
     e.preventDefault();
     authError = '';
+    if (authMode === 'reset') {
+      await handleResetSubmit();
+      return;
+    }
     const trimmedUser = username.trim();
     if (!/^[\w\u4e00-\u9fa5-]{2,24}$/.test(trimmedUser)) {
       authError = '用户名需为 2–24 位字符';
@@ -575,6 +623,7 @@
               </div>
             {:else}
               <div class="settings-auth-block">
+                {#if authMode !== 'reset'}
                 <div class="eh-auth-tabs" role="group" aria-label="登录或注册">
                   <button
                     type="button"
@@ -601,6 +650,7 @@
                     注册
                   </button>
                 </div>
+                {/if}
 
                 {#if authError}
                   <div class="eh-auth-err" role="alert">{authError}</div>
@@ -626,6 +676,25 @@
                     />
                   </div>
 
+                  {#if authMode === 'reset'}
+                    <div class="settings-field">
+                      <label for="ehResetCode">重置码</label>
+                      <input
+                        id="ehResetCode"
+                        bind:value={resetCode}
+                        class="eh-input"
+                        type="text"
+                        autocomplete="one-time-code"
+                        autocapitalize="characters"
+                        autocorrect="off"
+                        spellcheck="false"
+                        maxlength={20}
+                        required
+                        placeholder="例如 ABCDE-FGHJK"
+                      />
+                    </div>
+                  {/if}
+
                   {#if authMode === 'register'}
                     <div class="settings-field">
                       <label for="ehAuthDisplay">昵称</label>
@@ -642,19 +711,19 @@
                   {/if}
 
                   <div class="settings-field">
-                    <label for="ehAuthPwd">密码</label>
+                    <label for="ehAuthPwd">{authMode === 'reset' ? '新密码' : '密码'}</label>
                     <div class="flex items-center gap-2">
                       <input
                         id="ehAuthPwd"
                         bind:value={password}
                         class="eh-input"
                         type={showPassword ? 'text' : 'password'}
-                        autocomplete={authMode === 'register' ? 'new-password' : 'current-password'}
+                        autocomplete={authMode === 'login' ? 'current-password' : 'new-password'}
                         enterkeyhint="done"
                         minlength={4}
                         maxlength={64}
                         required
-                        placeholder="密码"
+                        placeholder={authMode === 'reset' ? '新密码' : '密码'}
                       />
                       <button
                         type="button"
@@ -667,6 +736,24 @@
                     </div>
                   </div>
 
+                  {#if authMode === 'reset'}
+                    <div class="settings-field">
+                      <label for="ehResetConfirm">确认新密码</label>
+                      <input
+                        id="ehResetConfirm"
+                        bind:value={resetConfirm}
+                        class="eh-input"
+                        type={showPassword ? 'text' : 'password'}
+                        autocomplete="new-password"
+                        enterkeyhint="done"
+                        minlength={4}
+                        maxlength={64}
+                        required
+                        placeholder="再次输入新密码"
+                      />
+                    </div>
+                  {/if}
+
                   <button
                     type="submit"
                     class="btn btn-primary settings-auth-submit"
@@ -675,12 +762,45 @@
                     {authSubmitting
                       ? authMode === 'register'
                         ? '注册中…'
-                        : '登录中…'
+                        : authMode === 'reset'
+                          ? '重置中…'
+                          : '登录中…'
                       : authMode === 'register'
                         ? '注册'
-                        : '登录'}
+                        : authMode === 'reset'
+                          ? '重置密码'
+                          : '登录'}
                   </button>
                 </form>
+
+                <div class="settings-auth-switch">
+                  {#if authMode === 'reset'}
+                    <button
+                      type="button"
+                      class="settings-auth-link"
+                      onclick={() => {
+                        authMode = 'login';
+                        authError = '';
+                        password = '';
+                        resetConfirm = '';
+                      }}
+                    >
+                      返回登录
+                    </button>
+                  {:else if authMode === 'login'}
+                    <button
+                      type="button"
+                      class="settings-auth-link"
+                      onclick={() => {
+                        authMode = 'reset';
+                        authError = '';
+                        password = '';
+                      }}
+                    >
+                      忘记密码？用重置码重置
+                    </button>
+                  {/if}
+                </div>
               </div>
             {/if}
           </div>

@@ -1,9 +1,11 @@
 <script lang="ts">
   import {
+    createAdminPasswordResetCode,
     fetchAdminUserDetail,
     fetchAdminUsers,
     resetAdminUserProgress,
     revokeAdminUserSessions,
+    type AdminPasswordResetCodeResponse,
     type AdminUserDetailResponse,
     type AdminUserRow,
   } from '../../lib/admin-api';
@@ -48,6 +50,14 @@
   let resetting = $state(false);
   let resetDialogEl = $state<HTMLDialogElement | null>(null);
 
+  // Password reset code dialog state（明文重置码只保存在内存中，关闭弹窗即清除）
+  let codeTarget = $state<AdminUserRow | null>(null);
+  let codeResult = $state<AdminPasswordResetCodeResponse | null>(null);
+  let generatingCode = $state(false);
+  let codeError = $state<string | null>(null);
+  let codeCopied = $state(false);
+  let codeDialogEl = $state<HTMLDialogElement | null>(null);
+
   $effect(() => {
     if (initialUsers.length > 0 && users.length === 0) {
       users = initialUsers;
@@ -73,6 +83,54 @@
     if (resetTarget && !dlg.open) openDialog(dlg);
     else if (!resetTarget && dlg.open) void closeDialog(dlg);
   });
+
+  $effect(() => {
+    const dlg = codeDialogEl;
+    if (!dlg) return;
+    wireDialog(dlg);
+    if (codeTarget && !dlg.open) openDialog(dlg);
+    else if (!codeTarget && dlg.open) void closeDialog(dlg);
+  });
+
+  function openCodeModal(user: AdminUserRow) {
+    codeTarget = user;
+    codeResult = null;
+    codeError = null;
+    codeCopied = false;
+  }
+
+  function closeCodeModal() {
+    codeTarget = null;
+    codeResult = null;
+    codeError = null;
+    codeCopied = false;
+    if (codeDialogEl?.open) void closeDialog(codeDialogEl);
+  }
+
+  async function handleGenerateCode() {
+    if (!codeTarget || generatingCode) return;
+    generatingCode = true;
+    codeError = null;
+    codeCopied = false;
+    try {
+      codeResult = await createAdminPasswordResetCode(codeTarget.id);
+    } catch (err) {
+      codeError = err instanceof Error ? err.message : '生成重置码失败';
+    } finally {
+      generatingCode = false;
+    }
+  }
+
+  async function handleCopyCode() {
+    if (!codeResult) return;
+    const text = `exam-hub 密码重置码\n用户名：${codeResult.username}\n重置码：${codeResult.code}\n有效期至：${formatDateTime(codeResult.expiresAt)}\n使用方法：打开 exam-hub → 设置 → 账号与同步 → 忘记密码？用重置码重置`;
+    try {
+      await navigator.clipboard.writeText(text);
+      codeCopied = true;
+    } catch {
+      showToast('复制失败，请手动选中复制', 3000);
+    }
+  }
 
   async function loadUsers() {
     loading = true;
@@ -361,6 +419,13 @@
                     {/if}
                     <button
                       type="button"
+                      class="adm-btn adm-btn-xs"
+                      onclick={() => openCodeModal(user)}
+                    >
+                      重置码
+                    </button>
+                    <button
+                      type="button"
                       class="adm-btn adm-btn-xs adm-btn-danger"
                       onclick={() => openResetModal(user)}
                     >
@@ -541,6 +606,76 @@
       >
         {resetting ? '重置中…' : '确认清空进度'}
       </button>
+    </div>
+  </div>
+</dialog>
+
+<!-- 生成密码重置码弹窗 -->
+<dialog
+  bind:this={codeDialogEl}
+  class="eh-dialog adm-dialog"
+  closedby="any"
+  aria-labelledby="resetCodeTitle"
+  onclose={() => {
+    if (codeTarget) {
+      codeTarget = null;
+      codeResult = null;
+      codeError = null;
+      codeCopied = false;
+    }
+  }}
+>
+  <div class="eh-dialog-inner">
+    <div class="eh-modal-head">
+      <h2 id="resetCodeTitle" class="eh-modal-title">生成密码重置码</h2>
+      <button type="button" class="eh-icon-close" aria-label="关闭" onclick={closeCodeModal}>
+        <AdminIcon name="x" size={16} />
+      </button>
+    </div>
+
+    {#if codeTarget}
+      {#if codeResult}
+        <p class="adm-dialog-lead">
+          已为 <code class="adm-mono">{codeResult.username}</code> 生成重置码，请通过可靠渠道发给本人。重置码只显示这一次，关闭后无法再次查看；24 小时内有效，且只能使用一次。
+        </p>
+        <div class="adm-reset-code" aria-live="polite">
+          <code class="adm-mono">{codeResult.code}</code>
+        </div>
+        <p class="adm-dialog-lead">有效期至 {formatDateTime(codeResult.expiresAt)}</p>
+      {:else}
+        <p class="adm-dialog-lead">
+          将为用户 <code class="adm-mono">{codeTarget.username}</code> 生成一个一次性密码重置码。用户可在「设置 → 账号与同步 → 忘记密码？用重置码重置」中输入用户名、重置码和新密码完成重置。生成新码后，该账号此前未使用的重置码会立即失效。
+        </p>
+      {/if}
+      {#if codeError}
+        <div class="adm-banner is-error" role="alert">
+          <AdminIcon name="alert" size={16} />
+          <div>{codeError}</div>
+        </div>
+      {/if}
+    {/if}
+
+    <div class="eh-modal-foot">
+      <button type="button" class="adm-btn" onclick={closeCodeModal}>
+        {codeResult ? '完成' : '取消'}
+      </button>
+      {#if codeResult}
+        <button type="button" class="adm-btn" onclick={() => void handleGenerateCode()} disabled={generatingCode}>
+          {generatingCode ? '生成中…' : '重新生成'}
+        </button>
+        <button type="button" class="adm-btn adm-btn-primary" onclick={() => void handleCopyCode()}>
+          {codeCopied ? '已复制' : '复制发给用户'}
+        </button>
+      {:else}
+        <button
+          type="button"
+          class="adm-btn adm-btn-primary"
+          disabled={generatingCode || !codeTarget}
+          onclick={() => void handleGenerateCode()}
+        >
+          {generatingCode ? '生成中…' : '生成重置码'}
+        </button>
+      {/if}
     </div>
   </div>
 </dialog>
