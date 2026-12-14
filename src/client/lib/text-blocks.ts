@@ -127,6 +127,8 @@ function isSafeImageSrc(src: string): boolean {
   if (!trimmed) return false;
   if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return true;
   if (trimmed.startsWith('./') || trimmed.startsWith('../')) return true;
+  // Bank-embedded images (binary upload unavailable): only raster data URIs.
+  if (/^data:image\/(webp|png|jpeg|gif);base64,[a-z0-9+/=]+$/i.test(trimmed)) return true;
   return /^https?:\/\//i.test(trimmed);
 }
 
