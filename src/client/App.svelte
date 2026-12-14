@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import type { AnnouncementRecord, QuestionType, StudyMode, UserSettingsRecord } from '../shared/types';
   import AnnouncementModals from './components/AnnouncementModals.svelte';
   import CommandPaletteModal from './components/CommandPaletteModal.svelte';
@@ -85,6 +85,7 @@
   let exportOpen = $state(false);
   let exportOverrides = $state<ExportOpenOverrides>({});
   let ExportModalComponent = $state<typeof ExportModalType | null>(null);
+  let bootRouteApplied = false;
   let exportLoadPromise: Promise<void> | null = null;
   let contextMenuReq = $state<ExportContextMenuRequest | null>(null);
   let paletteJumpReq = $state<{ qid: string; seq: number } | null>(null);
@@ -839,9 +840,14 @@
       guideOpen = true;
     }
 
-    const cancelExportPrefetch = isAdminPathname() ? () => {} : scheduleExportModalPrefetch();
+    const cancelExportPrefetch = isAdminPathname() ? () => {} : untrack(() => scheduleExportModalPrefetch());
 
-    void applyRouteFromUrl(false);
+    // Boot only: this effect must not re-apply the URL if it ever reruns,
+    // because reopening the current bank writes state that can retrigger it.
+    if (!bootRouteApplied) {
+      bootRouteApplied = true;
+      void applyRouteFromUrl(false);
+    }
 
     return () => {
       cancelExportPrefetch();
