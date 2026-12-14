@@ -7384,6 +7384,15 @@
     color: var(--text-2);
   }
 
+  /* 开关行文字关联对应开关：点击文字也能切换（与设置页 label 行为一致） */
+  .eh-exp-row-label {
+    cursor: pointer;
+    flex: 1 1 auto;
+    align-self: stretch;
+    display: flex;
+    align-items: center;
+  }
+
   .eh-exp-row {
     display: flex;
     align-items: center;

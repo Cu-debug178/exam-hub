@@ -1179,7 +1179,7 @@
             <div class="eh-exp-label">内容与排版</div>
 
             <div class="eh-exp-row">
-              <span>成对导出（空白卷 + 答案卷）</span>
+              <label class="eh-exp-row-label" for="ehExpPairSwitch">成对导出（空白卷 + 答案卷）</label>
               <AppleSwitch
                 id="ehExpPairSwitch"
                 checked={options.pairExport}
@@ -1214,7 +1214,7 @@
 
             {#if options.pairExport || options.answerPlacement !== 'none'}
               <div class="eh-exp-row">
-                <span>附带解析</span>
+                <label class="eh-exp-row-label" for="ehExpAnalysis">附带解析</label>
                 <AppleSwitch
                   id="ehExpAnalysis"
                   checked={options.includeAnalysis}
@@ -1240,7 +1240,7 @@
             {/if}
 
             <div class="eh-exp-row">
-              <span>显示考点 / 章节 / 来源</span>
+              <label class="eh-exp-row-label" for="ehExpMeta">显示考点 / 章节 / 来源</label>
               <AppleSwitch
                 id="ehExpMeta"
                 checked={options.includeMeta}
@@ -1250,7 +1250,7 @@
 
             {#if options.scope === 'mock-paper' || options.preset === 'mock-review'}
               <div class="eh-exp-row">
-                <span>附带作答与得分记录</span>
+                <label class="eh-exp-row-label" for="ehExpUserRec">附带作答与得分记录</label>
                 <AppleSwitch
                   id="ehExpUserRec"
                   checked={options.includeUserRecord}
@@ -1261,7 +1261,7 @@
 
             {#if !options.pairExport}
               <div class="eh-exp-row">
-                <span>卷首姓名 / 学号 / 得分栏</span>
+                <label class="eh-exp-row-label" for="ehExpHeaderInfo">卷首姓名 / 学号 / 得分栏</label>
                 <AppleSwitch
                   id="ehExpHeaderInfo"
                   checked={options.showHeaderInfoLine}
@@ -1312,7 +1312,7 @@
             <div class="eh-exp-label">随机打乱与种子</div>
 
             <div class="eh-exp-row">
-              <span>打乱题目顺序</span>
+              <label class="eh-exp-row-label" for="ehExpShuffleQ">打乱题目顺序</label>
               <AppleSwitch
                 id="ehExpShuffleQ"
                 checked={options.shuffleQuestions}
@@ -1321,7 +1321,7 @@
             </div>
 
             <div class="eh-exp-row">
-              <span>打乱选项（答案自动重映射）</span>
+              <label class="eh-exp-row-label" for="ehExpShuffleOpt">打乱选项（答案自动重映射）</label>
               <AppleSwitch
                 id="ehExpShuffleOpt"
                 checked={options.shuffleOptions}
@@ -1362,7 +1362,7 @@
             <div class="eh-exp-label">Anki 卡片设置</div>
 
             <div class="eh-exp-row">
-              <span>填空题转 Cloze 挖空卡</span>
+              <label class="eh-exp-row-label" for="ehExpAnkiCloze">填空题转 Cloze 挖空卡</label>
               <AppleSwitch
                 id="ehExpAnkiCloze"
                 checked={options.ankiClozeForBlank}
@@ -1371,7 +1371,7 @@
             </div>
 
             <div class="eh-exp-row">
-              <span>背面附带完整解析</span>
+              <label class="eh-exp-row-label" for="ehExpAnkiAnalysis">背面附带完整解析</label>
               <AppleSwitch
                 id="ehExpAnkiAnalysis"
                 checked={options.ankiIncludeAnalysis}
@@ -1396,7 +1396,7 @@
             </div>
 
             <div class="eh-exp-row">
-              <span>打乱选项顺序</span>
+              <label class="eh-exp-row-label" for="ehExpAnkiShuffleOpt">打乱选项顺序</label>
               <AppleSwitch
                 id="ehExpAnkiShuffleOpt"
                 checked={options.shuffleOptions}
