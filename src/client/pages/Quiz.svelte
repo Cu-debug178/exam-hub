@@ -964,8 +964,59 @@
     showToast(next ? '已标为掌握' : '已取消掌握');
   }
 
+  // Long binary/decimal blank answers are shown grouped in 4s (1111 1110)
+  // so digit count is easy to verify. Only pure digit strings longer than 4
+  // are reformatted; anything with letters/Chinese/symbols is left untouched.
+  // Grading strips whitespace, so the grouped display never affects scoring.
+  function formatGroupedDigits(raw: string): string | null {
+    const digits = raw.replace(/[\s,_]/g, '');
+    if (!/^\d+$/.test(digits) || digits.length <= 4) return null;
+    return digits.replace(/(\d{4})(?=\d)/g, '$1 ');
+  }
+
+  function handleBlankInput(bIdx: number, e: Event & { currentTarget: HTMLInputElement }) {
+    const el = e.currentTarget;
+    const formatted = formatGroupedDigits(el.value);
+    if (formatted === null || formatted === el.value) {
+      quizStore.setBlankInput(bIdx, el.value);
+      return;
+    }
+    // Preserve cursor by counting digits before it, then mapping that count
+    // back into the grouped string (skipping the inserted spaces).
+    const cursor = el.selectionStart ?? el.value.length;
+    const digitsBefore = el.value.slice(0, cursor).replace(/\D/g, '').length;
+    quizStore.setBlankInput(bIdx, formatted);
+    el.value = formatted;
+    let pos = 0;
+    let seen = 0;
+    while (pos < formatted.length && seen < digitsBefore) {
+      if (/\d/.test(formatted[pos])) seen++;
+      pos++;
+    }
+    el.setSelectionRange(pos, pos);
+  }
+
   function handleBlankKeydown(e: KeyboardEvent) {
     if (e.isComposing || e.keyCode === 229) return;
+    // Grouped digits: Backspace/Delete landing on a grouping space would be
+    // undone by re-formatting; remove the neighbouring digit instead.
+    if ((e.key === 'Backspace' || e.key === 'Delete') && e.currentTarget instanceof HTMLInputElement) {
+      const el = e.currentTarget;
+      const start = el.selectionStart ?? 0;
+      const end = el.selectionEnd ?? 0;
+      if (start === end && formatGroupedDigits(el.value) !== null) {
+        const at = e.key === 'Backspace' ? start - 1 : start;
+        if (el.value[at] === ' ') {
+          e.preventDefault();
+          const digitAt = e.key === 'Backspace' ? at - 1 : at + 1;
+          const next = el.value.slice(0, digitAt) + el.value.slice(digitAt + 1);
+          el.value = next;
+          el.setSelectionRange(digitAt, digitAt);
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          return;
+        }
+      }
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       if (quizStore.mode === 'mock') {
@@ -2136,7 +2187,7 @@
                         class:is-correct={isRightBlank}
                         value={quizStore.blankInputs[bIdx] ?? ''}
                         placeholder={`输入第 ${bIdx + 1} 空`}
-                        oninput={(e) => quizStore.setBlankInput(bIdx, e.currentTarget.value)}
+                        oninput={(e) => handleBlankInput(bIdx, e)}
                         onkeydown={handleBlankKeydown}
                       />
                     {/if}

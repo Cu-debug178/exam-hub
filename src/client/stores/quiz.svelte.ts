@@ -239,7 +239,10 @@ export function getExpectedBlanks(question: Question): string[] {
 }
 
 function normalizeBlankText(value: string): string {
-  return value.replace(/\u3000/g, ' ').trim().replace(/\s+/g, ' ').toLowerCase();
+  // Grading cleanup: drop all whitespace, commas (half/full width) and
+  // underscores so grouped input like "1111 1110" or "1,024" matches the
+  // stored answer; case-insensitive for hex/letter answers.
+  return value.replace(/[\s,，_]/g, '').toLowerCase();
 }
 
 function normalizeOptionKey(key: string): string {
