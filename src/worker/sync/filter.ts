@@ -27,6 +27,7 @@ const defaults = {
   autoNextOnCorrect: true,
   shuffleOptions: true,
   cursorGlow: true,
+  widgetsEnabled: true,
 } as const;
 
 export function defaultFilter(): FilterConfig {
@@ -109,7 +110,7 @@ export function validateFilterConfig(value: unknown): ValidationResult<FilterCon
     batchSize: Math.floor(batchSize),
     practiceOrder,
   };
-  for (const key of ['crossDeviceResume', 'autoNextOnCorrect', 'shuffleOptions', 'cursorGlow'] as const) {
+  for (const key of ['crossDeviceResume', 'autoNextOnCorrect', 'shuffleOptions', 'cursorGlow', 'widgetsEnabled'] as const) {
     const flag = value[key];
     if (flag === undefined) continue;
     if (typeof flag !== 'boolean') {

@@ -136,6 +136,7 @@ export function createDefaultFilter(): FilterConfig {
     autoNextOnCorrect: true,
     shuffleOptions: true,
     cursorGlow: true,
+    widgetsEnabled: true,
   };
 }
 
@@ -192,6 +193,7 @@ function cloneFilter(filter: FilterConfig): FilterConfig {
     autoNextOnCorrect: filter.autoNextOnCorrect !== false,
     shuffleOptions: filter.shuffleOptions !== false,
     cursorGlow: filter.cursorGlow !== false,
+    widgetsEnabled: filter.widgetsEnabled !== false,
     ...(Object.keys(shortcuts).length > 0 ? { shortcuts } : {}),
   };
 }
@@ -281,6 +283,7 @@ function sanitizeFilter(raw: unknown): FilterConfig {
     autoNextOnCorrect: raw.autoNextOnCorrect !== false,
     shuffleOptions: raw.shuffleOptions !== false,
     cursorGlow: raw.cursorGlow !== false,
+    widgetsEnabled: raw.widgetsEnabled !== false,
     ...(Object.keys(shortcuts).length > 0 ? { shortcuts } : {}),
   };
 }
@@ -413,6 +416,7 @@ export class SyncStore {
   autoNextOnCorrect = $derived<boolean>(this.settings.filter.autoNextOnCorrect !== false);
   shuffleOptions = $derived<boolean>(this.settings.filter.shuffleOptions !== false);
   cursorGlowEnabled = $derived<boolean>(this.settings.filter.cursorGlow !== false);
+  widgetsEnabled = $derived<boolean>(this.settings.filter.widgetsEnabled !== false);
   shortcuts = $derived<ShortcutMap>(resolveShortcutMap(this.settings.filter.shortcuts));
 
   readonly #api;
@@ -810,32 +814,6 @@ export class SyncStore {
       this.#prepareForAuthenticatedUser(data.user.id);
       reportAuthLink();
       await this.syncNow('register');
-      return { ok: true, user: data.user };
-    } catch {
-      return { ok: false, error: '网络连接失败，请稍后重试' };
-    }
-  }
-
-  /** 使用管理员发放的一次性重置码设置新密码；成功后服务端会直接登录当前设备。 */
-  async resetPassword(
-    username: string,
-    code: string,
-    newPassword: string
-  ): Promise<AuthActionResult> {
-    try {
-      const res = await this.#api.api.auth['reset-password'].$post({
-        json: { username, code, newPassword },
-      });
-      if (!res.ok) {
-        const error = await extractErrorMessage(res, '重置密码失败，请稍后重试');
-        return { ok: false, error };
-      }
-      const data = await res.json();
-      this.user = data.user;
-      this.authReady = true;
-      this.#prepareForAuthenticatedUser(data.user.id);
-      reportAuthLink();
-      await this.syncNow('login');
       return { ok: true, user: data.user };
     } catch {
       return { ok: false, error: '网络连接失败，请稍后重试' };

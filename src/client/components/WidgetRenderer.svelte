@@ -38,6 +38,7 @@
 
 <script lang="ts">
   import type { EhWidgetSpec } from '../../shared/types';
+  import { syncStore } from '../stores/sync.svelte';
 
   interface Props {
     spec: EhWidgetSpec | null;
@@ -77,7 +78,9 @@
   });
 </script>
 
-{#if error}
+{#if !syncStore.widgetsEnabled}
+  <div class="eh-widget-loading">可视化交互图已关闭，可在设置「外观与阅读」中开启</div>
+{:else if error}
   <div class="eh-widget-error" role="alert">
     <div class="eh-widget-error-title">交互图解语法有误</div>
     <div class="eh-widget-error-msg">{error}</div>

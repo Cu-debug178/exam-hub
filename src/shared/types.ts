@@ -212,6 +212,8 @@ export interface FilterConfig {
   shuffleOptions?: boolean;
   /** 鼠标跟随微光开关（默认 true）；随 user_settings.filter_json 同步 */
   cursorGlow?: boolean;
+  /** 可视化交互图（eh-widget）开关，默认开启，用户可在设置中关闭。 */
+  widgetsEnabled?: boolean;
   /** 自定义快捷键覆盖映射；同时保存在 localStorage 并随 user_settings.filter_json 同步 */
   shortcuts?: Partial<ShortcutMap>;
 }
