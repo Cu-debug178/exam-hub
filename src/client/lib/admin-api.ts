@@ -427,6 +427,24 @@ export function revokeAdminUserSessions(
   });
 }
 
+export interface AdminPasswordResetCodeResponse {
+  ok: boolean;
+  userId: number;
+  username: string;
+  /** 明文重置码，仅在生成时返回一次 */
+  code: string;
+  expiresAt: number;
+  createdAt: number;
+}
+
+export function createAdminPasswordResetCode(
+  userId: number
+): Promise<AdminPasswordResetCodeResponse> {
+  return requestJson(`/api/admin/users/${encodeURIComponent(String(userId))}/password-reset-code`, {
+    method: 'POST',
+  });
+}
+
 export interface AdminAnnouncementPayload {
   title: string;
   content: string;

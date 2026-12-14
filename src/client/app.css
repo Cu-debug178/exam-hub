@@ -3382,6 +3382,28 @@
     margin-block-end: 5px;
   }
 
+  .settings-auth-switch {
+    display: flex;
+    justify-content: center;
+    margin-block-start: 10px;
+  }
+
+  .settings-auth-link {
+    border: 0;
+    background: none;
+    padding: 4px 6px;
+    font: inherit;
+    font-size: 0.8125rem;
+    color: var(--text-2);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+  }
+
+  .settings-auth-link:hover {
+    color: var(--text);
+  }
+
   .settings-auth-submit {
     min-block-size: 42px;
     margin-block-start: 2px;

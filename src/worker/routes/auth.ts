@@ -1,8 +1,8 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { Hono } from 'hono';
 import { validator } from 'hono/validator';
-import { users } from '../db/schema';
+import { passwordResetCodes, sessions, users } from '../db/schema';
 import {
   buildSessionCookieHeader,
   createSessionCookie,
@@ -11,12 +11,24 @@ import {
   toPublicUser,
 } from '../lib/auth';
 import { hashPassword, verifyPassword } from '../lib/crypto';
+import {
+  ensurePasswordResetTable,
+  hashResetCode,
+  normalizeResetCode,
+  RESET_CODE_MAX_ATTEMPTS,
+} from '../lib/password-reset';
 import type { WorkerAppEnv } from '../types';
 
 export interface RegisterRequestBody {
   username: string;
   password: string;
   displayName?: string;
+}
+
+export interface ResetPasswordRequestBody {
+  username: string;
+  code: string;
+  newPassword: string;
 }
 
 export interface LoginRequestBody {
@@ -133,6 +145,99 @@ export const authRoutes = new Hono<WorkerAppEnv>()
       }
       c.header('Set-Cookie', await createSessionCookie(db, user.id, c.req.raw));
       return c.json({ user: toPublicUser(user) }, 200);
+    }
+  )
+  .post(
+    '/reset-password',
+    validator('json', (value: ResetPasswordRequestBody, c) => {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        return c.json({ error: '请求格式错误' }, 400);
+      }
+      const username = typeof value.username === 'string' ? value.username.trim() : '';
+      const code = typeof value.code === 'string' ? normalizeResetCode(value.code) : '';
+      const newPassword = typeof value.newPassword === 'string' ? value.newPassword : '';
+      if (!username || !code) {
+        return c.json({ error: '请输入用户名和重置码' }, 400);
+      }
+      if (newPassword.length < 4 || newPassword.length > 64) {
+        return c.json({ error: '新密码长度需在 4–64 位之间' }, 400);
+      }
+      return { username, code, newPassword };
+    }),
+    async (c) => {
+      if (!c.env?.DB) {
+        return c.json({ error: '数据库未配置' }, 500);
+      }
+      const { username, code, newPassword } = c.req.valid('json');
+      const db = drizzle(c.env.DB);
+      await ensurePasswordResetTable(db);
+      const invalid = () => c.json({ error: '用户名或重置码无效，或重置码已过期、已使用' }, 400);
+      const now = Date.now();
+
+      const user = await db
+        .select({
+          id: users.id,
+          username: users.username,
+          displayName: users.displayName,
+          role: users.role,
+        })
+        .from(users)
+        .where(eq(users.username, username))
+        .get();
+      if (!user) return invalid();
+
+      // 当前有效的重置码：未使用且未过期（同一账号同时最多一个，生成新码会作废旧码）
+      const active = await db
+        .select({
+          id: passwordResetCodes.id,
+          codeHash: passwordResetCodes.codeHash,
+          attempts: passwordResetCodes.attempts,
+        })
+        .from(passwordResetCodes)
+        .where(
+          and(
+            eq(passwordResetCodes.userId, user.id),
+            isNull(passwordResetCodes.usedAt),
+            gt(passwordResetCodes.expiresAt, now)
+          )
+        )
+        .orderBy(sql`${passwordResetCodes.id} DESC`)
+        .get();
+      if (!active || active.attempts >= RESET_CODE_MAX_ATTEMPTS) return invalid();
+
+      const candidateHash = await hashResetCode(user.id, code);
+      const encoder = new TextEncoder();
+      const [a, b] = await Promise.all([
+        crypto.subtle.digest('SHA-256', encoder.encode(candidateHash)),
+        crypto.subtle.digest('SHA-256', encoder.encode(active.codeHash)),
+      ]);
+      if (!crypto.subtle.timingSafeEqual(a, b)) {
+        await db
+          .update(passwordResetCodes)
+          .set({ attempts: sql`${passwordResetCodes.attempts} + 1` })
+          .where(eq(passwordResetCodes.id, active.id));
+        return invalid();
+      }
+
+      // 原子地占用重置码：并发重复提交时只有一个请求能把 used_at 从 NULL 改掉
+      const claimed = await db
+        .update(passwordResetCodes)
+        .set({ usedAt: now })
+        .where(and(eq(passwordResetCodes.id, active.id), isNull(passwordResetCodes.usedAt)))
+        .returning({ id: passwordResetCodes.id })
+        .get();
+      if (!claimed) return invalid();
+
+      const { saltHex, hashHex } = await hashPassword(newPassword);
+      await db
+        .update(users)
+        .set({ passwordHash: hashHex, passwordSalt: saltHex })
+        .where(eq(users.id, user.id));
+
+      // 密码变更后让该账号此前的所有登录会话失效，再为当前设备签发新会话
+      await db.delete(sessions).where(eq(sessions.userId, user.id));
+      c.header('Set-Cookie', await createSessionCookie(db, user.id, c.req.raw));
+      return c.json({ ok: true, user: toPublicUser(user) }, 200);
     }
   )
   .post('/logout', async (c) => {

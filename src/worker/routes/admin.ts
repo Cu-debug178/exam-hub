@@ -1,8 +1,17 @@
-import { eq, gt, sql } from 'drizzle-orm';
+import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { Hono } from 'hono';
 import type { ExamBank, Question } from '../../shared/types';
-import { adminBanks, aiQuota, aiUsage, questionStates, sessions, userSettings, users } from '../db/schema';
+import {
+  adminBanks,
+  aiQuota,
+  aiUsage,
+  passwordResetCodes,
+  questionStates,
+  sessions,
+  userSettings,
+  users,
+} from '../db/schema';
 import { getAiDefaults, setAiDefaults, todayUtc8 } from '../lib/ai-quota';
 import {
   buildAdminCookieHeader,
@@ -40,6 +49,13 @@ import {
   validateQuestionWidgets,
   validateSingleQuestion,
 } from '../lib/bank-store';
+import {
+  ensurePasswordResetTable,
+  generateResetCode,
+  hashResetCode,
+  normalizeResetCode,
+  RESET_CODE_TTL_MS,
+} from '../lib/password-reset';
 import { buildAdminTelemetryReport } from '../lib/telemetry';
 import type { WorkerAppEnv } from '../types';
 
@@ -1138,6 +1154,46 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
         username: target.username,
         clearedStates: deletedStates.length,
       },
+      200
+    );
+  })
+  // 为指定账号生成一次性密码重置码（明文只在本次响应中返回，库中仅存摘要）
+  .post('/users/:id/password-reset-code', async (c) => {
+    const userId = Number(c.req.param('id'));
+    if (!Number.isInteger(userId) || userId <= 0) {
+      return c.json({ error: '无效的用户 ID' }, 400);
+    }
+    const db = drizzle(c.env.DB);
+    await ensurePasswordResetTable(db);
+    const target = await db
+      .select({ id: users.id, username: users.username, role: users.role })
+      .from(users)
+      .where(eq(users.id, userId))
+      .get();
+    if (!target) {
+      return c.json({ error: '未找到指定用户' }, 404);
+    }
+
+    const now = Date.now();
+    // 生成新码时作废该账号此前尚未使用的重置码，保证同一时间只有一个有效码
+    await db
+      .update(passwordResetCodes)
+      .set({ usedAt: now })
+      .where(and(eq(passwordResetCodes.userId, userId), isNull(passwordResetCodes.usedAt)));
+
+    const code = generateResetCode();
+    const expiresAt = now + RESET_CODE_TTL_MS;
+    const principal = c.get('adminPrincipal');
+    await db.insert(passwordResetCodes).values({
+      userId,
+      codeHash: await hashResetCode(userId, normalizeResetCode(code)),
+      createdAt: now,
+      expiresAt,
+      createdBy: principal.label,
+    });
+
+    return c.json(
+      { ok: true, userId, username: target.username, code, expiresAt, createdAt: now },
       200
     );
   })

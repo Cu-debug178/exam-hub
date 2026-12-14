@@ -1999,3 +1999,16 @@
     color: #ffffff;
   }
 }
+
+  .adm-reset-code {
+    display: flex;
+    justify-content: center;
+    padding: 14px 12px;
+    margin-block-end: 10px;
+    border: 1px dashed var(--border, #d0d0d0);
+    border-radius: 12px;
+    font-size: 1.5rem;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    user-select: all;
+  }
