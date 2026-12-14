@@ -57,6 +57,17 @@ export interface Question {
   answerFormats: AnswerFormats;
 }
 
+/** 标签筛选的全部标签：一题可同时带 examTag 与 tags[]（如双标签题），筛选/计数按并集、去重。 */
+export function questionFilterTags(question: Pick<Question, 'examTag' | 'tags'>): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of [question.examTag ?? '', ...(question.tags ?? [])]) {
+    const tag = raw.trim();
+    if (tag && !seen.has(tag)) { seen.add(tag); out.push(tag); }
+  }
+  return out;
+}
+
 export type BankLoadMode = 'static' | 'api';
 export type BankLoadSource = 'memory' | 'idb' | 'static' | 'api';
 

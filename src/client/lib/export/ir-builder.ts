@@ -5,6 +5,7 @@ import type {
   QuestionStateRecord,
   QuestionType,
 } from '../../../shared/types';
+import { questionFilterTags } from '../../../shared/types';
 import {
   formatCorrectAnswerText,
   QUESTION_TYPE_BOOK_ORDER,
@@ -720,7 +721,7 @@ export function buildExportIR(params: BuildExportIRParams): ExportIR {
         if (options.scope === 'exam-tag') {
           if (
             options.selectedExamTags.length > 0 &&
-            !options.selectedExamTags.includes((q.examTag ?? '').trim())
+            !questionFilterTags(q).some((t) => options.selectedExamTags.includes(t))
           ) {
             return false;
           }

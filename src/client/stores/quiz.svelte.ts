@@ -10,6 +10,7 @@ import type {
   QuestionType,
   StudyMode,
 } from '../../shared/types';
+import { questionFilterTags } from '../../shared/types';
 import {
   DEFAULT_BATCH_SIZE,
   MAX_BATCH_SIZE,
@@ -600,10 +601,8 @@ export class QuizStore {
     const seen = new Set<string>();
     const out: string[] = [];
     for (const q of this.bank.questions) {
-      const tag = (q.examTag ?? '').trim();
-      if (tag && !seen.has(tag)) {
-        seen.add(tag);
-        out.push(tag);
+      for (const tag of questionFilterTags(q)) {
+        if (!seen.has(tag)) { seen.add(tag); out.push(tag); }
       }
     }
     return out;
@@ -615,8 +614,7 @@ export class QuizStore {
     if (!this.bank) return map;
     for (const q of this.bank.questions) {
       if (this.mode === 'wrong' && !this.#sync.isMistake(this.bank.id, q.id)) continue;
-      const tag = (q.examTag ?? '').trim();
-      if (tag) map.set(tag, (map.get(tag) ?? 0) + 1);
+      for (const tag of questionFilterTags(q)) map.set(tag, (map.get(tag) ?? 0) + 1);
     }
     return map;
   });
@@ -679,7 +677,7 @@ export class QuizStore {
       if (excludeSet && excludeSet.has(normalizedType)) {
         return false;
       }
-      if (examTagSet && !examTagSet.has((q.examTag ?? '').trim())) {
+      if (examTagSet && !questionFilterTags(q).some((t) => examTagSet.has(t))) {
         return false;
       }
       if (topicSet && !topicSet.has(q.topic)) {

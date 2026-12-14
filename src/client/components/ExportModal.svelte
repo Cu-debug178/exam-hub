@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import type { AnswerFormat, ExamBank, QuestionType } from '../../shared/types';
+  import { questionFilterTags } from '../../shared/types';
   import {
     findSubjectForBank,
     getCachedExamBank,
@@ -444,9 +445,7 @@
     if (!open || !activeBank) return [] as Array<{ name: string; count: number }>;
     const map = new Map<string, number>();
     for (const q of activeBank.questions) {
-      const tag = (q.examTag ?? '').trim();
-      if (!tag) continue;
-      map.set(tag, (map.get(tag) ?? 0) + 1);
+      for (const tag of questionFilterTags(q)) map.set(tag, (map.get(tag) ?? 0) + 1);
     }
     return Array.from(map.entries()).map(([name, count]) => ({ name, count }));
   });
