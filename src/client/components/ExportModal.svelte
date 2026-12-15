@@ -234,6 +234,21 @@
     }
   }
 
+  /** 用户在题库下拉框主动切换到其他题库时，重置范围与细化筛选为「整库」 */
+  function switchBankForExport(bankId: string) {
+    if (!bankId || bankId === selectedBankId) return;
+    options = {
+      ...options,
+      scope: 'bank',
+      selectedTopics: [],
+      selectedExamTags: [],
+      selectedTypes: [],
+      mockPaperId: null,
+      groupBy: options.groupBy === 'mock-section' ? 'type' : options.groupBy,
+    };
+    void loadBankForExport(bankId);
+  }
+
   // 仅在弹窗由关闭 -> 打开时初始化题库与上下文感知默认配置，避免后台云同步或目录刷新覆盖用户正在调参的选项
   let wasOpen = false;
   $effect(() => {
@@ -917,7 +932,7 @@
               id="ehExportBankSelect"
               class="eh-input eh-exp-select"
               value={selectedBankId}
-              onchange={(e) => void loadBankForExport(e.currentTarget.value)}
+              onchange={(e) => switchBankForExport(e.currentTarget.value)}
             >
               {#each allCatalogBanks as b (b.id)}
                 <option value={b.id}>
