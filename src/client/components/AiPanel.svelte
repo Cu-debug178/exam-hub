@@ -43,8 +43,9 @@
   } from '../lib/ai-client';
   import { isMotionSuppressed } from '../lib/eink';
   import { syncStore } from '../stores/sync.svelte';
-  import RichText from './RichText.svelte';
-  import { formatAiMathText } from '../lib/ai-math-text';
+  import AiRichText from './AiRichText.svelte';
+  import AiMathText from './AiMathText.svelte';
+  import { loadKatex } from '../lib/ai-math-render';
 
   interface Props {
     bankId: string;
@@ -178,6 +179,11 @@
       quota = next;
     });
     return unsubscribe;
+  });
+
+  // Load KaTeX (and its fonts/CSS) only once the AI drawer is actually opened, so the first screen stays unchanged.
+  $effect(() => {
+    if (open) void loadKatex();
   });
 
   // Fetch quota lazily only when logged in and drawer is open.
@@ -981,7 +987,7 @@
                 {:else if entry.streaming}
                   <!-- Stream plain pre-wrap text while tokens arrive so RichText's block cache isn't churned on every delta. -->
                   {#if entry.content}
-                    <div class="ai-stream-text is-streaming">{formatAiMathText(entry.content)}</div>
+                    <div class="ai-stream-text is-streaming"><AiMathText text={entry.content} /></div>
                   {:else}
                     <div class="ai-thinking-note" aria-live="polite">
                       <span class="ai-thinking-dots" aria-hidden="true">
@@ -993,7 +999,7 @@
                     </div>
                   {/if}
                 {:else}
-                  <RichText text={formatAiMathText(entry.content)} class="ai-prose" />
+                  <AiRichText text={entry.content} class="ai-prose" />
                 {/if}
               {:else}
                 <div class="ai-user-text">{entry.content}</div>

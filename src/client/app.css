@@ -10871,3 +10871,63 @@
     color: #000;
   }
 }
+
+@layer overrides {
+  /* AI 面板公式（KaTeX，按需加载）。KaTeX 自身样式是后加载的无层级样式，这里用 !important 保证面板内的排版不被覆盖。 */
+  .ai-math {
+    color: inherit;
+  }
+
+  .ai-math .katex {
+    font-size: 1.08em !important;
+    color: inherit;
+  }
+
+  .ai-math-inline {
+    display: inline-block;
+    max-inline-size: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    vertical-align: middle;
+    /* Small inline padding keeps italic glyphs / scripts from triggering a 1–2px scrollbar. */
+    padding: 0.1em 0.12em;
+    margin-inline: -0.12em;
+    scrollbar-width: thin;
+  }
+
+  .ai-math-inline .katex {
+    white-space: nowrap !important;
+  }
+
+  .ai-math-display {
+    display: block;
+    max-inline-size: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    margin-block: 0.35em;
+    padding-block: 0.15em;
+    scrollbar-width: thin;
+  }
+
+  .ai-math-display .katex-display {
+    margin: 0 !important;
+    text-align: center;
+    overflow: visible !important;
+  }
+
+  .ai-math-display .katex-display > .katex {
+    text-align: center;
+    white-space: nowrap !important;
+  }
+
+  /* 深色主题：公式跟随正文颜色，滚动条也用低调颜色 */
+  [data-theme="dark"] .ai-math {
+    scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
+  }
+
+  /* 墨水屏：纯黑、无灰度滚动条 */
+  html[data-eink="on"] .ai-math,
+  html[data-eink="on"] .ai-math .katex {
+    color: #000 !important;
+  }
+}

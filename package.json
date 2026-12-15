@@ -17,6 +17,7 @@
     "docx": "^9.16.2",
     "drizzle-orm": "^0.45.4",
     "hono": "^4.13.23",
+    "katex": "^0.19.1",
     "latex-to-docx": "^0.1.1"
   },
   "devDependencies": {
