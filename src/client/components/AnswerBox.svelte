@@ -54,6 +54,19 @@
     return cleanDetail;
   }
 
+
+  // 选项打乱后，解析里「选C/选项B/C项」等字母引用按显示顺序重映射，
+  // 避免解析说的字母和屏幕上对不上。只替换明确的选项引用，不动寄存器名等。
+  function remapOptionRefs(text: string): string {
+    if (!text || !displayOptions || displayOptions.length === 0) return text;
+    const map = new Map(displayOptions.map((o) => [o.originKey, o.displayKey]));
+    if ([...map].every(([k, v]) => k === v)) return text;
+    const swap = (letter: string) => map.get(letter) ?? letter;
+    return text
+      .replace(/(故选|应选|选|选项|答案为|答案是|答案)([A-D])(?![A-Za-z])/g, (_, pre, l) => pre + swap(l))
+      .replace(/(?<![A-Za-z])([A-D])项/g, (_, l) => swap(l) + '项');
+  }
+
   let qType = $derived(normalizeQuestionType(question.type));
   // Both short-answer and application questions share the 分点/速记/完整 toggle.
   let isSubjective = $derived(isSubjectiveType(qType));
@@ -72,12 +85,12 @@
   let refKey = $derived(resolvedAnswer.displayText);
 
   let pointsList = $derived(
-    visible ? (question.answerFormats?.points ?? []).map((p) => p.trim()).filter(Boolean) : []
+    visible ? (question.answerFormats?.points ?? []).map((p) => remapOptionRefs(p.trim())).filter(Boolean) : []
   );
   let rawDetail = $derived(visible ? (question.answerFormats?.detail?.trim() ?? '') : '');
   let briefText = $derived(
     visible
-      ? question.answerFormats?.brief?.trim() || pointsList[0] || rawDetail || originalRefKey
+      ? remapOptionRefs(question.answerFormats?.brief?.trim() ?? '') || pointsList[0] || rawDetail || originalRefKey
       : ''
   );
   let effectiveWidgets = $derived(
@@ -101,13 +114,13 @@
   let objectiveAnalysis = $derived.by(() => {
     if (!visible || isSubjective) return '';
     const fromDetail = stripLeadingAnswer(rawDetail, originalRefKey);
-    if (fromDetail) return fromDetail;
+    if (fromDetail) return remapOptionRefs(fromDetail);
     if (pointsList.length > 0) {
       const joined = pointsList.join('\n');
       const stripped = stripLeadingAnswer(joined, originalRefKey);
       if (stripped) return stripped;
     }
-    return stripLeadingAnswer(question.answerFormats?.brief ?? '', originalRefKey);
+    return stripLeadingAnswer(remapOptionRefs(question.answerFormats?.brief ?? ''), originalRefKey);
   });
 
   function normalizeForOverlap(text: string): string {
