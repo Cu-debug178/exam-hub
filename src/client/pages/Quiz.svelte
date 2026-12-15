@@ -2,6 +2,7 @@
   import { tick, type Snippet } from 'svelte';
   import type { Question, StudyMode } from '../../shared/types';
   import AiPanel from '../components/AiPanel.svelte';
+  import AiMathText from '../components/AiMathText.svelte';
   import AnswerBox from '../components/AnswerBox.svelte';
   import AnswerSheetPopover from '../components/AnswerSheetPopover.svelte';
   import AppleSwitch from '../components/AppleSwitch.svelte';
@@ -1895,7 +1896,7 @@
                     {#each q.options as opt (opt.key)}
                       <div class={optionCssClass(q, opt.key, true, isAnsVisible)}>
                         <span class="opt-key">{opt.key}</span>
-                        <span class="opt-text">{opt.text}</span>
+                        <span class="opt-text"><AiMathText text={opt.text} /></span>
                       </div>
                     {/each}
                   </div>
@@ -2107,7 +2108,7 @@
                     onclick={() => handleOptionClick(opt.originKey)}
                   >
                     <span class="opt-key">{opt.displayKey}</span>
-                    <span class="opt-text">{opt.text}</span>
+                    <span class="opt-text"><AiMathText text={opt.text} /></span>
                   </button>
                 {/each}
               </div>
@@ -2121,7 +2122,7 @@
                     onclick={() => handleOptionClick(opt.originKey)}
                   >
                     <span class="opt-key">{opt.displayKey}</span>
-                    <span class="opt-text">{opt.text}</span>
+                    <span class="opt-text"><AiMathText text={opt.text} /></span>
                   </button>
                 {/each}
               </div>
