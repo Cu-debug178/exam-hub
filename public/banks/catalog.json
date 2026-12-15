@@ -49,19 +49,9 @@
             "application": 61,
             "blank": 30
           }
-        },
-        {
-          "file": "/banks/coa-matching.json",
-          "hasExamBlueprint": false,
-          "id": "coa-matching",
-          "questionCount": 26,
-          "title": "计算机组成原理 · 连线题（26题）",
-          "typeCounts": {
-            "blank": 26
-          }
         }
       ],
-      "description": "主库 598 题（含「题库」「高-题库」标签）+ 连线题单独成书 26 题",
+      "description": "主库 598 题（含「题库」「高-题库」标签，连线题在主库内筛选）",
       "id": "coa",
       "name": "计算机组成原理",
       "shortName": "计组"

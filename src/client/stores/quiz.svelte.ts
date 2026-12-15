@@ -36,12 +36,11 @@ export const STANDARD_QUESTION_TYPES = [
   'application',
 ] as const satisfies readonly QuestionType[];
 
-/** 筛选栏题型顺序：连线紧跟填空（数据上是 blank 的子类，筛选时互斥计数）。 */
+/** 筛选栏题型顺序：不设填空栏（本次考试无填空题；普通填空只在「全部」下出现，连线单独成栏）。 */
 export const FILTER_QUESTION_TYPES = [
   'single',
   'multi',
   'judge',
-  'blank',
   'matching',
   'short',
   'application',
