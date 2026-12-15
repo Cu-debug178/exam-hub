@@ -44,6 +44,7 @@
   import { isMotionSuppressed } from '../lib/eink';
   import { syncStore } from '../stores/sync.svelte';
   import RichText from './RichText.svelte';
+  import { formatAiMathText } from '../lib/ai-math-text';
 
   interface Props {
     bankId: string;
@@ -980,7 +981,7 @@
                 {:else if entry.streaming}
                   <!-- Stream plain pre-wrap text while tokens arrive so RichText's block cache isn't churned on every delta. -->
                   {#if entry.content}
-                    <div class="ai-stream-text is-streaming">{entry.content}</div>
+                    <div class="ai-stream-text is-streaming">{formatAiMathText(entry.content)}</div>
                   {:else}
                     <div class="ai-thinking-note" aria-live="polite">
                       <span class="ai-thinking-dots" aria-hidden="true">
@@ -992,7 +993,7 @@
                     </div>
                   {/if}
                 {:else}
-                  <RichText text={entry.content} class="ai-prose" />
+                  <RichText text={formatAiMathText(entry.content)} class="ai-prose" />
                 {/if}
               {:else}
                 <div class="ai-user-text">{entry.content}</div>
