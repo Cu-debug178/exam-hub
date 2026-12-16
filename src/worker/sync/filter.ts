@@ -27,7 +27,7 @@ const defaults = {
   autoNextOnCorrect: true,
   shuffleOptions: true,
   cursorGlow: true,
-  widgetsEnabled: true,
+  widgetsEnabled: false,
 } as const;
 
 export function defaultFilter(): FilterConfig {

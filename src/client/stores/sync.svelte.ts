@@ -136,7 +136,7 @@ export function createDefaultFilter(): FilterConfig {
     autoNextOnCorrect: true,
     shuffleOptions: true,
     cursorGlow: true,
-    widgetsEnabled: true,
+    widgetsEnabled: false,
   };
 }
 
@@ -193,7 +193,7 @@ function cloneFilter(filter: FilterConfig): FilterConfig {
     autoNextOnCorrect: filter.autoNextOnCorrect !== false,
     shuffleOptions: filter.shuffleOptions !== false,
     cursorGlow: filter.cursorGlow !== false,
-    widgetsEnabled: filter.widgetsEnabled !== false,
+    widgetsEnabled: filter.widgetsEnabled === true,
     ...(Object.keys(shortcuts).length > 0 ? { shortcuts } : {}),
   };
 }
@@ -283,7 +283,7 @@ function sanitizeFilter(raw: unknown): FilterConfig {
     autoNextOnCorrect: raw.autoNextOnCorrect !== false,
     shuffleOptions: raw.shuffleOptions !== false,
     cursorGlow: raw.cursorGlow !== false,
-    widgetsEnabled: raw.widgetsEnabled !== false,
+    widgetsEnabled: raw.widgetsEnabled === true,
     ...(Object.keys(shortcuts).length > 0 ? { shortcuts } : {}),
   };
 }
@@ -416,7 +416,7 @@ export class SyncStore {
   autoNextOnCorrect = $derived<boolean>(this.settings.filter.autoNextOnCorrect !== false);
   shuffleOptions = $derived<boolean>(this.settings.filter.shuffleOptions !== false);
   cursorGlowEnabled = $derived<boolean>(this.settings.filter.cursorGlow !== false);
-  widgetsEnabled = $derived<boolean>(this.settings.filter.widgetsEnabled !== false);
+  widgetsEnabled = $derived<boolean>(this.settings.filter.widgetsEnabled === true);
   shortcuts = $derived<ShortcutMap>(resolveShortcutMap(this.settings.filter.shortcuts));
 
   readonly #api;
