@@ -36,11 +36,12 @@ export const STANDARD_QUESTION_TYPES = [
   'application',
 ] as const satisfies readonly QuestionType[];
 
-/** 筛选栏题型顺序：不设填空栏（本次考试无填空题；普通填空只在「全部」下出现，连线单独成栏）。 */
+/** 筛选栏题型规范顺序（含填空、连线）；实际显示哪些由 availableFilterTypes 按当前题库动态决定。 */
 export const FILTER_QUESTION_TYPES = [
   'single',
   'multi',
   'judge',
+  'blank',
   'matching',
   'short',
   'application',
@@ -653,6 +654,20 @@ export class QuizStore {
     }
     return counts;
   });
+
+  /**
+   * 题型筛选栏实际显示的题型：按当前题库（错题模式按错题池）实际存在的题型动态生成，
+   * 每门学科只显示自己的题型（如计组无多选、JavaEE 只有单选/填空/判断）。
+   * 已激活（仅看/排除）的题型即使当前库计数为 0 也保留显示，避免切库后筛选残留却无从取消。
+   */
+  availableFilterTypes = $derived.by(() =>
+    FILTER_QUESTION_TYPES.filter(
+      (t) =>
+        this.typeCounts[t] > 0 ||
+        this.filter.includeTypes.includes(t) ||
+        this.filter.excludeTypes.includes(t)
+    )
+  );
 
   /** All questions passing current mode + Tier-1 type + examTag + topic + skipMastered filters. */
   eligibleQuestions = $derived.by(() => {

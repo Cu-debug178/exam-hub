@@ -1,0 +1,1053 @@
+{
+  "id": "javaee-exam",
+  "questions": [
+    {
+      "answerFormats": {
+        "brief": "切入点（Pointcut）是切面与程序流程的交叉点，即那些需要处理的连接点。",
+        "detail": "教材术语定义：Joinpoint（连接点）是程序执行过程中的某个阶段点，如方法调用；Pointcut（切入点）是指切面与程序流程的交叉点，即那些需要处理的连接点，通常指类或方法名，如通知要应用到所有以add开头的方法。Aspect是切面，Advice是通知/增强处理。题干与切入点定义逐字对应，故选B；注意不要与第6题“被拦截到的点=连接点”混淆。",
+        "points": []
+      },
+      "correctAnswer": "B",
+      "examTag": "第一次线上测试",
+      "id": "javaee-1",
+      "options": [
+        {
+          "key": "A",
+          "text": "Joinpoint"
+        },
+        {
+          "key": "B",
+          "text": "Pointcut"
+        },
+        {
+          "key": "C",
+          "text": "Aspect"
+        },
+        {
+          "key": "D",
+          "text": "Advice"
+        }
+      ],
+      "source": "第一次线上测试（2026-2027-1）",
+      "stem": "下列有关AOP专业术语中，用于表示切面与程序流程的交叉点的是（）。",
+      "tags": [
+        "Spring AOP"
+      ],
+      "topic": "Spring AOP",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "Spring AOP代理既可用JDK动态代理，也可用CGLIB代理。",
+        "detail": "A项错误，必须实现一个或多个接口是JDK动态代理的限制，不是CGLIB的；B项错误，没有实现接口的类应使用CGLIB代理（生成目标类子类）；C项错误，教材明确指出Spring核心包中已经集成了CGLIB所需要的包，开发中不需要另外导入JAR包；D项正确，Spring AOP代理可以是JDK动态代理（有接口时默认），也可以是CGLIB代理（无接口或强制proxyTargetClass）。",
+        "points": []
+      },
+      "correctAnswer": "D",
+      "examTag": "第一次线上测试",
+      "id": "javaee-2",
+      "options": [
+        {
+          "key": "A",
+          "text": "CGLIB代理的使用非常简单，但它还有一定的局限性——使用动态代理的对象必须实现一个或多个接口"
+        },
+        {
+          "key": "B",
+          "text": "如果要对没有实现接口的类进行代理，那么可以使用JDK代理"
+        },
+        {
+          "key": "C",
+          "text": "CGLIB是一个高性能开源的代码生成包，在使用时需要另外导入CGLIB所需要的包"
+        },
+        {
+          "key": "D",
+          "text": "Spring中的AOP代理，可以是JDK动态代理，也可以是CGLIB代理"
+        }
+      ],
+      "source": "第一次线上测试（2026-2027-1）",
+      "stem": "以下有关CGLIB代理相关说法正确的是（）。",
+      "tags": [
+        "Spring AOP"
+      ],
+      "topic": "Spring AOP",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "最终通知是AspectJ的@After通知，不属于教材所列Spring AOP五种通知类型。",
+        "detail": "Spring AOP常见通知类型包括前置通知、后置返回通知、环绕通知、异常通知和引介通知。最终通知对应AspectJ注解@After，表示方法执行结束后无论是否异常都执行，相当于AfterAdvice，而不是AfterReturningAdvice。题干问“不是Spring中的通知类型”，应选最终通知。",
+        "points": []
+      },
+      "correctAnswer": "D",
+      "examTag": "第一次线上测试",
+      "id": "javaee-3",
+      "options": [
+        {
+          "key": "A",
+          "text": "异常通知"
+        },
+        {
+          "key": "B",
+          "text": "前置通知"
+        },
+        {
+          "key": "C",
+          "text": "后置通知"
+        },
+        {
+          "key": "D",
+          "text": "最终通知"
+        }
+      ],
+      "source": "第一次线上测试（2026-2027-1）",
+      "stem": "以下哪种类型不是Spring中的通知类型（）。",
+      "tags": [
+        "Spring AOP"
+      ],
+      "topic": "Spring AOP",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "@After是最终通知，相当于AfterAdvice，不是后置返回通知AfterReturningAdvice。",
+        "detail": "A项@Aspect用于定义切面，正确；B项@Pointcut用于定义切入点表达式，正确；C项@Before定义前置通知，相当于BeforeAdvice，正确。D项错误，@After定义最终通知，无论目标方法正常返回还是抛出异常都会执行，相当于AfterAdvice；后置返回通知应使用@AfterReturning，相当于AfterReturningAdvice。",
+        "points": []
+      },
+      "correctAnswer": "D",
+      "examTag": "第一次线上测试",
+      "id": "javaee-4",
+      "options": [
+        {
+          "key": "A",
+          "text": "@Aspect用于定义一个切面"
+        },
+        {
+          "key": "B",
+          "text": "@Pointcut用于定义切入点表达式"
+        },
+        {
+          "key": "C",
+          "text": "@Before用于定义前置通知，相当于BeforeAdvice"
+        },
+        {
+          "key": "D",
+          "text": "@After用于定义后置通知，相当于AfterReturningAdvice"
+        }
+      ],
+      "source": "第一次线上测试（2026-2027-1）",
+      "stem": "关于AspectJ注解的介绍，说法错误的是（）。",
+      "tags": [
+        "Spring AOP"
+      ],
+      "topic": "Spring AOP",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "AOP是OOP的补充，不是升级替代品。",
+        "detail": "AOP全称为Aspect-Oriented Programming，即面向切面编程，A项正确；AOP通过横向抽取把分散在各方法中的重复代码提取出来，B项符合教材表述；目前流行框架有Spring AOP和AspectJ，D项正确。C项错误，AOP与OOP是互补关系，AOP是OOP的补充而非升级替代品。",
+        "points": []
+      },
+      "correctAnswer": "C",
+      "examTag": "第一次线上测试",
+      "id": "javaee-5",
+      "options": [
+        {
+          "key": "A",
+          "text": "AOP的全称是Aspect-Oriented Programming，即面向切面编程（也称面向方面编程）"
+        },
+        {
+          "key": "B",
+          "text": "AOP采取横向抽取机制，将分散在各个方法中的重复代码提取出来，这种采用横向抽取机制的方式，采用OOP思想是无法办到的"
+        },
+        {
+          "key": "C",
+          "text": "虽然AOP是一种新的编程思想，采取横向抽取机制，是OOP的升级替代品"
+        },
+        {
+          "key": "D",
+          "text": "目前最流行的AOP框架有两个，分别为Spring AOP和AspectJ"
+        }
+      ],
+      "source": "第一次线上测试（2026-2027-1）",
+      "stem": "以下关于Spring AOP的介绍错误的是（）。",
+      "tags": [
+        "Spring AOP"
+      ],
+      "topic": "Spring AOP",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "被拦截到的点称为连接点（Joinpoint）。",
+        "detail": "Joinpoint连接点指程序执行过程中可被AOP拦截的点，在Spring AOP中通常是方法执行。Pointcut切入点是对连接点进行匹配的表达式或断言，用于确定哪些连接点需要织入通知；Advice是通知，Aspect是切面。题干“被拦截到的点”应选Joinpoint。",
+        "points": []
+      },
+      "correctAnswer": "A",
+      "examTag": "第一次线上测试",
+      "id": "javaee-6",
+      "options": [
+        {
+          "key": "A",
+          "text": "Joinpoint"
+        },
+        {
+          "key": "B",
+          "text": "Pointcut"
+        },
+        {
+          "key": "C",
+          "text": "Aspect"
+        },
+        {
+          "key": "D",
+          "text": "Advice"
+        }
+      ],
+      "source": "第一次线上测试（2026-2027-1）",
+      "stem": "下列有关AOP专业术语中，用于指那些被拦截到的点的是（）。",
+      "tags": [
+        "Spring AOP"
+      ],
+      "topic": "Spring AOP",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "<aop:aspect>内通知子元素通过pointcut-ref属性引用已有切入点。",
+        "detail": "在Spring XML配置中，<aop:aspect>内可使用<aop:before>、<aop:after>等通知子元素，其中pointcut-ref属性用于指定一个已经存在的切入点名称，即引用<aop:pointcut>定义的id。若直接书写切入点表达式，则使用pointcut属性。注意pointcut-ref是引用已有切入点，不是新定义切入点。",
+        "points": []
+      },
+      "correctAnswer": [
+        "pointcut-ref"
+      ],
+      "examTag": "第一次线上测试",
+      "id": "javaee-7",
+      "options": [],
+      "source": "第一次线上测试（2026-2027-1）",
+      "stem": "在Spring配置文件中，<aop:aspect>子元素的____属性用于指定一个已经存在的切入点名称。",
+      "tags": [
+        "Spring AOP"
+      ],
+      "topic": "Spring AOP",
+      "type": "blank"
+    },
+    {
+      "answerFormats": {
+        "brief": "AOP采取横向抽取机制提取分散在各方法中的重复代码。",
+        "detail": "AOP的核心思想是横向抽取：把分散在各个方法中的重复代码提取出来形成切面，再在程序编译或运行时将这些代码应用到需要执行的地方。与OOP主要按纵向继承体系封装不同，AOP通过横向抽取处理日志、事务、权限等横切关注点，是OOP的补充。",
+        "points": []
+      },
+      "correctAnswer": [
+        "横向"
+      ],
+      "examTag": "第一次线上测试",
+      "id": "javaee-8",
+      "options": [],
+      "source": "第一次线上测试（2026-2027-1）",
+      "stem": "AOP采取____抽取机制，将分散在各个方法中的重复代码提取出来，然后在程序编译或运行时，再将这些提取出来的代码应用到需要执行的地方。",
+      "tags": [
+        "Spring AOP"
+      ],
+      "topic": "Spring AOP",
+      "type": "blank"
+    },
+    {
+      "answerFormats": {
+        "brief": "目前最流行的两个AOP框架是Spring AOP和AspectJ。",
+        "detail": "Spring AOP是基于代理的AOP实现，集成在Spring框架中；AspectJ是功能强大的AOP框架，提供注解和编译期织入等能力。教材通常表述为目前最流行的AOP框架有两个，分别为Spring AOP和AspectJ。因此空格应填AspectJ。",
+        "points": []
+      },
+      "correctAnswer": [
+        "AspectJ"
+      ],
+      "examTag": "第一次线上测试",
+      "id": "javaee-9",
+      "options": [],
+      "source": "第一次线上测试（2026-2027-1）",
+      "stem": "目前最流行的AOP框架有两个，分别为Spring AOP和____。",
+      "tags": [
+        "Spring AOP"
+      ],
+      "topic": "Spring AOP",
+      "type": "blank"
+    },
+    {
+      "answerFormats": {
+        "brief": "通知（Advice）表示在特定切入点执行的增强处理代码。",
+        "detail": "AOP术语中，通知（Advice）表示AOP框架在特定切入点执行的增强处理，即在定义好的切入点处所要执行的程序代码。它定义了“做什么”和“何时做”，如前置通知、后置返回通知、环绕通知、异常通知等。连接点是可被拦截的点，切入点是匹配连接点的表达式，切面是横切关注点的模块化。",
+        "points": []
+      },
+      "correctAnswer": [
+        "Advice"
+      ],
+      "examTag": "第一次线上测试",
+      "id": "javaee-10",
+      "options": [],
+      "source": "第一次线上测试（2026-2027-1）",
+      "stem": "AOP术语中____表示AOP框架在特定的切入点执行的增强处理，即在定义好的切入点处所要执行的程序代码。",
+      "tags": [
+        "Spring AOP"
+      ],
+      "topic": "Spring AOP",
+      "type": "blank"
+    },
+    {
+      "answerFormats": {
+        "brief": "Spring中通常通过ProxyFactoryBean等工厂机制创建AOP代理。",
+        "detail": "Spring AOP的底层可用JDK动态代理或CGLIB生成代理对象，而在传统Spring XML配置中，创建AOP代理的基本方式是使用ProxyFactoryBean。它可封装目标对象、拦截器和通知等，最终生成代理对象。不要把“底层代理技术”和“创建代理的基本方式”混淆。",
+        "points": []
+      },
+      "correctAnswer": [
+        "ProxyFactoryBean"
+      ],
+      "examTag": "第一次线上测试",
+      "id": "javaee-11",
+      "options": [],
+      "source": "第一次线上测试（2026-2027-1）",
+      "stem": "在Spring中，使用____是创建AOP代理的基本方式。",
+      "tags": [
+        "Spring AOP"
+      ],
+      "topic": "Spring AOP",
+      "type": "blank"
+    },
+    {
+      "answerFormats": {
+        "brief": "Spring AOP的XML配置中使用aop:aspect元素定义切面。",
+        "detail": "在Spring的AOP命名空间中，aop:config用于开启AOP配置，aop:aspect用于配置切面，并通过ref指定切面Bean；切面内部可配置aop:pointcut、aop:before、aop:after等。注意aop:advisor常用于配置通知器，不是定义切面的元素。",
+        "points": []
+      },
+      "correctAnswer": [
+        "<aop:aspect>"
+      ],
+      "examTag": "第一次线上测试",
+      "id": "javaee-12",
+      "options": [],
+      "source": "第一次线上测试（2026-2027-1）",
+      "stem": "在Spring的配置文件中，配置切面使用的是____元素。",
+      "tags": [
+        "Spring AOP"
+      ],
+      "topic": "Spring AOP",
+      "type": "blank"
+    },
+    {
+      "answerFormats": {
+        "brief": "AspectJ使用@Pointcut注解定义可复用的切入点表达式。",
+        "detail": "@Pointcut注解标注在一个方法上，该方法通常只有方法签名、没有具体实现，方法名即切入点名称，参数可接收切入点表达式中的变量。之后可在@Before、@After等通知注解中通过方法名引用该切入点。不要与@Aspect、@Before等注解混淆。",
+        "points": []
+      },
+      "correctAnswer": [
+        "@Pointcut"
+      ],
+      "examTag": "第一次线上测试",
+      "id": "javaee-13",
+      "options": [],
+      "source": "第一次线上测试（2026-2027-1）",
+      "stem": "AspectJ框架中注解____用于定义切入点表达式，在使用时还需定义一个包含名字和任意参数的方法签名来表示切入点名称。",
+      "tags": [
+        "Spring AOP"
+      ],
+      "topic": "Spring AOP",
+      "type": "blank"
+    },
+    {
+      "answerFormats": {
+        "brief": "AOP是Aspect-Oriented Programming的缩写，即面向切面编程。",
+        "detail": "AOP的全称是Aspect-Oriented Programming，中文常译为面向切面编程或面向方面编程。它通过切面把日志、事务、权限等横切关注点从业务逻辑中分离出来。需要注意AOP是OOP的补充而不是替代品，二者共同服务于软件模块化。",
+        "points": []
+      },
+      "correctAnswer": [
+        "AOP"
+      ],
+      "examTag": "第一次线上测试",
+      "id": "javaee-14",
+      "options": [],
+      "source": "第一次线上测试（2026-2027-1）",
+      "stem": "____的全称是Aspect-Oriented Programming，即面向切面编程（也称面向方面编程）。",
+      "tags": [
+        "Spring AOP"
+      ],
+      "topic": "Spring AOP",
+      "type": "blank"
+    },
+    {
+      "answerFormats": {
+        "brief": "Spring容器支持XML和Properties等配置，但实际开发最常用的是XML。",
+        "detail": "Spring容器可以读取XML、Properties等格式的配置信息，但在传统Spring课程和实际开发中，最常使用的配置方式是XML配置文件。题干说最常使用Properties格式不符合教材口径，因此错误。注意现代Spring Boot更常用注解和Java配置，但本题按传统Spring口径判断。",
+        "points": []
+      },
+      "correctAnswer": "F",
+      "examTag": "第一次线上测试",
+      "id": "javaee-15",
+      "options": [
+        {
+          "key": "T",
+          "text": "正确"
+        },
+        {
+          "key": "F",
+          "text": "错误"
+        }
+      ],
+      "source": "第一次线上测试（2026-2027-1）",
+      "stem": "Spring容器支持XML和Properties两种格式的配置文件，在实际开发中，最常使用的就是Properties格式的配置方式。",
+      "tags": [
+        "Spring AOP"
+      ],
+      "topic": "Spring AOP",
+      "type": "judge"
+    },
+    {
+      "answerFormats": {
+        "brief": "Spring容器默认的Bean作用域是singleton，不是prototype。",
+        "detail": "Spring中Bean的默认作用域是singleton，即容器中同一Bean定义只创建一个共享实例；prototype表示每次获取都创建新实例。题干把prototype说成默认作用域，因此错误。常见作用域还有request、session等，但默认始终是singleton。",
+        "points": []
+      },
+      "correctAnswer": "F",
+      "examTag": "第一次线上测试",
+      "id": "javaee-16",
+      "options": [
+        {
+          "key": "T",
+          "text": "正确"
+        },
+        {
+          "key": "F",
+          "text": "错误"
+        }
+      ],
+      "source": "第一次线上测试（2026-2027-1）",
+      "stem": "prototype是Spring容器默认的作用域。",
+      "tags": [
+        "Spring AOP"
+      ],
+      "topic": "Spring AOP",
+      "type": "judge"
+    },
+    {
+      "answerFormats": {
+        "brief": "Bean装配可理解为依赖关系注入，装配方式即依赖注入方式。",
+        "detail": "Bean装配是指Spring容器根据依赖关系把所需Bean注入到目标Bean中，使对象之间建立协作关系。因此Bean的装配可以理解为依赖关系注入，常见装配/注入方式包括构造方法注入、setter注入和字段注入等。题干表述符合教材口径。",
+        "points": []
+      },
+      "correctAnswer": "T",
+      "examTag": "第一次线上测试",
+      "id": "javaee-17",
+      "options": [
+        {
+          "key": "T",
+          "text": "正确"
+        },
+        {
+          "key": "F",
+          "text": "错误"
+        }
+      ],
+      "source": "第一次线上测试（2026-2027-1）",
+      "stem": "Bean的装配可以理解为依赖关系注入，Bean的装配方式即Bean依赖注入的方式。",
+      "tags": [
+        "Spring AOP"
+      ],
+      "topic": "Spring AOP",
+      "type": "judge"
+    },
+    {
+      "answerFormats": {
+        "brief": "未指定id和name时，Spring通常以class值作为Bean的默认名称。",
+        "detail": "在XML中配置Bean时，若未指定id和name，Spring会根据class属性生成默认Bean名称，通常就是把class值即全限定类名作为名称使用；若同一类有多个未命名Bean，则会附加序号区分。题干按教材口径表述为将class值当作id使用，可判正确。",
+        "points": []
+      },
+      "correctAnswer": "T",
+      "examTag": "第一次线上测试",
+      "id": "javaee-18",
+      "options": [
+        {
+          "key": "T",
+          "text": "正确"
+        },
+        {
+          "key": "F",
+          "text": "错误"
+        }
+      ],
+      "source": "第一次线上测试（2026-2027-1）",
+      "stem": "如果在Bean中未指定id和name，则Spring会将class值当作id使用。",
+      "tags": [
+        "Spring AOP"
+      ],
+      "topic": "Spring AOP",
+      "type": "judge"
+    },
+    {
+      "answerFormats": {
+        "brief": "使用容器中的Bean不需要开发者手动实例化，容器负责创建和管理。",
+        "detail": "Spring容器的核心职责之一就是实例化、配置和管理Bean。开发者只需配置Bean定义并通过getBean等方式获取，不必自己new出Bean实例。题干说“也需要实例化Bean”容易理解为需要开发者手动实例化，按Spring IoC思想应为错误。",
+        "points": []
+      },
+      "correctAnswer": "F",
+      "examTag": "第一次线上测试",
+      "id": "javaee-19",
+      "options": [
+        {
+          "key": "T",
+          "text": "正确"
+        },
+        {
+          "key": "F",
+          "text": "错误"
+        }
+      ],
+      "source": "第一次线上测试（2026-2027-1）",
+      "stem": "在Spring中，要想使用容器中的Bean，也需要实例化Bean。",
+      "tags": [
+        "Spring AOP"
+      ],
+      "topic": "Spring AOP",
+      "type": "judge"
+    },
+    {
+      "answerFormats": {
+        "brief": "没有实现接口的类可以使用CGLIB代理。",
+        "detail": "JDK动态代理要求目标类实现接口，而CGLIB通过生成目标类的子类来实现代理，因此可用于没有实现接口的类。Spring AOP中目标类有接口时默认可用JDK动态代理，无接口时使用CGLIB；题干说法正确。",
+        "points": []
+      },
+      "correctAnswer": "T",
+      "examTag": "第一次线上测试",
+      "id": "javaee-20",
+      "options": [
+        {
+          "key": "T",
+          "text": "正确"
+        },
+        {
+          "key": "F",
+          "text": "错误"
+        }
+      ],
+      "source": "第一次线上测试（2026-2027-1）",
+      "stem": "如果要对没有实现接口的类进行代理，那么可以使用CGLIB代理。",
+      "tags": [
+        "Spring AOP"
+      ],
+      "topic": "Spring AOP",
+      "type": "judge"
+    },
+    {
+      "answerFormats": {
+        "brief": "有接口时Spring默认使用JDK动态代理，无接口才默认使用CGLIB。",
+        "detail": "Spring AOP默认代理选择规则是：目标类实现了至少一个接口时使用JDK动态代理，通过接口生成代理对象；目标类没有接口时才使用CGLIB生成子类代理。题干说使用业务接口的类默认用CGLIB，正好说反。易错点是可通过proxy-target-class=\"true\"强制使用CGLIB。",
+        "points": []
+      },
+      "correctAnswer": "F",
+      "examTag": "第一次线上测试",
+      "id": "javaee-21",
+      "options": [
+        {
+          "key": "T",
+          "text": "正确"
+        },
+        {
+          "key": "F",
+          "text": "错误"
+        }
+      ],
+      "source": "第一次线上测试（2026-2027-1）",
+      "stem": "对于使用业务接口的类，Spring默认会使用CGLIB动态代理来实现AOP。",
+      "tags": [
+        "Spring AOP"
+      ],
+      "topic": "Spring AOP",
+      "type": "judge"
+    },
+    {
+      "answerFormats": {
+        "brief": "Spring从2.0开始引入对AspectJ的支持，不是3.0以后。",
+        "detail": "Spring AOP对AspectJ的支持（包括@AspectJ注解风格）是从Spring 2.0开始引入的，Spring自身的AOP API也尽量与AspectJ保持一致。题干把时间说成Spring 3.0以后，因此错误。解题时应抓住版本时间点这一关键信息。",
+        "points": []
+      },
+      "correctAnswer": "F",
+      "examTag": "第一次线上测试",
+      "id": "javaee-22",
+      "options": [
+        {
+          "key": "T",
+          "text": "正确"
+        },
+        {
+          "key": "F",
+          "text": "错误"
+        }
+      ],
+      "source": "第一次线上测试（2026-2027-1）",
+      "stem": "Spring 3.0以后，Spring AOP引入了对AspectJ的支持，并允许直接使用AspectJ进行编程，而Spring自身的AOP API也尽量与AspectJ保持一致。",
+      "tags": [
+        "Spring AOP"
+      ],
+      "topic": "Spring AOP",
+      "type": "judge"
+    },
+    {
+      "answerFormats": {
+        "brief": "AspectJ是基于Java语言的AOP框架，AOP功能强大。",
+        "detail": "AspectJ是一个基于Java语言的AOP框架，扩展了Java语法，提供切面、切点、通知等完整AOP概念，并支持编译时、加载时等织入方式，功能强大。Spring AOP常集成AspectJ注解，但AspectJ本身是独立且更完整的AOP框架。",
+        "points": []
+      },
+      "correctAnswer": "T",
+      "examTag": "第一次线上测试",
+      "id": "javaee-23",
+      "options": [
+        {
+          "key": "T",
+          "text": "正确"
+        },
+        {
+          "key": "F",
+          "text": "错误"
+        }
+      ],
+      "source": "第一次线上测试（2026-2027-1）",
+      "stem": "AspectJ是一个基于Java语言的AOP框架，它提供了强大的AOP功能。",
+      "tags": [
+        "Spring AOP"
+      ],
+      "topic": "Spring AOP",
+      "type": "judge"
+    },
+    {
+      "answerFormats": {
+        "brief": "beans下可有多个aop:config，其子元素可包括pointcut、advisor和aspect。",
+        "detail": "Spring AOP命名空间配置中，<beans>元素下可以配置多个<aop:config>元素；每个<aop:config>可包含<aop:pointcut>、<aop:advisor>、<aop:aspect>等子元素，分别定义切点、通知器和切面。需要注意子元素配置顺序等约束，但题干列举的子元素均允许。",
+        "points": []
+      },
+      "correctAnswer": "T",
+      "examTag": "第一次线上测试",
+      "id": "javaee-24",
+      "options": [
+        {
+          "key": "T",
+          "text": "正确"
+        },
+        {
+          "key": "F",
+          "text": "错误"
+        }
+      ],
+      "source": "第一次线上测试（2026-2027-1）",
+      "stem": "Spring配置文件中的<beans>元素下可以包含多个<aop:config>元素，一个<aop:config>元素中又可以包含属性和子元素，其子元素包括<aop:pointcut>、<aop:advisor>和<aop:aspect>。",
+      "tags": [
+        "Spring AOP"
+      ],
+      "topic": "Spring AOP",
+      "type": "judge"
+    },
+    {
+      "answerFormats": {
+        "brief": "AspectJ扩展Java并提供编译器实现编译时织入，Spring从2.0开始支持。",
+        "detail": "AspectJ是基于Java语言的AOP框架，它扩展Java语言并提供专门的编译器ajc，可在编译时进行横向代码织入。Spring从2.0开始引入对AspectJ的支持。题干对AspectJ特点及Spring支持时间的描述均正确。",
+        "points": []
+      },
+      "correctAnswer": "T",
+      "examTag": "第一次线上测试",
+      "id": "javaee-25",
+      "options": [
+        {
+          "key": "T",
+          "text": "正确"
+        },
+        {
+          "key": "F",
+          "text": "错误"
+        }
+      ],
+      "source": "第一次线上测试（2026-2027-1）",
+      "stem": "AspectJ是一个基于Java语言的AOP框架，从Spring 2.0开始，Spring AOP引入了对AspectJ的支持，AspectJ扩展了Java语言，提供了一个专门的编译器，在编译时提供横向代码的织入。",
+      "tags": [
+        "Spring AOP"
+      ],
+      "topic": "Spring AOP",
+      "type": "judge"
+    },
+    {
+      "answerFormats": {
+        "brief": "JDK动态代理和CGLIB代理是手动实现代理模式的两种典型方式。",
+        "detail": "手动实现代理模式常见两种典型方式：JDK动态代理要求目标类实现接口，通过Proxy和InvocationHandler生成代理；CGLIB通过Enhancer生成目标类的子类，并用MethodInterceptor增强。Spring AOP底层也采用这两种代理机制。",
+        "points": []
+      },
+      "correctAnswer": "T",
+      "examTag": "第一次线上测试",
+      "id": "javaee-26",
+      "options": [
+        {
+          "key": "T",
+          "text": "正确"
+        },
+        {
+          "key": "F",
+          "text": "错误"
+        }
+      ],
+      "source": "第一次线上测试（2026-2027-1）",
+      "stem": "AOP手动使用代理模式有两个典型的例子，分别为JDK动态代理和CGLIB代理。",
+      "tags": [
+        "Spring AOP"
+      ],
+      "topic": "Spring AOP",
+      "type": "judge"
+    },
+    {
+      "answerFormats": {
+        "brief": "AOP是OOP的补充，不是替代品。",
+        "detail": "AOP采取横向抽取机制，把日志、事务、安全等分散在各方法中的重复代码提取为切面，再织入需要执行的位置，确实是对OOP纵向继承和封装机制的补充。但AOP不能替代OOP，二者关注点不同，通常配合使用。题干“是OOP的替代品”错误。",
+        "points": []
+      },
+      "correctAnswer": "F",
+      "examTag": "第一次线上测试",
+      "id": "javaee-27",
+      "options": [
+        {
+          "key": "T",
+          "text": "正确"
+        },
+        {
+          "key": "F",
+          "text": "错误"
+        }
+      ],
+      "source": "第一次线上测试（2026-2027-1）",
+      "stem": "AOP采取横向抽取机制，将分散在各个方法中的重复代码提取出来，然后再将这些提取出来的代码应用到需要执行的地方，是OOP的替代品。",
+      "tags": [
+        "Spring AOP"
+      ],
+      "topic": "Spring AOP",
+      "type": "judge"
+    },
+    {
+      "answerFormats": {
+        "brief": "Spring AOP代理由框架动态生成，可作为目标对象使用。",
+        "detail": "Spring AOP中的代理对象由AOP框架在运行期动态生成，通常实现目标对象接口或继承目标类，因此可以注入到期望目标类型的变量中，并像目标对象一样被调用。调用时会先执行通知链，再转发到目标方法，实现增强。",
+        "points": []
+      },
+      "correctAnswer": "T",
+      "examTag": "第一次线上测试",
+      "id": "javaee-28",
+      "options": [
+        {
+          "key": "T",
+          "text": "正确"
+        },
+        {
+          "key": "F",
+          "text": "错误"
+        }
+      ],
+      "source": "第一次线上测试（2026-2027-1）",
+      "stem": "Spring AOP中的代理就是由AOP框架动态生成的一个对象，该对象可以作为目标对象使用。",
+      "tags": [
+        "Spring AOP"
+      ],
+      "topic": "Spring AOP",
+      "type": "judge"
+    },
+    {
+      "answerFormats": {
+        "brief": "CGLIB增强通常需实现MethodInterceptor并重写intercept方法。",
+        "detail": "使用CGLIB创建代理时，需要提供MethodInterceptor回调并实现intercept()方法，在方法中调用目标方法并织入增强逻辑，再由Enhancer把回调绑定到生成的子类代理。严格说实现MethodInterceptor的是拦截器/回调对象，不是生成的代理子类；教材常把代理工厂或拦截器称为代理类，按教材口径判正确。",
+        "points": []
+      },
+      "correctAnswer": "T",
+      "examTag": "第一次线上测试",
+      "id": "javaee-29",
+      "options": [
+        {
+          "key": "T",
+          "text": "正确"
+        },
+        {
+          "key": "F",
+          "text": "错误"
+        }
+      ],
+      "source": "第一次线上测试（2026-2027-1）",
+      "stem": "使用CGLIB创建代理类，该代理类需要实现MethodInterceptor接口，并实现接口中的intercept()方法。",
+      "tags": [
+        "Spring AOP"
+      ],
+      "topic": "Spring AOP",
+      "type": "judge"
+    },
+    {
+      "answerFormats": {
+        "brief": "CGLIB生成目标类子类进行增强，但Spring核心包已集成CGLIB，使用时不需要另外导入包，故判错。",
+        "detail": "前半句正确：CGLIB是高性能开源代码生成包，采用底层字节码技术对指定目标类生成子类并增强。后半句错误：教材明确指出“在Spring的核心包中已经集成了CGLIB所需要的包，所以开发中不需要另外导入JAR包”，与第2题C项同一考点。因此整句判错。",
+        "points": []
+      },
+      "correctAnswer": "F",
+      "examTag": "第一次线上测试",
+      "id": "javaee-30",
+      "options": [
+        {
+          "key": "T",
+          "text": "正确"
+        },
+        {
+          "key": "F",
+          "text": "错误"
+        }
+      ],
+      "source": "第一次线上测试（2026-2027-1）",
+      "stem": "CGLIB是一个高性能开源的代码生成包，它采用非常底层的字节码技术，对指定的目标类生成一个子类，并对子类进行增强，在使用时需要另外导入CGLIB所需要的包。",
+      "tags": [
+        "Spring AOP"
+      ],
+      "topic": "Spring AOP",
+      "type": "judge"
+    },
+    {
+      "answerFormats": {
+        "brief": "Spring AOP和AspectJ是当前最流行的两个AOP框架。",
+        "detail": "AOP主流实现包括Spring AOP和AspectJ。Spring AOP基于运行时代理，使用较简便；AspectJ功能更完整，支持编译期、类加载期和运行期织入。题干对两大流行AOP框架的概括符合教材口径，因此正确。",
+        "points": []
+      },
+      "correctAnswer": "T",
+      "examTag": "第一次线上测试",
+      "id": "javaee-31",
+      "options": [
+        {
+          "key": "T",
+          "text": "正确"
+        },
+        {
+          "key": "F",
+          "text": "错误"
+        }
+      ],
+      "source": "第一次线上测试（2026-2027-1）",
+      "stem": "目前最流行的AOP框架有两个，分别为Spring AOP和AspectJ。",
+      "tags": [
+        "Spring AOP"
+      ],
+      "topic": "Spring AOP",
+      "type": "judge"
+    },
+    {
+      "answerFormats": {
+        "brief": "教材认为同一切面内前置/环绕及后置/环绕的执行先后不确定。",
+        "detail": "按教材口径，同一切面在同一连接点有多个通知时，目标方法前的前置通知与环绕通知、目标方法后的后置返回通知与环绕通知，其先后顺序不能保证，受通知装配和排序实现影响；不同切面可用@Order或Ordered控制优先级。题干表述正确。",
+        "points": []
+      },
+      "correctAnswer": "T",
+      "examTag": "第一次线上测试",
+      "id": "javaee-32",
+      "options": [
+        {
+          "key": "T",
+          "text": "正确"
+        },
+        {
+          "key": "F",
+          "text": "错误"
+        }
+      ],
+      "source": "第一次线上测试（2026-2027-1）",
+      "stem": "如果在同一个连接点有多个通知需要执行，那么在同一切面中，目标方法之前的前置通知和环绕通知的执行顺序是未知的，目标方法之后的后置通知和环绕通知的执行顺序也是未知的。",
+      "tags": [
+        "Spring AOP"
+      ],
+      "topic": "Spring AOP",
+      "type": "judge"
+    },
+    {
+      "answerFormats": {
+        "brief": "Spring AOP用纯Java实现，运行期通过代理织入增强。",
+        "detail": "Spring AOP不需要AspectJ那样的专门编译过程或类加载器，而是在运行期间通过JDK动态代理或CGLIB生成代理对象，把增强代码织入目标方法调用链。题干描述符合Spring AOP的代理实现机制，因此正确。",
+        "points": []
+      },
+      "correctAnswer": "T",
+      "examTag": "第一次线上测试",
+      "id": "javaee-33",
+      "options": [
+        {
+          "key": "T",
+          "text": "正确"
+        },
+        {
+          "key": "F",
+          "text": "错误"
+        }
+      ],
+      "source": "第一次线上测试（2026-2027-1）",
+      "stem": "Spring AOP使用纯Java实现，不需要专门的编译过程和类加载器，在运行期间通过代理方式向目标类织入增强的代码。",
+      "tags": [
+        "Spring AOP"
+      ],
+      "topic": "Spring AOP",
+      "type": "judge"
+    },
+    {
+      "answerFormats": {
+        "brief": "Spring AOP默认并非CGLIB，有接口时默认JDK动态代理。",
+        "detail": "Spring AOP代理选择规则是：目标类实现接口时默认使用JDK动态代理；目标类没有接口时使用CGLIB。也可通过proxyTargetClass=true强制CGLIB。题干说默认就是CGLIB，混淆了默认策略，因此错误。",
+        "points": []
+      },
+      "correctAnswer": "F",
+      "examTag": "第一次线上测试",
+      "id": "javaee-34",
+      "options": [
+        {
+          "key": "T",
+          "text": "正确"
+        },
+        {
+          "key": "F",
+          "text": "错误"
+        }
+      ],
+      "source": "第一次线上测试（2026-2027-1）",
+      "stem": "Spring中的AOP代理默认就是使用CGLIB代理的方式来实现的。",
+      "tags": [
+        "Spring AOP"
+      ],
+      "topic": "Spring AOP",
+      "type": "judge"
+    },
+    {
+      "answerFormats": {
+        "brief": "AOP即Aspect-Oriented Programming，面向切面/方面编程。",
+        "detail": "AOP全称为Aspect-Oriented Programming，中文常译为面向切面编程或面向方面编程。它用于把日志、事务、安全等横切关注点从业务代码中分离出来，是OOP的补充而非替代品。题干表述正确。",
+        "points": []
+      },
+      "correctAnswer": "T",
+      "examTag": "第一次线上测试",
+      "id": "javaee-35",
+      "options": [
+        {
+          "key": "T",
+          "text": "正确"
+        },
+        {
+          "key": "F",
+          "text": "错误"
+        }
+      ],
+      "source": "第一次线上测试（2026-2027-1）",
+      "stem": "AOP的全称是Aspect-Oriented Programming，即面向切面编程（也称面向方面编程）。",
+      "tags": [
+        "Spring AOP"
+      ],
+      "topic": "Spring AOP",
+      "type": "judge"
+    },
+    {
+      "answerFormats": {
+        "brief": "Spring通知通常分为5种，不是4种。",
+        "detail": "教材口径：Spring中的通知按照在目标类方法的连接点位置分为五种类型——环绕通知、前置通知、后置通知、异常通知、引介通知。题干说4种，少算一种，因此错误。注意AspectJ注解体系另有@After最终通知，与教材五种的构成不同，但总数同样不是4种。",
+        "points": []
+      },
+      "correctAnswer": "F",
+      "examTag": "第一次线上测试",
+      "id": "javaee-36",
+      "options": [
+        {
+          "key": "T",
+          "text": "正确"
+        },
+        {
+          "key": "F",
+          "text": "错误"
+        }
+      ],
+      "source": "第一次线上测试（2026-2027-1）",
+      "stem": "Spring中的通知按照在目标类方法的连接点位置，可以分为4种类型。",
+      "tags": [
+        "Spring AOP"
+      ],
+      "topic": "Spring AOP",
+      "type": "judge"
+    },
+    {
+      "answerFormats": {
+        "brief": "Target是代理的目标对象，即被增强的对象。",
+        "detail": "AOP术语中，Target表示目标对象，也就是被代理、被增强的业务对象；Proxy是代理对象，JoinPoint是连接点，Pointcut是切点，Advice是通知，Aspect是切面。题干对Target的解释正确。",
+        "points": []
+      },
+      "correctAnswer": "T",
+      "examTag": "第一次线上测试",
+      "id": "javaee-37",
+      "options": [
+        {
+          "key": "T",
+          "text": "正确"
+        },
+        {
+          "key": "F",
+          "text": "错误"
+        }
+      ],
+      "source": "第一次线上测试（2026-2027-1）",
+      "stem": "AOP专业术语中，Target是指代理的目标对象。",
+      "tags": [
+        "Spring AOP"
+      ],
+      "topic": "Spring AOP",
+      "type": "judge"
+    },
+    {
+      "answerFormats": {
+        "brief": "AspectJ可通过XML声明式或注解声明式实现AOP。",
+        "detail": "使用AspectJ实现AOP常见两种方式：基于XML的声明式AspectJ，在配置文件中声明切面、切点和通知；基于注解的声明式AspectJ，使用@Aspect、@Pointcut、@Before等注解。题干概括正确。",
+        "points": []
+      },
+      "correctAnswer": "T",
+      "examTag": "第一次线上测试",
+      "id": "javaee-38",
+      "options": [
+        {
+          "key": "T",
+          "text": "正确"
+        },
+        {
+          "key": "F",
+          "text": "错误"
+        }
+      ],
+      "source": "第一次线上测试（2026-2027-1）",
+      "stem": "使用AspectJ实现AOP有两种方式：一种是基于XML的声明式AspectJ，另一种是基于注解的声明式AspectJ。",
+      "tags": [
+        "Spring AOP"
+      ],
+      "topic": "Spring AOP",
+      "type": "judge"
+    },
+    {
+      "answerFormats": {
+        "brief": "AspectJ注解可简化Spring AOP的XML配置。",
+        "detail": "AspectJ提供@Aspect、@Pointcut、@Before、@AfterReturning、@Around等注解，可在Java类中声明切面和通知，减少Spring XML中大量切面、切点、通知配置代码，使AOP配置更简洁。题干表述正确。",
+        "points": []
+      },
+      "correctAnswer": "T",
+      "examTag": "第一次线上测试",
+      "id": "javaee-39",
+      "options": [
+        {
+          "key": "T",
+          "text": "正确"
+        },
+        {
+          "key": "F",
+          "text": "错误"
+        }
+      ],
+      "source": "第一次线上测试（2026-2027-1）",
+      "stem": "AspectJ框架为AOP的实现提供了一套注解，用以取代Spring配置文件中为实现AOP功能所配置的臃肿代码。",
+      "tags": [
+        "Spring AOP"
+      ],
+      "topic": "Spring AOP",
+      "type": "judge"
+    }
+  ],
+  "subjectId": "javaee",
+  "title": "JavaEE · 第一次线上测试（39题）",
+  "version": 1
+}

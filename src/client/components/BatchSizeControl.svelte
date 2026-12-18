@@ -18,22 +18,24 @@
   const PRESET_SET = new Set<number>(PRESETS.map((p) => p.value));
 
   let isCustomActive = $derived(!PRESET_SET.has(value) && value > 0);
-  let customDraft = $state('');
+  // Svelte 5 对 type="number" 的 bind:value 会把输入转成 number（空为 null），
+  // 草稿必须按 number | null 设计；按 string 写会在 commit 时 .trim() 抛 TypeError，
+  // 导致自定义题量永远提交不出去（预设按钮直调 onChange 所以不受影响）。
+  let customDraft = $state<number | null>(null);
 
   $effect(() => {
-    customDraft = isCustomActive ? String(value) : '';
+    customDraft = isCustomActive ? value : null;
   });
 
   function commitCustom() {
-    const trimmed = customDraft.trim();
-    if (!trimmed) return;
-    const parsed = Number.parseInt(trimmed, 10);
-    if (Number.isFinite(parsed) && parsed >= 1) {
-      const clamped = Math.min(9999, parsed);
-      customDraft = String(clamped);
-      onChange(clamped);
+    if (customDraft == null) return;
+    if (Number.isFinite(customDraft) && customDraft >= 1) {
+      const clamped = Math.min(9999, Math.floor(customDraft));
+      customDraft = clamped;
+      // 去重：change+blur、Enter+blur 会连续触发两次，只在值变化时上报。
+      if (clamped !== value) onChange(clamped);
     } else {
-      customDraft = isCustomActive ? String(value) : '';
+      customDraft = isCustomActive ? value : null;
     }
   }
 

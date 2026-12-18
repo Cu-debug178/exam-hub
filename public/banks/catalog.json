@@ -51,10 +51,30 @@
           }
         }
       ],
-      "description": "主库 594 题（含「题库」「高-题库」标签，连线题在主库内筛选）",
+      "description": "主库 656 题（含「题库」「高-题库」标签，连线题在主库内筛选）",
       "id": "coa",
       "name": "计算机组成原理",
       "shortName": "计组"
+    },
+    {
+      "banks": [
+        {
+          "file": "/banks/javaee-exam.json",
+          "hasExamBlueprint": false,
+          "id": "javaee-exam",
+          "questionCount": 39,
+          "title": "JavaEE · 第一次线上测试（39题）",
+          "typeCounts": {
+            "blank": 8,
+            "judge": 25,
+            "single": 6
+          }
+        }
+      ],
+      "description": "第一次线上测试 39 题（单选6 / 填空8 / 判断25，Spring AOP）",
+      "id": "javaee",
+      "name": "JavaEE",
+      "shortName": "JavaEE"
     }
   ],
   "version": 2
