@@ -1700,6 +1700,18 @@
     font-variant-numeric: tabular-nums;
   }
 
+  /* 低权重栏目空占位：单层虚线面，不嵌套卡片；e-ink 下保持纯黑白 */
+  .shelf-low-empty {
+    margin: 0;
+    padding: 22px 18px;
+    border: 1px dashed var(--border);
+    border-radius: 17px;
+    color: var(--text-3);
+    font-size: 0.875rem;
+    line-height: 1.6;
+    text-align: center;
+  }
+
   .bookshelf-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));

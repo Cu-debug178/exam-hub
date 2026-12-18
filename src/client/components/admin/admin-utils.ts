@@ -1,4 +1,4 @@
-import type { ExamBank, ExamBlueprint, ExamBlueprintSection, Question, QuestionType } from '../../../shared/types';
+import type { ExamBank, ExamBlueprint, ExamBlueprintSection, FilterQuestionType, Question, QuestionType } from '../../../shared/types';
 
 function normalizeType(raw: string): QuestionType {
   if (raw === 'single' || raw === 'multi' || raw === 'judge' || raw === 'blank' || raw === 'short' || raw === 'application') {
@@ -96,11 +96,12 @@ export const MODE_DISPLAY_LABELS: Record<string, string> = {
   mock: '模拟卷',
 };
 
-export const TYPE_BAR_CLASS: Record<QuestionType, string> = {
+export const TYPE_BAR_CLASS: Record<FilterQuestionType, string> = {
   single: 'is-t-single',
   multi: 'is-t-multi',
   judge: 'is-t-judge',
   blank: 'is-t-blank',
+  matching: 'is-t-matching',
   short: 'is-t-short',
   application: 'is-t-application',
 };

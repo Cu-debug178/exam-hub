@@ -489,7 +489,12 @@ function main() {
           seenQids.add(qid);
         }
 
-        const qType = VALID_QUESTION_TYPES.has(q.type) ? q.type : 'short';
+        // 与书架/筛选栏统一口径：连线题（blank + 【连线匹配】）单列 matching，不计入普通填空。
+        const rawType = VALID_QUESTION_TYPES.has(q.type) ? q.type : 'short';
+        const qType =
+          rawType === 'blank' && typeof q.stem === 'string' && q.stem.includes('【连线匹配】')
+            ? 'matching'
+            : rawType;
         actualTypeCounts[qType] = (actualTypeCounts[qType] ?? 0) + 1;
 
         totalWidgets += scanWidgetsInText(q.stem, rootWidgets, `${bankLabel} 题 ${qid} (stem)`, errors);

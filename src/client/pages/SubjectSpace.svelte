@@ -1,8 +1,8 @@
 <script lang="ts">
   import type {
     ExamBank,
+    FilterQuestionType,
     MockSourceConfig,
-    QuestionType,
     StudyMode,
   } from '../../shared/types';
   import {
@@ -16,6 +16,7 @@
     prefetchBankOnIntent,
     QUESTION_TYPE_BOOK_COLORS,
     QUESTION_TYPE_BOOK_ORDER,
+    QUESTION_TYPE_RAW_ORDER,
     QUESTION_TYPE_FULL_LABELS,
     QUESTION_TYPE_LABELS,
     scheduleIdleSubjectPreload,
@@ -55,7 +56,7 @@
     subject: CatalogSubject;
     serverDefaultMockSource?: MockSourceConfig | null;
     onOpenFullBank: (bankId: string, mode?: StudyMode) => void;
-    onOpenTypeBook: (bankId: string, type: QuestionType) => void;
+    onOpenTypeBook: (bankId: string, type: FilterQuestionType) => void;
     onGenerateMockPaper: (payload: GenerateMockPayload) => void;
     onOpenSavedMockPaper: (paper: SavedMockPaper) => void;
     onStartPresetPaper: (bankId: string, presetId: string) => void;
@@ -113,8 +114,12 @@
   let authoritativeMockBank = $derived<CatalogBankEntry | null>(
     subject.banks.find((b) => b.id === AUTHORITATIVE_MOCK_ID) ?? null
   );
+  // 低权重题库（可能考可能不考）不进主书架，统一放页面最下方栏目；考完再清理。
+  let lowWeightBanks = $derived<CatalogBankEntry[]>(
+    subject.banks.filter((b) => b.lowWeight && b.id !== AUTHORITATIVE_MOCK_ID)
+  );
   let regularBanks = $derived<CatalogBankEntry[]>(
-    subject.banks.filter((b) => b.id !== AUTHORITATIVE_MOCK_ID)
+    subject.banks.filter((b) => b.id !== AUTHORITATIVE_MOCK_ID && !b.lowWeight)
   );
   // Official blueprint holder (defaults to the first `hasExamBlueprint` bank in this subject).
   let blueprintBankEntry = $derived<CatalogBankEntry | null>(
@@ -267,7 +272,7 @@
     const entry = activeBankEntry;
     if (!entry)
       return [] as Array<{
-        type: QuestionType;
+        type: FilterQuestionType;
         title: string;
         count: number;
         answered: number;
@@ -275,7 +280,7 @@
         color: string;
       }>;
     const list: Array<{
-      type: QuestionType;
+      type: FilterQuestionType;
       title: string;
       count: number;
       answered: number;
@@ -342,8 +347,9 @@
   );
 
   let typeCountChips = $derived.by(() => {
-    const list: Array<{ type: QuestionType; label: string; count: number }> = [];
-    for (const qType of QUESTION_TYPE_BOOK_ORDER) {
+    const list: Array<{ type: FilterQuestionType; label: string; count: number }> = [];
+    // 模拟卷蓝图按原始题型组卷，连线归 blank，不单列 chip。
+    for (const qType of QUESTION_TYPE_RAW_ORDER) {
       const c = poolEvaluation.typeCounts[qType];
       const neededInBlueprint = blueprint?.sections.some((s) => s.type === qType) ?? false;
       if (c > 0 || neededInBlueprint) {
@@ -693,7 +699,7 @@
                 openBookContextMenu(e, `${activeBankEntry.title} · ${tb.title}`, {
                   initialBankId: activeBankEntry.id,
                   initialScope: 'bank',
-                  initialTypes: [tb.type],
+                  initialTypes: [tb.type === 'matching' ? 'blank' : tb.type],
                 })}
             >
               <span class="book-cover-rule" aria-hidden="true"></span>
@@ -902,6 +908,62 @@
     </section>
   {/if}
 
+  <!-- 书架三（最下方）：低权重题库，可能考可能不考；考完后按实际情况清理 -->
+  <section class="shelf-group shelf-group-low" aria-labelledby="shelf-low-heading">
+    <div class="shelf-group-head">
+      <h2 id="shelf-low-heading" class="shelf-group-title">低权重题库</h2>
+      <span class="shelf-sub">可能考 · 可能不考</span>
+    </div>
+
+    {#if lowWeightBanks.length > 0}
+      <div class="bookshelf-grid">
+        {#each lowWeightBanks as b, idx (b.id)}
+          {@const stats = syncStore.getExamStats(b.id)}
+          {@const pct = Math.min(100, Math.round((stats.answered / Math.max(1, b.questionCount)) * 100))}
+          <div
+            class={`book-slot book-stagger book-c-${pickBookColor(idx, 'plum')}`}
+            style={`--stagger-i: ${idx};`}
+          >
+            <button
+              type="button"
+              class="book-cover"
+              onpointerenter={(e) => {
+                if (e.pointerType === 'mouse') prefetchBankOnIntent(b.id, 'hover');
+              }}
+              onpointerleave={() => cancelBankIntentPrefetch(b.id)}
+              onpointerdown={() => prefetchBankOnIntent(b.id, 'press')}
+              onclick={() => onOpenFullBank(b.id, 'practice')}
+              oncontextmenu={(e) =>
+                openBookContextMenu(
+                  e,
+                  b.title,
+                  { initialBankId: b.id, initialScope: 'bank' },
+                  stats.mistakes
+                )}
+            >
+              <span class="book-ribbon">低权重</span>
+              <span class="book-cover-rule" aria-hidden="true"></span>
+              <span class="book-cover-title">{b.title}</span>
+              <span class="book-cover-meta">{b.questionCount} 题 · 已掌握 {stats.mastered}</span>
+              <span class="visually-hidden">，进度 {pct}%</span>
+            </button>
+            <div class="book-prog" title={`已做 ${stats.answered}/${b.questionCount}`}>
+              <progress
+                class="eh-progress"
+                max="100"
+                value={pct}
+                aria-label={`${b.title} 进度 ${pct}%`}
+              ></progress>
+              <span class="book-prog-pct">{pct}%</span>
+            </div>
+          </div>
+        {/each}
+      </div>
+    {:else}
+      <p class="shelf-low-empty">暂无低权重题库，可能考可能不考的内容以后放这里，考完再清理。</p>
+    {/if}
+  </section>
+
   <footer class="eh-subtle-footer" aria-label="快捷操作提示">
     <span>按 <kbd>Shift</kbd>+<kbd>E</kbd> 或 <kbd>{modKey}</kbd>+<kbd>K</kbd> 导出本科目题库与模拟卷 · 右键书本快速导出 · <kbd>?</kbd> 快捷键</span>
   </footer>
@@ -957,7 +1019,7 @@
         </div>
 
         <div class="mock-src-bank-list" role="group" aria-label="模拟卷题库来源">
-          {#each subject.banks as b (b.id)}
+          {#each subject.banks.filter((b) => !b.lowWeight) as b (b.id)}
             {@const checked = mockEnabledBankIds.includes(b.id)}
             <label class="mock-src-check-row" class:is-checked={checked}>
               <input

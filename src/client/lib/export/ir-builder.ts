@@ -8,7 +8,7 @@ import type {
 import { questionFilterTags } from '../../../shared/types';
 import {
   formatCorrectAnswerText,
-  QUESTION_TYPE_BOOK_ORDER,
+  QUESTION_TYPE_RAW_ORDER,
   QUESTION_TYPE_FULL_LABELS,
   resolveDisplayedCorrectAnswer,
 } from '../banks';
@@ -795,7 +795,7 @@ export function buildExportIR(params: BuildExportIRParams): ExportIR {
         byType.set(it.type, list);
       }
       let sIdx = 0;
-      for (const t of QUESTION_TYPE_BOOK_ORDER) {
+      for (const t of QUESTION_TYPE_RAW_ORDER) {
         const list = byType.get(t);
         if (!list || list.length === 0) continue;
         sections.push({

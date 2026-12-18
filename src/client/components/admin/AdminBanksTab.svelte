@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { AdminGlobalConfig, ExamBank, QuestionType } from '../../../shared/types';
+  import type { AdminGlobalConfig, ExamBank, FilterQuestionType } from '../../../shared/types';
   import {
     fetchAdminBankDetail,
     restoreStaticAdminBank,
@@ -521,8 +521,8 @@
     }
   }
 
-  function getOrderedTypeEntries(typeCounts?: Partial<Record<QuestionType, number>>) {
-    if (!typeCounts) return [] as Array<{ type: QuestionType; count: number }>;
+  function getOrderedTypeEntries(typeCounts?: Partial<Record<FilterQuestionType, number>>) {
+    if (!typeCounts) return [] as Array<{ type: FilterQuestionType; count: number }>;
     return QUESTION_TYPE_BOOK_ORDER.map((t) => ({ type: t, count: typeCounts[t] ?? 0 })).filter(
       (e) => e.count > 0
     );

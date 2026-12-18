@@ -76,7 +76,10 @@ export interface CatalogBankEntry {
   title: string;
   file: string;
   questionCount: number;
-  typeCounts?: Partial<Record<QuestionType, number>>;
+  /** 按筛选层题型计数：连线题单列 matching，普通填空 blank 不含连线（与书架/筛选栏口径一致）。 */
+  typeCounts?: Partial<Record<FilterQuestionType, number>>;
+  /** 低权重题库：可能考可能不考，书架最下方单独栏目展示，不进主书架与模拟卷来源。 */
+  lowWeight?: boolean;
   hasExamBlueprint?: boolean;
   color?: string;
   /** 加载通道：'static' 静态直连 /banks/*.json 绕过 Worker 计费；'api' 走 /api/banks/:id（D1 覆盖或隐藏章节过滤） */

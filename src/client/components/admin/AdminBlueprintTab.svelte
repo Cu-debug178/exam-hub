@@ -10,7 +10,7 @@
     saveAdminBlueprint,
     type AdminCatalogResponse,
   } from '../../lib/admin-api';
-  import { QUESTION_TYPE_BOOK_ORDER, QUESTION_TYPE_FULL_LABELS } from '../../lib/banks';
+  import { QUESTION_TYPE_RAW_ORDER, QUESTION_TYPE_FULL_LABELS } from '../../lib/banks';
   import { evaluateMockPool } from '../../lib/mock-sources';
   import { closeDialog, openDialog, showToast, wireDialog } from '../../lib/modern-ui';
   import AdminIcon from './AdminIcon.svelte';
@@ -527,7 +527,7 @@
                       onchange={(e) =>
                         updateSection(idx, { type: e.currentTarget.value as QuestionType })}
                     >
-                      {#each QUESTION_TYPE_BOOK_ORDER as t (t)}
+                      {#each QUESTION_TYPE_RAW_ORDER as t (t)}
                         <option value={t}>{QUESTION_TYPE_FULL_LABELS[t]}</option>
                       {/each}
                     </select>

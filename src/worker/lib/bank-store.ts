@@ -14,6 +14,7 @@ import type {
   PresetPaper,
   Question,
   QuestionType,
+  FilterQuestionType,
 } from '../../shared/types';
 import { adminBankHistory, adminBanks, adminConfig } from '../db/schema';
 import type { WorkerBindings } from '../types';
@@ -211,10 +212,16 @@ export function sortCatalogBanks<T extends { id: string }>(banks: readonly T[]):
   });
 }
 
-export function computeTypeCounts(questions: readonly Question[]): Partial<Record<QuestionType, number>> {
-  const counts: Partial<Record<QuestionType, number>> = {};
+export function computeTypeCounts(
+  questions: readonly Question[]
+): Partial<Record<FilterQuestionType, number>> {
+  const counts: Partial<Record<FilterQuestionType, number>> = {};
   for (const q of questions) {
-    const t = normalizeQuestionType(q.type);
+    // 与书架/筛选栏统一口径：连线题（blank + 【连线匹配】）单列 matching，不计入普通填空。
+    const t: FilterQuestionType =
+      normalizeQuestionType(q.type) === 'blank' && q.stem.includes('【连线匹配】')
+        ? 'matching'
+        : normalizeQuestionType(q.type);
     counts[t] = (counts[t] ?? 0) + 1;
   }
   return counts;

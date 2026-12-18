@@ -7,7 +7,7 @@
     getCachedExamBank,
     getSubjectPrimaryBankId,
     loadExamBankById,
-    QUESTION_TYPE_BOOK_ORDER,
+    QUESTION_TYPE_RAW_ORDER,
     QUESTION_TYPE_LABELS,
   } from '../lib/banks';
   import { buildAnkiExport } from '../lib/export/adapters/anki-tsv';
@@ -478,7 +478,7 @@
     for (const q of activeBank.questions) {
       counts[normalizeQuestionType(q.type)] += 1;
     }
-    return QUESTION_TYPE_BOOK_ORDER.filter((t) => counts[t] > 0).map((t) => ({
+    return QUESTION_TYPE_RAW_ORDER.filter((t) => counts[t] > 0).map((t) => ({
       type: t,
       count: counts[t],
     }));

@@ -169,8 +169,8 @@ export interface MockSubmitResult {
 }
 
 export interface FilterPreset {
-  includeTypes?: QuestionType[];
-  excludeTypes?: QuestionType[];
+  includeTypes?: FilterQuestionType[];
+  excludeTypes?: FilterQuestionType[];
   examTags?: string[];
   topics?: string[];
 }

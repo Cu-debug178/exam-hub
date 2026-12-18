@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
-  import type { AnnouncementRecord, QuestionType, StudyMode, UserSettingsRecord } from '../shared/types';
+  import type { AnnouncementRecord, FilterQuestionType, StudyMode, UserSettingsRecord } from '../shared/types';
   import AnnouncementModals from './components/AnnouncementModals.svelte';
   import CommandPaletteModal from './components/CommandPaletteModal.svelte';
   import ExportContextMenu from './components/export/ExportContextMenu.svelte';
@@ -197,7 +197,7 @@
       subject?: string | null;
       exam?: string | null;
       mode?: StudyMode | null;
-      type?: QuestionType | null;
+      type?: FilterQuestionType | null;
       paper?: string | null;
       pathname?: string | null;
     },
@@ -263,7 +263,7 @@
       mockSourceBanks?: ExamBank[];
       mockDisabledTopics?: string[];
       subjectId?: string | null;
-      typeParam?: QuestionType | null;
+      typeParam?: FilterQuestionType | null;
       pushHistory?: boolean;
       animate?: boolean;
     } = {}
@@ -510,7 +510,7 @@
     });
   }
 
-  function handleOpenTypeBook(bankId: string, type: QuestionType) {
+  function handleOpenTypeBook(bankId: string, type: FilterQuestionType) {
     void openBank(bankId, 'practice', {
       filterPreset: {
         includeTypes: [type],
@@ -698,7 +698,7 @@
         ? rawMode
         : 'practice';
     const typeParam =
-      rawType && VALID_TYPES.has(rawType) ? (rawType as QuestionType) : null;
+      rawType && VALID_TYPES.has(rawType) ? (rawType as FilterQuestionType) : null;
 
     if (urlExam) {
       const savedPaper = urlPaper ? mockPaperStore.getById(urlPaper) : null;

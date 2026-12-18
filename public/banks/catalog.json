@@ -6,30 +6,18 @@
           "file": "/banks/sqt-401.json",
           "hasExamBlueprint": true,
           "id": "sqt-401",
-          "questionCount": 406,
-          "title": "软件质量测试 · 全题型精选题库（406题）",
+          "questionCount": 489,
+          "title": "软件质量测试 · 全题型精选题库（489题）",
           "typeCounts": {
             "application": 5,
-            "judge": 96,
+            "judge": 110,
             "multi": 74,
-            "short": 92,
-            "single": 139
-          }
-        },
-        {
-          "file": "/banks/sqt-chapter-supp.json",
-          "hasExamBlueprint": false,
-          "id": "sqt-chapter-supp",
-          "questionCount": 83,
-          "title": "SQT 章节测试补充",
-          "typeCounts": {
-            "judge": 14,
-            "short": 58,
-            "single": 11
+            "short": 150,
+            "single": 150
           }
         }
       ],
-      "description": "含主库 406 题（支持期末真题配比随机组卷）+ 章节测试补充 83 题（单选11 / 判断14 / 简答58）",
+      "description": "主库 489 题（原精选 406 + 章节测试补充 83 已合并，支持期末真题配比随机组卷）",
       "id": "sqt",
       "name": "软件质量测试",
       "shortName": "软测"
@@ -47,7 +35,8 @@
             "judge": 132,
             "short": 70,
             "application": 87,
-            "blank": 28
+            "blank": 4,
+            "matching": 24
           }
         }
       ],

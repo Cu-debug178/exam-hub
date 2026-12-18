@@ -11,7 +11,7 @@ import type {
   QuestionType,
   StudyMode,
 } from '../../shared/types';
-import { normalizeQuestionType } from '../stores/quiz.svelte';
+import { normalizeQuestionType, questionFilterType } from '../stores/quiz.svelte';
 import { deleteCachedBank, readCachedBank, writeCachedBank } from './bank-cache';
 
 export type { BankCatalog, BankLoadMode, BankLoadSource, CatalogBankEntry, CatalogSubject };
@@ -56,16 +56,29 @@ const BOOK_COLOR_ROTATION = [
   'terracotta',
 ] as const;
 
-export const QUESTION_TYPE_BOOK_COLORS: Record<QuestionType, string> = {
+/** 书架固定结构：全量题库在首位，之后一个题型一本；题型种类全，数量为零不显示。连线单独成书。 */
+export const QUESTION_TYPE_BOOK_COLORS: Record<FilterQuestionType, string> = {
   single: 'slate',
   multi: 'teal',
   judge: 'olive',
   blank: 'ochre',
+  matching: 'plum',
   short: 'walnut',
   application: 'terracotta',
 };
 
-export const QUESTION_TYPE_BOOK_ORDER: readonly QuestionType[] = [
+export const QUESTION_TYPE_BOOK_ORDER: readonly FilterQuestionType[] = [
+  'single',
+  'multi',
+  'judge',
+  'blank',
+  'matching',
+  'short',
+  'application',
+];
+
+/** 原始题型顺序（导出分组、后台统计、模拟卷蓝图）：连线归 blank，不单列。 */
+export const QUESTION_TYPE_RAW_ORDER: readonly QuestionType[] = [
   'single',
   'multi',
   'judge',
@@ -119,7 +132,7 @@ export function computeSubjectStats(
 export function computeBankTypeStats(
   bank: ExamBank,
   getQuestionState: (examId: string, qid: string) => QuestionStateRecord | undefined
-): Record<QuestionType, ProgressStats> {
+): Record<FilterQuestionType, ProgressStats> {
   const empty = (): ProgressStats => ({
     total: 0,
     answered: 0,
@@ -128,17 +141,19 @@ export function computeBankTypeStats(
     mastered: 0,
     pct: 0,
   });
-  const out: Record<QuestionType, ProgressStats> = {
+  const out: Record<FilterQuestionType, ProgressStats> = {
     single: empty(),
     multi: empty(),
     judge: empty(),
     blank: empty(),
+    matching: empty(),
     short: empty(),
     application: empty(),
   };
 
   for (const q of bank.questions) {
-    const qType = normalizeQuestionType(q.type);
+    // 书架与筛选栏统一口径：连线题归 matching，不算进普通填空。
+    const qType = questionFilterType(q);
     const bucket = out[qType];
     bucket.total += 1;
     const st = getQuestionState(bank.id, q.id);

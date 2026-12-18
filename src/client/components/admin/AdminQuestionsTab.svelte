@@ -11,7 +11,7 @@
     type AdminQuestionSearchItem,
   } from '../../lib/admin-api';
   import {
-    QUESTION_TYPE_BOOK_ORDER,
+    QUESTION_TYPE_RAW_ORDER,
     QUESTION_TYPE_FULL_LABELS,
     QUESTION_TYPE_LABELS,
   } from '../../lib/banks';
@@ -745,7 +745,7 @@
 
       <select class="adm-select" aria-label="选择题型" bind:value={filterType}>
         <option value="">全部题型</option>
-        {#each QUESTION_TYPE_BOOK_ORDER as t (t)}
+        {#each QUESTION_TYPE_RAW_ORDER as t (t)}
           <option value={t}>{QUESTION_TYPE_FULL_LABELS[t]}</option>
         {/each}
       </select>
@@ -1099,7 +1099,7 @@
               value={formType}
               onchange={(e) => handleTypeChange(e.currentTarget.value as QuestionType)}
             >
-              {#each QUESTION_TYPE_BOOK_ORDER as t (t)}
+              {#each QUESTION_TYPE_RAW_ORDER as t (t)}
                 <option value={t}>{QUESTION_TYPE_FULL_LABELS[t]}</option>
               {/each}
             </select>
