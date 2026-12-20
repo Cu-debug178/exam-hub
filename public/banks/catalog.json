@@ -71,17 +71,18 @@
           "file": "/banks/maogai-exam.json",
           "hasExamBlueprint": false,
           "id": "maogai-exam",
-          "questionCount": 619,
-          "title": "毛概 · 学习通自测（619题）",
+          "questionCount": 644,
+          "title": "毛概 · 学习通自测 + 资料简答（644题）",
           "typeCounts": {
             "blank": 19,
             "judge": 139,
             "multi": 187,
+            "short": 25,
             "single": 274
           }
         }
       ],
-      "description": "主库 619 题（学习通学生自测 9 章；单选274 / 多选187 / 判断139 / 填空19）",
+      "description": "主库 644 题（学习通学生自测 619 + 资料简答 25；单选274 / 多选187 / 判断139 / 填空19 / 简答25）",
       "id": "maogai",
       "name": "毛泽东思想和中国特色社会主义理论体系概论",
       "shortName": "毛概"

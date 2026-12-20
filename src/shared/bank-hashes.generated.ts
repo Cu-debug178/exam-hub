@@ -3,6 +3,6 @@
 export const STATIC_BANK_HASHES: Readonly<Record<string, string>> = {
   "coa-exam": "2eb34a5e",
   "javaee-exam": "8757959f",
-  "maogai-exam": "3a200c08",
+  "maogai-exam": "a9d0a5fc",
   "sqt-401": "4722de2b",
 };
