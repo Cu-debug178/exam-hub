@@ -101,7 +101,10 @@
       "source": "第一次线上测试（2026-2027-1）",
       "stem": "以下哪种类型不是Spring中的通知类型（）。",
       "tags": [
-        "Spring AOP"
+        "Spring AOP",
+        "资料",
+        "第03章 SpringAOP",
+        "通知类型"
       ],
       "topic": "Spring AOP",
       "type": "single"
@@ -136,7 +139,10 @@
       "source": "第一次线上测试（2026-2027-1）",
       "stem": "关于AspectJ注解的介绍，说法错误的是（）。",
       "tags": [
-        "Spring AOP"
+        "Spring AOP",
+        "资料",
+        "第03章 SpringAOP",
+        "AspectJ注解"
       ],
       "topic": "Spring AOP",
       "type": "single"
@@ -171,7 +177,10 @@
       "source": "第一次线上测试（2026-2027-1）",
       "stem": "以下关于Spring AOP的介绍错误的是（）。",
       "tags": [
-        "Spring AOP"
+        "Spring AOP",
+        "资料",
+        "第03章 SpringAOP",
+        "AOP概念"
       ],
       "topic": "Spring AOP",
       "type": "single"
@@ -1045,9 +1054,3635 @@
       ],
       "topic": "Spring AOP",
       "type": "judge"
+    },
+    {
+      "answerFormats": {
+        "brief": "typeAlias 的 alias 属性可以省略，省略时默认以类名（首字母小写）作为别名，并非必须同时配置 type 和 alias，B 错。",
+        "detail": "typeAlias 的 alias 属性可以省略，省略时默认以类名（首字母小写）作为别名，并非必须同时配置 type 和 alias，B 错。XML 与 @Alias 注解同时配置时以注解为准，D 正确。",
+        "points": []
+      },
+      "correctAnswer": "B",
+      "examTag": "资料",
+      "id": "javaee-40",
+      "options": [
+        {
+          "key": "A",
+          "text": "可以通过在 MyBatis 中配置 `<typeAliases>` 元素来定义别名"
+        },
+        {
+          "key": "B",
+          "text": "MyBatis 配置文件中 `<typeAliases>` 元素的子元素 `<typeAlias>` 需要配置 type 和 alias 属性"
+        },
+        {
+          "key": "C",
+          "text": "可以通过在类名上使用 @Alias(value=\"user\") 的形式定义别名"
+        },
+        {
+          "key": "D",
+          "text": "同时在 MyBatis 中配置了 `<typeAliases>` 元素以及 @Alias(value=\"user\") 注解定义别名后，会以注解形式的别名为准"
+        }
+      ],
+      "source": "资料",
+      "stem": "关于 MyBatis 配置文件中 `<typeAliases>` 元素说法错误的是（ ）",
+      "tags": [
+        "资料",
+        "第07章 MyBatis的核心配置",
+        "typeAliases别名"
+      ],
+      "topic": "第07章 MyBatis的核心配置",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "CommonsMultipartResolver 的三个常用属性：maxUploadSize（上传总大小上限）、maxInMemorySize（内存缓存上限）、defaultEncoding（默认编码）。",
+        "detail": "CommonsMultipartResolver 的三个常用属性：maxUploadSize（上传总大小上限）、maxInMemorySize（内存缓存上限）、defaultEncoding（默认编码）；没有 lazy 属性。",
+        "points": []
+      },
+      "correctAnswer": "D",
+      "examTag": "资料",
+      "id": "javaee-41",
+      "options": [
+        {
+          "key": "A",
+          "text": "maxUploadSize"
+        },
+        {
+          "key": "B",
+          "text": "maxInMemorySize"
+        },
+        {
+          "key": "C",
+          "text": "defaultEncoding"
+        },
+        {
+          "key": "D",
+          "text": "lazy"
+        }
+      ],
+      "source": "资料",
+      "stem": "下面不属于文件解析器类 CommonsMultipartResolver 属性的是（ ）",
+      "tags": [
+        "资料",
+        "第16章 文件上传和下载",
+        "文件解析器属性"
+      ],
+      "topic": "第16章 文件上传和下载",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "value 是 @RequestParam 的默认属性，只写一个属性值时可省略属性名，如 @RequestParam(\"username\")。",
+        "detail": "value 是 @RequestParam 的默认属性，只写一个属性值时可省略属性名，如 @RequestParam(\"username\")；defaultValue、name、required 都不是默认属性。",
+        "points": []
+      },
+      "correctAnswer": "B",
+      "examTag": "资料",
+      "id": "javaee-42",
+      "options": [
+        {
+          "key": "A",
+          "text": "defaultValue"
+        },
+        {
+          "key": "B",
+          "text": "value"
+        },
+        {
+          "key": "C",
+          "text": "name"
+        },
+        {
+          "key": "D",
+          "text": "required"
+        }
+      ],
+      "source": "资料",
+      "stem": "@RequestParam 注解中可以省略属性名称的是（ ）",
+      "tags": [
+        "资料",
+        "第13章 数据绑定",
+        "@RequestParam"
+      ],
+      "topic": "第13章 数据绑定",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "传统 DAO 方式需要编写接口和实现类两部分。",
+        "detail": "传统 DAO 方式需要编写接口和实现类两部分；\"只写接口\"是 Mapper 接口动态代理方式（MapperFactoryBean / MapperScannerConfigurer）的特点，A 张冠李戴。",
+        "points": []
+      },
+      "correctAnswer": "A",
+      "examTag": "资料",
+      "id": "javaee-43",
+      "options": [
+        {
+          "key": "A",
+          "text": "采用传统 DAO 开发方式进行 MyBatis 与 Spring 框架的整合时，只需要编写 DAO 接口。"
+        },
+        {
+          "key": "B",
+          "text": "采用传统 DAO 开发方式进行 MyBatis 与 Spring 框架的整合时，需要向 DAO 实现类中注入 SqlSessionFactory，然后在方法体内通过 SqlSessionFactory 创建 SqlSession。"
+        },
+        {
+          "key": "C",
+          "text": "可以使用 mybatis-spring 包中所提供的 SqlSessionTemplate 类或 SqlSessionDaoSupport 类来实现在类中注入 SqlSessionFactory。"
+        },
+        {
+          "key": "D",
+          "text": "SqlSessionDaoSupport 是一个抽象支持类，它继承了 DaoSupport 类，主要是作为 DAO 的基类来使用。可以通过 SqlSessionDaoSupport 类的 getSqlSession() 方法来获取所需的 SqlSession。"
+        }
+      ],
+      "source": "资料",
+      "stem": "以下有关采用传统 DAO 开发方式进行 MyBatis 与 Spring 框架的整合的说法错误的是（ ）",
+      "tags": [
+        "资料",
+        "第10章 MyBatis与Spring的整合",
+        "传统DAO整合"
+      ],
+      "topic": "第10章 MyBatis与Spring的整合",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "SpringMVC 是 Spring 提供的实现了 WebMVC 设计模式的轻量级 Web 框架，属于 Spring 的原生模块，与 Spring 无缝衔接。",
+        "detail": "SpringMVC 是 Spring 提供的实现了 WebMVC 设计模式的轻量级 Web 框架，属于 Spring 的原生模块，与 Spring 无缝衔接。",
+        "points": []
+      },
+      "correctAnswer": "A",
+      "examTag": "资料",
+      "id": "javaee-44",
+      "options": [
+        {
+          "key": "A",
+          "text": "WebMVC"
+        },
+        {
+          "key": "B",
+          "text": "Web"
+        },
+        {
+          "key": "C",
+          "text": "单例"
+        },
+        {
+          "key": "D",
+          "text": "工厂"
+        }
+      ],
+      "source": "资料",
+      "stem": "SpringMVC 是 Spring 提供的一个实现了（ ）设计模式的轻量级 Web 框架。",
+      "tags": [
+        "资料",
+        "第11章 SpringMVC入门",
+        "SpringMVC概述"
+      ],
+      "topic": "第11章 SpringMVC入门",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "MapperScannerConfigurer 常用属性：basePackage、annotationClass、sqlSessionFactoryBeanName、sqlSessionTemplateBeanName。",
+        "detail": "MapperScannerConfigurer 常用属性：basePackage、annotationClass、sqlSessionFactoryBeanName、sqlSessionTemplateBeanName；mapperInterface 是 MapperFactoryBean 的属性。",
+        "points": []
+      },
+      "correctAnswer": "D",
+      "examTag": "资料",
+      "id": "javaee-45",
+      "options": [
+        {
+          "key": "A",
+          "text": "basePackage"
+        },
+        {
+          "key": "B",
+          "text": "annotationClass"
+        },
+        {
+          "key": "C",
+          "text": "sqlSessionFactoryBeanName"
+        },
+        {
+          "key": "D",
+          "text": "mapperInterface"
+        }
+      ],
+      "source": "资料",
+      "stem": "以下不属于 MapperScannerConfigurer 类，在 Spring 配置文件中使用时需要配置的属性的是（ ）",
+      "tags": [
+        "资料",
+        "第10章 MyBatis与Spring的整合",
+        "MapperScannerConfigurer"
+      ],
+      "topic": "第10章 MyBatis与Spring的整合",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "value 是默认属性：属性名可省略（@RequestMapping(\"/hello\")），属性值也可整个不写（映射所有路径），因此\"必须标注\"错误。",
+        "detail": "value 是默认属性：属性名可省略（@RequestMapping(\"/hello\")），属性值也可整个不写（映射所有路径），因此\"必须标注\"错误。",
+        "points": []
+      },
+      "correctAnswer": "D",
+      "examTag": "资料",
+      "id": "javaee-46",
+      "options": [
+        {
+          "key": "A",
+          "text": "@RequestMapping 注解的默认属性是 value"
+        },
+        {
+          "key": "B",
+          "text": "@RequestMapping 注解的 value 属性值可以省略"
+        },
+        {
+          "key": "C",
+          "text": "@RequestMapping 注解的 value 属性名可以省略"
+        },
+        {
+          "key": "D",
+          "text": "@RequestMapping 注解的 value 属性必须标注"
+        }
+      ],
+      "source": "资料",
+      "stem": "下面关于 @RequestMapping 注解说法错误的是（ ）",
+      "tags": [
+        "资料",
+        "第12章 SpringMVC核心类和注解",
+        "@RequestMapping"
+      ],
+      "topic": "第12章 SpringMVC核心类和注解",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "一对多建表时，外键应加在\"多\"的一方（\"多\"方引入\"一\"方的主键）。",
+        "detail": "一对多建表时，外键应加在\"多\"的一方（\"多\"方引入\"一\"方的主键）；B 把方向说反了。一对一可在任意一方加外键，多对多用中间表。",
+        "points": []
+      },
+      "correctAnswer": "B",
+      "examTag": "资料",
+      "id": "javaee-47",
+      "options": [
+        {
+          "key": "A",
+          "text": "一对一关联关系可以在任意一方引入对方主键作为外键。"
+        },
+        {
+          "key": "B",
+          "text": "一对多关联关系在“一”的一方，添加“多”的一方的主键作为外键。"
+        },
+        {
+          "key": "C",
+          "text": "多对多关联关系会产生中间关系表，引入两张表的主键作为外键。"
+        },
+        {
+          "key": "D",
+          "text": "多对多关联关系的两个表的主键可以为联合主键或使用新的字段作为主键。"
+        }
+      ],
+      "source": "资料",
+      "stem": "下面关于数据库中多表之间关联关系说法错误的是（ ）",
+      "tags": [
+        "资料",
+        "第09章 MyBatis的关联映射",
+        "表关联关系"
+      ],
+      "topic": "第09章 MyBatis的关联映射",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "`<set>` 用于 update：自动前置 SET 关键字并去掉最后一个多余逗号，A 正确。",
+        "detail": "`<set>` 用于 update：自动前置 SET 关键字并去掉最后一个多余逗号，A 正确。它需与 `<if>` 配合、只更新传入的字段（B 错）；内容不能全为空，否则 SQL 语法错误（C 错）；单靠 `<set>` 无法实现动态判断（D 错）。",
+        "points": []
+      },
+      "correctAnswer": "A",
+      "examTag": "资料",
+      "id": "javaee-48",
+      "options": [
+        {
+          "key": "A",
+          "text": "`<set>` 元素主要用于更新操作，其主要作用是在动态包含的 SQL 语句前输出一个 SET 关键字，并将 SQL 语句中最后一个多余的逗号去除。"
+        },
+        {
+          "key": "B",
+          "text": "使用 MyBatis 的 `<set>` 元素来更新操作时，前端需要传入所有参数字段，否则未传入字段会默认设置为空。"
+        },
+        {
+          "key": "C",
+          "text": "在映射文件中使用 `<set>` 和 `<if>` 元素组合进行 update 语句动态 SQL 组装时，`<set>` 元素内包含的内容可以都为空，`<if>` 元素会进行判断处理。"
+        },
+        {
+          "key": "D",
+          "text": "在映射文件进行更新操作时，只需要使用 `<set>` 元素就可以进行动态 SQL 组装。"
+        }
+      ],
+      "source": "资料",
+      "stem": "以下关于 MyBatis 的 `<set>` 元素的使用及说法正确的是（ ）",
+      "tags": [
+        "资料",
+        "第08章 动态SQL",
+        "set元素"
+      ],
+      "topic": "第08章 动态SQL",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "入门必需：Spring 四个基础包 + commons-logging + spring-web + spring-webmvc。",
+        "detail": "入门必需：Spring 四个基础包 + commons-logging + spring-web + spring-webmvc；log4j 只是可选的日志实现，不引入也能运行。",
+        "points": []
+      },
+      "correctAnswer": "D",
+      "examTag": "资料",
+      "id": "javaee-49",
+      "options": [
+        {
+          "key": "A",
+          "text": "Spring 的 4 个核心 JAR 包"
+        },
+        {
+          "key": "B",
+          "text": "commons-logging 的 JAR 包"
+        },
+        {
+          "key": "C",
+          "text": "spring-web 和 spring-webmvc 的 JAR 包"
+        },
+        {
+          "key": "D",
+          "text": "log4j 的 JAR"
+        }
+      ],
+      "source": "资料",
+      "stem": "SpringMVC 入门程序中，不是必须引入的 JAR 包是（ ）",
+      "tags": [
+        "资料",
+        "第11章 SpringMVC入门",
+        "入门JAR包"
+      ],
+      "topic": "第11章 SpringMVC入门",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "文件上传三要素：method=\"post\"、enctype=\"multipart/form-data\"、`<input type=\"file\">` 域。",
+        "detail": "文件上传三要素：method=\"post\"、enctype=\"multipart/form-data\"、`<input type=\"file\">` 域。GET 的参数拼在 URL 上，无法携带文件二进制流，B 错。",
+        "points": []
+      },
+      "correctAnswer": "B",
+      "examTag": "资料",
+      "id": "javaee-50",
+      "options": [
+        {
+          "key": "A",
+          "text": "form 表单的 method 属性设置为 post"
+        },
+        {
+          "key": "B",
+          "text": "form 表单的 method 属性设置为 get"
+        },
+        {
+          "key": "C",
+          "text": "form 表单的 enctype 属性设置为 multipart/form-data"
+        },
+        {
+          "key": "D",
+          "text": "提供 `<input type=\"file\" name=\"filename\"/>` 的文件上传输入框"
+        }
+      ],
+      "source": "资料",
+      "stem": "下面关于文件上传表单说法错误的是。（ ）",
+      "tags": [
+        "资料",
+        "第16章 文件上传和下载",
+        "上传表单"
+      ],
+      "topic": "第16章 文件上传和下载",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "query(String sql, Object[] args, RowMapper) 返回的是多行 List。",
+        "detail": "query(String sql, Object[] args, RowMapper) 返回的是多行 List；返回单行对象的是 queryForObject()，C 把两者混淆了。",
+        "points": []
+      },
+      "correctAnswer": "C",
+      "examTag": "资料",
+      "id": "javaee-51",
+      "options": [
+        {
+          "key": "A",
+          "text": "List query(String sql, RowMapper rowMapper) 会执行 String 类型参数提供的 SQL 语句，并通过 RowMapper 返回一个 List 类型的结果。"
+        },
+        {
+          "key": "B",
+          "text": "List query(String sql, PreparedStatementSetter pss, RowMapper rowMapper) 会根据 String 类型参数提供的 SQL 语句创建 PreparedStatement 对象，通过 RowMapper 将结果返回到 List 中。"
+        },
+        {
+          "key": "C",
+          "text": "List query(String sql, Object[] args, RowMapper rowMapper) 会将 args 参数绑定到 SQL 语句中，并通过 RowMapper 返回一个 Object 类型的单行记录。"
+        },
+        {
+          "key": "D",
+          "text": "queryForList(String sql, Object[] args, class<T> elementType) 可以返回多行数据的结果，但必须是返回列表，elementType 参数返回的是 List 元素类型。"
+        }
+      ],
+      "source": "资料",
+      "stem": "下面描述中，关于 query() 方法说法错误的是。（ ）",
+      "tags": [
+        "资料",
+        "第04章 Spring的数据库开发",
+        "query方法"
+      ],
+      "topic": "第04章 Spring的数据库开发",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "struts.xml 是 Struts2 的配置文件，与 SSM 无关。",
+        "detail": "struts.xml 是 Struts2 的配置文件，与 SSM 无关。SSM 常用配置文件：db.properties、applicationContext.xml、mybatis-config.xml、springmvc-config.xml。",
+        "points": []
+      },
+      "correctAnswer": "D",
+      "examTag": "资料",
+      "id": "javaee-52",
+      "options": [
+        {
+          "key": "A",
+          "text": "db.properties"
+        },
+        {
+          "key": "B",
+          "text": "applicationContext.xml"
+        },
+        {
+          "key": "C",
+          "text": "mybatis-config.xml"
+        },
+        {
+          "key": "D",
+          "text": "struts.xml"
+        }
+      ],
+      "source": "资料",
+      "stem": "下面选项中，不属于整合 SSM 框架所编写的配置文件的是。（ ）",
+      "tags": [
+        "资料",
+        "第17章 SSM框架整合",
+        "SSM配置文件"
+      ],
+      "topic": "第17章 SSM框架整合",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "HttpStatus.OK 对应 200（请求成功）。",
+        "detail": "HttpStatus.OK 对应 200（请求成功）；500 是 INTERNAL_SERVER_ERROR（服务器内部错误）。D 的对应关系错误。",
+        "points": []
+      },
+      "correctAnswer": "D",
+      "examTag": "资料",
+      "id": "javaee-53",
+      "options": [
+        {
+          "key": "A",
+          "text": "响应头信息中的 MediaType 代表的是 InternetMediaType（即互联网媒体类型），也叫做 MIME 类型。"
+        },
+        {
+          "key": "B",
+          "text": "MediaType.APPLICATION_OCTET_STREAM 的值为 application/octet-stream，即表示以二进制流的形式下载数据。"
+        },
+        {
+          "key": "C",
+          "text": "HttpStatus 类型代表的是 Http 协议中的状态。"
+        },
+        {
+          "key": "D",
+          "text": "HttpStatus.OK 表示 500，即服务器已成功处理了请求。"
+        }
+      ],
+      "source": "资料",
+      "stem": "下面关于文件下载方法内容描述错误的是。（ ）",
+      "tags": [
+        "资料",
+        "第16章 文件上传和下载",
+        "文件下载"
+      ],
+      "topic": "第16章 文件上传和下载",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "ORM（对象关系映射）让程序以面向对象的方式操作持久化对象（PO），由框架负责对象与表记录的转换，不再直接面向底层数据库写 SQL。",
+        "detail": "ORM（对象关系映射）让程序以面向对象的方式操作持久化对象（PO），由框架负责对象与表记录的转换，不再直接面向底层数据库写 SQL。",
+        "points": []
+      },
+      "correctAnswer": "C",
+      "examTag": "资料",
+      "id": "javaee-54",
+      "options": [
+        {
+          "key": "A",
+          "text": "面向业务"
+        },
+        {
+          "key": "B",
+          "text": "Hibernate"
+        },
+        {
+          "key": "C",
+          "text": "面向对象"
+        },
+        {
+          "key": "D",
+          "text": "MyBatis"
+        }
+      ],
+      "source": "资料",
+      "stem": "使用 ORM 框架后，应用程序不再直接访问底层数据库，而是以（ ）的方式来操作持久化对象（PO，即 PersistentObject）。（ ）",
+      "tags": [
+        "资料",
+        "第06章 初识MyBatis",
+        "ORM概念"
+      ],
+      "topic": "第06章 初识MyBatis",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "【答案存疑】标准做法：实现 HandlerInterceptor 接口，或继承抽象类 HandlerInterceptorAdapter。",
+        "detail": "【答案存疑】标准做法：实现 HandlerInterceptor 接口，或继承抽象类 HandlerInterceptorAdapter。WebRequestInterceptor 是接口，只能\"实现\"不能\"继承\"，按此 B 才成立；试卷标注 D，疑似答案有误，按知识点理解记忆。",
+        "points": []
+      },
+      "correctAnswer": "D",
+      "examTag": "资料",
+      "id": "javaee-55",
+      "options": [
+        {
+          "key": "A",
+          "text": "继承 HandlerInterceptor"
+        },
+        {
+          "key": "B",
+          "text": "实现 WebRequestInterceptor"
+        },
+        {
+          "key": "C",
+          "text": "实现 HandlerInterceptorAdapter"
+        },
+        {
+          "key": "D",
+          "text": "继承 WebRequestInterceptor"
+        }
+      ],
+      "source": "资料",
+      "stem": "以下哪个方法可以定义 SpringMVC 中的拦截器。（ ）",
+      "tags": [
+        "资料",
+        "第15章 拦截器",
+        "拦截器定义"
+      ],
+      "topic": "第15章 拦截器",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "配置 DBCP 数据源只需驱动类名、URL、用户名、密码及 commons-dbcp 相关 jar，与 Hibernate 的 SessionFactory 毫无关系，C 错。",
+        "detail": "配置 DBCP 数据源只需驱动类名、URL、用户名、密码及 commons-dbcp 相关 jar，与 Hibernate 的 SessionFactory 毫无关系，C 错。",
+        "points": []
+      },
+      "correctAnswer": "C",
+      "examTag": "资料",
+      "id": "javaee-56",
+      "options": [
+        {
+          "key": "A",
+          "text": "Spring 可以用 org.apache.commons.dbcp.BasicDataSource 类配置数据源"
+        },
+        {
+          "key": "B",
+          "text": "在 org.apache.commons.dbcp.BasicDataSource 类中有 driver、url、username、password 属性"
+        },
+        {
+          "key": "C",
+          "text": "配置 Spring 数据源时，必须引入 Hibernate 的 SessionFactory"
+        },
+        {
+          "key": "D",
+          "text": "在用 dbcp 时，需要拷贝 commons-dbcp 的 jar 包到类路径下"
+        }
+      ],
+      "source": "资料",
+      "stem": "下列关于 Spring 配置数据连接池的描述，错误的是（ ）。",
+      "tags": [
+        "资料",
+        "第04章 Spring的数据库开发",
+        "数据源配置"
+      ],
+      "topic": "第04章 Spring的数据库开发",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "教材结论：SpringMVC 不支持直接用 List 等集合作为处理器方法形参绑定，需把集合封装进 POJO 包装类，D 正确。",
+        "detail": "教材结论：SpringMVC 不支持直接用 List 等集合作为处理器方法形参绑定，需把集合封装进 POJO 包装类，D 正确。注：A 的表述（批量删除可用数组绑定）按字面也基本成立，本题以试卷答案 D 为准，重点记 D 的结论。",
+        "points": []
+      },
+      "correctAnswer": "D",
+      "examTag": "资料",
+      "id": "javaee-57",
+      "options": [
+        {
+          "key": "A",
+          "text": "批量删除用户操作时，前端请求传递过来的参数就会包含多个相同类型的数据，此时可以采用数组类型数据绑定的形式"
+        },
+        {
+          "key": "B",
+          "text": "使用集合数据绑定需要后台方法中定义一个集合类型参数来绑定前端请求参数"
+        },
+        {
+          "key": "C",
+          "text": "绑定数组与绑定集合页面传递的参数相同，只是后台接收方法的参数不同"
+        },
+        {
+          "key": "D",
+          "text": "在使用集合数据绑定时，后台方法中不支持直接使用集合形参进行数据绑定"
+        }
+      ],
+      "source": "资料",
+      "stem": "以下有关 SpringMVC 数据绑定中集合数据绑定的说法正确的是。（ ）",
+      "tags": [
+        "资料",
+        "第13章 数据绑定",
+        "集合绑定"
+      ],
+      "topic": "第13章 数据绑定",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "删除只需传入主键 id 即可定位记录，不需要封装整个实体类，D 错。",
+        "detail": "删除只需传入主键 id 即可定位记录，不需要封装整个实体类，D 错。增删改都通过 SqlSession 对应方法执行，且需要提交事务。",
+        "points": []
+      },
+      "correctAnswer": "D",
+      "examTag": "资料",
+      "id": "javaee-58",
+      "options": [
+        {
+          "key": "A",
+          "text": "MyBatis 的删除操作在映射文件中是通过配置 `<delete>` 元素来实现的。"
+        },
+        {
+          "key": "B",
+          "text": "MyBatis 的删除操作也需要进行事务提交。"
+        },
+        {
+          "key": "C",
+          "text": "MyBatis 的删除操作执行了 SqlSession 的 delete() 方法。"
+        },
+        {
+          "key": "D",
+          "text": "MyBatis 的删除操作和添加操作时，也需要封装整个实体类。"
+        }
+      ],
+      "source": "资料",
+      "stem": "MyBatis 的删除操作有关说法错误的是。（ ）",
+      "tags": [
+        "资料",
+        "第07章 MyBatis的核心配置",
+        "delete元素"
+      ],
+      "topic": "第07章 MyBatis的核心配置",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "`<foreach>` 六个属性：item、index、collection、open、close、separator。",
+        "detail": "`<foreach>` 六个属性：item、index、collection、open、close、separator；没有 current。记忆：元素下标集合，开闭分隔。",
+        "points": []
+      },
+      "correctAnswer": "C",
+      "examTag": "资料",
+      "id": "javaee-59",
+      "options": [
+        {
+          "key": "A",
+          "text": "separator"
+        },
+        {
+          "key": "B",
+          "text": "collection"
+        },
+        {
+          "key": "C",
+          "text": "current"
+        },
+        {
+          "key": "D",
+          "text": "item"
+        }
+      ],
+      "source": "资料",
+      "stem": "以下不属于 `<foreach>` 元素中使用的属性的是。（ ）",
+      "tags": [
+        "资料",
+        "第08章 动态SQL",
+        "foreach属性"
+      ],
+      "topic": "第08章 动态SQL",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "SpringMVC 本就是 Spring 的原生模块，两者无缝衔接、不存在整合问题（A 对、D 错，二者互斥必有一错）。",
+        "detail": "SpringMVC 本就是 Spring 的原生模块，两者无缝衔接、不存在整合问题（A 对、D 错，二者互斥必有一错）；SSM 整合的核心工作是 Spring 与 MyBatis 的整合。",
+        "points": []
+      },
+      "correctAnswer": "D",
+      "examTag": "资料",
+      "id": "javaee-60",
+      "options": [
+        {
+          "key": "A",
+          "text": "SpringMVC 与 Spring 之间不存在整合的问题。"
+        },
+        {
+          "key": "B",
+          "text": "SSM 框架的整合就涉及到 Spring 与 MyBatis 的整合。"
+        },
+        {
+          "key": "C",
+          "text": "SSM 框架的整合就涉及到 SpringMVC 与 MyBatis 的整合。"
+        },
+        {
+          "key": "D",
+          "text": "SSM 框架的整合就涉及到 SpringMVC 与 Spring 之间的整合。"
+        }
+      ],
+      "source": "资料",
+      "stem": "下列关于 SSM 框架的整合说法错误的是。（ ）",
+      "tags": [
+        "资料",
+        "第17章 SSM框架整合",
+        "SSM整合思路"
+      ],
+      "topic": "第17章 SSM框架整合",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "常用属性：target（目标对象）、proxyInterfaces（代理接口）、interceptorNames（通知链），另有 singleton、optimize、proxyTargetClass 等。",
+        "detail": "常用属性：target（目标对象）、proxyInterfaces（代理接口）、interceptorNames（通知链），另有 singleton、optimize、proxyTargetClass 等；没有 targetClass 属性。",
+        "points": []
+      },
+      "correctAnswer": "C",
+      "examTag": "资料",
+      "id": "javaee-61",
+      "options": [
+        {
+          "key": "A",
+          "text": "target"
+        },
+        {
+          "key": "B",
+          "text": "proxyInterfaces"
+        },
+        {
+          "key": "C",
+          "text": "targetClass"
+        },
+        {
+          "key": "D",
+          "text": "interceptorNames"
+        }
+      ],
+      "source": "资料",
+      "stem": "以下不属于 ProxyFactoryBean 类中的常用可配置属性的是。（ ）",
+      "tags": [
+        "资料",
+        "第03章 SpringAOP",
+        "ProxyFactoryBean"
+      ],
+      "topic": "第03章 SpringAOP",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "更新操作需要在映射文件中单独配置 `<update>` 元素及对应 SQL，绝不是把 insert() 改成 update() 就行，D 错。",
+        "detail": "更新操作需要在映射文件中单独配置 `<update>` 元素及对应 SQL，绝不是把 insert() 改成 update() 就行，D 错。更新同样需要提交事务。",
+        "points": []
+      },
+      "correctAnswer": "D",
+      "examTag": "资料",
+      "id": "javaee-62",
+      "options": [
+        {
+          "key": "A",
+          "text": "MyBatis 的更新操作在映射文件中是通过配置 `<update>` 元素来实现的。"
+        },
+        {
+          "key": "B",
+          "text": "MyBatis 的更新操作也需要进行事务提交。"
+        },
+        {
+          "key": "C",
+          "text": "MyBatis 的更新操作执行了 SqlSession 的 update() 方法。"
+        },
+        {
+          "key": "D",
+          "text": "MyBatis 的更新操作和添加操作时，只需要将 insert() 方法改为 update() 方法即可。"
+        }
+      ],
+      "source": "资料",
+      "stem": "MyBatis 的更新操作有关说法错误的是。（ ）",
+      "tags": [
+        "资料",
+        "第07章 MyBatis的核心配置",
+        "update元素"
+      ],
+      "topic": "第07章 MyBatis的核心配置",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "`<mvc:interceptors>` 下直接写 `<bean>` 定义的是全局拦截器，拦截所有请求。",
+        "detail": "`<mvc:interceptors>` 下直接写 `<bean>` 定义的是全局拦截器，拦截所有请求；要指定拦截路径必须用 `<mvc:interceptor>` 搭配 `<mvc:mapping>` / `<mvc:exclude-mapping>`，B 错。",
+        "points": []
+      },
+      "correctAnswer": "B",
+      "examTag": "资料",
+      "id": "javaee-63",
+      "options": [
+        {
+          "key": "A",
+          "text": "要使用 SpringMVC 中拦截器，要先自定义拦截器还需要在配置文件中进行配置。"
+        },
+        {
+          "key": "B",
+          "text": "`<mvc:interceptors>` 元素用于配置一组拦截器，其子元素 `<bean>` 中定义的是指定路径的拦截器。"
+        },
+        {
+          "key": "C",
+          "text": "`<mvc:interceptors>` 元素中可以同时配置多个 `<mvc:interceptor>` 子元素。"
+        },
+        {
+          "key": "D",
+          "text": "`<mvc:exclude-mapping>` 元素用于配置不需要拦截的路径请求。"
+        }
+      ],
+      "source": "资料",
+      "stem": "以下有关 SpringMVC 配置文件中拦截器的配置说法错误的是。（ ）",
+      "tags": [
+        "资料",
+        "第15章 拦截器",
+        "拦截器配置"
+      ],
+      "topic": "第15章 拦截器",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "退出登录应销毁 Session 并回到登录页，而不是主页面——主页面只有登录用户才能访问，D 错。",
+        "detail": "退出登录应销毁 Session 并回到登录页，而不是主页面——主页面只有登录用户才能访问，D 错。未登录访问主页会被拦截器转发到登录页。",
+        "points": []
+      },
+      "correctAnswer": "D",
+      "examTag": "资料",
+      "id": "javaee-64",
+      "options": [
+        {
+          "key": "A",
+          "text": "只有登录后的用户才能访问系统中的主页面。"
+        },
+        {
+          "key": "B",
+          "text": "如果没有登录系统而直接访问主页面，则拦截器会将请求拦截，并转发到登录页面。"
+        },
+        {
+          "key": "C",
+          "text": "如果用户名或密码错误，会在登录页面给出相应的提示信息。"
+        },
+        {
+          "key": "D",
+          "text": "当已登录的用户在系统主页中单击“退出”链接时，系统会回到主页面。"
+        }
+      ],
+      "source": "资料",
+      "stem": "关于用户权限验证的执行流程，说法错误的是。（ ）",
+      "tags": [
+        "资料",
+        "第15章 拦截器",
+        "登录权限验证"
+      ],
+      "topic": "第15章 拦截器",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "MyBatis 与 Spring 整合需要 db.properties、applicationContext.xml、mybatis-config.xml。",
+        "detail": "MyBatis 与 Spring 整合需要 db.properties、applicationContext.xml、mybatis-config.xml；springmvc-config.xml 属于表现层配置，此阶段不涉及。",
+        "points": []
+      },
+      "correctAnswer": "D",
+      "examTag": "资料",
+      "id": "javaee-65",
+      "options": [
+        {
+          "key": "A",
+          "text": "db.properties"
+        },
+        {
+          "key": "B",
+          "text": "applicationContext.xml"
+        },
+        {
+          "key": "C",
+          "text": "mybatis-config.xml"
+        },
+        {
+          "key": "D",
+          "text": "springmvc-config.xml"
+        }
+      ],
+      "source": "资料",
+      "stem": "进行 MyBatis 与 Spring 的整合配置文件编写时，不包括有（ ）。",
+      "tags": [
+        "资料",
+        "第10章 MyBatis与Spring的整合",
+        "整合配置文件"
+      ],
+      "topic": "第10章 MyBatis与Spring的整合",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "AOP 把安全、事务、日志等通用任务集中处理，提高复用性，B 正确。",
+        "detail": "AOP 把安全、事务、日志等通用任务集中处理，提高复用性，B 正确。C 的\"杜绝耦合\"应为\"降低耦合\"；D 说反了（Spring 降低 API 使用难度）；A\"应用于任何 Java 应用\"表述过于绝对。",
+        "points": []
+      },
+      "correctAnswer": "B",
+      "examTag": "资料",
+      "id": "javaee-66",
+      "options": [
+        {
+          "key": "A",
+          "text": "Spring 具有简单、可测试和松耦合等特点，从这个角度出发，Spring 就是应用于任何 Java 应用的开发中；"
+        },
+        {
+          "key": "B",
+          "text": "Spring 提供了对 AOP 的支持，它允许将一些通用任务，如安全、事务、日志等进行集中式处理，从而提高了程序的复用性"
+        },
+        {
+          "key": "C",
+          "text": "Spring 就是一个大工厂，可以将所有对象的创建和依赖关系的维护工作都交给 Spring 容器管理，杜绝了组件之间的耦合性"
+        },
+        {
+          "key": "D",
+          "text": "Spring 增加了 JavaEE 开发中一些 API 的使用难度"
+        }
+      ],
+      "source": "资料",
+      "stem": "以下有关 Spring 框架优点的说法正确的是。（ ）",
+      "tags": [
+        "资料",
+        "第01章 Spring的基本应用",
+        "Spring优点"
+      ],
+      "topic": "第01章 Spring的基本应用",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "Spring JDBC 四个包：core（核心）、dataSource（数据源）、object（对象）、support（支持）。",
+        "detail": "Spring JDBC 四个包：core（核心）、dataSource（数据源）、object（对象）、support（支持）；没有 driverClass 包。",
+        "points": []
+      },
+      "correctAnswer": "C",
+      "examTag": "资料",
+      "id": "javaee-67",
+      "options": [
+        {
+          "key": "A",
+          "text": "core（核心包）"
+        },
+        {
+          "key": "B",
+          "text": "dataSource（数据源包）"
+        },
+        {
+          "key": "C",
+          "text": "driverClass（数据库驱动包）"
+        },
+        {
+          "key": "D",
+          "text": "support（支持包）"
+        }
+      ],
+      "source": "资料",
+      "stem": "SpringJDBC 模块主要由 4 个包组成，其中不包括。（ ）",
+      "tags": [
+        "资料",
+        "第04章 Spring的数据库开发",
+        "SpringJDBC组成"
+      ],
+      "topic": "第04章 Spring的数据库开发",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "resultType 与 resultMap 互斥，返回结果只能二选一，不能同时使用，C 错。",
+        "detail": "resultType 与 resultMap 互斥，返回结果只能二选一，不能同时使用，C 错。同一映射文件可配置多个 `<select>`。",
+        "points": []
+      },
+      "correctAnswer": "C",
+      "examTag": "资料",
+      "id": "javaee-68",
+      "options": [
+        {
+          "key": "A",
+          "text": "`<select>` 元素用来映射查询语句，它可以帮助我们从数据库中读取出数据，并组装数据给业务开发人员。"
+        },
+        {
+          "key": "B",
+          "text": "parameterType 属性表示传入 SQL 语句的参数类的全限定名或者别名。"
+        },
+        {
+          "key": "C",
+          "text": "resultMap 表示外部 resultMap 的命名引用，返回时可以同时使用 resultType 和 resultMap"
+        },
+        {
+          "key": "D",
+          "text": "在同一个映射文件中可以配置多个 `<select>` 元素。"
+        }
+      ],
+      "source": "资料",
+      "stem": "以下关于 `<select>` 元素及其属性说法错误的是。（ ）",
+      "tags": [
+        "资料",
+        "第07章 MyBatis的核心配置",
+        "select元素"
+      ],
+      "topic": "第07章 MyBatis的核心配置",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "`<package>` 子元素用 name 属性指定包名（系统自动扫描包下所有类型处理器），不是 handler 属性。",
+        "detail": "`<package>` 子元素用 name 属性指定包名（系统自动扫描包下所有类型处理器），不是 handler 属性；handler 是 `<typeHandler>` 子元素的属性，用于指定具体处理器类，D 错。",
+        "points": []
+      },
+      "correctAnswer": "D",
+      "examTag": "资料",
+      "id": "javaee-69",
+      "options": [
+        {
+          "key": "A",
+          "text": "`<typeHandler>` 元素就是用来在配置文件中注册自定义的类型处理器的，它的使用方式有两种。"
+        },
+        {
+          "key": "B",
+          "text": "通过 `<typeHandlers>` 元素的子元素 `<typeHandler>` 就可以配置单个类型处理器。"
+        },
+        {
+          "key": "C",
+          "text": "通过 `<typeHandlers>` 元素的子元素 `<package>` 可以配置包下的所有类型处理器。"
+        },
+        {
+          "key": "D",
+          "text": "`<typeHandlers>` 元素的子元素 `<package>` 的 handler 属性用于指定类型处理器所在的包名，系统会在启动时自动的扫描 com.itheima.type 包下所有的文件，并把它们作为类型处理器。"
+        }
+      ],
+      "source": "资料",
+      "stem": "关于 `<typeHandlers>` 元素说法错误的是。（ ）",
+      "tags": [
+        "资料",
+        "第07章 MyBatis的核心配置",
+        "typeHandlers"
+      ],
+      "topic": "第07章 MyBatis的核心配置",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "autowire 取值：no、byName、byType、constructor、default。",
+        "detail": "autowire 取值：no、byName、byType、constructor、default；没有 byId。Bean 的 id 只是唯一标识，不作为自动装配依据。",
+        "points": []
+      },
+      "correctAnswer": "D",
+      "examTag": "资料",
+      "id": "javaee-70",
+      "options": [
+        {
+          "key": "A",
+          "text": "default"
+        },
+        {
+          "key": "B",
+          "text": "byName"
+        },
+        {
+          "key": "C",
+          "text": "byType"
+        },
+        {
+          "key": "D",
+          "text": "byId"
+        }
+      ],
+      "source": "资料",
+      "stem": "Spring 的 `<bean>` 元素中的 autowire 属性取值不包括以下。（ ）",
+      "tags": [
+        "资料",
+        "第02章 Spring中的Bean",
+        "autowire属性"
+      ],
+      "topic": "第02章 Spring中的Bean",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "JSON 对象中 key 必须是字符串（String）。",
+        "detail": "JSON 对象中 key 必须是字符串（String）；value 可以是字符串、数字、布尔、null、对象或数组。",
+        "points": []
+      },
+      "correctAnswer": "C",
+      "examTag": "资料",
+      "id": "javaee-71",
+      "options": [
+        {
+          "key": "A",
+          "text": "Object"
+        },
+        {
+          "key": "B",
+          "text": "Array"
+        },
+        {
+          "key": "C",
+          "text": "String"
+        },
+        {
+          "key": "D",
+          "text": "Number"
+        }
+      ],
+      "source": "资料",
+      "stem": "JSON 对象结构中，关键字 key 必须为。（ ）",
+      "tags": [
+        "资料",
+        "第14章 JSON数据交互和RESTful",
+        "JSON结构"
+      ],
+      "topic": "第14章 JSON数据交互和RESTful",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "核心容器是其他模块建立的基础，但并非\"所有功能都通过核心容器实现\"，AOP、Web 等功能由各自模块提供，A 过于绝对。",
+        "detail": "核心容器是其他模块建立的基础，但并非\"所有功能都通过核心容器实现\"，AOP、Web 等功能由各自模块提供，A 过于绝对。ApplicationContext 在 BeanFactory 基础上增加国际化、资源访问、事件传播等支持。",
+        "points": []
+      },
+      "correctAnswer": "A",
+      "examTag": "资料",
+      "id": "javaee-72",
+      "options": [
+        {
+          "key": "A",
+          "text": "Spring 框架的所有功能都是通过其核心容器来实现的。"
+        },
+        {
+          "key": "B",
+          "text": "创建 BeanFactory 实例时，需要提供 Spring 所管理容器的详细配置信息，这些信息通常采用 XML 文件形式来管理。"
+        },
+        {
+          "key": "C",
+          "text": "ApplicationContext 不仅包含了 BeanFactory 的所有功能，还添加了对国际化、资源访问、事件传播等方面的支持。"
+        },
+        {
+          "key": "D",
+          "text": "通常在 Java 项目中，会采用通过 ClassPathXmlApplicationContext 类来实例化 ApplicationContext 容器的方式，而在 Web 项目中，ApplicationContext 容器的实例化工作会交由 Web 服务器来完成。"
+        }
+      ],
+      "source": "资料",
+      "stem": "以下关于 Spring 核心容器相关说法错误的是。（ ）",
+      "tags": [
+        "资料",
+        "第01章 Spring的基本应用",
+        "核心容器"
+      ],
+      "topic": "第01章 Spring的基本应用",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "IoC 恰恰是不再由程序代码直接操控对象创建与依赖关系：控制权反转给外部容器，运行时由容器按配置把所需对象注入进来，A 说反了。",
+        "detail": "IoC 恰恰是不再由程序代码直接操控对象创建与依赖关系：控制权反转给外部容器，运行时由容器按配置把所需对象注入进来，A 说反了。",
+        "points": []
+      },
+      "correctAnswer": "A",
+      "examTag": "资料",
+      "id": "javaee-73",
+      "options": [
+        {
+          "key": "A",
+          "text": "IOC 就是指程序之间的关系由程序代码直接操控"
+        },
+        {
+          "key": "B",
+          "text": "所谓“IOC：控制反转”是指控制权由应用代码转到外部容器，即控制权的转移"
+        },
+        {
+          "key": "C",
+          "text": "IOC 将控制创建的职责搬进了框架中，从应用代码脱离开来"
+        },
+        {
+          "key": "D",
+          "text": "使用 Spring 的 IOC 容器时只需指出组件需要的对象，在运行时 Spring 的 IOC 容器会根据 XML 配置数据提供给它"
+        }
+      ],
+      "source": "资料",
+      "stem": "下列关于 Spring 特性中 IOC 描述错误的是（ ）。",
+      "tags": [
+        "资料",
+        "第01章 Spring的基本应用",
+        "IoC概念"
+      ],
+      "topic": "第01章 Spring的基本应用",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "Controller 处理完请求后执行的是 postHandle()。",
+        "detail": "Controller 处理完请求后执行的是 postHandle()；preHandle() 在业务处理之前执行，C 张冠李戴。afterCompletion() 在 DispatcherServlet 完全处理完（视图渲染后）才执行。顺序：preHandle → Controller → postHandle → 渲染视图 → afterCompletion。",
+        "points": []
+      },
+      "correctAnswer": "C",
+      "examTag": "资料",
+      "id": "javaee-74",
+      "options": [
+        {
+          "key": "A",
+          "text": "程序首先会执行拦截器类中的 preHandle() 方法。"
+        },
+        {
+          "key": "B",
+          "text": "如果 preHandle() 方法的返回值为 true，则程序会继续向下执行处理器中的方法，否则将不再向下执行。"
+        },
+        {
+          "key": "C",
+          "text": "在业务处理器（即控制器 Controller 类）处理完请求后，会执行 preHandle() 方法。"
+        },
+        {
+          "key": "D",
+          "text": "在 DispatcherServlet 处理完请求后，才会执行 afterCompletion() 方法。"
+        }
+      ],
+      "source": "资料",
+      "stem": "下列关于拦截器的执行流程说法错误的是。（ ）",
+      "tags": [
+        "资料",
+        "第15章 拦截器",
+        "拦截器执行流程"
+      ],
+      "topic": "第15章 拦截器",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "keyColumn 用于指定第几列是主键，主键列不是表中第一列时需要设置，C 为教材原文。",
+        "detail": "keyColumn 用于指定第几列是主键，主键列不是表中第一列时需要设置，C 为教材原文。A 错：insert 执行后返回受影响行数；B 错：与 select 属性不同；D 错：useGeneratedKeys 对 insert 和 update 都适用，并非仅 insert。",
+        "points": []
+      },
+      "correctAnswer": "C",
+      "examTag": "资料",
+      "id": "javaee-75",
+      "options": [
+        {
+          "key": "A",
+          "text": "`<insert>` 元素用于映射插入语句，在执行完元素中定义的 SQL 语句后，没有返回结果。"
+        },
+        {
+          "key": "B",
+          "text": "`<insert>` 元素的属性与 `<select>` 元素的属性相同。"
+        },
+        {
+          "key": "C",
+          "text": "keyColumn 属性用于设置第几列是主键，当主键列不是表中的第一列时需要设置。"
+        },
+        {
+          "key": "D",
+          "text": "useGeneratedKeys（仅对 insert 有用）此属性会使 MyBatis 使用 JDBC 的 getGeneratedKeys() 方法来获取由数据库内部生成的主键。"
+        }
+      ],
+      "source": "资料",
+      "stem": "以下有关 MyBatis 映射文件中 `<insert>` 元素说法正确的是。（ ）",
+      "tags": [
+        "资料",
+        "第07章 MyBatis的核心配置",
+        "insert元素"
+      ],
+      "topic": "第07章 MyBatis的核心配置",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "ORM 的映射信息包括：类名↔表名、属性名↔字段名、属性类型↔字段类型。",
+        "detail": "ORM 的映射信息包括：类名↔表名、属性名↔字段名、属性类型↔字段类型；不存在\"程序包名到数据库名\"的映射，A 错。",
+        "points": []
+      },
+      "correctAnswer": "A",
+      "examTag": "资料",
+      "id": "javaee-76",
+      "options": [
+        {
+          "key": "A",
+          "text": "程序包名到数据库名的映射"
+        },
+        {
+          "key": "B",
+          "text": "程序类名到数据库表名的映射"
+        },
+        {
+          "key": "C",
+          "text": "实体属性名到数据库表字段的映射"
+        },
+        {
+          "key": "D",
+          "text": "实体属性类型到数据库表字段类型的映射"
+        }
+      ],
+      "source": "资料",
+      "stem": "下面（ ）不属于关系—对象映射的映射信息。",
+      "tags": [
+        "资料",
+        "第06章 初识MyBatis",
+        "ORM映射信息"
+      ],
+      "topic": "第06章 初识MyBatis",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "常见参数类型：HttpServletRequest/Response、HttpSession、Model、POJO、@RequestParam/@PathVariable 标注的参数等。",
+        "detail": "常见参数类型：HttpServletRequest/Response、HttpSession、Model、POJO、@RequestParam/@PathVariable 标注的参数等；void 是返回类型，不是参数类型。",
+        "points": []
+      },
+      "correctAnswer": "D",
+      "examTag": "资料",
+      "id": "javaee-77",
+      "options": [
+        {
+          "key": "A",
+          "text": "javax.servlet.http.HttpSession"
+        },
+        {
+          "key": "B",
+          "text": "@MatrixVariable"
+        },
+        {
+          "key": "C",
+          "text": "org.springframework.ui.Model"
+        },
+        {
+          "key": "D",
+          "text": "void"
+        }
+      ],
+      "source": "资料",
+      "stem": "下面类型中，不属于请求处理方法参数类型的是。（ ）",
+      "tags": [
+        "资料",
+        "第12章 SpringMVC核心类和注解",
+        "处理方法参数类型"
+      ],
+      "topic": "第12章 SpringMVC核心类和注解",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "Web 环境默认读取 /WEB-INF/applicationContext.xml。",
+        "detail": "Web 环境默认读取 /WEB-INF/applicationContext.xml；放到其他目录必须在 web.xml 中用 contextConfigLocation 显式指定，否则读不到，C 错。",
+        "points": []
+      },
+      "correctAnswer": "C",
+      "examTag": "资料",
+      "id": "javaee-78",
+      "options": [
+        {
+          "key": "A",
+          "text": "Spring 默认是读取 /WEB-INF/applicationContext.xml 配置文件"
+        },
+        {
+          "key": "B",
+          "text": "Spring 的配置文件可以配置在类路径下，并可以重命名，但是需要在 web.xml 文件中指定"
+        },
+        {
+          "key": "C",
+          "text": "把 applicationContext.xml 文件放到其他目录下，Spring 也可以读到"
+        },
+        {
+          "key": "D",
+          "text": "可以通过在 web.xml 中的 `<context-param>`、`<param-name>` 和 `<param-value>` 进行指定 Spring 配置文件"
+        }
+      ],
+      "source": "资料",
+      "stem": "下列关于 Spring 配置文件的说法不正确的是（ ）。",
+      "tags": [
+        "资料",
+        "第01章 Spring的基本应用",
+        "配置文件加载"
+      ],
+      "topic": "第01章 Spring的基本应用",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "@GetMapping、@PostMapping 等组合注解是 Spring 4.3 的新特性（A 错），用于简化 HTTP 方法映射，B 正确。",
+        "detail": "@GetMapping、@PostMapping 等组合注解是 Spring 4.3 的新特性（A 错），用于简化 HTTP 方法映射，B 正确；只匹配对应请求方式（@GetMapping 只匹配 GET，D 错），4.3 以下版本无法使用（C 错）。",
+        "points": []
+      },
+      "correctAnswer": "B",
+      "examTag": "资料",
+      "id": "javaee-79",
+      "options": [
+        {
+          "key": "A",
+          "text": "组合注解是 Spring3.x 版本中的新特性"
+        },
+        {
+          "key": "B",
+          "text": "组合注解可以简化常用的 HTTP 方法的映射"
+        },
+        {
+          "key": "C",
+          "text": "在所有的 Spring 项目中，使用组合注解可以替代 @RequestMapping 注解"
+        },
+        {
+          "key": "D",
+          "text": "@GetMapping 注解可以用来匹配 GET 和 POST 方式的请求"
+        }
+      ],
+      "source": "资料",
+      "stem": "下面关于组合注解的说法正确的是。（ ）",
+      "tags": [
+        "资料",
+        "第12章 SpringMVC核心类和注解",
+        "组合注解"
+      ],
+      "topic": "第12章 SpringMVC核心类和注解",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "设值注入流程：先调用默认无参构造器实例化，再通过反射调用 setter 注入属性，C 正确。",
+        "detail": "设值注入流程：先调用默认无参构造器实例化，再通过反射调用 setter 注入属性，C 正确。XML 装配只有设值注入和构造注入两种（B 错）；设值注入要求无参构造而非有参构造（D 错）；最常用的是基于注解的装配（A 错）。",
+        "points": []
+      },
+      "correctAnswer": "C",
+      "examTag": "资料",
+      "id": "javaee-80",
+      "options": [
+        {
+          "key": "A",
+          "text": "Spring 容器支持多种形式的 Bean 的装配方式，如基于 XML 的装配、基于注解（Annotation）的装配和自动装配（其中最常用的是基于 XML 的装配）；"
+        },
+        {
+          "key": "B",
+          "text": "Spring 提供了 3 种基于 XML 的装配方式：设值注入、构造注入和属性注入；"
+        },
+        {
+          "key": "C",
+          "text": "在 Spring 实例化 Bean 的过程中，Spring 首先会调用 Bean 的默认构造方法来实例化 Bean 对象，然后通过反射的方式调用 setter 方法来注入属性值；"
+        },
+        {
+          "key": "D",
+          "text": "设值注入要求一个 Bean 必须提供一个有参构造方法并且为需要注入的属性提供对应的 setter 方法。"
+        }
+      ],
+      "source": "资料",
+      "stem": "以下有关 Bean 的装配方式说法正确的是。（ ）",
+      "tags": [
+        "资料",
+        "第02章 Spring中的Bean",
+        "Bean装配"
+      ],
+      "topic": "第02章 Spring中的Bean",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "三种实例化方式：构造器实例化、静态工厂方式、实例工厂方式。",
+        "detail": "三种实例化方式：构造器实例化、静态工厂方式、实例工厂方式；不存在\"抽象方法实例化\"。",
+        "points": []
+      },
+      "correctAnswer": "D",
+      "examTag": "资料",
+      "id": "javaee-81",
+      "options": [
+        {
+          "key": "A",
+          "text": "构造器实例化"
+        },
+        {
+          "key": "B",
+          "text": "静态工厂方式实例化"
+        },
+        {
+          "key": "C",
+          "text": "实例工厂方式实例化"
+        },
+        {
+          "key": "D",
+          "text": "抽象方法实例化"
+        }
+      ],
+      "source": "资料",
+      "stem": "下列选项中，不属于 Spring 中实例化 Bean 的方式的是。（ ）",
+      "tags": [
+        "资料",
+        "第02章 Spring中的Bean",
+        "Bean实例化"
+      ],
+      "topic": "第02章 Spring中的Bean",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "getSize() 返回上传文件大小，单位是字节（Byte）而不是 KB，B 错。",
+        "detail": "getSize() 返回上传文件大小，单位是字节（Byte）而不是 KB，B 错。getOriginalFilename() 取原始文件名，getInputStream() 读流，transferTo() 保存文件。",
+        "points": []
+      },
+      "correctAnswer": "B",
+      "examTag": "资料",
+      "id": "javaee-82",
+      "options": [
+        {
+          "key": "A",
+          "text": "getOriginalFilename() 用于获取上传文件的原始文件名。"
+        },
+        {
+          "key": "B",
+          "text": "getSize() 用于获取上传文件的大小，单位是 KB。"
+        },
+        {
+          "key": "C",
+          "text": "getInputStream() 用于读取文件内容，返回一个 InputStream 流。"
+        },
+        {
+          "key": "D",
+          "text": "transferTo(File file) 用于将上传文件保存到目标目录下。"
+        }
+      ],
+      "source": "资料",
+      "stem": "下面关于 MultipartFile 接口中说法错误的是。（ ）",
+      "tags": [
+        "资料",
+        "第16章 文件上传和下载",
+        "MultipartFile"
+      ],
+      "topic": "第16章 文件上传和下载",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "包装类的直接基本属性：参数名直接用属性名，A 正确。",
+        "detail": "包装类的直接基本属性：参数名直接用属性名，A 正确；包装类中 POJO 的子属性：参数名用\"对象.属性名\"（如 user.username），C、D 的写法错误。",
+        "points": []
+      },
+      "correctAnswer": "A",
+      "examTag": "资料",
+      "id": "javaee-83",
+      "options": [
+        {
+          "key": "A",
+          "text": "如果查询条件参数是包装类的直接基本属性，则参数名直接用对应的属性名"
+        },
+        {
+          "key": "B",
+          "text": "如果查询条件参数是包装类的直接基本属性，则参数名必须使用对应的“对象.属性名”"
+        },
+        {
+          "key": "C",
+          "text": "如果查询条件参数是包装类中 POJO 的子属性，则参数名必须为属性名"
+        },
+        {
+          "key": "D",
+          "text": "如果查询条件参数是包装类中 POJO 的子属性，则参数名必须为“对象.子属性.属性值”的形式"
+        }
+      ],
+      "source": "资料",
+      "stem": "下面关于包装 POJO 类型数据绑定的说法正确的是。（ ）",
+      "tags": [
+        "资料",
+        "第13章 数据绑定",
+        "包装POJO绑定"
+      ],
+      "topic": "第13章 数据绑定",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "@RequestParam 三个属性：value/name（参数名）、required（是否必须，默认 true）、defaultValue（默认值）。",
+        "detail": "@RequestParam 三个属性：value/name（参数名）、required（是否必须，默认 true）、defaultValue（默认值）；没有 id 属性。",
+        "points": []
+      },
+      "correctAnswer": "A",
+      "examTag": "资料",
+      "id": "javaee-84",
+      "options": [
+        {
+          "key": "A",
+          "text": "id"
+        },
+        {
+          "key": "B",
+          "text": "value"
+        },
+        {
+          "key": "C",
+          "text": "name"
+        },
+        {
+          "key": "D",
+          "text": "required"
+        }
+      ],
+      "source": "资料",
+      "stem": "下面不属于 @RequestParam 注解类型属性的是。（ ）",
+      "tags": [
+        "资料",
+        "第13章 数据绑定",
+        "@RequestParam属性"
+      ],
+      "topic": "第13章 数据绑定",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "web.xml 中配置：前端控制器 DispatcherServlet、编码过滤器、Spring 监听器（ContextLoaderListener）。",
+        "detail": "web.xml 中配置：前端控制器 DispatcherServlet、编码过滤器、Spring 监听器（ContextLoaderListener）；视图解析器 ViewResolver 配置在 SpringMVC 配置文件（springmvc-config.xml）中。",
+        "points": []
+      },
+      "correctAnswer": "C",
+      "examTag": "资料",
+      "id": "javaee-85",
+      "options": [
+        {
+          "key": "A",
+          "text": "Spring 的监听器"
+        },
+        {
+          "key": "B",
+          "text": "编码过滤器"
+        },
+        {
+          "key": "C",
+          "text": "视图解析器"
+        },
+        {
+          "key": "D",
+          "text": "前端控制器"
+        }
+      ],
+      "source": "资料",
+      "stem": "下列选项中，不需要配置在 web.xml 中的是。（ ）",
+      "tags": [
+        "资料",
+        "第12章 SpringMVC核心类和注解",
+        "web.xml配置"
+      ],
+      "topic": "第12章 SpringMVC核心类和注解",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "`<bind>` 从 OGNL 表达式创建变量并绑定到上下文，常用于模糊查询但不限于此，D 的\"只用于\"错误。",
+        "detail": "`<bind>` 从 OGNL 表达式创建变量并绑定到上下文，常用于模糊查询但不限于此，D 的\"只用于\"错误。if 单条件、choose 多分支、foreach 循环。",
+        "points": []
+      },
+      "correctAnswer": "D",
+      "examTag": "资料",
+      "id": "javaee-86",
+      "options": [
+        {
+          "key": "A",
+          "text": "`<if>` 用于单条件分支判断"
+        },
+        {
+          "key": "B",
+          "text": "`<choose>`（`<when>`、`<otherwise>`）用于多条件分支判断"
+        },
+        {
+          "key": "C",
+          "text": "`<foreach>` 循环语句，常用于 in 语句等列举条件中"
+        },
+        {
+          "key": "D",
+          "text": "`<bind>` 从 OGNL 表达式中创建一个变量，并将其绑定到上下文，只用于模糊查询的 sql 中"
+        }
+      ],
+      "source": "资料",
+      "stem": "以下有关 MyBatis 动态 SQL 中的主要元素说法错误的是（ ）",
+      "tags": [
+        "资料",
+        "第08章 动态SQL",
+        "动态SQL元素"
+      ],
+      "topic": "第08章 动态SQL",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "整合后事务由 Spring 统一管理（DataSourceTransactionManager），A 错。",
+        "detail": "整合后事务由 Spring 统一管理（DataSourceTransactionManager），A 错；事务应在业务层管理而非数据访问层，B 错；注解方式需配置事务管理器并开启 `<tx:annotation-driven>`，C 正确；@Transactional 标注业务层（Service）类或方法，不是表现层，D 错。",
+        "points": []
+      },
+      "correctAnswer": "C",
+      "examTag": "资料",
+      "id": "javaee-87",
+      "options": [
+        {
+          "key": "A",
+          "text": "在 MyBatis+Spring 的项目中，事务是由 MyBatis 来管理的。"
+        },
+        {
+          "key": "B",
+          "text": "在项目中，数据访问层既是处理业务的地方，又是管理数据库事务的地方。"
+        },
+        {
+          "key": "C",
+          "text": "进行注解开发时，需要在配置文件中配置事务管理器并开启事务注解。"
+        },
+        {
+          "key": "D",
+          "text": "进行注解开发时，需要使用 @Transactional 注解来标识表现层中的类。"
+        }
+      ],
+      "source": "资料",
+      "stem": "在 MyBatis+Spring 的项目中，以下有关事务的相关说法正确的是。（ ）",
+      "tags": [
+        "资料",
+        "第10章 MyBatis与Spring的整合",
+        "整合事务管理"
+      ],
+      "topic": "第10章 MyBatis与Spring的整合",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "Spring 的核心是 IoC 容器，不是\"AOP 容器\"，B 错。",
+        "detail": "Spring 的核心是 IoC 容器，不是\"AOP 容器\"，B 错。Spring 是轻量级企业级框架，目标是让现有技术更易用、促进良好编程习惯，对已有成熟方案不重复造轮子。",
+        "points": []
+      },
+      "correctAnswer": "B",
+      "examTag": "资料",
+      "id": "javaee-88",
+      "options": [
+        {
+          "key": "A",
+          "text": "Spring 是一个轻量级的企业级开发框架"
+        },
+        {
+          "key": "B",
+          "text": "Spring 框架的核心是一个 AOP 容器"
+        },
+        {
+          "key": "C",
+          "text": "Spring 有 2 个主要目标：一是让现有技术更易于使用，二是促进良好的编程习惯"
+        },
+        {
+          "key": "D",
+          "text": "Spring 坚持一个原则：对于已有较好解决方案的领域，Spring 绝不重复实现，只对现有方案提供支持"
+        }
+      ],
+      "source": "资料",
+      "stem": "关于 Spring 框架说法错误的是（ ）。",
+      "tags": [
+        "资料",
+        "第01章 Spring的基本应用",
+        "Spring概述"
+      ],
+      "topic": "第01章 Spring的基本应用",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "拦截用户请求在 Web 表现层完成（DispatcherServlet 与 Controller）。",
+        "detail": "拦截用户请求在 Web 表现层完成（DispatcherServlet 与 Controller）；业务逻辑层处理业务，数据访问层操作数据库，持久对象层承载数据。",
+        "points": []
+      },
+      "correctAnswer": "D",
+      "examTag": "资料",
+      "id": "javaee-89",
+      "options": [
+        {
+          "key": "A",
+          "text": "持久对象层"
+        },
+        {
+          "key": "B",
+          "text": "数据访问层"
+        },
+        {
+          "key": "C",
+          "text": "业务逻辑层"
+        },
+        {
+          "key": "D",
+          "text": "Web 表现层"
+        }
+      ],
+      "source": "资料",
+      "stem": "拦截用户请求是在哪一层次中实现的。（ ）",
+      "tags": [
+        "资料",
+        "第17章 SSM框架整合",
+        "分层架构"
+      ],
+      "topic": "第17章 SSM框架整合",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "核心容器四模块：Beans、Core、Context、SpEL（表达式语言）。",
+        "detail": "核心容器四模块：Beans、Core、Context、SpEL（表达式语言）；AOP 是独立模块，不属于核心容器。",
+        "points": []
+      },
+      "correctAnswer": "D",
+      "examTag": "资料",
+      "id": "javaee-90",
+      "options": [
+        {
+          "key": "A",
+          "text": "Beans 模块"
+        },
+        {
+          "key": "B",
+          "text": "Core 模块"
+        },
+        {
+          "key": "C",
+          "text": "Context 模块"
+        },
+        {
+          "key": "D",
+          "text": "AOP 模块"
+        }
+      ],
+      "source": "资料",
+      "stem": "Spring 的核心容器是其他模块建立的基础，以下哪个不是该容器的组成模块。（ ）",
+      "tags": [
+        "资料",
+        "第01章 Spring的基本应用",
+        "核心容器模块"
+      ],
+      "topic": "第01章 Spring的基本应用",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "SpringMVC 灵活性强且易于与 Spring、MyBatis 等框架集成，A 的\"不易于集成\"错误。",
+        "detail": "SpringMVC 灵活性强且易于与 Spring、MyBatis 等框架集成，A 的\"不易于集成\"错误。其余：自动数据绑定与类型转换、支持国际化、XML 配置修改后无需重新编译。",
+        "points": []
+      },
+      "correctAnswer": "A",
+      "examTag": "资料",
+      "id": "javaee-91",
+      "options": [
+        {
+          "key": "A",
+          "text": "灵活性强，但不易于与其他框架集成"
+        },
+        {
+          "key": "B",
+          "text": "可自动绑定用户输入，并能正确的转换数据类型"
+        },
+        {
+          "key": "C",
+          "text": "支持国际化"
+        },
+        {
+          "key": "D",
+          "text": "使用基于 XML 的配置文件，在编辑后，不需要重新编译应用程序"
+        }
+      ],
+      "source": "资料",
+      "stem": "下面关于 SpringMVC 特点说法错误的是。（ ）",
+      "tags": [
+        "资料",
+        "第11章 SpringMVC入门",
+        "SpringMVC特点"
+      ],
+      "topic": "第11章 SpringMVC入门",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "RESTful 用 URL 路径本身标识资源，如 /items/1。",
+        "detail": "RESTful 用 URL 路径本身标识资源，如 /items/1；传统风格用查询字符串 ?id=1。C 是路径参数形式。",
+        "points": []
+      },
+      "correctAnswer": "C",
+      "examTag": "资料",
+      "id": "javaee-92",
+      "options": [
+        {
+          "key": "A",
+          "text": "http://.../queryItems?id=1"
+        },
+        {
+          "key": "B",
+          "text": "http://.../queryItems?id=1&name=zhangsan"
+        },
+        {
+          "key": "C",
+          "text": "http://.../items/1"
+        },
+        {
+          "key": "D",
+          "text": "http://.../queryitems/1"
+        }
+      ],
+      "source": "资料",
+      "stem": "下面属于 RESTful 风格请求的是。（ ）",
+      "tags": [
+        "资料",
+        "第14章 JSON数据交互和RESTful",
+        "RESTful风格"
+      ],
+      "topic": "第14章 JSON数据交互和RESTful",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "Spring 容器管理 JavaBean、POJO、DAO、Service 等组件。",
+        "detail": "Spring 容器管理 JavaBean、POJO、DAO、Service 等组件；JSP 是视图页面，由 Web 容器编译成 Servlet 运行，不归 Spring 管理。",
+        "points": []
+      },
+      "correctAnswer": "A",
+      "examTag": "资料",
+      "id": "javaee-93",
+      "options": [
+        {
+          "key": "A",
+          "text": "Jsp"
+        },
+        {
+          "key": "B",
+          "text": "javabean"
+        },
+        {
+          "key": "C",
+          "text": "pojo"
+        },
+        {
+          "key": "D",
+          "text": "DAO"
+        }
+      ],
+      "source": "资料",
+      "stem": "spring 能管理的组件不包括（ ）",
+      "tags": [
+        "资料",
+        "第01章 Spring的基本应用",
+        "容器管理组件"
+      ],
+      "topic": "第01章 Spring的基本应用",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "Spring 的编码过滤器是 org.springframework.web.filter.CharacterEncodingFilter，配置在 web.xml 中，统一请求/响应编码以解决 POST 中文乱码，SSM 整合时同样需要配置。",
+        "detail": "Spring 的编码过滤器是 org.springframework.web.filter.CharacterEncodingFilter，配置在 web.xml 中，统一请求/响应编码以解决 POST 中文乱码，SSM 整合时同样需要配置。",
+        "points": []
+      },
+      "correctAnswer": "B",
+      "examTag": "资料",
+      "id": "javaee-94",
+      "options": [
+        {
+          "key": "A",
+          "text": "org.springframework.web.filter.EncodingFilter"
+        },
+        {
+          "key": "B",
+          "text": "org.springframework.web.filter.CharacterEncodingFilter"
+        },
+        {
+          "key": "C",
+          "text": "org.springframework.web.filter.CharacterEncoding"
+        },
+        {
+          "key": "D",
+          "text": "org.springframework.web.filter.CharacterFilter"
+        }
+      ],
+      "source": "资料",
+      "stem": "下面选项中，哪一个是 Spring 的编码过滤器类。（ ）",
+      "tags": [
+        "资料",
+        "第13章 数据绑定",
+        "编码过滤器"
+      ],
+      "topic": "第13章 数据绑定",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "\"提供强大的、减少页面代码的标签\"是 Struts2 的优点，不是 Spring 的。",
+        "detail": "\"提供强大的、减少页面代码的标签\"是 Struts2 的优点，不是 Spring 的。Spring 优点：方便解耦简化开发、AOP 支持、声明式事务、方便集成其他框架、方便测试等。",
+        "points": []
+      },
+      "correctAnswer": "A",
+      "examTag": "资料",
+      "id": "javaee-95",
+      "options": [
+        {
+          "key": "A",
+          "text": "提供强大的、可以有效减少页面代码的标签"
+        },
+        {
+          "key": "B",
+          "text": "声明式事务的支持。"
+        },
+        {
+          "key": "C",
+          "text": "方便解耦、简化开发"
+        },
+        {
+          "key": "D",
+          "text": "方便集成各种优秀框架"
+        }
+      ],
+      "source": "资料",
+      "stem": "下列选项中，不属于 Spring 框架优点的是。（ ）",
+      "tags": [
+        "资料",
+        "第01章 Spring的基本应用",
+        "Spring优点"
+      ],
+      "topic": "第01章 Spring的基本应用",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "\"必须实现接口\"是 JDK 动态代理的局限。",
+        "detail": "\"必须实现接口\"是 JDK 动态代理的局限；CGLIB 通过运行时生成目标类的子类实现代理，可对没有接口的类代理（final 类/方法除外），A 张冠李戴。",
+        "points": []
+      },
+      "correctAnswer": "A",
+      "examTag": "资料",
+      "id": "javaee-96",
+      "options": [
+        {
+          "key": "A",
+          "text": "CGLIB 代理的使用非常简单，但它还有一定的局限性——使用动态代理的对象必须实现一个或多个接口。"
+        },
+        {
+          "key": "B",
+          "text": "如果要对没有实现接口的类进行代理，那么可以使用 CGLIB 代理。"
+        },
+        {
+          "key": "C",
+          "text": "CGLIB 是一个高性能开源的代码生成包，在使用时需要另外导入 CGLIB 所需要的包。"
+        },
+        {
+          "key": "D",
+          "text": "Spring 中的 AOP 代理，可以是 JDK 动态代理，也可以是 CGLIB 代理。"
+        }
+      ],
+      "source": "资料",
+      "stem": "以下有关 CGLIB 代理相关说法不正确的是。（ ）",
+      "tags": [
+        "资料",
+        "第03章 SpringAOP",
+        "CGLIB代理"
+      ],
+      "topic": "第03章 SpringAOP",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "一对多：A 类中持有 B 类对象的集合，B 正确。",
+        "detail": "一对多：A 类中持有 B 类对象的集合，B 正确。一对一是本类中定义对方类型的对象；多对多需要双方类中都引入对方类型的集合，C、D 错误。",
+        "points": []
+      },
+      "correctAnswer": "B",
+      "examTag": "资料",
+      "id": "javaee-97",
+      "options": [
+        {
+          "key": "A",
+          "text": "一对一的关系就是在本类和对方类中定义同一个类型的对象。"
+        },
+        {
+          "key": "B",
+          "text": "一对多的关系就是一个 A 类型对应多个 B 类型的情况。"
+        },
+        {
+          "key": "C",
+          "text": "多对多的关系只需要在一方的类中引入另一方类型的集合。"
+        },
+        {
+          "key": "D",
+          "text": "多对多关联关系需要在本类中引入本类的集合。"
+        }
+      ],
+      "source": "资料",
+      "stem": "下面关于 Java 对象之间的关联关系描述正确的是。（ ）",
+      "tags": [
+        "资料",
+        "第09章 MyBatis的关联映射",
+        "对象关联关系"
+      ],
+      "topic": "第09章 MyBatis的关联映射",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "autowire 合法取值为 no、byName、byType、constructor、default。",
+        "detail": "autowire 合法取值为 no、byName、byType、constructor、default；B 把 no 写成 none，不合法，故错误。与第 33 题对照记：没有 byId，也没有 none。",
+        "points": []
+      },
+      "correctAnswer": "B",
+      "examTag": "资料",
+      "id": "javaee-98",
+      "options": [
+        {
+          "key": "A",
+          "text": "在 Spring 配置文件中，可以通过 `<bean>` 元素的 autowire 属性指定自动装配方式"
+        },
+        {
+          "key": "B",
+          "text": "autowire 属性值可以设置为 none、byType、byName"
+        },
+        {
+          "key": "C",
+          "text": "autowire 的属性值之一 byType 表示根据属性类型自动装配"
+        },
+        {
+          "key": "D",
+          "text": "通过 `<beans>` 元素的 default-autowire 属性，可以设置全局的自动装配方式"
+        }
+      ],
+      "source": "资料",
+      "stem": "下列相关 Spring 自动装配的说法中，错误的是（ ）。",
+      "tags": [
+        "资料",
+        "第02章 Spring中的Bean",
+        "autowire属性"
+      ],
+      "topic": "第02章 Spring中的Bean",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "`<include>` 的 refid 引用的是 `<sql>` 片段的 id 属性值，不是 name，C 错。",
+        "detail": "`<include>` 的 refid 引用的是 `<sql>` 片段的 id 属性值，不是 name，C 错。`<sql>` 定义可重用片段，是 `<mapper>` 的子元素。",
+        "points": []
+      },
+      "correctAnswer": "C",
+      "examTag": "资料",
+      "id": "javaee-99",
+      "options": [
+        {
+          "key": "A",
+          "text": "`<sql>` 元素的作用就是定义可重用的 SQL 代码片段，然后在其他语句中引用这一代码片段。"
+        },
+        {
+          "key": "B",
+          "text": "使用 `<include>` 元素的 refid 属性可以引用自定义的代码片段。"
+        },
+        {
+          "key": "C",
+          "text": "使用 `<include>` 元素 refid 的属性值为自定义代码片段的 name。"
+        },
+        {
+          "key": "D",
+          "text": "`<sql>` 元素是 `<mapper>` 元素的子元素。"
+        }
+      ],
+      "source": "资料",
+      "stem": "以下有关 `<sql>` 元素说法错误的是。（ ）",
+      "tags": [
+        "资料",
+        "第07章 MyBatis的核心配置",
+        "sql片段"
+      ],
+      "topic": "第07章 MyBatis的核心配置",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "`<association>` 常用属性：property、column、javaType、select、fetchType 等。",
+        "detail": "`<association>` 常用属性：property、column、javaType、select、fetchType 等；ofType 是 `<collection>` 的属性，用于指定集合中元素的类型。记忆：association 用 javaType，collection 用 ofType。",
+        "points": []
+      },
+      "correctAnswer": "C",
+      "examTag": "资料",
+      "id": "javaee-100",
+      "options": [
+        {
+          "key": "A",
+          "text": "property"
+        },
+        {
+          "key": "B",
+          "text": "column"
+        },
+        {
+          "key": "C",
+          "text": "ofType"
+        },
+        {
+          "key": "D",
+          "text": "javaType"
+        }
+      ],
+      "source": "资料",
+      "stem": "下面属性中不属于 `<association>` 元素属性的是。（ ）",
+      "tags": [
+        "资料",
+        "第09章 MyBatis的关联映射",
+        "association属性"
+      ],
+      "topic": "第09章 MyBatis的关联映射",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "用户请求由前端控制器 DispatcherServlet 统一拦截接收，再调度处理器映射器找 Handler、处理器适配器执行、视图解析器渲染。",
+        "detail": "用户请求由前端控制器 DispatcherServlet 统一拦截接收，再调度处理器映射器找 Handler、处理器适配器执行、视图解析器渲染。",
+        "points": []
+      },
+      "correctAnswer": "D",
+      "examTag": "资料",
+      "id": "javaee-101",
+      "options": [
+        {
+          "key": "A",
+          "text": "处理器"
+        },
+        {
+          "key": "B",
+          "text": "处理器映射器"
+        },
+        {
+          "key": "C",
+          "text": "处理器适配器"
+        },
+        {
+          "key": "D",
+          "text": "前端控制器"
+        }
+      ],
+      "source": "资料",
+      "stem": "用户通过浏览器向服务器发送请求时，负责拦截用户请求的是。（ ）",
+      "tags": [
+        "资料",
+        "第11章 SpringMVC入门",
+        "前端控制器"
+      ],
+      "topic": "第11章 SpringMVC入门",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "`<collection>` 处理一对多关联，A 正确。",
+        "detail": "`<collection>` 处理一对多关联，A 正确。它与 `<association>` 属性不完全相同（多 ofType，B 错）；ofType 指定集合属性中元素的类型（C 表述错）；嵌套查询和嵌套结果两种方式都支持（D 错）。",
+        "points": []
+      },
+      "correctAnswer": "A",
+      "examTag": "资料",
+      "id": "javaee-102",
+      "options": [
+        {
+          "key": "A",
+          "text": "MyBatis 就是通过 `<collection>` 元素来处理一对多关联关系的。"
+        },
+        {
+          "key": "B",
+          "text": "`<collection>` 元素的属性与 `<association>` 元素完全相同。"
+        },
+        {
+          "key": "C",
+          "text": "ofType 属性与 javaType 属性对应，它用于指定实体对象中所有属性所包含的元素类型。"
+        },
+        {
+          "key": "D",
+          "text": "`<collection>` 元素只能使用嵌套查询方式。"
+        }
+      ],
+      "source": "资料",
+      "stem": "下面关于 `<collection>` 元素的描述正确的是。（ ）",
+      "tags": [
+        "资料",
+        "第09章 MyBatis的关联映射",
+        "collection元素"
+      ],
+      "topic": "第09章 MyBatis的关联映射",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "Spring 4.3 的 7 种作用域：singleton、prototype、request、session、application、globalSession、websocket。",
+        "detail": "Spring 4.3 的 7 种作用域：singleton、prototype、request、session、application、globalSession、websocket；没有 response。",
+        "points": []
+      },
+      "correctAnswer": "C",
+      "examTag": "资料",
+      "id": "javaee-103",
+      "options": [
+        {
+          "key": "A",
+          "text": "application"
+        },
+        {
+          "key": "B",
+          "text": "request"
+        },
+        {
+          "key": "C",
+          "text": "response"
+        },
+        {
+          "key": "D",
+          "text": "globalSession"
+        }
+      ],
+      "source": "资料",
+      "stem": "以下哪些不属于 Spring4.3 版本中 Bean 的作用域。（ ）",
+      "tags": [
+        "资料",
+        "第02章 Spring中的Bean",
+        "Bean作用域"
+      ],
+      "topic": "第02章 Spring中的Bean",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "void 多用于异步请求：通过 response 直接写出数据，不跳转视图，D 的\"既返回数据又跳转视图\"错误。",
+        "detail": "void 多用于异步请求：通过 response 直接写出数据，不跳转视图，D 的\"既返回数据又跳转视图\"错误。String 返回值本身只表示视图名，数据可借助 Model 参数携带。",
+        "points": []
+      },
+      "correctAnswer": "D",
+      "examTag": "资料",
+      "id": "javaee-104",
+      "options": [
+        {
+          "key": "A",
+          "text": "常见的返回类型是 ModelAndView、String 和 void"
+        },
+        {
+          "key": "B",
+          "text": "ModelAndView 类型中可以添加 Model 数据，并指定视图"
+        },
+        {
+          "key": "C",
+          "text": "String 类型的返回值可以跳视图，但不能携带数据"
+        },
+        {
+          "key": "D",
+          "text": "void 类型主要在异步请求时使用，它既返回数据，又跳转视图"
+        }
+      ],
+      "source": "资料",
+      "stem": "下面关于请求处理方法返回类型说法错误的是。（ ）",
+      "tags": [
+        "资料",
+        "第12章 SpringMVC核心类和注解",
+        "处理方法返回类型"
+      ],
+      "topic": "第12章 SpringMVC核心类和注解",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "HandlerInterceptor 三个方法：preHandle()、postHandle()、afterCompletion()。",
+        "detail": "HandlerInterceptor 三个方法：preHandle()、postHandle()、afterCompletion()；D 的 afterpletion() 是生造拼写。注：选项 A 印作 preHandler()，规范拼写应为 preHandle()。",
+        "points": []
+      },
+      "correctAnswer": "D",
+      "examTag": "资料",
+      "id": "javaee-105",
+      "options": [
+        {
+          "key": "A",
+          "text": "preHandler()"
+        },
+        {
+          "key": "B",
+          "text": "postHandle()"
+        },
+        {
+          "key": "C",
+          "text": "afterCompletion()"
+        },
+        {
+          "key": "D",
+          "text": "afterpletion()"
+        }
+      ],
+      "source": "资料",
+      "stem": "下面不属于拦截器类中的方法的是。（ ）",
+      "tags": [
+        "资料",
+        "第15章 拦截器",
+        "拦截器方法"
+      ],
+      "topic": "第15章 拦截器",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "SqlSession 由 SqlSessionFactory.openSession() 创建：配置信息先交给 SqlSessionFactoryBuilder 构建出 SqlSessionFactory，再由工厂打开会话。",
+        "detail": "SqlSession 由 SqlSessionFactory.openSession() 创建：配置信息先交给 SqlSessionFactoryBuilder 构建出 SqlSessionFactory，再由工厂打开会话；不能凭环境配置直接构建 SqlSession，C 错。",
+        "points": []
+      },
+      "correctAnswer": "C",
+      "examTag": "资料",
+      "id": "javaee-106",
+      "options": [
+        {
+          "key": "A",
+          "text": "MyBatis 的全局配置文件配置了 MyBatis 的运行环境等信息，其中主要内容是获取数据库连接"
+        },
+        {
+          "key": "B",
+          "text": "MyBatis 映射文件中配置了操作数据库的 SQL 语句，需要在 MyBatis 的全局配置文件中加载才能执行"
+        },
+        {
+          "key": "C",
+          "text": "可以通过 MyBatis 的环境等配置信息构建会话对象 SqlSession"
+        },
+        {
+          "key": "D",
+          "text": "SqlSession 对象，该对象中包含了执行 SQL 的所有方法"
+        }
+      ],
+      "source": "资料",
+      "stem": "有关 MyBatis 工作原理说法错误的是。（ ）",
+      "tags": [
+        "资料",
+        "第06章 初识MyBatis",
+        "MyBatis工作原理"
+      ],
+      "topic": "第06章 初识MyBatis",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "【答案存疑】试卷标注 A，但 A（用 scope 属性配置作用域）本身正确。",
+        "detail": "【答案存疑】试卷标注 A，但 A（用 scope 属性配置作用域）本身正确；按技术事实错误的应是 B——Spring 默认作用域是 singleton 而非 prototype。疑似试卷答案有误，请按知识点记忆：默认 singleton，scope 只管自己。",
+        "points": []
+      },
+      "correctAnswer": "A",
+      "examTag": "资料",
+      "id": "javaee-107",
+      "options": [
+        {
+          "key": "A",
+          "text": "Spring 中的 bean 的作用域可以通过 scope 属性进行配置"
+        },
+        {
+          "key": "B",
+          "text": "Spring 中的 bean 的作用域默认是 prototype"
+        },
+        {
+          "key": "C",
+          "text": "当一个 bean 的 scope 设为“singleton”时，可以被多个线程同时访问"
+        },
+        {
+          "key": "D",
+          "text": "一个 bean 的 scope 只对它自己起作用，与其它 bean 无关"
+        }
+      ],
+      "source": "资料",
+      "stem": "下面关于 Spring 中的 bean 的作用域，描述错误的是（ ）。",
+      "tags": [
+        "资料",
+        "第02章 Spring中的Bean",
+        "Bean作用域"
+      ],
+      "topic": "第02章 Spring中的Bean",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "JdbcTemplate 位于 org.springframework.jdbc.core 包，即核心包。",
+        "detail": "JdbcTemplate 位于 org.springframework.jdbc.core 包，即核心包。",
+        "points": []
+      },
+      "correctAnswer": "A",
+      "examTag": "资料",
+      "id": "javaee-108",
+      "options": [
+        {
+          "key": "A",
+          "text": "核心包"
+        },
+        {
+          "key": "B",
+          "text": "数据源包"
+        },
+        {
+          "key": "C",
+          "text": "对象包"
+        },
+        {
+          "key": "D",
+          "text": "支持包"
+        }
+      ],
+      "source": "资料",
+      "stem": "JdbcTemplate 类包含在 SpringJDBC 模块的哪个包中。（ ）",
+      "tags": [
+        "资料",
+        "第04章 Spring的数据库开发",
+        "JdbcTemplate位置"
+      ],
+      "topic": "第04章 Spring的数据库开发",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "`<property>` 是设值注入：按 id getBean(\"test\") 即可获取 Test 实例，A 正确。",
+        "detail": "`<property>` 是设值注入：按 id getBean(\"test\") 即可获取 Test 实例，A 正确。i 只是 Bean 的属性不是容器中的 Bean（B 错）；设值注入只要求提供 setI()，不要求 getI()，也不要求实现接口（C、D 错）。",
+        "points": []
+      },
+      "correctAnswer": "A",
+      "examTag": "资料",
+      "id": "javaee-109",
+      "options": [
+        {
+          "key": "A",
+          "text": "可以通过如下代码获取 Test 的实例\n\n```java\nApplicationContext context = new ClassPathXmlApplicationContext(\"di.xml\");\nTest test = (Test) context.getBean(\"test\");\n```"
+        },
+        {
+          "key": "B",
+          "text": "可以通过如下代码获取 i 的值\n\n```java\nApplicationContext context = new ClassPathXmlApplicationContext(\"di.xml\");\nint i = (int) context.getBean(\"i\");\n```"
+        },
+        {
+          "key": "C",
+          "text": "Test 肯定实现了一个接口"
+        },
+        {
+          "key": "D",
+          "text": "Test 中一定存在 getI() 方法"
+        }
+      ],
+      "source": "资料",
+      "stem": "在 Spring 配置文件 di.xml 中包含如下的代码：\n\n```xml\n<bean id=\"test\" class=\"Test\"><property name=\"i\" value=\"100\"/></bean>\n```\n\n由此可以推断出（ ）。",
+      "tags": [
+        "资料",
+        "第02章 Spring中的Bean",
+        "设值注入"
+      ],
+      "topic": "第02章 Spring中的Bean",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "教材将对象关联关系归为三种：一对一、一对多、多对多。",
+        "detail": "教材将对象关联关系归为三种：一对一、一对多、多对多；多对一与一对多是同一关系的不同视角，不单列，A 错。",
+        "points": []
+      },
+      "correctAnswer": "A",
+      "examTag": "资料",
+      "id": "javaee-110",
+      "options": [
+        {
+          "key": "A",
+          "text": "在 Java 中，通过对象也可以进行关系描述，他们分别为一对一、一对多、多对一和多对多。"
+        },
+        {
+          "key": "B",
+          "text": "一对一的关系就是在本类中定义对方类型的对象"
+        },
+        {
+          "key": "C",
+          "text": "一对多的关系就是一个 A 类类型对应多个 B 类类型的情况，需要在 A 类中以集合的方式引入 B 类类型的对象，在 B 类中定义 A 类类型的属性 a"
+        },
+        {
+          "key": "D",
+          "text": "多对多的关系：在 A 类中定义 B 类类型的集合，在 B 类中定义 A 类类型的集合。"
+        }
+      ],
+      "source": "资料",
+      "stem": "在 Java 中，以下有关类的关联关系描述错误的是（ ）。",
+      "tags": [
+        "资料",
+        "第09章 MyBatis的关联映射",
+        "对象关联关系"
+      ],
+      "topic": "第09章 MyBatis的关联映射",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "propagation 默认值是 REQUIRED（无事务则新建、有事务则加入），不是 SUPPORTS，B 错。",
+        "detail": "propagation 默认值是 REQUIRED（无事务则新建、有事务则加入），不是 SUPPORTS，B 错。isolation 默认 DEFAULT，read-only 默认 false，name 必选。",
+        "points": []
+      },
+      "correctAnswer": "B",
+      "examTag": "资料",
+      "id": "javaee-111",
+      "options": [
+        {
+          "key": "A",
+          "text": "name：该属性为必选属性，它指定了与事务属性相关的方法名"
+        },
+        {
+          "key": "B",
+          "text": "propagation：用于指定事务的传播行为，它的默认值为 SUPPORTS"
+        },
+        {
+          "key": "C",
+          "text": "isolation：该属性用于指定事务的隔离级别，其默认值为 DEFAULT"
+        },
+        {
+          "key": "D",
+          "text": "read-only：该属性用于指定事务是否只读，其默认值为 false"
+        }
+      ],
+      "source": "资料",
+      "stem": "以下基于 XML 方式的声明式事务管理配置文件中 `<tx:advice>` 元素的子元素 `<tx:method>` 属性描述错误的是。（ ）",
+      "tags": [
+        "资料",
+        "第05章 Spring的事务管理",
+        "tx:advice属性"
+      ],
+      "topic": "第05章 Spring的事务管理",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "update() 只能执行插入、更新、删除，返回 int 型受影响行数。",
+        "detail": "update() 只能执行插入、更新、删除，返回 int 型受影响行数；查询要用 query()/queryForXxx() 系列方法，A 错。",
+        "points": []
+      },
+      "correctAnswer": "A",
+      "examTag": "资料",
+      "id": "javaee-112",
+      "options": [
+        {
+          "key": "A",
+          "text": "update() 方法可以完成插入、更新、删除和查询数据的操作"
+        },
+        {
+          "key": "B",
+          "text": "在 JdbcTemplate 类中，提供了一系列的 update() 方法"
+        },
+        {
+          "key": "C",
+          "text": "update() 方法执行后，会返回受影响的行数"
+        },
+        {
+          "key": "D",
+          "text": "update() 方法返回的参数是 int 类型"
+        }
+      ],
+      "source": "资料",
+      "stem": "下面关于 update() 方法描述错误的是。（ ）",
+      "tags": [
+        "资料",
+        "第04章 Spring的数据库开发",
+        "update方法"
+      ],
+      "topic": "第04章 Spring的数据库开发",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "collection 指定的是要迭代的集合对象（参数名），不是\"参数类型\"：数组用 array、List 用 list 或 collection、Map 用其键、包装类用属性名，C 表述错误。",
+        "detail": "collection 指定的是要迭代的集合对象（参数名），不是\"参数类型\"：数组用 array、List 用 list 或 collection、Map 用其键、包装类用属性名，C 表述错误。item 当前元素、index 下标、separator 分隔符。",
+        "points": []
+      },
+      "correctAnswer": "C",
+      "examTag": "资料",
+      "id": "javaee-113",
+      "options": [
+        {
+          "key": "A",
+          "text": "item：配置的是循环中当前的元素。"
+        },
+        {
+          "key": "B",
+          "text": "index：配置的是当前元素在集合的位置下标。"
+        },
+        {
+          "key": "C",
+          "text": "collection：配置的是传递过来的参数类型，它可以是一个 array、list（或 collection）、Map 集合的键、POJO 包装类中数组或集合类型的属性名等。"
+        },
+        {
+          "key": "D",
+          "text": "separator：配置的是各个元素的间隔符。"
+        }
+      ],
+      "source": "资料",
+      "stem": "以下关于 `<foreach>` 元素中使用的几种属性的描述错误的是。（ ）",
+      "tags": [
+        "资料",
+        "第08章 动态SQL",
+        "foreach属性"
+      ],
+      "topic": "第08章 动态SQL",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "取值 ≥0 表示应用启动时立即加载该 Servlet（值越小优先级越高）。",
+        "detail": "取值 ≥0 表示应用启动时立即加载该 Servlet（值越小优先级越高）；不配置则第一次请求时才加载。C 把\"立即加载\"说成\"延迟加载\"，错误。",
+        "points": []
+      },
+      "correctAnswer": "C",
+      "examTag": "资料",
+      "id": "javaee-114",
+      "options": [
+        {
+          "key": "A",
+          "text": "如果 `<load-on-startup>` 元素的值为 1，则在应用程序启动时会立即加载该 Servlet"
+        },
+        {
+          "key": "B",
+          "text": "如果 `<load-on-startup>` 元素不存在，则应用程序会在第一个 Servlet 请求时加载该 Servlet"
+        },
+        {
+          "key": "C",
+          "text": "如果 `<load-on-startup>` 元素的值为 1，则在应用程序启动时会延迟加载该 Servlet"
+        },
+        {
+          "key": "D",
+          "text": "`<load-on-startup>` 元素是可选的"
+        }
+      ],
+      "source": "资料",
+      "stem": "下面关于 `<load-on-startup>` 元素说法错误的是。（ ）",
+      "tags": [
+        "资料",
+        "第12章 SpringMVC核心类和注解",
+        "load-on-startup"
+      ],
+      "topic": "第12章 SpringMVC核心类和注解",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "JdbcTemplate extends JdbcAccessor implements JdbcOperations：直接父类是 JdbcAccessor，JdbcOperations 是它实现的接口。",
+        "detail": "JdbcTemplate extends JdbcAccessor implements JdbcOperations：直接父类是 JdbcAccessor，JdbcOperations 是它实现的接口。",
+        "points": []
+      },
+      "correctAnswer": "A",
+      "examTag": "资料",
+      "id": "javaee-115",
+      "options": [
+        {
+          "key": "A",
+          "text": "JdbcAccessor"
+        },
+        {
+          "key": "B",
+          "text": "JdbcOperations"
+        },
+        {
+          "key": "C",
+          "text": "JdbcSupper"
+        },
+        {
+          "key": "D",
+          "text": "Object"
+        }
+      ],
+      "source": "资料",
+      "stem": "JdbcTemplate 的直接父类。（ ）",
+      "tags": [
+        "资料",
+        "第04章 Spring的数据库开发",
+        "JdbcTemplate继承结构"
+      ],
+      "topic": "第04章 Spring的数据库开发",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "后端控制器指 Handler（Controller），负责处理具体业务请求。",
+        "detail": "后端控制器指 Handler（Controller），负责处理具体业务请求；DispatcherServlet 是前端控制器，负责统一调度。",
+        "points": []
+      },
+      "correctAnswer": "D",
+      "examTag": "资料",
+      "id": "javaee-116",
+      "options": [
+        {
+          "key": "A",
+          "text": "HandlerAdapter"
+        },
+        {
+          "key": "B",
+          "text": "DispatcherServlet"
+        },
+        {
+          "key": "C",
+          "text": "ViewResolver"
+        },
+        {
+          "key": "D",
+          "text": "Handler"
+        }
+      ],
+      "source": "资料",
+      "stem": "SpringMVC 中的后端控制器是指。（ ）",
+      "tags": [
+        "资料",
+        "第11章 SpringMVC入门",
+        "后端控制器"
+      ],
+      "topic": "第11章 SpringMVC入门",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "三大核心接口：PlatformTransactionManager（平台事务管理器）、TransactionDefinition（事务定义）、TransactionStatus（事务状态）。",
+        "detail": "三大核心接口：PlatformTransactionManager（平台事务管理器）、TransactionDefinition（事务定义）、TransactionStatus（事务状态）。增删改需要事务管理，查询一般无需显式事务，D 的\"必须\"过于绝对。",
+        "points": []
+      },
+      "correctAnswer": "D",
+      "examTag": "资料",
+      "id": "javaee-117",
+      "options": [
+        {
+          "key": "A",
+          "text": "PlatformTransactionManager 接口是 Spring 提供的平台事务管理器，主要用于管理事务。"
+        },
+        {
+          "key": "B",
+          "text": "TransactionDefinition 接口是事务定义（描述）的对象，该对象中定义了事务规则，并提供了获取事务相关信息的方法。"
+        },
+        {
+          "key": "C",
+          "text": "TransactionStatus 接口是事务的状态，它描述了某一时间点上事务的状态信息。"
+        },
+        {
+          "key": "D",
+          "text": "在事务管理过程中，传播行为可以控制是否需要创建事务以及如何创建事务，通常情况下，对于数据的查询、插入、更新和删除操作，必须进行事务管理。"
+        }
+      ],
+      "source": "资料",
+      "stem": "以下有关 Spring 事务管理及核心接口说法错误的是。（ ）",
+      "tags": [
+        "资料",
+        "第05章 Spring的事务管理",
+        "事务核心接口"
+      ],
+      "topic": "第05章 Spring的事务管理",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "Jackson 三个核心包：jackson-annotations、jackson-core、jackson-databind。",
+        "detail": "Jackson 三个核心包：jackson-annotations、jackson-core、jackson-databind；不存在 jackson-data 包。",
+        "points": []
+      },
+      "correctAnswer": "D",
+      "examTag": "资料",
+      "id": "javaee-118",
+      "options": [
+        {
+          "key": "A",
+          "text": "jackson-annotations-2.8.8.jar"
+        },
+        {
+          "key": "B",
+          "text": "jackson-core-2.8.8.jar"
+        },
+        {
+          "key": "C",
+          "text": "jackson-databind-2.8.8.jar"
+        },
+        {
+          "key": "D",
+          "text": "jackson-data-2.8.8.jar"
+        }
+      ],
+      "source": "资料",
+      "stem": "下面选项中不属于 Jackson 的开源包的是。（ ）",
+      "tags": [
+        "资料",
+        "第14章 JSON数据交互和RESTful",
+        "Jackson包"
+      ],
+      "topic": "第14章 JSON数据交互和RESTful",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "xwork-core 是 Struts2 的核心依赖，SSM 整合不需要。",
+        "detail": "xwork-core 是 Struts2 的核心依赖，SSM 整合不需要；ant 在教材 SSM 整合的 JAR 清单中（MyBatis 相关依赖），注意区分。",
+        "points": []
+      },
+      "correctAnswer": "D",
+      "examTag": "资料",
+      "id": "javaee-119",
+      "options": [
+        {
+          "key": "A",
+          "text": "spring-web-4.3.6.RELEASE.jar"
+        },
+        {
+          "key": "B",
+          "text": "spring-webmvc-4.3.6.RELEASE.jar"
+        },
+        {
+          "key": "C",
+          "text": "ant-1.9.6.jar"
+        },
+        {
+          "key": "D",
+          "text": "xwork-core-2.3.24.jar"
+        }
+      ],
+      "source": "资料",
+      "stem": "下列选项中，不属于 SSM 整合时所需的 JAR 包的是。（ ）",
+      "tags": [
+        "资料",
+        "第17章 SSM框架整合",
+        "SSM整合JAR包"
+      ],
+      "topic": "第17章 SSM框架整合",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "TransactionManager 不是 Spring 事务核心接口。",
+        "detail": "TransactionManager 不是 Spring 事务核心接口。背诵版：管理器 PlatformTransactionManager、定义 TransactionDefinition、状态 TransactionStatus。",
+        "points": []
+      },
+      "correctAnswer": "D",
+      "examTag": "资料",
+      "id": "javaee-120",
+      "options": [
+        {
+          "key": "A",
+          "text": "PlatformTransactionManager"
+        },
+        {
+          "key": "B",
+          "text": "TransactionDefinition"
+        },
+        {
+          "key": "C",
+          "text": "TransactionStatus"
+        },
+        {
+          "key": "D",
+          "text": "TransactionManager"
+        }
+      ],
+      "source": "资料",
+      "stem": "下列选项中，哪一个不是 Spring 中事务管理的核心接口。（ ）",
+      "tags": [
+        "资料",
+        "第05章 Spring的事务管理",
+        "事务核心接口"
+      ],
+      "topic": "第05章 Spring的事务管理",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "jQuery $.ajax 常用参数：url、type、data、dataType、contentType、success、error 等。",
+        "detail": "jQuery $.ajax 常用参数：url、type、data、dataType、contentType、success、error 等；没有 database。注意 dataType 是预期响应类型，contentType 是发送内容类型。",
+        "points": []
+      },
+      "correctAnswer": "D",
+      "examTag": "资料",
+      "id": "javaee-121",
+      "options": [
+        {
+          "key": "A",
+          "text": "data"
+        },
+        {
+          "key": "B",
+          "text": "contentType"
+        },
+        {
+          "key": "C",
+          "text": "dataType"
+        },
+        {
+          "key": "D",
+          "text": "database"
+        }
+      ],
+      "source": "资料",
+      "stem": "下面不属于 AJAX 中的属性的是。（ ）",
+      "tags": [
+        "资料",
+        "第14章 JSON数据交互和RESTful",
+        "AJAX参数"
+      ],
+      "topic": "第14章 JSON数据交互和RESTful",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "sqlSessionTemplateBeanName 与 sqlSessionFactoryBeanName 同时配置时，前者优先，后者将不再起作用。",
+        "detail": "sqlSessionTemplateBeanName 与 sqlSessionFactoryBeanName 同时配置时，前者优先，后者将不再起作用；D 说\"将起作用\"，正好说反。",
+        "points": []
+      },
+      "correctAnswer": "D",
+      "examTag": "资料",
+      "id": "javaee-122",
+      "options": [
+        {
+          "key": "A",
+          "text": "basePackage：指定映射接口文件所在的包路径，当需要扫描多个包时可以使用分号或逗号作为分隔符。"
+        },
+        {
+          "key": "B",
+          "text": "annotationClass：指定了要扫描的注解名称，只有被注解标识的类才会被配置为映射器。"
+        },
+        {
+          "key": "C",
+          "text": "sqlSessionFactoryBeanName：指定在 Spring 中定义的 SqlSessionFactory 的 Bean 名称。"
+        },
+        {
+          "key": "D",
+          "text": "sqlSessionTemplateBeanName：指定在 Spring 中定义的 SqlSessionTemplate 的 Bean 名称。如果定义此属性，则 sqlSessionFactoryBeanName 将起作用"
+        }
+      ],
+      "source": "资料",
+      "stem": "MapperScannerConfigurer 类在 Spring 配置文件中使用时，可以配置的属性及说明错误的是。（ ）",
+      "tags": [
+        "资料",
+        "第10章 MyBatis与Spring的整合",
+        "MapperScannerConfigurer"
+      ],
+      "topic": "第10章 MyBatis与Spring的整合",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "spring-web 与 spring-webmvc 是 SpringMVC 必需包。",
+        "detail": "spring-web 与 spring-webmvc 是 SpringMVC 必需包；portlet 是 Portlet 环境专用、javadoc 是文档包、websocket 是 WebSocket 功能包，均非必需。",
+        "points": []
+      },
+      "correctAnswer": "A",
+      "examTag": "资料",
+      "id": "javaee-123",
+      "options": [
+        {
+          "key": "A",
+          "text": "spring-web-4.3.6.RELEASE.jar"
+        },
+        {
+          "key": "B",
+          "text": "spring-webmvc-portlet-4.3.6.RELEASE.jar"
+        },
+        {
+          "key": "C",
+          "text": "spring-webmvc-4.3.6.RELEASE-javadoc.jar"
+        },
+        {
+          "key": "D",
+          "text": "spring-websocket-4.3.6.RELEASE.jar"
+        }
+      ],
+      "source": "资料",
+      "stem": "下列选项中，属于 SpringMVC 所必须的 JAR 包的是。（ ）",
+      "tags": [
+        "资料",
+        "第11章 SpringMVC入门",
+        "必需JAR包"
+      ],
+      "topic": "第11章 SpringMVC入门",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "多选一执行用 `<choose>` + `<when>` + `<otherwise>`，相当于 switch-case-default。",
+        "detail": "多选一执行用 `<choose>` + `<when>` + `<otherwise>`，相当于 switch-case-default；`<if>` 只做单条件判断，可多条件同时生效。",
+        "points": []
+      },
+      "correctAnswer": "B",
+      "examTag": "资料",
+      "id": "javaee-124",
+      "options": [
+        {
+          "key": "A",
+          "text": "`<if>`"
+        },
+        {
+          "key": "B",
+          "text": "`<choose>`、`<when>`、`<otherwise>`"
+        },
+        {
+          "key": "C",
+          "text": "`<when>`"
+        },
+        {
+          "key": "D",
+          "text": "`<set>`"
+        }
+      ],
+      "source": "资料",
+      "stem": "当有多个选择的情况是，值需要从多个选项中选择一个去执行时，可以使用的动态 SQL 元素是。（ ）",
+      "tags": [
+        "资料",
+        "第08章 动态SQL",
+        "choose元素"
+      ],
+      "topic": "第08章 动态SQL",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "依赖注入通过 setter 方法（设值注入）或构造方法（构造注入）实现，教材入门采用 setter 方式。",
+        "detail": "依赖注入通过 setter 方法（设值注入）或构造方法（构造注入）实现，教材入门采用 setter 方式；getter、静态方法不承担注入职责。",
+        "points": []
+      },
+      "correctAnswer": "B",
+      "examTag": "资料",
+      "id": "javaee-125",
+      "options": [
+        {
+          "key": "A",
+          "text": "getter 方法"
+        },
+        {
+          "key": "B",
+          "text": "setter 方法"
+        },
+        {
+          "key": "C",
+          "text": "自定义赋值方法"
+        },
+        {
+          "key": "D",
+          "text": "静态方法"
+        }
+      ],
+      "source": "资料",
+      "stem": "在 Spring 中，可以通过（ ）方式实现了依赖注入。",
+      "tags": [
+        "资料",
+        "第01章 Spring的基本应用",
+        "依赖注入"
+      ],
+      "topic": "第01章 Spring的基本应用",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "Controller 调用业务层方法处理的是用户\"请求\"，再把处理结果作为响应返回给页面。",
+        "detail": "Controller 调用业务层方法处理的是用户\"请求\"，再把处理结果作为响应返回给页面；C 写成\"处理用户响应\"，概念颠倒。",
+        "points": []
+      },
+      "correctAnswer": "C",
+      "examTag": "资料",
+      "id": "javaee-126",
+      "options": [
+        {
+          "key": "A",
+          "text": "该层主要包括 SpringMVC 中的 Controller 类和 JSP 页面。"
+        },
+        {
+          "key": "B",
+          "text": "Controller 类主要负责拦截用户请求。"
+        },
+        {
+          "key": "C",
+          "text": "Controller 类会调用业务逻辑层中相应组件的业务逻辑方法来处理用户响应。"
+        },
+        {
+          "key": "D",
+          "text": "Controller 类会将请求的结果返回给 JSP 页面。"
+        }
+      ],
+      "source": "资料",
+      "stem": "下面选项中，关于 Web 表现层说法错误的是。（ ）",
+      "tags": [
+        "资料",
+        "第17章 SSM框架整合",
+        "Web表现层"
+      ],
+      "topic": "第17章 SSM框架整合",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "defaultEncoding 是 CommonsMultipartResolver 的属性。",
+        "detail": "defaultEncoding 是 CommonsMultipartResolver 的属性；getContentType、getInputStream、isEmpty 都是 MultipartFile 接口的方法，注意\"解析器属性\"与\"文件对象方法\"的区别。",
+        "points": []
+      },
+      "correctAnswer": "D",
+      "examTag": "资料",
+      "id": "javaee-127",
+      "options": [
+        {
+          "key": "A",
+          "text": "getContentType"
+        },
+        {
+          "key": "B",
+          "text": "getInputStream"
+        },
+        {
+          "key": "C",
+          "text": "isEmpty"
+        },
+        {
+          "key": "D",
+          "text": "defaultEncoding"
+        }
+      ],
+      "source": "资料",
+      "stem": "下面属于 CommonsMultipartResolver 属性的是。（ ）",
+      "tags": [
+        "资料",
+        "第16章 文件上传和下载",
+        "文件解析器属性"
+      ],
+      "topic": "第16章 文件上传和下载",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "fetchType 可取 lazy/eager，但默认值并非固定 eager：未设置时由全局 lazyLoadingEnabled 决定（默认 false，即立即加载），D 表述错误。",
+        "detail": "fetchType 可取 lazy/eager，但默认值并非固定 eager：未设置时由全局 lazyLoadingEnabled 决定（默认 false，即立即加载），D 表述错误。",
+        "points": []
+      },
+      "correctAnswer": "D",
+      "examTag": "资料",
+      "id": "javaee-128",
+      "options": [
+        {
+          "key": "A",
+          "text": "property：指定映射到的实体类对象属性，与表字段一一对应；"
+        },
+        {
+          "key": "B",
+          "text": "column：指定表中对应的字段"
+        },
+        {
+          "key": "C",
+          "text": "javaType：指定映射到实体对象属性的类型"
+        },
+        {
+          "key": "D",
+          "text": "fetchType：指定在关联查询时是否启用延迟加载。fetchType 属性有 lazy 和 eager 两个属性值，默认值为 eager"
+        }
+      ],
+      "source": "资料",
+      "stem": "以下关于 MyBatis 映射文件中 `<association>` 元素属性的说明错误的是（ ）",
+      "tags": [
+        "资料",
+        "第09章 MyBatis的关联映射",
+        "association属性"
+      ],
+      "topic": "第09章 MyBatis的关联映射",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "value 指定事务管理器，默认 \"\"，A 正确。",
+        "detail": "value 指定事务管理器，默认 \"\"，A 正确。其余默认值：read-only 为 false（B 错）、isolation 为 Isolation.DEFAULT（C 错）、propagation 为 Propagation.REQUIRED（D 错）。",
+        "points": []
+      },
+      "correctAnswer": "A",
+      "examTag": "资料",
+      "id": "javaee-129",
+      "options": [
+        {
+          "key": "A",
+          "text": "value 用于指定需要使用的事务管理器，默认为“”；"
+        },
+        {
+          "key": "B",
+          "text": "read-only 用于指定事务是否只读，默认为 true；"
+        },
+        {
+          "key": "C",
+          "text": "isolation 用于指定事务的隔离级别，默认为 Isolation.READ_COMMITTED；"
+        },
+        {
+          "key": "D",
+          "text": "propagation 用于指定事务的传播行为，默认为 Propagation.SUPPORTS；"
+        }
+      ],
+      "source": "资料",
+      "stem": "以下关于 @Transactional 注解可配置的参数信息及描述正确的是。（ ）",
+      "tags": [
+        "资料",
+        "第05章 Spring的事务管理",
+        "@Transactional属性"
+      ],
+      "topic": "第05章 Spring的事务管理",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "${} 是字符串直接拼接，无法防 SQL 注入（A 对）。",
+        "detail": "${} 是字符串直接拼接，无法防 SQL 注入（A 对）；concat() 配合 #{} 走预编译参数，可以防止注入，C 说\"也无法防止\"错误；但 concat() 是 MySQL 函数，会降低数据库移植性（D 对）。",
+        "points": []
+      },
+      "correctAnswer": "C",
+      "examTag": "资料",
+      "id": "javaee-130",
+      "options": [
+        {
+          "key": "A",
+          "text": "使用“${}”进行 SQL 字符串拼接时，无法防止 SQL 注入问题。"
+        },
+        {
+          "key": "B",
+          "text": "可以使用 MySQL 中的 concat() 函数进行字符串拼接。"
+        },
+        {
+          "key": "C",
+          "text": "使用 MySQL 中的 concat() 函数进行字符串拼接，也无法防止 SQL 注入。"
+        },
+        {
+          "key": "D",
+          "text": "使用 MySQL 中的 concat() 函数进行字符串拼接，导致数据库移植性变差"
+        }
+      ],
+      "source": "资料",
+      "stem": "关于 MyBatis 模糊查询中进行 SQL 字符串拼接时，说法错误的是。（ ）",
+      "tags": [
+        "资料",
+        "第08章 动态SQL",
+        "模糊查询拼接"
+      ],
+      "topic": "第08章 动态SQL",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "{ids} 只是路径变量名，取名任意，配合 @PathVariable 即可匹配 /user/1，C 可行。",
+        "detail": "{ids} 只是路径变量名，取名任意，配合 @PathVariable 即可匹配 /user/1，C 可行。A、D 中 RequestMapping.GET 写法错误（应为 RequestMethod.GET，且 @GetMapping 没有 method 属性）；B 是固定路径，匹配不到 /user/1。",
+        "points": []
+      },
+      "correctAnswer": "C",
+      "examTag": "资料",
+      "id": "javaee-131",
+      "options": [
+        {
+          "key": "A",
+          "text": "@RequestMapping(\"/user/{id}\", method=RequestMapping.GET)。"
+        },
+        {
+          "key": "B",
+          "text": "@RequestMapping(value=\"/user/ids\")。"
+        },
+        {
+          "key": "C",
+          "text": "@GetMapping(value=\"/user/{ids}\")。"
+        },
+        {
+          "key": "D",
+          "text": "@GetMapping(value=\"/user/{id}\", method=RequestMapping.GET)"
+        }
+      ],
+      "source": "资料",
+      "stem": "针对 GET 方式 RESTful 风格的请求 http://localhost:8080/chapter14/user/1，后台方法接收参数的路径映射写法可行的是。（ ）",
+      "tags": [
+        "资料",
+        "第14章 JSON数据交互和RESTful",
+        "RESTful路径映射"
+      ],
+      "topic": "第14章 JSON数据交互和RESTful",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "@Autowired 默认按类型（byType）装配，按名称需配合 @Qualifier，A 的\"默认按名称\"错误。",
+        "detail": "@Autowired 默认按类型（byType）装配，按名称需配合 @Qualifier，A 的\"默认按名称\"错误。@Repository、@Service、@Controller 分别标识 DAO 层、业务层、控制层的 Bean。",
+        "points": []
+      },
+      "correctAnswer": "A",
+      "examTag": "资料",
+      "id": "javaee-132",
+      "options": [
+        {
+          "key": "A",
+          "text": "@Autowired 用于对 Bean 的属性变量、属性的 setter 方法及构造方法进行标注，配合对应的注解处理器完成 Bean 的自动配置工作，默认按照 Bean 的名称进行装配。"
+        },
+        {
+          "key": "B",
+          "text": "@Repository 用于将数据访问层（DAO 层）的类标识为 Spring 中的 Bean。"
+        },
+        {
+          "key": "C",
+          "text": "@Service 通常作用在业务层（Service 层），用于将业务层的类标识为 Spring 中的 Bean。"
+        },
+        {
+          "key": "D",
+          "text": "@Controller 通常作用在控制层（如 SpringMVC 的 Controller），用于将控制层的类标识为 Spring 中的 Bean。"
+        }
+      ],
+      "source": "资料",
+      "stem": "Spring 中定义了一系列的注解，以下有关其常用的注解说明错误的是。（ ）",
+      "tags": [
+        "资料",
+        "第02章 Spring中的Bean",
+        "装配注解"
+      ],
+      "topic": "第02章 Spring中的Bean",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "MapperFactoryBean 可配置：mapperInterface、sqlSessionFactory、sqlSessionTemplate。",
+        "detail": "MapperFactoryBean 可配置：mapperInterface、sqlSessionFactory、sqlSessionTemplate；basePackage 是 MapperScannerConfigurer 的属性（扫描器管包，工厂管单个接口）。",
+        "points": []
+      },
+      "correctAnswer": "D",
+      "examTag": "资料",
+      "id": "javaee-133",
+      "options": [
+        {
+          "key": "A",
+          "text": "mapperInterface"
+        },
+        {
+          "key": "B",
+          "text": "SqlSessionFactory"
+        },
+        {
+          "key": "C",
+          "text": "SqlSessionTemplate"
+        },
+        {
+          "key": "D",
+          "text": "basePackage"
+        }
+      ],
+      "source": "资料",
+      "stem": "MapperFactoryBean 是 MyBatis-Spring 团队提供的用于根据 Mapper 接口生成 Mapper 对象的类，该类在 Spring 配置文件中可以配置的参数不包括。（ ）",
+      "tags": [
+        "资料",
+        "第10章 MyBatis与Spring的整合",
+        "MapperFactoryBean"
+      ],
+      "topic": "第10章 MyBatis与Spring的整合",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "lazyLoadingEnabled 默认是 false（关闭延迟加载），C 错。",
+        "detail": "lazyLoadingEnabled 默认是 false（关闭延迟加载），C 错。`<settings>` 用于调整运行时行为（缓存、延迟加载等），不配置也能正常运行，按需配置少数几项即可。",
+        "points": []
+      },
+      "correctAnswer": "C",
+      "examTag": "资料",
+      "id": "javaee-134",
+      "options": [
+        {
+          "key": "A",
+          "text": "`<settings>` 元素主要用于改变 MyBatis 运行时的行为，例如开启二级缓存、开启延迟加载等。"
+        },
+        {
+          "key": "B",
+          "text": "虽然不配置 `<settings>` 元素，也可以正常运行 MyBatis，但是熟悉 `<settings>` 的配置内容以及它们的作用还是十分必要的。"
+        },
+        {
+          "key": "C",
+          "text": "`<settings>` 元素中延迟加载的全局开关的参数 lazyLoadingEnabled 默认开启。"
+        },
+        {
+          "key": "D",
+          "text": "`<settings>` 元素的配置内容大多数都不需要开发人员去配置它，通常在需要时只配置少数几项即可。"
+        }
+      ],
+      "source": "资料",
+      "stem": "有关 MyBatis 配置文件中 `<settings>` 元素的说法错误的是。（ ）",
+      "tags": [
+        "资料",
+        "第07章 MyBatis的核心配置",
+        "settings元素"
+      ],
+      "topic": "第07章 MyBatis的核心配置",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "编程式事务是手写代码控制开始/提交/回滚。",
+        "detail": "编程式事务是手写代码控制开始/提交/回滚；基于 AOP 切面织入的是声明式事务，B 把两者的实现机制弄混了。声明式只需在配置或注解中声明事务规则。",
+        "points": []
+      },
+      "correctAnswer": "B",
+      "examTag": "资料",
+      "id": "javaee-135",
+      "options": [
+        {
+          "key": "A",
+          "text": "Spring 中的事务管理分为两种方式：一种是传统的编程式事务管理，另一种是声明式事务管理。"
+        },
+        {
+          "key": "B",
+          "text": "编程式事务管理：是通过 AOP 技术实现的事务管理，就是通过编写代码实现的事务管理，包括定义事务的开始、正常执行后的事务提交和异常时的事务回滚。"
+        },
+        {
+          "key": "C",
+          "text": "声明式事务管理：其主要思想是将事务管理作为一个“切面”代码单独编写，然后通过 AOP 技术将事务管理的“切面”代码植入到业务目标类中。"
+        },
+        {
+          "key": "D",
+          "text": "声明式事务管理最大的优点在于开发者无需通过编程的方式来管理事务，只需在配置文件中进行相关的事务规则声明，就可以将事务规则应用到业务逻辑中。"
+        }
+      ],
+      "source": "资料",
+      "stem": "以下有关事务管理方式相关说法错误的是。（ ）",
+      "tags": [
+        "资料",
+        "第05章 Spring的事务管理",
+        "事务管理方式"
+      ],
+      "topic": "第05章 Spring的事务管理",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "四个基础包：spring-core、spring-beans、spring-context、spring-expression（B 混入了 spring-aop）。",
+        "detail": "四个基础包：spring-core、spring-beans、spring-context、spring-expression（B 混入了 spring-aop）。\"所有应用都要用、包含 IoC/DI 相关类\"的是 spring-beans（C 错安在 context 上）；spring-core 含基本核心工具类，被其他组件依赖，D 正确。",
+        "points": []
+      },
+      "correctAnswer": "D",
+      "examTag": "资料",
+      "id": "javaee-136",
+      "options": [
+        {
+          "key": "A",
+          "text": "Spring 的四个基础包，它们分别对应 SpringWeb 容器的四个模块。"
+        },
+        {
+          "key": "B",
+          "text": "Spring 的四个基础包有 spring-core.RELEASE.jar、spring-beans-.RELEASE.jar、spring-context-.RELEASE.jar 和 spring-aop-.RELEASE.jar。"
+        },
+        {
+          "key": "C",
+          "text": "spring-context-.RELEASE.jar 是所有应用都要用到的 JAR 包，它包含访问配置文件以及进行 IoC 或者 DI 操作相关的所有类。"
+        },
+        {
+          "key": "D",
+          "text": "spring-core.RELEASE.jar 包含 Spring 框架基本的核心工具类，Spring 其它组件都要用到这个包里的类，是其它组件的基本核心。"
+        }
+      ],
+      "source": "资料",
+      "stem": "以下有关 Spring 的四个基础包说法正确的是。（ ）",
+      "tags": [
+        "资料",
+        "第01章 Spring的基本应用",
+        "基础JAR包"
+      ],
+      "topic": "第01章 Spring的基本应用",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "前端控制器是 DispatcherServlet，统一接收请求并调度各组件。",
+        "detail": "前端控制器是 DispatcherServlet，统一接收请求并调度各组件；Handler 是后端控制器，HandlerAdapter 是适配器，ViewResolver 是视图解析器。\n\n---",
+        "points": []
+      },
+      "correctAnswer": "B",
+      "examTag": "资料",
+      "id": "javaee-137",
+      "options": [
+        {
+          "key": "A",
+          "text": "HandlerAdapter"
+        },
+        {
+          "key": "B",
+          "text": "DispatcherServlet"
+        },
+        {
+          "key": "C",
+          "text": "ViewResolver"
+        },
+        {
+          "key": "D",
+          "text": "Handler"
+        }
+      ],
+      "source": "资料",
+      "stem": "SpringMVC 中的前端控制器是指。（ ）",
+      "tags": [
+        "资料",
+        "第11章 SpringMVC入门",
+        "前端控制器"
+      ],
+      "topic": "第11章 SpringMVC入门",
+      "type": "single"
     }
   ],
   "subjectId": "javaee",
-  "title": "JavaEE · 第一次线上测试（39题）",
+  "title": "JavaEE · 第一次线上测试 + 资料（137题）",
   "version": 1
 }
