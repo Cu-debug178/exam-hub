@@ -939,6 +939,94 @@
     quizStore.prevQuestion();
   }
 
+  // Mobile swipe: left = next question, right = previous. Vertical page
+  // scrolling stays native via `touch-action: pan-y` on .drill-stage, so the
+  // browser only hands us horizontal drags; a horizontal-dominance check is
+  // still kept for browsers that deliver diagonal moves. Swipe never crosses
+  // set/paper boundaries (no accidental next-set or mock submit) — the
+  // bottom-bar buttons keep those explicit actions.
+  let swipeTrack: { id: number; x: number; y: number; t: number; active: boolean } | null = null;
+  let suppressSwipeClickUntil = 0;
+
+  function resetSwipeTransform() {
+    if (!drillInnerEl) return;
+    drillInnerEl.style.transition = '';
+    drillInnerEl.style.transform = '';
+  }
+
+  function handleSwipePointerDown(e: PointerEvent) {
+    if (e.pointerType !== 'touch' || swipeTrack) return;
+    if (aiDrawerOpen || isAnyOverlayOpen()) return;
+    // Leave screen-edge gestures to the browser (back/forward navigation).
+    if (e.clientX < 24 || e.clientX > window.innerWidth - 24) return;
+    const target = e.target as HTMLElement | null;
+    if (!target) return;
+    // Inputs, editable text, and horizontally scrollable blocks (code,
+    // tables, widgets) own their horizontal drags.
+    if (target.closest('input, textarea, select, [contenteditable="true"], pre, table')) return;
+    let node: HTMLElement | null = target;
+    while (node && node !== stageEl) {
+      if (node.scrollWidth > node.clientWidth + 4) {
+        const overflowX = getComputedStyle(node).overflowX;
+        if (overflowX === 'auto' || overflowX === 'scroll') return;
+      }
+      node = node.parentElement;
+    }
+    // A live text selection means the user is selecting for 问 AI, not swiping.
+    if ((window.getSelection()?.toString() ?? '').length > 0) return;
+    swipeTrack = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), active: false };
+  }
+
+  function handleSwipePointerMove(e: PointerEvent) {
+    if (!swipeTrack || e.pointerId !== swipeTrack.id) return;
+    const dx = e.clientX - swipeTrack.x;
+    const dy = e.clientY - swipeTrack.y;
+    if (!swipeTrack.active) {
+      if (Math.abs(dx) < 12) return;
+      if (Math.abs(dx) < Math.abs(dy) * 1.5) {
+        swipeTrack = null;
+        return;
+      }
+      swipeTrack.active = true;
+    }
+    if (drillInnerEl && !isMotionSuppressed() && !isEinkActive()) {
+      // Damped follow-finger feedback, capped so the card never leaves the stage.
+      const shift = Math.max(-72, Math.min(72, dx * 0.35));
+      drillInnerEl.style.transition = 'none';
+      drillInnerEl.style.transform = `translateX(${shift}px)`;
+    }
+  }
+
+  function handleSwipePointerEnd(e: PointerEvent) {
+    if (!swipeTrack || e.pointerId !== swipeTrack.id) return;
+    const { x, y, t, active } = swipeTrack;
+    swipeTrack = null;
+    resetSwipeTransform();
+    if (!active || e.type === 'pointercancel') return;
+    const dx = e.clientX - x;
+    const dy = e.clientY - y;
+    if (performance.now() - t > 800) return;
+    if (Math.abs(dx) < 56 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    // The release would otherwise click whatever option sits under the finger.
+    suppressSwipeClickUntil = performance.now() + 400;
+    if (dx < 0) {
+      if (quizStore.isNextLocked) {
+        showToast('请先订正全部错误填空后再继续');
+      } else if (quizStore.canGoNext) {
+        void advanceQuestionAnimated('forward');
+      }
+    } else if (quizStore.canGoPrev) {
+      void advanceQuestionAnimated('backward');
+    }
+  }
+
+  function handleSwipeClickCapture(e: MouseEvent) {
+    if (performance.now() < suppressSwipeClickUntil) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }
+
   function handleToggleAnswer() {
     if (autoNextPending) {
       // Interrupting auto-next via "看答案" keeps the user on the current card with the answer open.
@@ -1951,7 +2039,17 @@
         aria-label={quizStore.mode === 'mock' ? '模拟卷进度' : '本组进度'}
       ></progress>
 
-      <div class="drill-stage" bind:this={stageEl}>
+      <div
+        class="drill-stage"
+        role="group"
+        aria-label="题目区域，左右滑动切换上一题或下一题"
+        bind:this={stageEl}
+        onpointerdown={handleSwipePointerDown}
+        onpointermove={handleSwipePointerMove}
+        onpointerup={handleSwipePointerEnd}
+        onpointercancel={handleSwipePointerEnd}
+        onclickcapture={handleSwipeClickCapture}
+      >
         <div class="drill-inner" bind:this={drillInnerEl}>
           {#if quizStore.mode === 'mock' && quizStore.examBlueprint}
             <div class="mock-header-strip">

@@ -8976,6 +8976,9 @@
   .drill-stage {
     flex: 1 1 auto;
     contain: layout style;
+    /* Vertical scrolling stays native; horizontal drags reach the swipe
+       handler in Quiz.svelte for prev/next question on touch devices. */
+    touch-action: pan-y;
     padding-block: 24px 32px;
     padding-inline: max(var(--gutter-inline), env(safe-area-inset-left, 0px)) max(var(--gutter-inline), env(safe-area-inset-right, 0px));
   }
@@ -8983,6 +8986,14 @@
   .drill-inner {
     max-inline-size: var(--reading-max);
     margin-inline: auto;
+  }
+
+  /* Snap-back after a swipe drag (drag itself sets transition: none inline).
+     Scoped to no-preference so reduced-motion and e-ink stay still. */
+  @media (prefers-reduced-motion: no-preference) {
+    .drill-inner {
+      transition: transform 180ms ease-out;
+    }
   }
 
   /* Delayed (200ms) single-layer question skeleton — calm placeholder without card nesting */
