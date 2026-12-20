@@ -64,6 +64,27 @@
       "id": "javaee",
       "name": "JavaEE",
       "shortName": "JavaEE"
+    },
+    {
+      "banks": [
+        {
+          "file": "/banks/maogai-exam.json",
+          "hasExamBlueprint": false,
+          "id": "maogai-exam",
+          "questionCount": 619,
+          "title": "毛概 · 学习通自测（619题）",
+          "typeCounts": {
+            "blank": 19,
+            "judge": 139,
+            "multi": 187,
+            "single": 274
+          }
+        }
+      ],
+      "description": "主库 619 题（学习通学生自测 9 章；单选274 / 多选187 / 判断139 / 填空19）",
+      "id": "maogai",
+      "name": "毛泽东思想和中国特色社会主义理论体系概论",
+      "shortName": "毛概"
     }
   ],
   "version": 2
