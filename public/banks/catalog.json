@@ -51,16 +51,16 @@
           "file": "/banks/javaee-exam.json",
           "hasExamBlueprint": false,
           "id": "javaee-exam",
-          "questionCount": 137,
-          "title": "JavaEE · 第一次线上测试 + 资料（137题）",
+          "questionCount": 375,
+          "title": "JavaEE · 线上测试+期中+资料（375题）",
           "typeCounts": {
-            "blank": 8,
-            "judge": 25,
-            "single": 104
+            "blank": 91,
+            "judge": 144,
+            "single": 140
           }
         }
       ],
-      "description": "主库 137 题（第一次线上测试39 + 资料101去重后新增98；单选104 / 填空8 / 判断25）",
+      "description": "主库 375 题（第一次线上测试39 + 资料98 + 第2-7次线上测试与期中238；单选140 / 填空91 / 判断144）",
       "id": "javaee",
       "name": "JavaEE",
       "shortName": "JavaEE"
