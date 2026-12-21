@@ -383,28 +383,35 @@
   }
 
   /* Directional SPA View Transitions (modern-web-guidance: directional-navigation-transitions) */
+  /* Directional slide with a whisper of dynamic blur at the extremes so the
+     swap reads as motion blur, not a hard cut. Blur stays <=5px (snapshot
+     filter cost) and only on these short transitions. */
   @keyframes eh-vt-out-left {
     to {
       opacity: 0;
-      transform: translateX(-18px);
+      transform: translateX(-30px) scale(0.985);
+      filter: blur(4px);
     }
   }
   @keyframes eh-vt-in-right {
     from {
       opacity: 0;
-      transform: translateX(18px);
+      transform: translateX(30px) scale(0.985);
+      filter: blur(4px);
     }
   }
   @keyframes eh-vt-out-right {
     to {
       opacity: 0;
-      transform: translateX(18px);
+      transform: translateX(30px) scale(0.985);
+      filter: blur(4px);
     }
   }
   @keyframes eh-vt-in-left {
     from {
       opacity: 0;
-      transform: translateX(-18px);
+      transform: translateX(-30px) scale(0.985);
+      filter: blur(4px);
     }
   }
 
@@ -763,6 +770,8 @@
     cursor: pointer;
     z-index: 3;
     touch-action: pan-y;
+    /* Swipe drag translates the card sideways; clip so it never widens the page. */
+    overflow-x: clip;
     -webkit-appearance: none;
     appearance: none;
   }
@@ -8979,6 +8988,8 @@
     /* Vertical scrolling stays native; horizontal drags reach the swipe
        handler in Quiz.svelte for prev/next question on touch devices. */
     touch-action: pan-y;
+    /* Swipe drag translates the card sideways; clip so it never widens the page. */
+    overflow-x: clip;
     padding-block: 24px 32px;
     padding-inline: max(var(--gutter-inline), env(safe-area-inset-left, 0px)) max(var(--gutter-inline), env(safe-area-inset-right, 0px));
   }
@@ -8988,13 +8999,9 @@
     margin-inline: auto;
   }
 
-  /* Snap-back after a swipe drag (drag itself sets transition: none inline).
-     Scoped to no-preference so reduced-motion and e-ink stay still. */
-  @media (prefers-reduced-motion: no-preference) {
-    .drill-inner {
-      transition: transform 180ms ease-out;
-    }
-  }
+  /* Swipe drag / snap-back / out-in are driven by WAAPI in Quiz.svelte
+     (transform + opacity + capped blur); no CSS transition here, it would
+     fight the animation's own easing. */
 
   /* Delayed (200ms) single-layer question skeleton — calm placeholder without card nesting */
   .quiz-loading-skeleton {

@@ -945,17 +945,165 @@
   // still kept for browsers that deliver diagonal moves. Swipe never crosses
   // set/paper boundaries (no accidental next-set or mock submit) — the
   // bottom-bar buttons keep those explicit actions.
-  let swipeTrack: { id: number; x: number; y: number; t: number; active: boolean } | null = null;
+  //
+  // Motion design (why it feels continuous instead of sudden): the card
+  // follows the finger near 1:1 with a soft rubber-band cap, easing into a
+  // slight scale-down + fade + dynamic blur as drag progress grows. On
+  // release past the threshold (or a fast flick) the SAME element keeps
+  // travelling in the drag direction and blurs out, the question swaps at
+  // peak blur/opacity-0, and the new question springs in from the opposite
+  // side with the blur clearing — one unbroken trajectory, no reset-then-fade
+  // cut. Transform/opacity do the heavy lifting; blur is capped at 6px and
+  // only during the gesture so mid-range phones stay at 60fps. Reduced-motion
+  // and e-ink skip all of it and swap instantly.
+  type SwipeTrack = {
+    id: number;
+    x: number;
+    y: number;
+    t: number;
+    active: boolean;
+    lastX: number;
+    lastT: number;
+    velocity: number; // px/ms, signed, smoothed over recent moves
+  };
+  let swipeTrack: SwipeTrack | null = null;
   let suppressSwipeClickUntil = 0;
+  let swipeAnimating = false;
+  let swipeRaf = 0;
+  let swipePendingDx: number | null = null;
 
-  function resetSwipeTransform() {
+  const swipeMotionOk = () => !isMotionSuppressed() && !isEinkActive();
+
+  // Soft cap: near 1:1 for the first ~60px, then rubber-bands toward 128px
+  // so a long drag still feels attached without leaving the stage.
+  function swipeShift(dx: number): number {
+    return 128 * Math.tanh(dx / 128);
+  }
+
+  function swipeFrame(dx: number): { transform: string; opacity: string; filter: string } {
+    const progress = Math.min(Math.abs(dx) / 150, 1);
+    const shift = swipeShift(dx);
+    const scale = 1 - 0.022 * progress;
+    return {
+      transform: `translate3d(${shift.toFixed(1)}px, 0, 0) scale(${scale.toFixed(3)})`,
+      opacity: (1 - 0.28 * progress).toFixed(3),
+      filter: progress > 0.02 ? `blur(${(3.2 * progress).toFixed(2)}px)` : 'none',
+    };
+  }
+
+  function clearSwipeStyles() {
     if (!drillInnerEl) return;
     drillInnerEl.style.transition = '';
     drillInnerEl.style.transform = '';
+    drillInnerEl.style.opacity = '';
+    drillInnerEl.style.filter = '';
+    drillInnerEl.style.willChange = '';
+  }
+
+  function paintSwipeDrag() {
+    swipeRaf = 0;
+    if (swipePendingDx === null || !drillInnerEl || !swipeMotionOk()) return;
+    const frame = swipeFrame(swipePendingDx);
+    drillInnerEl.style.transition = 'none';
+    drillInnerEl.style.willChange = 'transform, opacity, filter';
+    drillInnerEl.style.transform = frame.transform;
+    drillInnerEl.style.opacity = frame.opacity;
+    drillInnerEl.style.filter = frame.filter;
+  }
+
+  async function animateSwipeOutIn(direction: 'forward' | 'backward', dx: number, velocity: number) {
+    const el = drillInnerEl;
+    if (!el || !swipeMotionOk()) {
+      if (direction === 'forward') quizStore.nextQuestion();
+      else quizStore.prevQuestion();
+      await tick();
+      clearSwipeStyles();
+      return;
+    }
+    swipeAnimating = true;
+    try {
+      const sign = direction === 'forward' ? -1 : 1; // drag direction
+      const from = swipeFrame(dx);
+      const exitX = sign * Math.max(110, Math.min(190, window.innerWidth * 0.42));
+      // Faster flick = shorter exit, so the card keeps the finger's momentum.
+      const exitMs = Math.max(150, Math.min(250, 250 - Math.abs(velocity) * 70));
+      const out = el.animate(
+        [
+          { transform: from.transform, opacity: from.opacity, filter: from.filter },
+          {
+            transform: `translate3d(${exitX}px, 0, 0) scale(0.972)`,
+            opacity: '0',
+            filter: 'blur(6px)',
+          },
+        ],
+        { duration: exitMs, easing: 'cubic-bezier(0.32, 0, 0.67, 0)', fill: 'forwards' }
+      );
+      await out.finished.catch(() => {});
+      // Swap at peak blur / zero opacity: the cut itself is invisible.
+      if (direction === 'forward') quizStore.nextQuestion();
+      else quizStore.prevQuestion();
+      await tick();
+      out.cancel();
+      // Spring in from the opposite side with a small overshoot settle;
+      // blur clears as it lands, mirroring the exit.
+      const enterX = -sign * Math.max(72, Math.min(130, window.innerWidth * 0.3));
+      const into = el.animate(
+        [
+          {
+            transform: `translate3d(${enterX}px, 0, 0) scale(0.982)`,
+            opacity: '0',
+            filter: 'blur(5px)',
+            offset: 0,
+          },
+          {
+            transform: `translate3d(${(-sign * 5).toFixed(1)}px, 0, 0) scale(1.002)`,
+            opacity: '1',
+            filter: 'blur(0.6px)',
+            offset: 0.72,
+          },
+          { transform: 'translate3d(0, 0, 0) scale(1)', opacity: '1', filter: 'blur(0px)', offset: 1 },
+        ],
+        { duration: 360, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' }
+      );
+      await into.finished.catch(() => {});
+      into.cancel();
+    } finally {
+      clearSwipeStyles();
+      swipeAnimating = false;
+    }
+  }
+
+  function snapSwipeBack(dx: number) {
+    const el = drillInnerEl;
+    if (!el || !swipeMotionOk() || Math.abs(dx) < 2) {
+      clearSwipeStyles();
+      return;
+    }
+    const from = swipeFrame(dx);
+    const sign = dx < 0 ? -1 : 1;
+    const anim = el.animate(
+      [
+        { transform: from.transform, opacity: from.opacity, filter: from.filter, offset: 0 },
+        {
+          transform: `translate3d(${(-sign * 4).toFixed(1)}px, 0, 0) scale(1.001)`,
+          opacity: '1',
+          filter: 'blur(0px)',
+          offset: 0.7,
+        },
+        { transform: 'translate3d(0, 0, 0) scale(1)', opacity: '1', filter: 'blur(0px)', offset: 1 },
+      ],
+      { duration: 320, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' }
+    );
+    void anim.finished
+      .catch(() => {})
+      .then(() => {
+        anim.cancel();
+        clearSwipeStyles();
+      });
   }
 
   function handleSwipePointerDown(e: PointerEvent) {
-    if (e.pointerType !== 'touch' || swipeTrack) return;
+    if (e.pointerType !== 'touch' || swipeTrack || swipeAnimating) return;
     if (aiDrawerOpen || isAnyOverlayOpen()) return;
     // Leave screen-edge gestures to the browser (back/forward navigation).
     if (e.clientX < 24 || e.clientX > window.innerWidth - 24) return;
@@ -974,49 +1122,86 @@
     }
     // A live text selection means the user is selecting for 问 AI, not swiping.
     if ((window.getSelection()?.toString() ?? '').length > 0) return;
-    swipeTrack = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), active: false };
+    const now = performance.now();
+    swipeTrack = {
+      id: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      t: now,
+      active: false,
+      lastX: e.clientX,
+      lastT: now,
+      velocity: 0,
+    };
   }
 
   function handleSwipePointerMove(e: PointerEvent) {
     if (!swipeTrack || e.pointerId !== swipeTrack.id) return;
     const dx = e.clientX - swipeTrack.x;
     const dy = e.clientY - swipeTrack.y;
+    const now = performance.now();
+    const dt = now - swipeTrack.lastT;
+    if (dt > 0) {
+      const instant = (e.clientX - swipeTrack.lastX) / dt;
+      swipeTrack.velocity = swipeTrack.velocity * 0.65 + instant * 0.35;
+      swipeTrack.lastX = e.clientX;
+      swipeTrack.lastT = now;
+    }
     if (!swipeTrack.active) {
-      if (Math.abs(dx) < 12) return;
+      if (Math.abs(dx) < 10) return;
       if (Math.abs(dx) < Math.abs(dy) * 1.5) {
         swipeTrack = null;
         return;
       }
       swipeTrack.active = true;
     }
-    if (drillInnerEl && !isMotionSuppressed() && !isEinkActive()) {
-      // Damped follow-finger feedback, capped so the card never leaves the stage.
-      const shift = Math.max(-72, Math.min(72, dx * 0.35));
-      drillInnerEl.style.transition = 'none';
-      drillInnerEl.style.transform = `translateX(${shift}px)`;
-    }
+    // Coalesce to one style write per frame; pointermove can fire faster.
+    swipePendingDx = dx;
+    if (!swipeRaf) swipeRaf = requestAnimationFrame(paintSwipeDrag);
   }
 
   function handleSwipePointerEnd(e: PointerEvent) {
     if (!swipeTrack || e.pointerId !== swipeTrack.id) return;
-    const { x, y, t, active } = swipeTrack;
+    const { x, y, t, active, velocity } = swipeTrack;
     swipeTrack = null;
-    resetSwipeTransform();
-    if (!active || e.type === 'pointercancel') return;
+    if (swipeRaf) cancelAnimationFrame(swipeRaf);
+    swipeRaf = 0;
+    swipePendingDx = null;
+    if (!active) {
+      clearSwipeStyles();
+      return;
+    }
     const dx = e.clientX - x;
     const dy = e.clientY - y;
-    if (performance.now() - t > 800) return;
-    if (Math.abs(dx) < 56 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    const elapsed = performance.now() - t;
+    // Commit on distance, or on a short fast flick in the drag direction.
+    const flick = Math.abs(dx) >= 26 && Math.abs(velocity) >= 0.42 && Math.sign(velocity) === Math.sign(dx);
+    const commit =
+      e.type !== 'pointercancel' &&
+      elapsed <= 1200 &&
+      Math.abs(dx) >= Math.abs(dy) * 1.4 &&
+      (Math.abs(dx) >= 52 || flick);
+    if (!commit) {
+      snapSwipeBack(dx);
+      return;
+    }
     // The release would otherwise click whatever option sits under the finger.
-    suppressSwipeClickUntil = performance.now() + 400;
+    suppressSwipeClickUntil = performance.now() + 450;
     if (dx < 0) {
       if (quizStore.isNextLocked) {
         showToast('请先订正全部错误填空后再继续');
+        snapSwipeBack(dx);
       } else if (quizStore.canGoNext) {
-        void advanceQuestionAnimated('forward');
+        cancelAutoNext();
+        void animateSwipeOutIn('forward', dx, velocity);
+      } else {
+        snapSwipeBack(dx);
       }
     } else if (quizStore.canGoPrev) {
-      void advanceQuestionAnimated('backward');
+      cancelAutoNext();
+      void animateSwipeOutIn('backward', dx, velocity);
+    } else {
+      snapSwipeBack(dx);
     }
   }
 
