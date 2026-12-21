@@ -3610,15 +3610,15 @@
    "stem": "用相同的对称结构元素做开运算和闭运算，操作顺序相同。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "错",
+   "correctAnswer": "F",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -3638,15 +3638,15 @@
    "stem": "以毫米表示的工件长度可以不经换算直接当作图像像素数。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "错",
+   "correctAnswer": "F",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -3666,15 +3666,15 @@
    "stem": "已知一个像素对应 0.5 mm，则 6 个像素对应 3 mm。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "对",
+   "correctAnswer": "T",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -3694,15 +3694,15 @@
    "stem": "只在对角方向相邻的两个前景像素，在四邻域中互为邻点。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "错",
+   "correctAnswer": "F",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -3722,15 +3722,15 @@
    "stem": "灰度图经过一次中值滤波，所有噪声都必然消失。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "错",
+   "correctAnswer": "F",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -3750,15 +3750,15 @@
    "stem": "相机拍摄的彩色图像必须先变成二值图，才能进行裁剪。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "错",
+   "correctAnswer": "F",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -3778,15 +3778,15 @@
    "stem": "在双目图像中，同一物点可能只被其中一台相机看见。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "对",
+   "correctAnswer": "T",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -3806,15 +3806,15 @@
    "stem": "一幅灰度图像的全部像素值都为 50，则平均灰度为 50。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "对",
+   "correctAnswer": "T",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -3834,15 +3834,15 @@
    "stem": "把前景与背景的标签 0 和 1 互换两次，能恢复原来的二值图。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "对",
+   "correctAnswer": "T",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -3862,15 +3862,15 @@
    "stem": "相机标定可以用于建立像点与已知测量平面上物点的对应关系。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "对",
+   "correctAnswer": "T",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -3890,15 +3890,15 @@
    "stem": "所有像素灰度都增加 10，且未发生截断，则任意两像素的灰度差保持不变。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "对",
+   "correctAnswer": "T",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -3918,15 +3918,15 @@
    "stem": "在同样的曝光时间内，物体运动越快，移动的距离越大。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "对",
+   "correctAnswer": "T",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -3946,15 +3946,15 @@
    "stem": "用像素面积筛选可以去掉比规定面积下限小的连通区域。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "对",
+   "correctAnswer": "T",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -3974,15 +3974,15 @@
    "stem": "图像保持不变时，把图像在屏幕上放大显示会增加原图的像素数。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "错",
+   "correctAnswer": "F",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -4002,15 +4002,15 @@
    "stem": "二值图像用两个不同的数值表示两类像素。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "对",
+   "correctAnswer": "T",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -4030,15 +4030,15 @@
    "stem": "当规定灰度大于 60 才是前景时，灰度值为 60 的像素属于背景。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "对",
+   "correctAnswer": "T",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -4058,15 +4058,15 @@
    "stem": "在模板匹配中，限制搜索区域可能减少需要检查的位置数。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "对",
+   "correctAnswer": "T",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -4086,15 +4086,15 @@
    "stem": "圆孔边缘的拟合结果可以用来估计孔径。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "对",
+   "correctAnswer": "T",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -4114,15 +4114,15 @@
    "stem": "把工件图像向右移动 5 个像素，相当于把工件绕中心旋转 5°。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "错",
+   "correctAnswer": "F",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -4142,15 +4142,15 @@
    "stem": "在前景像素位置不变时，只修改背景的显示颜色不会改变前景面积。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "对",
+   "correctAnswer": "T",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -4170,15 +4170,15 @@
    "stem": "在不裁掉任何部分的条件下，平面刚性旋转不改变线段的长度。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "对",
+   "correctAnswer": "T",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -4198,15 +4198,15 @@
    "stem": "一幅有 5 行、6 列的单通道图像只有 11 个像素。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "错",
+   "correctAnswer": "F",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -4226,15 +4226,15 @@
    "stem": "在同一平面内，将所有点向右平移相同的距离，两点之间的距离保持不变。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "对",
+   "correctAnswer": "T",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -4254,15 +4254,15 @@
    "stem": "对相邻三个灰度值 10、10、100 取中值，结果是 10。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "对",
+   "correctAnswer": "T",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -4282,15 +4282,15 @@
    "stem": "在二值图像中，数出某区域包含的前景像素个数，就能得到它的像素面积。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "对",
+   "correctAnswer": "T",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -4310,15 +4310,15 @@
    "stem": "照明方向改变时，同一工件表面的阴影位置可能改变。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "对",
+   "correctAnswer": "T",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -4338,15 +4338,15 @@
    "stem": "静止相机拍摄静止工件时，调焦不准也会使图像模糊。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "对",
+   "correctAnswer": "T",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -4366,15 +4366,15 @@
    "stem": "用参考图和待测图逐像素比较印刷缺陷前，应先将对应图案对齐。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "对",
+   "correctAnswer": "T",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -4394,15 +4394,15 @@
    "stem": "镜头盖完全遮住镜头时，仍能正常拍到外部工件的清晰图像。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "错",
+   "correctAnswer": "F",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -4422,15 +4422,15 @@
    "stem": "标准 RGB 图像的三个通道分别是红、绿、蓝。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "对",
+   "correctAnswer": "T",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -4450,15 +4450,15 @@
    "stem": "一个圆的直径是其半径的一半。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "错",
+   "correctAnswer": "F",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -4478,15 +4478,15 @@
    "stem": "通过背光得到的不透明零件剪影，可以用于测量外形尺寸。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "对",
+   "correctAnswer": "T",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -4506,15 +4506,15 @@
    "stem": "将相同形状的两个二值区域完全重合后取并集，面积等于其中一个区域的面积。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "对",
+   "correctAnswer": "T",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -4534,15 +4534,15 @@
    "stem": "两个区域的面积相同，它们的形状就一定相同。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "错",
+   "correctAnswer": "F",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -4562,15 +4562,15 @@
    "stem": "检测圆孔时，知道孔的数量就能确定每个孔的直径。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "错",
+   "correctAnswer": "F",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -4590,15 +4590,15 @@
    "stem": "两幅图像只要行数和列数相同，所有相应位置的灰度就必定相同。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "错",
+   "correctAnswer": "F",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -4618,15 +4618,15 @@
    "stem": "一幅二值图中可以包含多个相互分离的前景区域。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "对",
+   "correctAnswer": "T",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -4646,15 +4646,15 @@
    "stem": "无符号 8 位灰度图像可以直接存储灰度值 300。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "错",
+   "correctAnswer": "F",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -4674,15 +4674,15 @@
    "stem": "相机的帧率和单帧曝光时间是同一个物理量。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "错",
+   "correctAnswer": "F",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -4702,15 +4702,15 @@
    "stem": "相邻两行中位于同一列的两个像素互为四邻域邻点。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "对",
+   "correctAnswer": "T",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -4730,15 +4730,15 @@
    "stem": "一个二值区域里完全被前景包围、与外部不相连的背景部分称为孔洞。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "对",
+   "correctAnswer": "T",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -4758,15 +4758,15 @@
    "stem": "只检测印刷字符的数量，就能确定每个字符的内容完全正确。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "错",
+   "correctAnswer": "F",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -4786,15 +4786,15 @@
    "stem": "提高图像显示器的亮度会直接改变相机已保存的原始像素值。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "错",
+   "correctAnswer": "F",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -4814,15 +4814,15 @@
    "stem": "黑白相机只能输出纯黑和纯白两种灰度。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "错",
+   "correctAnswer": "F",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -4842,15 +4842,15 @@
    "stem": "圆环的几何中心一定位于圆环的前景像素上。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "错",
+   "correctAnswer": "F",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -4870,15 +4870,15 @@
    "stem": "两幅图像的灰度直方图相同，图像中各物体的位置也一定相同。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "错",
+   "correctAnswer": "F",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -4898,15 +4898,15 @@
    "stem": "三个数的中值在任何情况下都等于它们的算术平均值。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "错",
+   "correctAnswer": "F",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -4926,15 +4926,15 @@
    "stem": "对由九个相同灰度构成的窗口取均值，得到的值与原灰度相同。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "对",
+   "correctAnswer": "T",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -4954,15 +4954,15 @@
    "stem": "用同一个模板只进行平移搜索，就能保证找到任意旋转角度的非对称目标。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "错",
+   "correctAnswer": "F",
    "examTag": "资料",
    "tags": [
     "资料",
@@ -4982,15 +4982,15 @@
    "stem": "四连通的前景区域按八连通判断时，会被分裂为更多区域。",
    "options": [
     {
-     "key": "A",
-     "text": "对"
+     "key": "T",
+     "text": "正确"
     },
     {
-     "key": "B",
-     "text": "错"
+     "key": "F",
+     "text": "错误"
     }
    ],
-   "correctAnswer": "错",
+   "correctAnswer": "F",
    "examTag": "资料",
    "tags": [
     "资料",
