@@ -1,0 +1,6528 @@
+{
+ "id": "dip-exam",
+ "subjectId": "dip",
+ "title": "凭什么你们这么简单 · 数字图像处理（230题）",
+ "version": 1,
+ "questions": [
+  {
+   "id": "dip-single-1",
+   "type": "single",
+   "stem": "要把圆环内部完全封闭的背景区域改成前景，可直接使用（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "灰度取反"
+    },
+    {
+     "key": "B",
+     "text": "图像平移"
+    },
+    {
+     "key": "C",
+     "text": "直线拟合"
+    },
+    {
+     "key": "D",
+     "text": "孔洞填充"
+    }
+   ],
+   "correctAnswer": "D",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "封闭背景区域应使用孔洞填充。",
+    "detail": "孔洞填充用于把被前景包围的背景区域补成前景，适合圆环内部这种完全封闭区域。灰度取反、平移和直线拟合都不能直接完成封闭孔洞的填充，因此选D。"
+   }
+  },
+  {
+   "id": "dip-single-2",
+   "type": "single",
+   "stem": "对灰度为 10、50、20 的窗口取最大值滤波，结果为（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "80"
+    },
+    {
+     "key": "B",
+     "text": "20"
+    },
+    {
+     "key": "C",
+     "text": "10"
+    },
+    {
+     "key": "D",
+     "text": "50"
+    }
+   ],
+   "correctAnswer": "D",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "最大值滤波取窗口内最大灰度值。",
+    "detail": "最大值滤波在给定窗口内选择像素灰度的最大值作为输出。窗口灰度为10、50、20，其中最大值为50，因此选D。"
+   }
+  },
+  {
+   "id": "dip-single-3",
+   "type": "single",
+   "stem": "取两个区域共同包含的像素，所做的集合运算是（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "并集"
+    },
+    {
+     "key": "B",
+     "text": "平移"
+    },
+    {
+     "key": "C",
+     "text": "交集"
+    },
+    {
+     "key": "D",
+     "text": "补集"
+    }
+   ],
+   "correctAnswer": "C",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "共同包含的像素对应集合交集。",
+    "detail": "集合运算中，交集表示同时属于两个区域的像素。并集是任一区域包含的像素，补集是区域外像素，平移不是集合交集运算，因此选C。"
+   }
+  },
+  {
+   "id": "dip-single-4",
+   "type": "single",
+   "stem": "一幅图像有 640 列、480 行。图像的宽度是（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "640像素"
+    },
+    {
+     "key": "B",
+     "text": "480像素"
+    },
+    {
+     "key": "C",
+     "text": "1120像素"
+    },
+    {
+     "key": "D",
+     "text": "307200像素"
+    }
+   ],
+   "correctAnswer": "A",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "图像宽度由列数决定。",
+    "detail": "图像宽度对应水平方向的列数，高度对应行数。题目给出640列、480行，所以宽度为640像素，选A。"
+   }
+  },
+  {
+   "id": "dip-single-5",
+   "type": "single",
+   "stem": "从粗到细搜索四层图像金字塔时，先搜索哪一层（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "640×480像素"
+    },
+    {
+     "key": "B",
+     "text": "160×120像素"
+    },
+    {
+     "key": "C",
+     "text": "320×240像素"
+    },
+    {
+     "key": "D",
+     "text": "80×60像素"
+    }
+   ],
+   "correctAnswer": "D",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "由粗到细搜索应先从最粗层开始。",
+    "detail": "图像金字塔中分辨率最低的层最粗，搜索范围最小，适合先进行粗搜索。四层中80×60像素分辨率最低，因此先搜索该层，选D。"
+   }
+  },
+  {
+   "id": "dip-single-6",
+   "type": "single",
+   "stem": "图像里的矩形感兴趣区域常用哪组字母表示（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "OCR"
+    },
+    {
+     "key": "B",
+     "text": "USB"
+    },
+    {
+     "key": "C",
+     "text": "ROI"
+    },
+    {
+     "key": "D",
+     "text": "CCD"
+    }
+   ],
+   "correctAnswer": "C",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "矩形感兴趣区域通常用ROI表示。",
+    "detail": "ROI是Region of Interest的缩写，表示图像中的感兴趣区域。OCR、USB和CCD都不是表示矩形感兴趣区域的常用缩写，因此选C。"
+   }
+  },
+  {
+   "id": "dip-single-7",
+   "type": "single",
+   "stem": "每次曝光只获得一行像素，靠工件运动逐行成像的是（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "图像采集卡"
+    },
+    {
+     "key": "B",
+     "text": "面阵相机"
+    },
+    {
+     "key": "C",
+     "text": "线阵相机"
+    },
+    {
+     "key": "D",
+     "text": "照明控制器"
+    }
+   ],
+   "correctAnswer": "C",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "线阵相机逐行曝光成像。",
+    "detail": "线阵相机每次曝光只获取一行像素，需要配合工件或相机的相对运动逐行形成完整图像。面阵相机一次获取二维图像，因此选C。"
+   }
+  },
+  {
+   "id": "dip-single-8",
+   "type": "single",
+   "stem": "按 g＝255－f 做灰度反转，原灰度为 55 时输出为（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "100"
+    },
+    {
+     "key": "B",
+     "text": "200"
+    },
+    {
+     "key": "C",
+     "text": "255"
+    },
+    {
+     "key": "D",
+     "text": "55"
+    }
+   ],
+   "correctAnswer": "B",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "灰度反转公式为g=255-f。",
+    "detail": "将原灰度f=55代入g=255-f，得到g=255-55=200。因此输出灰度为200，选B。"
+   }
+  },
+  {
+   "id": "dip-single-9",
+   "type": "single",
+   "stem": "区分细长矩形和正方形，可比较二者的（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "长宽比"
+    },
+    {
+     "key": "B",
+     "text": "中心纵坐标"
+    },
+    {
+     "key": "C",
+     "text": "中心横坐标"
+    },
+    {
+     "key": "D",
+     "text": "平均亮度"
+    }
+   ],
+   "correctAnswer": "A",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "长宽比可区分细长矩形和正方形。",
+    "detail": "长宽比描述区域长度与宽度的比例，细长矩形通常长宽比明显大于1，而正方形接近1。中心坐标和平均亮度不能稳定反映形状差异，因此选A。"
+   }
+  },
+  {
+   "id": "dip-single-10",
+   "type": "single",
+   "stem": "已知每像素对应 1 mm，10 个像素对应的实际长度是（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "10毫米"
+    },
+    {
+     "key": "B",
+     "text": "100毫米"
+    },
+    {
+     "key": "C",
+     "text": "1毫米"
+    },
+    {
+     "key": "D",
+     "text": "5毫米"
+    }
+   ],
+   "correctAnswer": "A",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "像素数乘以单像素实际尺寸得到长度。",
+    "detail": "已知每像素对应1 mm，10个像素对应的实际长度为10×1 mm=10 mm。因此选A。"
+   }
+  },
+  {
+   "id": "dip-single-11",
+   "type": "single",
+   "stem": "无符号 8 位灰度图像中，最小的灰度值是（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "1"
+    },
+    {
+     "key": "B",
+     "text": "8"
+    },
+    {
+     "key": "C",
+     "text": "0"
+    },
+    {
+     "key": "D",
+     "text": "255"
+    }
+   ],
+   "correctAnswer": "C",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "8位无符号灰度图像的最小灰度值为0。",
+    "detail": "无符号8位灰度图像用0～255共256个整数表示灰度级，其中0对应最暗，255对应最亮。因此最小灰度值是0，选C。"
+   }
+  },
+  {
+   "id": "dip-single-12",
+   "type": "single",
+   "stem": "要让光从多个方向均匀照到反光包装上，应选（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "漫射穹顶光"
+    },
+    {
+     "key": "B",
+     "text": "窄束侧光"
+    },
+    {
+     "key": "C",
+     "text": "单束激光"
+    },
+    {
+     "key": "D",
+     "text": "单点直射光"
+    }
+   ],
+   "correctAnswer": "A",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "漫射穹顶光可从多个方向均匀照明反光表面。",
+    "detail": "反光包装容易产生强烈镜面反射，需要从多个方向均匀照射以削弱高光和阴影。漫射穹顶光提供均匀漫射照明，因此选A。"
+   }
+  },
+  {
+   "id": "dip-single-13",
+   "type": "single",
+   "stem": "在其他条件相同且未饱和时，增加曝光时间，灰度通常会（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "降低"
+    },
+    {
+     "key": "B",
+     "text": "固定为零"
+    },
+    {
+     "key": "C",
+     "text": "变成负数"
+    },
+    {
+     "key": "D",
+     "text": "升高"
+    }
+   ],
+   "correctAnswer": "D",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "未饱和时增加曝光时间会收集更多光，灰度升高。",
+    "detail": "曝光时间越长，传感器接收的光子数越多，输出灰度通常越高。只要未达到饱和，增加曝光时间会使灰度升高，因此选D。"
+   }
+  },
+  {
+   "id": "dip-single-14",
+   "type": "single",
+   "stem": "用一幅标准零件小图在待测图中寻找最相似的位置，这种方法称为（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "模板匹配"
+    },
+    {
+     "key": "B",
+     "text": "图像平滑"
+    },
+    {
+     "key": "C",
+     "text": "直方图均衡化"
+    },
+    {
+     "key": "D",
+     "text": "相机标定"
+    }
+   ],
+   "correctAnswer": "A",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "用标准小图在待测图中搜索最相似位置称为模板匹配。",
+    "detail": "模板匹配将已知模板在待测图像中滑动，并按相似度或相关度量寻找最佳匹配位置。它常用于零件定位与识别，因此选A。"
+   }
+  },
+  {
+   "id": "dip-single-15",
+   "type": "single",
+   "stem": "相机中，把光信号转换为电信号的器件是（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "镜头"
+    },
+    {
+     "key": "B",
+     "text": "图像传感器"
+    },
+    {
+     "key": "C",
+     "text": "光圈"
+    },
+    {
+     "key": "D",
+     "text": "滤光片"
+    }
+   ],
+   "correctAnswer": "B",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "图像传感器负责将光信号转换为电信号。",
+    "detail": "镜头负责成像，光圈控制进光量，滤光片选择波长，而图像传感器完成光电转换。因此把光信号转换为电信号的器件是图像传感器，选B。"
+   }
+  },
+  {
+   "id": "dip-single-16",
+   "type": "single",
+   "stem": "在平坦灰度形态学中，腐蚀取邻域中的（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "最小灰度"
+    },
+    {
+     "key": "B",
+     "text": "灰度之和"
+    },
+    {
+     "key": "C",
+     "text": "最大灰度"
+    },
+    {
+     "key": "D",
+     "text": "平均灰度"
+    }
+   ],
+   "correctAnswer": "A",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "平坦灰度形态学中的腐蚀取邻域最小灰度。",
+    "detail": "灰度腐蚀由结构元素在图像上滑动，并取结构元素覆盖邻域内的最小灰度值。它可使亮区域收缩、暗细节扩展，因此选A。"
+   }
+  },
+  {
+   "id": "dip-single-17",
+   "type": "single",
+   "stem": "要根据一排近似共线的边缘点求直边方向，应采用（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "直线拟合"
+    },
+    {
+     "key": "B",
+     "text": "灰度取反"
+    },
+    {
+     "key": "C",
+     "text": "图像平滑"
+    },
+    {
+     "key": "D",
+     "text": "圆拟合"
+    }
+   ],
+   "correctAnswer": "A",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "由近似共线的边缘点求直边方向应采用直线拟合。",
+    "detail": "直线拟合通过最小二乘等方法用一条直线逼近这些边缘点，从而估计直线的位置和方向。圆拟合适用于圆形轮廓，因此选A。"
+   }
+  },
+  {
+   "id": "dip-single-18",
+   "type": "single",
+   "stem": "要从一组圆孔边缘点估计圆心和半径，应采用（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "灰度均衡化"
+    },
+    {
+     "key": "B",
+     "text": "圆拟合"
+    },
+    {
+     "key": "C",
+     "text": "直线拟合"
+    },
+    {
+     "key": "D",
+     "text": "模板裁剪"
+    }
+   ],
+   "correctAnswer": "B",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "由圆孔边缘点估计圆心和半径应采用圆拟合。",
+    "detail": "圆拟合根据边缘点满足的圆方程估计圆心坐标和半径，适合圆孔等圆形目标的几何参数测量。直线拟合不能描述圆形轮廓，因此选B。"
+   }
+  },
+  {
+   "id": "dip-single-19",
+   "type": "single",
+   "stem": "由已知标定点的空间位置及其像点求取摄像机参数，称为（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "直方图统计"
+    },
+    {
+     "key": "B",
+     "text": "区域填充"
+    },
+    {
+     "key": "C",
+     "text": "图像锐化"
+    },
+    {
+     "key": "D",
+     "text": "相机标定"
+    }
+   ],
+   "correctAnswer": "D",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "由已知标定点及其像点求摄像机参数称为相机标定。",
+    "detail": "相机标定利用已知空间坐标的标定点与其图像坐标之间的对应关系，求解内参、外参及畸变参数。因此该过程称为相机标定，选D。"
+   }
+  },
+  {
+   "id": "dip-single-20",
+   "type": "single",
+   "stem": "两个像素坐标为 (3,2) 和 (3,7)，按（行，列）表示。它们位于（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "不同行"
+    },
+    {
+     "key": "B",
+     "text": "同一行"
+    },
+    {
+     "key": "C",
+     "text": "同一列"
+    },
+    {
+     "key": "D",
+     "text": "同一点"
+    }
+   ],
+   "correctAnswer": "B",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "两像素坐标的行号都为3，因此位于同一行。",
+    "detail": "按（行，列）表示时，(3,2)和(3,7)的第一个坐标即行号均为3，列号分别为2和7。它们在同一行但不同列，因此选B。"
+   }
+  },
+  {
+   "id": "dip-single-21",
+   "type": "single",
+   "stem": "提取暗字时，要求像素比背景至少暗 20。背景为 100，符合条件的是（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "120"
+    },
+    {
+     "key": "B",
+     "text": "80"
+    },
+    {
+     "key": "C",
+     "text": "81"
+    },
+    {
+     "key": "D",
+     "text": "100"
+    }
+   ],
+   "correctAnswer": "B",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "暗字要求像素值比背景至少小20，即不高于80。",
+    "detail": "背景灰度为100，比背景至少暗20意味着像素灰度应小于等于100-20=80。选项中只有80满足条件，81仅暗19，100无差异，120反而更亮。因此选B。"
+   }
+  },
+  {
+   "id": "dip-single-22",
+   "type": "single",
+   "stem": "圆形目标的边缘到圆心的距离称为（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "半径"
+    },
+    {
+     "key": "B",
+     "text": "周长"
+    },
+    {
+     "key": "C",
+     "text": "面积"
+    },
+    {
+     "key": "D",
+     "text": "直径"
+    }
+   ],
+   "correctAnswer": "A",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "圆上边缘点到圆心的距离是半径。",
+    "detail": "圆的半径定义为圆心到圆周上任意一点的距离，边缘到圆心的距离正是半径。周长是边缘长度，面积是圆内区域大小，直径是经过圆心的两点间距离，均为两倍半径。因此选A。"
+   }
+  },
+  {
+   "id": "dip-single-23",
+   "type": "single",
+   "stem": "镜头焦距通常用下列哪种单位表示（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "毫米"
+    },
+    {
+     "key": "B",
+     "text": "伏特"
+    },
+    {
+     "key": "C",
+     "text": "字节"
+    },
+    {
+     "key": "D",
+     "text": "秒"
+    }
+   ],
+   "correctAnswer": "A",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "镜头焦距是长度量，通常用毫米表示。",
+    "detail": "焦距表示镜头光学中心到焦点的距离，属于长度物理量，摄影和成像中常用毫米作单位。伏特是电压单位，字节是数据量单位，秒是时间单位，都不表示焦距。因此选A。"
+   }
+  },
+  {
+   "id": "dip-single-24",
+   "type": "single",
+   "stem": "平坦区域内每个像素的灰度完全相同，其内部相邻灰度差为（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "1"
+    },
+    {
+     "key": "B",
+     "text": "128"
+    },
+    {
+     "key": "C",
+     "text": "0"
+    },
+    {
+     "key": "D",
+     "text": "255"
+    }
+   ],
+   "correctAnswer": "C",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "平坦区域灰度相同，相邻像素灰度差为0。",
+    "detail": "平坦区域内所有像素灰度值完全一致，因此任意相邻像素的灰度差均为0。1、128、255表示不同的非零差值，不符合“完全相同”的条件。因此选C。"
+   }
+  },
+  {
+   "id": "dip-single-25",
+   "type": "single",
+   "stem": "一维灰度从 10 突然升至 200，这一突变位置对应（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "圆心"
+    },
+    {
+     "key": "B",
+     "text": "边缘"
+    },
+    {
+     "key": "C",
+     "text": "质心"
+    },
+    {
+     "key": "D",
+     "text": "孔洞"
+    }
+   ],
+   "correctAnswer": "B",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "灰度突然变化的位置对应图像边缘。",
+    "detail": "图像边缘通常表现为灰度在空间上的突变，一维灰度从10骤升至200说明该位置存在明显的灰度不连续。圆心、质心是区域位置描述，孔洞是区域结构，均不由单点灰度突变直接定义。因此选B。"
+   }
+  },
+  {
+   "id": "dip-single-26",
+   "type": "single",
+   "stem": "八邻域比四邻域多出的邻点位于（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "正下方"
+    },
+    {
+     "key": "B",
+     "text": "正左方"
+    },
+    {
+     "key": "C",
+     "text": "正上方"
+    },
+    {
+     "key": "D",
+     "text": "对角方向"
+    }
+   ],
+   "correctAnswer": "D",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "八邻域比四邻域多出四个对角邻点。",
+    "detail": "四邻域只包含中心像素上下左右四个正方向邻点，八邻域在此基础上增加了左上、右上、左下、右下四个对角方向邻点。正上方、正下方和正左方都属于四邻域已有方向。因此选D。"
+   }
+  },
+  {
+   "id": "dip-single-27",
+   "type": "single",
+   "stem": "用于相机标定、带有已知几何图案的物体通常称为（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "遮光罩"
+    },
+    {
+     "key": "B",
+     "text": "标定板"
+    },
+    {
+     "key": "C",
+     "text": "光圈"
+    },
+    {
+     "key": "D",
+     "text": "传输线"
+    }
+   ],
+   "correctAnswer": "B",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "带有已知几何图案、用于相机标定的物体称为标定板。",
+    "detail": "相机标定需要利用已知尺寸和几何关系的图案来建立图像坐标与实际空间坐标之间的对应关系，这种物体通常称为标定板。遮光罩用于减少杂散光，光圈控制进光量，传输线用于信号传输，均不是标定图案载体。因此选B。"
+   }
+  },
+  {
+   "id": "dip-single-28",
+   "type": "single",
+   "stem": "用邻域灰度的算术平均值替代中心值，采用的是（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "最小值滤波"
+    },
+    {
+     "key": "B",
+     "text": "最大值滤波"
+    },
+    {
+     "key": "C",
+     "text": "中值滤波"
+    },
+    {
+     "key": "D",
+     "text": "均值滤波"
+    }
+   ],
+   "correctAnswer": "D",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "用邻域灰度算术平均值替代中心像素是均值滤波。",
+    "detail": "均值滤波对中心像素邻域内的灰度求算术平均，并用该平均值替换中心像素值，以平滑噪声。最小值、最大值和中值滤波分别取邻域的最小值、最大值和中位数，不是算术平均。因此选D。"
+   }
+  },
+  {
+   "id": "dip-single-29",
+   "type": "single",
+   "stem": "将像素按灰度是否达到指定阈值分为前景和背景，这一操作称为（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "阈值分割"
+    },
+    {
+     "key": "B",
+     "text": "模板匹配"
+    },
+    {
+     "key": "C",
+     "text": "图像旋转"
+    },
+    {
+     "key": "D",
+     "text": "相机标定"
+    }
+   ],
+   "correctAnswer": "A",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "按灰度阈值把像素分为前景和背景称为阈值分割。",
+    "detail": "阈值分割通过设定一个或多个灰度阈值，将灰度达到条件的像素归为前景、其余归为背景，从而实现目标与背景的分离。模板匹配用于模式定位，图像旋转属于几何变换，相机标定用于建立成像模型。因此选A。"
+   }
+  },
+  {
+   "id": "dip-single-30",
+   "type": "single",
+   "stem": "按图像列号向右递增的约定，像素向左移动两列后，列号（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "增加2"
+    },
+    {
+     "key": "B",
+     "text": "增加1"
+    },
+    {
+     "key": "C",
+     "text": "减少2"
+    },
+    {
+     "key": "D",
+     "text": "保持不变"
+    }
+   ],
+   "correctAnswer": "C",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "列号向右递增时，像素向左移动两列会使列号减少2。",
+    "detail": "按列号向右递增的约定，向右移动会使列号增加，向左移动则使列号减少。像素向左移动两列，因此列号应减少2。增加2对应向右移动两列，保持不变不符合移动结果。因此选C。"
+   }
+  },
+  {
+   "id": "dip-single-31",
+   "type": "single",
+   "stem": "用同一对称结构元素先膨胀后腐蚀，称为（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "开运算"
+    },
+    {
+     "key": "B",
+     "text": "闭运算"
+    },
+    {
+     "key": "C",
+     "text": "连通标记"
+    },
+    {
+     "key": "D",
+     "text": "阈值分割"
+    }
+   ],
+   "correctAnswer": "B",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "先膨胀后腐蚀是闭运算。",
+    "detail": "数学形态学中，闭运算定义为先用结构元素膨胀、再腐蚀；开运算则相反，是先腐蚀后膨胀。因此该操作称为闭运算，选B。"
+   }
+  },
+  {
+   "id": "dip-single-32",
+   "type": "single",
+   "stem": "将大小不同的字符图像统一缩放至相同尺寸，属于（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "直线拟合"
+    },
+    {
+     "key": "B",
+     "text": "颜色反转"
+    },
+    {
+     "key": "C",
+     "text": "尺寸归一化"
+    },
+    {
+     "key": "D",
+     "text": "深度计算"
+    }
+   ],
+   "correctAnswer": "C",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "统一缩放字符尺寸属于尺寸归一化。",
+    "detail": "尺寸归一化是将不同大小的目标图像调整到统一尺寸，便于后续识别或比较。将大小不同的字符图像统一缩放到相同尺寸正是尺寸归一化，选C。"
+   }
+  },
+  {
+   "id": "dip-single-33",
+   "type": "single",
+   "stem": "相机每秒采集的图像帧数称为（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "分辨率"
+    },
+    {
+     "key": "B",
+     "text": "视场"
+    },
+    {
+     "key": "C",
+     "text": "帧率"
+    },
+    {
+     "key": "D",
+     "text": "位深"
+    }
+   ],
+   "correctAnswer": "C",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "每秒采集的图像帧数称为帧率。",
+    "detail": "帧率表示单位时间内采集或显示的图像帧数，常用fps表示。相机每秒采集的图像帧数就是帧率，选C。"
+   }
+  },
+  {
+   "id": "dip-single-34",
+   "type": "single",
+   "stem": "图像中心只有一个前景点，用实心 3×3 方块腐蚀后的结果是（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "保留原点"
+    },
+    {
+     "key": "B",
+     "text": "变成两点"
+    },
+    {
+     "key": "C",
+     "text": "前景点消失"
+    },
+    {
+     "key": "D",
+     "text": "扩大到9点"
+    }
+   ],
+   "correctAnswer": "C",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "单点前景经3×3方块腐蚀后会消失。",
+    "detail": "腐蚀要求结构元素完全包含在当前前景区域内，才能保留对应中心点。图像中心只有一个前景点，无法容纳3×3实心结构元素，因此该前景点被腐蚀掉，选C。"
+   }
+  },
+  {
+   "id": "dip-single-35",
+   "type": "single",
+   "stem": "一幅图像有 300 行、500 列，它的高度是（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "800像素"
+    },
+    {
+     "key": "B",
+     "text": "500像素"
+    },
+    {
+     "key": "C",
+     "text": "150000像素"
+    },
+    {
+     "key": "D",
+     "text": "300像素"
+    }
+   ],
+   "correctAnswer": "D",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "图像高度由行数决定，为300像素。",
+    "detail": "数字图像的行数对应图像高度，列数对应图像宽度。题中图像有300行、500列，因此高度为300像素，选D。"
+   }
+  },
+  {
+   "id": "dip-single-36",
+   "type": "single",
+   "stem": "无符号 8 位灰度图像共有多少个灰度级（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "256个"
+    },
+    {
+     "key": "B",
+     "text": "128个"
+    },
+    {
+     "key": "C",
+     "text": "8个"
+    },
+    {
+     "key": "D",
+     "text": "255个"
+    }
+   ],
+   "correctAnswer": "A",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "8位无符号图像有2^8=256个灰度级。",
+    "detail": "无符号8位图像的每个像素可表示从0到255共256个不同取值。灰度级数等于2的位数次方，因此共有256个灰度级，选A。"
+   }
+  },
+  {
+   "id": "dip-single-37",
+   "type": "single",
+   "stem": "在平坦灰度形态学中，膨胀取邻域中的（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "最小灰度"
+    },
+    {
+     "key": "B",
+     "text": "中间灰度"
+    },
+    {
+     "key": "C",
+     "text": "平均灰度"
+    },
+    {
+     "key": "D",
+     "text": "最大灰度"
+    }
+   ],
+   "correctAnswer": "D",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "平坦灰度形态学膨胀取邻域最大灰度。",
+    "detail": "在平坦灰度形态学中，膨胀使亮区域扩张，其结果对应结构元素邻域内的局部最大灰度。因此膨胀取邻域中的最大灰度，选D。"
+   }
+  },
+  {
+   "id": "dip-single-38",
+   "type": "single",
+   "stem": "传感器上一个独立的感光单元通常称为（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "景深"
+    },
+    {
+     "key": "B",
+     "text": "像元"
+    },
+    {
+     "key": "C",
+     "text": "焦距"
+    },
+    {
+     "key": "D",
+     "text": "光轴"
+    }
+   ],
+   "correctAnswer": "B",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "传感器上的独立感光单元称为像元。",
+    "detail": "像元是图像传感器中能够独立感光并形成图像基本采样单元的部分。传感器上一个独立的感光单元通常称为像元，选B。"
+   }
+  },
+  {
+   "id": "dip-single-39",
+   "type": "single",
+   "stem": "图像内部一个像素的四邻域中有几个邻点（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "8个"
+    },
+    {
+     "key": "B",
+     "text": "2个"
+    },
+    {
+     "key": "C",
+     "text": "6个"
+    },
+    {
+     "key": "D",
+     "text": "4个"
+    }
+   ],
+   "correctAnswer": "D",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "内部像素的四邻域有4个邻点。",
+    "detail": "四邻域指像素的上、下、左、右四个相邻像素。对于图像内部像素，这四个方向都存在邻点，因此共有4个邻点，选D。"
+   }
+  },
+  {
+   "id": "dip-single-40",
+   "type": "single",
+   "stem": "已知圆孔半径为 4 mm，孔径是（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "8毫米"
+    },
+    {
+     "key": "B",
+     "text": "2毫米"
+    },
+    {
+     "key": "C",
+     "text": "4毫米"
+    },
+    {
+     "key": "D",
+     "text": "16毫米"
+    }
+   ],
+   "correctAnswer": "A",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "孔径通常指圆孔的直径。",
+    "detail": "孔径表示圆孔的直径，等于半径的两倍。已知半径为4 mm，则孔径为2×4=8 mm，选A。"
+   }
+  },
+  {
+   "id": "dip-single-41",
+   "type": "single",
+   "stem": "光源与相机分处不透明工件两侧，工件在亮背景上呈暗色剪影。这种照明是（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "同轴正面照明"
+    },
+    {
+     "key": "B",
+     "text": "环形正面照明"
+    },
+    {
+     "key": "C",
+     "text": "穹顶正面照明"
+    },
+    {
+     "key": "D",
+     "text": "背光照明"
+    }
+   ],
+   "correctAnswer": "D",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "背光照明使工件呈暗色剪影。",
+    "detail": "背光照明时，光源与相机分别位于不透明工件两侧，光线从工件后方照射。相机接收到亮背景，而工件遮挡光线形成暗色剪影，因此选D。"
+   }
+  },
+  {
+   "id": "dip-single-42",
+   "type": "single",
+   "stem": "一个二进制位可表示多少种不同状态（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "8种"
+    },
+    {
+     "key": "B",
+     "text": "4种"
+    },
+    {
+     "key": "C",
+     "text": "1种"
+    },
+    {
+     "key": "D",
+     "text": "2种"
+    }
+   ],
+   "correctAnswer": "D",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "一个二进制位可表示2种状态。",
+    "detail": "二进制位只有0和1两种取值，因此一个二进制位可表示2种不同状态。选项D正确。"
+   }
+  },
+  {
+   "id": "dip-single-43",
+   "type": "single",
+   "stem": "通常的 RGB 彩色图像由几个颜色通道组成（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "2个"
+    },
+    {
+     "key": "B",
+     "text": "4个"
+    },
+    {
+     "key": "C",
+     "text": "3个"
+    },
+    {
+     "key": "D",
+     "text": "1个"
+    }
+   ],
+   "correctAnswer": "C",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "RGB彩色图像由红、绿、蓝3个通道组成。",
+    "detail": "通常的RGB彩色图像包含红（R）、绿（G）、蓝（B）三个颜色通道。每个通道分别表示对应颜色分量的强度，因此选C。"
+   }
+  },
+  {
+   "id": "dip-single-44",
+   "type": "single",
+   "stem": "用同一模板打分，得分越高越好，应选择哪个得分（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "0.50"
+    },
+    {
+     "key": "B",
+     "text": "0.80"
+    },
+    {
+     "key": "C",
+     "text": "0.35"
+    },
+    {
+     "key": "D",
+     "text": "0.95"
+    }
+   ],
+   "correctAnswer": "D",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "得分越高越好时应选最大值0.95。",
+    "detail": "题目规定使用同一模板打分且得分越高越好，因此只需比较各选项的数值。0.95在四个选项中最大，所以选D。"
+   }
+  },
+  {
+   "id": "dip-single-45",
+   "type": "single",
+   "stem": "用同一个对称结构元素对二值前景先腐蚀、再膨胀，这一组合称为（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "闭运算"
+    },
+    {
+     "key": "B",
+     "text": "灰度反转"
+    },
+    {
+     "key": "C",
+     "text": "开运算"
+    },
+    {
+     "key": "D",
+     "text": "孔洞填充"
+    }
+   ],
+   "correctAnswer": "C",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "先腐蚀后膨胀称为开运算。",
+    "detail": "形态学开运算定义为先对图像进行腐蚀，再进行膨胀，即 A∘B=(A⊖B)⊕B。它通常用于去除小目标或细小突出，因此选C。"
+   }
+  },
+  {
+   "id": "dip-single-46",
+   "type": "single",
+   "stem": "描述平面区域边界总长度的特征是（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "灰度均值"
+    },
+    {
+     "key": "B",
+     "text": "周长"
+    },
+    {
+     "key": "C",
+     "text": "质心"
+    },
+    {
+     "key": "D",
+     "text": "面积"
+    }
+   ],
+   "correctAnswer": "B",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "周长描述区域边界总长度。",
+    "detail": "周长是区域边界轮廓的总长度，用于描述平面区域的边界特征。灰度均值、质心和面积分别描述灰度、位置和面积，因此选B。"
+   }
+  },
+  {
+   "id": "dip-single-47",
+   "type": "single",
+   "stem": "一幅 10 行、20 列的图像共有多少个像素（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "30个"
+    },
+    {
+     "key": "B",
+     "text": "10个"
+    },
+    {
+     "key": "C",
+     "text": "20个"
+    },
+    {
+     "key": "D",
+     "text": "200个"
+    }
+   ],
+   "correctAnswer": "D",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "像素总数为行数乘列数，即200个。",
+    "detail": "图像共有10行、20列，每个行列交叉位置对应一个像素。因此像素总数为10×20=200，选D。"
+   }
+  },
+  {
+   "id": "dip-single-48",
+   "type": "single",
+   "stem": "RGB 中的字母 G 代表哪种颜色（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "白色"
+    },
+    {
+     "key": "B",
+     "text": "蓝色"
+    },
+    {
+     "key": "C",
+     "text": "绿色"
+    },
+    {
+     "key": "D",
+     "text": "红色"
+    }
+   ],
+   "correctAnswer": "C",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "RGB中的G代表绿色。",
+    "detail": "RGB分别代表红（Red）、绿（Green）、蓝（Blue）。因此字母G代表绿色，选C。"
+   }
+  },
+  {
+   "id": "dip-single-49",
+   "type": "single",
+   "stem": "规定保留面积不小于 10 的区域。下列哪个面积会被剔除（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "11"
+    },
+    {
+     "key": "B",
+     "text": "12"
+    },
+    {
+     "key": "C",
+     "text": "10"
+    },
+    {
+     "key": "D",
+     "text": "9"
+    }
+   ],
+   "correctAnswer": "D",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "保留面积不小于10，面积9会被剔除。",
+    "detail": "条件“面积不小于10”表示保留面积≥10的区域，面积小于10的区域被剔除。选项D的面积为9，不满足条件，因此会被剔除。"
+   }
+  },
+  {
+   "id": "dip-single-50",
+   "type": "single",
+   "stem": "形态学中，在前景上逐点移动的小模板通常称为（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "颜色通道"
+    },
+    {
+     "key": "B",
+     "text": "结构元素"
+    },
+    {
+     "key": "C",
+     "text": "相机内参"
+    },
+    {
+     "key": "D",
+     "text": "标定板"
+    }
+   ],
+   "correctAnswer": "B",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "形态学中逐点移动的小模板称为结构元素。",
+    "detail": "形态学操作使用一个称为结构元素的小模板在图像上逐点移动，以实现腐蚀、膨胀等运算。颜色通道、相机内参和标定板均不是该模板的名称，因此选B。"
+   }
+  },
+  {
+   "id": "dip-single-51",
+   "type": "single",
+   "stem": "阈值规则为灰度大于 150 才算前景，下列哪个灰度属于前景（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "0"
+    },
+    {
+     "key": "B",
+     "text": "151"
+    },
+    {
+     "key": "C",
+     "text": "149"
+    },
+    {
+     "key": "D",
+     "text": "150"
+    }
+   ],
+   "correctAnswer": "B",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "阈值规则是灰度严格大于150才算前景，151满足条件。",
+    "detail": "阈值分割中要严格按给定条件判断：灰度大于150才是前景。151>150，因此属于前景；150不满足“大于150”，149和0也不满足。"
+   }
+  },
+  {
+   "id": "dip-single-52",
+   "type": "single",
+   "stem": "要统计一幅图像中每个灰度值出现的次数，应使用（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "边缘图"
+    },
+    {
+     "key": "B",
+     "text": "灰度直方图"
+    },
+    {
+     "key": "C",
+     "text": "轮廓点集"
+    },
+    {
+     "key": "D",
+     "text": "相机参数表"
+    }
+   ],
+   "correctAnswer": "B",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "灰度直方图用于统计各灰度值出现的次数。",
+    "detail": "灰度直方图以灰度级为横轴、出现次数或频率为纵轴，反映图像灰度分布。边缘图、轮廓点集和相机参数表都不用于统计每个灰度值的频数。"
+   }
+  },
+  {
+   "id": "dip-single-53",
+   "type": "single",
+   "stem": "二值图用 1 表示目标、0 表示背景，则前景像素值为（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "1"
+    },
+    {
+     "key": "B",
+     "text": "2"
+    },
+    {
+     "key": "C",
+     "text": "0"
+    },
+    {
+     "key": "D",
+     "text": "255"
+    }
+   ],
+   "correctAnswer": "A",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "题目约定二值图中1表示目标，因此前景像素值为1。",
+    "detail": "二值图只有两个取值，题目明确规定1表示目标、0表示背景。前景就是目标区域，所以前景像素值为1，而不是0或255。"
+   }
+  },
+  {
+   "id": "dip-single-54",
+   "type": "single",
+   "stem": "某区域灰度为 5、8、8、3，其中出现次数最多的灰度是（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "5"
+    },
+    {
+     "key": "B",
+     "text": "2"
+    },
+    {
+     "key": "C",
+     "text": "3"
+    },
+    {
+     "key": "D",
+     "text": "8"
+    }
+   ],
+   "correctAnswer": "D",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "灰度8在序列中出现2次，是出现次数最多的灰度。",
+    "detail": "统计给定区域灰度5、8、8、3的出现次数：8出现2次，5和3各出现1次。出现次数最多的灰度是8，因此选D。"
+   }
+  },
+  {
+   "id": "dip-single-55",
+   "type": "single",
+   "stem": "一幅灰度图中所有像素均为 90，图中最大灰度差为（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "1"
+    },
+    {
+     "key": "B",
+     "text": "180"
+    },
+    {
+     "key": "C",
+     "text": "90"
+    },
+    {
+     "key": "D",
+     "text": "0"
+    }
+   ],
+   "correctAnswer": "D",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "所有像素灰度均为90，最大灰度与最小灰度相同，最大灰度差为0。",
+    "detail": "最大灰度差通常定义为图像中最大灰度值减最小灰度值。由于所有像素都是90，最大值和最小值均为90，差值为90-90=0。"
+   }
+  },
+  {
+   "id": "dip-single-56",
+   "type": "single",
+   "stem": "负责把物体的光学图像投射到传感器上的部件是（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "数据线"
+    },
+    {
+     "key": "B",
+     "text": "触发器"
+    },
+    {
+     "key": "C",
+     "text": "镜头"
+    },
+    {
+     "key": "D",
+     "text": "光源"
+    }
+   ],
+   "correctAnswer": "C",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "镜头负责把物体的光学图像投射到传感器上。",
+    "detail": "成像系统中镜头对物体反射或透射的光进行聚焦，使光学图像落在传感器感光面上。数据线、触发器和光源不承担把光学图像投射到传感器上的功能。"
+   }
+  },
+  {
+   "id": "dip-single-57",
+   "type": "single",
+   "stem": "将待测图与参考图中的对应位置对齐，这个过程称为（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "图像配准"
+    },
+    {
+     "key": "B",
+     "text": "图像取反"
+    },
+    {
+     "key": "C",
+     "text": "图像去噪"
+    },
+    {
+     "key": "D",
+     "text": "图像压缩"
+    }
+   ],
+   "correctAnswer": "A",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "将待测图与参考图对应位置对齐称为图像配准。",
+    "detail": "图像配准是寻找两幅图像之间的空间变换，使对应位置对齐。取反、去噪和压缩分别改变灰度、抑制噪声和减少数据量，不是位置对齐。"
+   }
+  },
+  {
+   "id": "dip-single-58",
+   "type": "single",
+   "stem": "图像宽和高都放大到原来的 2 倍，像素总数变为原来的（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "6倍"
+    },
+    {
+     "key": "B",
+     "text": "8倍"
+    },
+    {
+     "key": "C",
+     "text": "4倍"
+    },
+    {
+     "key": "D",
+     "text": "2倍"
+    }
+   ],
+   "correctAnswer": "C",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "宽和高都放大到2倍，像素总数为原来的2×2=4倍。",
+    "detail": "图像像素总数等于宽度像素数乘以高度像素数。宽和高都变为原来的2倍后，总像素数变为原来的2×2=4倍。"
+   }
+  },
+  {
+   "id": "dip-single-59",
+   "type": "single",
+   "stem": "相邻灰度按右值减左值作差，左为 30、右为 90，差值是（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "负60"
+    },
+    {
+     "key": "B",
+     "text": "120"
+    },
+    {
+     "key": "C",
+     "text": "60"
+    },
+    {
+     "key": "D",
+     "text": "30"
+    }
+   ],
+   "correctAnswer": "C",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "按右值减左值计算，差值为90-30=60。",
+    "detail": "题目规定相邻灰度按右值减左值作差。右值为90、左值为30，因此差值是90-30=60，为正数。"
+   }
+  },
+  {
+   "id": "dip-single-60",
+   "type": "single",
+   "stem": "双目系统中两个相机光心之间的距离称为（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "视差"
+    },
+    {
+     "key": "B",
+     "text": "焦距"
+    },
+    {
+     "key": "C",
+     "text": "景深"
+    },
+    {
+     "key": "D",
+     "text": "基线长度"
+    }
+   ],
+   "correctAnswer": "D",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "双目系统中两个相机光心之间的距离称为基线长度。",
+    "detail": "双目视觉中，两个相机光心之间的空间距离通常称为基线长度，是视差测距的重要参数。视差是同一物点在左右图像中的位置差，焦距和景深是另外的成像参数。"
+   }
+  },
+  {
+   "id": "dip-single-61",
+   "type": "single",
+   "stem": "将图像中的印刷数字识别为可编辑的数字文本，使用的技术是（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "立体重构"
+    },
+    {
+     "key": "B",
+     "text": "光学字符识别"
+    },
+    {
+     "key": "C",
+     "text": "圆拟合"
+    },
+    {
+     "key": "D",
+     "text": "边缘提取"
+    }
+   ],
+   "correctAnswer": "B",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "光学字符识别（OCR）可将印刷数字转换为可编辑文本。",
+    "detail": "光学字符识别通过字符分割、特征提取和分类匹配，把图像中的印刷字符转换为文本编码。立体重构、圆拟合和边缘提取都不能直接完成字符到文本的识别，因此选 B。"
+   }
+  },
+  {
+   "id": "dip-single-62",
+   "type": "single",
+   "stem": "灰度直方图横轴为灰度值，纵轴为像素个数。某柱高为 12，表示该灰度有（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "12行图像"
+    },
+    {
+     "key": "B",
+     "text": "12个通道"
+    },
+    {
+     "key": "C",
+     "text": "12个像素"
+    },
+    {
+     "key": "D",
+     "text": "12个区域"
+    }
+   ],
+   "correctAnswer": "C",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "直方图纵轴表示该灰度值对应的像素个数。",
+    "detail": "灰度直方图统计每个灰度级出现的频数，横轴为灰度值，纵轴为像素个数。某柱高为 12，表示灰度等于该值的像素有 12 个，因此选 C。"
+   }
+  },
+  {
+   "id": "dip-single-63",
+   "type": "single",
+   "stem": "灰度值由 50 变成 80，增加了（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "80"
+    },
+    {
+     "key": "B",
+     "text": "130"
+    },
+    {
+     "key": "C",
+     "text": "50"
+    },
+    {
+     "key": "D",
+     "text": "30"
+    }
+   ],
+   "correctAnswer": "D",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "灰度值变化量为 80 减 50，等于 30。",
+    "detail": "灰度由 50 变为 80，其增加量为终值减初值，即 80-50=30。因此选 D。"
+   }
+  },
+  {
+   "id": "dip-single-64",
+   "type": "single",
+   "stem": "把整幅图像的所有像素都用同一个灰度阈值分类，称为（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "模板匹配"
+    },
+    {
+     "key": "B",
+     "text": "局部阈值分割"
+    },
+    {
+     "key": "C",
+     "text": "圆拟合"
+    },
+    {
+     "key": "D",
+     "text": "全局阈值分割"
+    }
+   ],
+   "correctAnswer": "D",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "整幅图像使用同一阈值进行二值分类属于全局阈值分割。",
+    "detail": "全局阈值分割对整个图像采用统一阈值，把所有像素分为前景和背景两类。局部阈值会随位置变化，模板匹配和圆拟合也不是阈值分割方法，因此选 D。"
+   }
+  },
+  {
+   "id": "dip-single-65",
+   "type": "single",
+   "stem": "无符号 8 位灰度图像中，像素可取的最大灰度值是（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "8"
+    },
+    {
+     "key": "B",
+     "text": "128"
+    },
+    {
+     "key": "C",
+     "text": "255"
+    },
+    {
+     "key": "D",
+     "text": "256"
+    }
+   ],
+   "correctAnswer": "C",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "无符号 8 位灰度图像可表示 0 到 255，共 256 个灰度级。",
+    "detail": "8 位无符号整数的取值范围是 0 至 2^8-1，即 0 到 255。256 是灰度级总数而不是最大灰度值，因此选 C。"
+   }
+  },
+  {
+   "id": "dip-single-66",
+   "type": "single",
+   "stem": "在主点对齐的校正双目图中，同一点左右横坐标之差称为（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "水平视差"
+    },
+    {
+     "key": "B",
+     "text": "目标面积"
+    },
+    {
+     "key": "C",
+     "text": "图像宽度"
+    },
+    {
+     "key": "D",
+     "text": "镜头焦距"
+    }
+   ],
+   "correctAnswer": "A",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "校正双目图中同一点左右横坐标之差称为水平视差。",
+    "detail": "经过极线校正后，同一空间点在左右图像中的对应点位于同一水平线上，其横坐标差值就是水平视差。视差可用于计算深度，因此选 A。"
+   }
+  },
+  {
+   "id": "dip-single-67",
+   "type": "single",
+   "stem": "将环形区域沿圆周展开成长条，可使用（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "中值滤波"
+    },
+    {
+     "key": "B",
+     "text": "灰度反转"
+    },
+    {
+     "key": "C",
+     "text": "极坐标展开"
+    },
+    {
+     "key": "D",
+     "text": "孔洞填充"
+    }
+   ],
+   "correctAnswer": "C",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "极坐标展开可将环形区域沿圆周转换为长条形图像。",
+    "detail": "极坐标展开把图像中的极径和极角映射到直角坐标，从而把圆环或环形区域沿圆周拉直成长条。中值滤波、灰度反转和孔洞填充均不用于这种几何展开，因此选 C。"
+   }
+  },
+  {
+   "id": "dip-single-68",
+   "type": "single",
+   "stem": "光源与相机位于工件同侧，照亮朝向相机的表面，属于（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "正面照明"
+    },
+    {
+     "key": "B",
+     "text": "图像增强"
+    },
+    {
+     "key": "C",
+     "text": "背光照明"
+    },
+    {
+     "key": "D",
+     "text": "灰度反转"
+    }
+   ],
+   "correctAnswer": "A",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "光源与相机同侧照亮朝向相机的表面属于正面照明。",
+    "detail": "正面照明时光源和相机位于被测物同侧，主要照亮面向相机的表面。背光照明则从物体背面照射，因此选 A。"
+   }
+  },
+  {
+   "id": "dip-single-69",
+   "type": "single",
+   "stem": "二值分割后，要把互不接触的前景块分别编号，应使用（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "灰度反转"
+    },
+    {
+     "key": "B",
+     "text": "连通域标记"
+    },
+    {
+     "key": "C",
+     "text": "图像缩放"
+    },
+    {
+     "key": "D",
+     "text": "镜头标定"
+    }
+   ],
+   "correctAnswer": "B",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "连通域标记用于给互不接触的前景区域分别编号。",
+    "detail": "二值图像分割后，连通域标记按连通关系把相邻前景像素归为同一区域，并给各独立区域分配不同标号。灰度反转、图像缩放和镜头标定都不完成区域编号，因此选 B。"
+   }
+  },
+  {
+   "id": "dip-single-70",
+   "type": "single",
+   "stem": "工件绕固定中心转动 30°，大小不变，对应的变换是（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "旋转"
+    },
+    {
+     "key": "B",
+     "text": "平移"
+    },
+    {
+     "key": "C",
+     "text": "裁剪"
+    },
+    {
+     "key": "D",
+     "text": "缩放"
+    }
+   ],
+   "correctAnswer": "A",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "工件绕固定中心转动且大小不变，对应旋转变换。",
+    "detail": "旋转是围绕某一中心按角度改变图像方向而保持形状和尺寸不变的几何变换。平移只改变位置，缩放改变大小，裁剪改变视场范围，因此选 A。"
+   }
+  },
+  {
+   "id": "dip-single-71",
+   "type": "single",
+   "stem": "只按前景像素个数筛选目标，用到的区域特征是（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "面积"
+    },
+    {
+     "key": "B",
+     "text": "对比度"
+    },
+    {
+     "key": "C",
+     "text": "方向"
+    },
+    {
+     "key": "D",
+     "text": "灰度差"
+    }
+   ],
+   "correctAnswer": "A",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "面积是区域内前景像素的个数。",
+    "detail": "区域面积可直接由目标区域内前景像素的总数统计得到，因此只按前景像素个数筛选目标时用面积特征。对比度、方向和灰度差都涉及灰度分布或几何方向，不是单纯的像素个数。"
+   }
+  },
+  {
+   "id": "dip-single-72",
+   "type": "single",
+   "stem": "把区域内各像素的横坐标、纵坐标分别取平均，得到区域的（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "周长"
+    },
+    {
+     "key": "B",
+     "text": "质心"
+    },
+    {
+     "key": "C",
+     "text": "最大灰度"
+    },
+    {
+     "key": "D",
+     "text": "最小灰度"
+    }
+   ],
+   "correctAnswer": "B",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "区域内像素坐标的均值就是区域质心。",
+    "detail": "质心由区域内所有像素的横坐标平均值和纵坐标平均值构成，用于表示区域的几何中心。周长、最大灰度和最小灰度都不由坐标平均值定义。"
+   }
+  },
+  {
+   "id": "dip-single-73",
+   "type": "single",
+   "stem": "用背光拍摄不透明铁片时，未被遮挡的背景比铁片（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "更暗"
+    },
+    {
+     "key": "B",
+     "text": "同样黑"
+    },
+    {
+     "key": "C",
+     "text": "完全不可见"
+    },
+    {
+     "key": "D",
+     "text": "更亮"
+    }
+   ],
+   "correctAnswer": "D",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "背光拍摄时未遮挡背景透光更强，因而更亮。",
+    "detail": "不透明铁片会遮挡背光，在图像中形成较暗的物体区域；未被遮挡的背景能接收到更多透射光，因此灰度更高、更亮。这有利于形成目标与背景的明暗对比。"
+   }
+  },
+  {
+   "id": "dip-single-74",
+   "type": "single",
+   "stem": "图像中心只有一个前景点，用实心 3×3 方块膨胀后有几个前景点（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "3个"
+    },
+    {
+     "key": "B",
+     "text": "5个"
+    },
+    {
+     "key": "C",
+     "text": "9个"
+    },
+    {
+     "key": "D",
+     "text": "1个"
+    }
+   ],
+   "correctAnswer": "C",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "单点经3×3实心结构元膨胀后变为9个前景点。",
+    "detail": "膨胀会使前景区域按结构元扩展；中心一个前景点与3×3方块结构元做膨胀后，覆盖其3×3邻域。因此结果包含9个前景像素。"
+   }
+  },
+  {
+   "id": "dip-single-75",
+   "type": "single",
+   "stem": "物体高度略有变化时，若要求物方成像倍率稳定，宜选（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "普通广角镜头"
+    },
+    {
+     "key": "B",
+     "text": "普通变焦镜头"
+    },
+    {
+     "key": "C",
+     "text": "鱼眼镜头"
+    },
+    {
+     "key": "D",
+     "text": "物方远心镜头"
+    }
+   ],
+   "correctAnswer": "D",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "物方远心镜头可在物距变化时保持成像倍率稳定。",
+    "detail": "物方远心光路使主光线近似平行于光轴，物体高度略有变化时成像倍率变化很小，适合尺寸测量。普通广角、变焦或鱼眼镜头通常不具备这种倍率稳定性。"
+   }
+  },
+  {
+   "id": "dip-single-76",
+   "type": "single",
+   "stem": "用原前景区域减去其腐蚀结果，留下的是原区域的（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "整块背景"
+    },
+    {
+     "key": "B",
+     "text": "中心点"
+    },
+    {
+     "key": "C",
+     "text": "内侧边界带"
+    },
+    {
+     "key": "D",
+     "text": "外部背景"
+    }
+   ],
+   "correctAnswer": "C",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "原区域减去腐蚀结果得到区域的内侧边界带。",
+    "detail": "腐蚀会削去前景区域边缘一圈，原前景区域与其腐蚀结果之差就是被削去的边缘部分，即内侧边界带。该操作常用于形态学边界提取。"
+   }
+  },
+  {
+   "id": "dip-single-77",
+   "type": "single",
+   "stem": "对邻域内的灰度值排序，取中间的一个值作为输出，这种方法是（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "均值滤波"
+    },
+    {
+     "key": "B",
+     "text": "高斯滤波"
+    },
+    {
+     "key": "C",
+     "text": "最大值滤波"
+    },
+    {
+     "key": "D",
+     "text": "中值滤波"
+    }
+   ],
+   "correctAnswer": "D",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "取邻域灰度排序中间值的是中值滤波。",
+    "detail": "中值滤波对邻域内像素灰度排序并取中位数作为输出，能有效抑制椒盐噪声并较好保留边缘。均值、高斯和最大值滤波分别采用加权平均、加权求和或取最大值，不取排序中间值。"
+   }
+  },
+  {
+   "id": "dip-single-78",
+   "type": "single",
+   "stem": "按图像行号向下递增的约定，像素向下移动一行后，行号（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "增加1"
+    },
+    {
+     "key": "B",
+     "text": "变为0"
+    },
+    {
+     "key": "C",
+     "text": "保持不变"
+    },
+    {
+     "key": "D",
+     "text": "减少1"
+    }
+   ],
+   "correctAnswer": "A",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "行号向下递增时，向下移动一行行号增加1。",
+    "detail": "按图像行号自上而下递增的坐标约定，像素向下移动一个像素位置，其行坐标加1。列坐标表示水平位置，不随向下移动而改变。"
+   }
+  },
+  {
+   "id": "dip-single-79",
+   "type": "single",
+   "stem": "把相机拍到的数字图像送到计算机，要用到（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "镜头光圈"
+    },
+    {
+     "key": "B",
+     "text": "数据传输接口"
+    },
+    {
+     "key": "C",
+     "text": "偏振片"
+    },
+    {
+     "key": "D",
+     "text": "遮光罩"
+    }
+   ],
+   "correctAnswer": "B",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "数字图像送入计算机需要数据传输接口。",
+    "detail": "相机采集并数字化后的图像数据要通过数据传输接口传送到计算机进行处理和存储。镜头光圈、偏振片和遮光罩属于光学采集部件，不负责图像数据传输。"
+   }
+  },
+  {
+   "id": "dip-single-80",
+   "type": "single",
+   "stem": "按 0 为黑、255 为白显示，下列灰度值中最亮的是（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "100"
+    },
+    {
+     "key": "B",
+     "text": "60"
+    },
+    {
+     "key": "C",
+     "text": "220"
+    },
+    {
+     "key": "D",
+     "text": "20"
+    }
+   ],
+   "correctAnswer": "C",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "在0为黑、255为白的灰度显示中，数值越大越亮。",
+    "detail": "8位灰度图像中灰度值越接近255越亮，越接近0越暗。给出的100、60、220、20中，220最大，因此显示最亮。"
+   }
+  },
+  {
+   "id": "dip-single-81",
+   "type": "single",
+   "stem": "机器视觉系统中，专门为被测物体提供照明的是（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "相机支架"
+    },
+    {
+     "key": "B",
+     "text": "镜头"
+    },
+    {
+     "key": "C",
+     "text": "光源"
+    },
+    {
+     "key": "D",
+     "text": "接口电缆"
+    }
+   ],
+   "correctAnswer": "C",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "机器视觉中专门为被测物体提供照明的是光源。",
+    "detail": "光源用于照亮被测物体，使目标特征与背景形成足够的对比度，便于相机成像。相机支架、镜头和接口电缆分别承担支撑、成像和信号传输功能，不能提供专门照明，因此选C。"
+   }
+  },
+  {
+   "id": "dip-single-82",
+   "type": "single",
+   "stem": "根据每个像素周围的背景亮度确定分割阈值，这种方法是（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "直线拟合"
+    },
+    {
+     "key": "B",
+     "text": "局部阈值分割"
+    },
+    {
+     "key": "C",
+     "text": "刚性变换"
+    },
+    {
+     "key": "D",
+     "text": "固定阈值分割"
+    }
+   ],
+   "correctAnswer": "B",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "根据像素周围背景亮度确定阈值属于局部阈值分割。",
+    "detail": "局部阈值分割利用像素邻域或局部背景的亮度信息自适应确定阈值，适合光照不均的图像。固定阈值分割使用统一阈值，直线拟合和刚性变换不属于阈值分割方法，因此选B。"
+   }
+  },
+  {
+   "id": "dip-single-83",
+   "type": "single",
+   "stem": "下列哪一组都是常见的图像传感器类型（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "USB和网口"
+    },
+    {
+     "key": "B",
+     "text": "CCD和CMOS"
+    },
+    {
+     "key": "C",
+     "text": "直线和圆"
+    },
+    {
+     "key": "D",
+     "text": "RGB和灰度"
+    }
+   ],
+   "correctAnswer": "B",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "CCD和CMOS都是常见的图像传感器类型。",
+    "detail": "CCD和CMOS负责将光信号转换为电信号，是机器视觉相机中常见的两类图像传感器。USB和网口属于接口，直线和圆属于几何形状，RGB和灰度属于图像表示方式，因此选B。"
+   }
+  },
+  {
+   "id": "dip-single-84",
+   "type": "single",
+   "stem": "给单字符图像赋予数字类别标签，这一步称为（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "字符分割"
+    },
+    {
+     "key": "B",
+     "text": "图像传输"
+    },
+    {
+     "key": "C",
+     "text": "字符分类"
+    },
+    {
+     "key": "D",
+     "text": "轮廓拟合"
+    }
+   ],
+   "correctAnswer": "C",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "给单字符图像赋予数字类别标签称为字符分类。",
+    "detail": "字符分类是在字符分割和特征提取之后，将单个字符图像判定为某一类别并赋予数字标签。字符分割是把字符区域分开，图像传输和轮廓拟合不涉及类别判定，因此选C。"
+   }
+  },
+  {
+   "id": "dip-single-85",
+   "type": "single",
+   "stem": "平面反射光避开镜头，划痕散射光进入镜头，属于（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "暗场照明"
+    },
+    {
+     "key": "B",
+     "text": "轮廓背光"
+    },
+    {
+     "key": "C",
+     "text": "透射明场"
+    },
+    {
+     "key": "D",
+     "text": "同轴明场"
+    }
+   ],
+   "correctAnswer": "A",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "平面反射光避开镜头而划痕散射光进入镜头属于暗场照明。",
+    "detail": "暗场照明通过让平整表面的镜面反射光不进入镜头，使划痕、边缘等散射光进入镜头，从而突出缺陷。轮廓背光、透射明场和同轴明场的工作方式不同，因此选A。"
+   }
+  },
+  {
+   "id": "dip-single-86",
+   "type": "single",
+   "stem": "双目系统焦距与基线不变，按深度与正视差成反比的关系，视差越大则（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "深度越大"
+    },
+    {
+     "key": "B",
+     "text": "深度越小"
+    },
+    {
+     "key": "C",
+     "text": "深度不变"
+    },
+    {
+     "key": "D",
+     "text": "深度为零"
+    }
+   ],
+   "correctAnswer": "B",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "焦距和基线不变时，视差越大深度越小。",
+    "detail": "双目测深中深度与视差成反比，深度等于焦距与基线的乘积除以视差。因此焦距和基线不变时，视差增大会使深度减小，选B。"
+   }
+  },
+  {
+   "id": "dip-single-87",
+   "type": "single",
+   "stem": "从左向右扫描，若图像从亮变暗，灰度值将（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "保持不变"
+    },
+    {
+     "key": "B",
+     "text": "先升后降"
+    },
+    {
+     "key": "C",
+     "text": "下降"
+    },
+    {
+     "key": "D",
+     "text": "上升"
+    }
+   ],
+   "correctAnswer": "C",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "从左向右扫描由亮变暗时灰度值下降。",
+    "detail": "图像灰度值表示亮度，亮区域灰度值高，暗区域灰度值低。沿扫描方向从亮变暗，灰度值随之下降，因此选C。"
+   }
+  },
+  {
+   "id": "dip-single-88",
+   "type": "single",
+   "stem": "要让相机只在零件到达指定位置时拍一张，应采用（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "外部触发"
+    },
+    {
+     "key": "B",
+     "text": "自动增益"
+    },
+    {
+     "key": "C",
+     "text": "定时连拍"
+    },
+    {
+     "key": "D",
+     "text": "连续曝光"
+    }
+   ],
+   "correctAnswer": "A",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "零件到达指定位置时拍一张应采用外部触发。",
+    "detail": "外部触发由位置传感器或PLC等外部信号控制相机曝光时刻，可保证零件到达指定位置时准确拍照。自动增益调节亮度，定时连拍和连续曝光不能按位置事件精确触发，因此选A。"
+   }
+  },
+  {
+   "id": "dip-single-89",
+   "type": "single",
+   "stem": "一个 3 行 3 列的滤波窗口含有几个像素（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "12个"
+    },
+    {
+     "key": "B",
+     "text": "3个"
+    },
+    {
+     "key": "C",
+     "text": "6个"
+    },
+    {
+     "key": "D",
+     "text": "9个"
+    }
+   ],
+   "correctAnswer": "D",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "3行3列的滤波窗口含有9个像素。",
+    "detail": "滤波窗口的像素数等于行数与列数的乘积，3×3窗口共有9个像素。窗口大小通常指空间尺寸，不是边长或行列数之和，因此选D。"
+   }
+  },
+  {
+   "id": "dip-single-90",
+   "type": "single",
+   "stem": "用于调节镜头通光孔径大小的部件是（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "存储卡"
+    },
+    {
+     "key": "B",
+     "text": "光圈"
+    },
+    {
+     "key": "C",
+     "text": "传感器"
+    },
+    {
+     "key": "D",
+     "text": "快门"
+    }
+   ],
+   "correctAnswer": "B",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "调节镜头通光孔径大小的部件是光圈。",
+    "detail": "光圈通过改变通光孔径控制进入镜头的光量，并影响景深和成像亮度。存储卡用于存储，传感器负责光电转换，快门控制曝光时间，因此选B。"
+   }
+  },
+  {
+   "id": "dip-single-91",
+   "type": "single",
+   "stem": "在图像中只截取含有目标的一块矩形区域，这种操作称为（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "裁剪"
+    },
+    {
+     "key": "B",
+     "text": "旋转"
+    },
+    {
+     "key": "C",
+     "text": "取反"
+    },
+    {
+     "key": "D",
+     "text": "平滑"
+    }
+   ],
+   "correctAnswer": "A",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "截取含目标的矩形区域属于图像裁剪。",
+    "detail": "图像裁剪是从原图中选取一个矩形子区域并保留该区域像素的操作，常用于提取感兴趣目标、减少后续处理数据量。旋转、取反和平滑分别改变方向、灰度或抑制噪声，并不用于截取矩形区域。"
+   }
+  },
+  {
+   "id": "dip-single-92",
+   "type": "single",
+   "stem": "调整镜头，使原来模糊的静止工件边缘变清晰，这一操作称为（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "分割"
+    },
+    {
+     "key": "B",
+     "text": "对焦"
+    },
+    {
+     "key": "C",
+     "text": "传输"
+    },
+    {
+     "key": "D",
+     "text": "分类"
+    }
+   ],
+   "correctAnswer": "B",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "调整镜头使模糊边缘变清晰称为对焦。",
+    "detail": "对焦通过改变镜头与成像面之间的相对位置，使目标在传感器上形成清晰像，从而改善边缘模糊。分割、传输和分类属于后续图像处理或通信环节，不能直接调整光学成像清晰度。"
+   }
+  },
+  {
+   "id": "dip-single-93",
+   "type": "single",
+   "stem": "要在灰度图中定位亮度突变的边界，应使用（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "边缘提取"
+    },
+    {
+     "key": "B",
+     "text": "图像压缩"
+    },
+    {
+     "key": "C",
+     "text": "帧率控制"
+    },
+    {
+     "key": "D",
+     "text": "颜色插值"
+    }
+   ],
+   "correctAnswer": "A",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "定位亮度突变边界应使用边缘提取。",
+    "detail": "边缘对应图像灰度或亮度发生显著变化的位置，常用梯度算子等方法进行边缘提取。压缩、帧率控制和颜色插值分别服务于存储传输、时间采样和色彩恢复，不用于定位亮度突变边界。"
+   }
+  },
+  {
+   "id": "dip-single-94",
+   "type": "single",
+   "stem": "处理图像中少量孤立的黑白脉冲噪点，常用的滤波方法是（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "中值滤波"
+    },
+    {
+     "key": "B",
+     "text": "边缘提取"
+    },
+    {
+     "key": "C",
+     "text": "梯度锐化"
+    },
+    {
+     "key": "D",
+     "text": "灰度反转"
+    }
+   ],
+   "correctAnswer": "A",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "去除孤立黑白脉冲噪点常用中值滤波。",
+    "detail": "脉冲噪声表现为少量孤立的高亮或低亮像素，中值滤波用邻域灰度中值替代中心像素，能在抑制孤立噪点的同时较好保留边缘。边缘提取和梯度锐化会增强变化，灰度反转不针对噪声抑制。"
+   }
+  },
+  {
+   "id": "dip-single-95",
+   "type": "single",
+   "stem": "用一组前景像素的坐标表示一个目标，这组像素构成一个（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "镜头"
+    },
+    {
+     "key": "B",
+     "text": "光圈"
+    },
+    {
+     "key": "C",
+     "text": "基线"
+    },
+    {
+     "key": "D",
+     "text": "区域"
+    }
+   ],
+   "correctAnswer": "D",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "一组前景像素坐标表示一个目标区域。",
+    "detail": "在二值图像或目标表示中，前景像素的集合及其坐标可描述目标所占的空间范围，即一个区域。镜头、光圈和基线属于成像系统参数或几何概念，不是由前景像素坐标构成的目标表示。"
+   }
+  },
+  {
+   "id": "dip-single-96",
+   "type": "single",
+   "stem": "把已定位的一行数字切分成单个字符图像，属于（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "字符分割"
+    },
+    {
+     "key": "B",
+     "text": "相机标定"
+    },
+    {
+     "key": "C",
+     "text": "图像采集"
+    },
+    {
+     "key": "D",
+     "text": "字符分类"
+    }
+   ],
+   "correctAnswer": "A",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "把一行数字切分成单个字符图像属于字符分割。",
+    "detail": "字符分割是在定位到文本行后，将行内各字符的像素区域分开，为后续字符识别或分类提供单个字符图像。相机标定、图像采集属于成像前处理，字符分类则是对已分割字符进行识别。"
+   }
+  },
+  {
+   "id": "dip-single-97",
+   "type": "single",
+   "stem": "同一位置的红、绿、蓝三个通道值均为 0，按常规 RGB 显示为（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "白色"
+    },
+    {
+     "key": "B",
+     "text": "黑色"
+    },
+    {
+     "key": "C",
+     "text": "黄色"
+    },
+    {
+     "key": "D",
+     "text": "蓝色"
+    }
+   ],
+   "correctAnswer": "B",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "RGB三通道均为0时显示为黑色。",
+    "detail": "在常规8位RGB显示中，红、绿、蓝三个通道值都为0表示没有红绿蓝光分量，因此合成颜色为黑色。白色要求三通道均达到最大值，黄色需红绿叠加，蓝色需蓝通道非零。"
+   }
+  },
+  {
+   "id": "dip-single-98",
+   "type": "single",
+   "stem": "三个像素的灰度为 20、30、40，其算术平均值为（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "40"
+    },
+    {
+     "key": "B",
+     "text": "30"
+    },
+    {
+     "key": "C",
+     "text": "20"
+    },
+    {
+     "key": "D",
+     "text": "90"
+    }
+   ],
+   "correctAnswer": "B",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "20、30、40的算术平均值为30。",
+    "detail": "算术平均值等于各灰度值之和除以像素个数，即(20+30+40)/3=30。因此该邻域的平均灰度为30，而不是最大值40或总和90。"
+   }
+  },
+  {
+   "id": "dip-single-99",
+   "type": "single",
+   "stem": "镜头前后能保持物体成像足够清晰的物方深度范围称为（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "基线"
+    },
+    {
+     "key": "B",
+     "text": "像素数"
+    },
+    {
+     "key": "C",
+     "text": "景深"
+    },
+    {
+     "key": "D",
+     "text": "帧率"
+    }
+   ],
+   "correctAnswer": "C",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "物方保持足够清晰成像的深度范围称为景深。",
+    "detail": "景深描述镜头前后物体仍能形成足够清晰像的物方深度范围，与光圈、焦距和拍摄距离等因素有关。基线是双目几何中的间距，像素数和帧率分别与图像分辨率和时间采样有关。"
+   }
+  },
+  {
+   "id": "dip-single-100",
+   "type": "single",
+   "stem": "将所有点向同一方向移动相同距离的变换是（）。",
+   "options": [
+    {
+     "key": "A",
+     "text": "缩放"
+    },
+    {
+     "key": "B",
+     "text": "平移"
+    },
+    {
+     "key": "C",
+     "text": "反射"
+    },
+    {
+     "key": "D",
+     "text": "旋转"
+    }
+   ],
+   "correctAnswer": "B",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "选择"
+   ],
+   "topic": "选择",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "所有点沿同一方向移动相同距离的变换是平移。",
+    "detail": "平移变换对每个点施加相同的位移向量，因此各点移动方向一致、距离相同，只改变位置而不改变形状和大小。缩放会改变尺寸，旋转改变方向，反射会改变空间取向。"
+   }
+  },
+  {
+   "id": "dip-judge-1",
+   "type": "judge",
+   "stem": "用相同的对称结构元素做开运算和闭运算，操作顺序相同。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "错",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "开运算和闭运算顺序相反，不能视为相同操作。",
+    "detail": "开运算是先腐蚀后膨胀，闭运算是先膨胀后腐蚀，二者对图像细节的作用不同。即使使用相同的对称结构元素，操作顺序不同也会产生不同结果，因此该说法错误。"
+   }
+  },
+  {
+   "id": "dip-judge-2",
+   "type": "judge",
+   "stem": "以毫米表示的工件长度可以不经换算直接当作图像像素数。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "错",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "毫米是物理长度单位，像素数是离散图像单位，不能直接等同。",
+    "detail": "物理尺寸与像素数之间需要通过空间分辨率或标定比例换算。若一个像素对应一定毫米数，则长度毫米值应除以该比例才能得到像素数，因此该说法错误。"
+   }
+  },
+  {
+   "id": "dip-judge-3",
+   "type": "judge",
+   "stem": "已知一个像素对应 0.5 mm，则 6 个像素对应 3 mm。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "对",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "按比例换算，6个像素对应3毫米。",
+    "detail": "已知1个像素对应0.5毫米，则6个像素对应的物理长度为6×0.5=3毫米。换算关系正确，因此该说法正确。"
+   }
+  },
+  {
+   "id": "dip-judge-4",
+   "type": "judge",
+   "stem": "只在对角方向相邻的两个前景像素，在四邻域中互为邻点。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "错",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "四邻域只包括上下左右，不包括对角方向。",
+    "detail": "四邻域中两个像素相邻要求行差或列差为1且另一个差为0；仅对角相邻的像素属于八邻域关系而不是四邻域关系。因此该说法错误。"
+   }
+  },
+  {
+   "id": "dip-judge-5",
+   "type": "judge",
+   "stem": "灰度图经过一次中值滤波，所有噪声都必然消失。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "错",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "一次中值滤波只能抑制部分噪声，不能保证消除所有噪声。",
+    "detail": "中值滤波对椒盐噪声等脉冲噪声较有效，但滤波效果受窗口大小、噪声密度和图像结构影响。一次滤波后仍可能残留噪声或改变细节，因此该说法错误。"
+   }
+  },
+  {
+   "id": "dip-judge-6",
+   "type": "judge",
+   "stem": "相机拍摄的彩色图像必须先变成二值图，才能进行裁剪。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "错",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "裁剪是空间区域操作，可在彩色图像上直接进行。",
+    "detail": "裁剪只截取图像指定行列区域，与图像是否为彩色或二值无关。彩色图像可直接裁剪，无需先二值化，因此该说法错误。"
+   }
+  },
+  {
+   "id": "dip-judge-7",
+   "type": "judge",
+   "stem": "在双目图像中，同一物点可能只被其中一台相机看见。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "对",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "双目相机存在视场差异和遮挡，同一物点可能只在一幅图中可见。",
+    "detail": "两台相机位置不同，视场不完全重合，且物体可能对其中一台相机形成遮挡。因此同一物点可能只在左图或右图中出现，该说法正确。"
+   }
+  },
+  {
+   "id": "dip-judge-8",
+   "type": "judge",
+   "stem": "一幅灰度图像的全部像素值都为 50，则平均灰度为 50。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "对",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "所有像素灰度均为50时，平均灰度就是50。",
+    "detail": "平均灰度是全部像素灰度值的算术平均。若每个像素值都为50，则总和除以像素数仍为50，因此该说法正确。"
+   }
+  },
+  {
+   "id": "dip-judge-9",
+   "type": "judge",
+   "stem": "把前景与背景的标签 0 和 1 互换两次，能恢复原来的二值图。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "对",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "二值标签互换两次会回到原标签。",
+    "detail": "将0和1互换是一种对合操作，执行一次得到反相二值图，再执行一次即恢复原图。因此两次互换能恢复原来的二值图，该说法正确。"
+   }
+  },
+  {
+   "id": "dip-judge-10",
+   "type": "judge",
+   "stem": "相机标定可以用于建立像点与已知测量平面上物点的对应关系。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "对",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "相机标定可确定像点与测量平面物点之间的映射关系。",
+    "detail": "相机标定用于求解相机内外参数或平面单应关系，从而建立图像坐标与已知平面物方坐标的对应。因此该说法正确。"
+   }
+  },
+  {
+   "id": "dip-judge-11",
+   "type": "judge",
+   "stem": "所有像素灰度都增加 10，且未发生截断，则任意两像素的灰度差保持不变。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "对",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "所有像素灰度加同一常数不会改变灰度差。",
+    "detail": "若每个像素灰度都增加10且未截断，则两像素灰度分别为I1+10和I2+10，其差仍为I1-I2。因此灰度差保持不变，该说法正确。"
+   }
+  },
+  {
+   "id": "dip-judge-12",
+   "type": "judge",
+   "stem": "在同样的曝光时间内，物体运动越快，移动的距离越大。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "对",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "曝光时间相同时，运动速度越大则移动距离越大。",
+    "detail": "移动距离等于速度乘以曝光时间，即d=v·t。在曝光时间t相同的条件下，速度v越大，移动距离d越大，因此该说法正确。"
+   }
+  },
+  {
+   "id": "dip-judge-13",
+   "type": "judge",
+   "stem": "用像素面积筛选可以去掉比规定面积下限小的连通区域。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "对",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "按连通区域像素面积筛选可去除小于下限的区域。",
+    "detail": "连通区域标记后可统计每个区域的像素数，即面积。设置面积下限并剔除小于该下限的区域，就能去掉小面积噪声或杂点，因此该说法正确。"
+   }
+  },
+  {
+   "id": "dip-judge-14",
+   "type": "judge",
+   "stem": "图像保持不变时，把图像在屏幕上放大显示会增加原图的像素数。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "错",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "屏幕放大显示只是显示方式变化，不增加原图像素数。",
+    "detail": "屏幕放大通常通过插值或重复显示像素来实现，改变的是显示尺寸或视觉效果。原图的数据矩阵和像素总数并未改变，因此该说法错误。"
+   }
+  },
+  {
+   "id": "dip-judge-15",
+   "type": "judge",
+   "stem": "二值图像用两个不同的数值表示两类像素。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "对",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "二值图像只有两个灰度值，用来表示两类像素。",
+    "detail": "二值图像通常用0和1或0和255两个数值分别表示背景与前景等两类像素。它只包含两种取值，因此该说法正确。"
+   }
+  },
+  {
+   "id": "dip-judge-16",
+   "type": "judge",
+   "stem": "当规定灰度大于 60 才是前景时，灰度值为 60 的像素属于背景。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "对",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "规定“大于60”为前景时，等于60的像素不属于前景。",
+    "detail": "条件是灰度大于60，严格不包含等于60的情况。灰度值为60的像素不满足前景条件，因此归为背景，该说法正确。"
+   }
+  },
+  {
+   "id": "dip-judge-17",
+   "type": "judge",
+   "stem": "在模板匹配中，限制搜索区域可能减少需要检查的位置数。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "对",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "缩小模板搜索区域可减少需要计算匹配的位置数。",
+    "detail": "模板匹配通常需要在候选区域内逐位置计算相似度。限制搜索区域后，候选位置减少，计算量和检查位置数都可能下降，因此该说法正确。"
+   }
+  },
+  {
+   "id": "dip-judge-18",
+   "type": "judge",
+   "stem": "圆孔边缘的拟合结果可以用来估计孔径。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "对",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "拟合圆孔边缘可得到圆心和半径，从而估计孔径。",
+    "detail": "对圆孔边缘点进行圆拟合，可求取圆心坐标和半径。半径的两倍即为孔径估计值，因此该说法正确。"
+   }
+  },
+  {
+   "id": "dip-judge-19",
+   "type": "judge",
+   "stem": "把工件图像向右移动 5 个像素，相当于把工件绕中心旋转 5°。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "错",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "平移5个像素与旋转5°是两种不同的几何变换。",
+    "detail": "向右移动5个像素是平移变换，改变的是位置坐标。旋转5°是绕某点改变方向的角度变换，不能等同于像素平移，因此该说法错误。"
+   }
+  },
+  {
+   "id": "dip-judge-20",
+   "type": "judge",
+   "stem": "在前景像素位置不变时，只修改背景的显示颜色不会改变前景面积。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "对",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "改变背景显示颜色不改变前景像素的位置和数量。",
+    "detail": "前景面积由前景像素的个数或位置决定，与背景采用什么显示颜色无关。只修改背景颜色不会改变前景像素集合，因此前景面积不变，该说法正确。"
+   }
+  },
+  {
+   "id": "dip-judge-21",
+   "type": "judge",
+   "stem": "在不裁掉任何部分的条件下，平面刚性旋转不改变线段的长度。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "对",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "平面刚性旋转是保距变换，线段长度不变。",
+    "detail": "刚性旋转只改变方向和位置，不改变点间距离，且不裁切、不缩放。因此任意线段旋转后长度保持不变，该说法正确。"
+   }
+  },
+  {
+   "id": "dip-judge-22",
+   "type": "judge",
+   "stem": "一幅有 5 行、6 列的单通道图像只有 11 个像素。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "错",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "5行6列图像共有30个像素，不是11个。",
+    "detail": "单通道图像的像素数等于行数乘以列数，即5×6=30。因此“只有11个像素”的说法错误。"
+   }
+  },
+  {
+   "id": "dip-judge-23",
+   "type": "judge",
+   "stem": "在同一平面内，将所有点向右平移相同的距离，两点之间的距离保持不变。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "对",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "平移不改变两点之间的相对位置和距离。",
+    "detail": "所有点向右平移相同距离属于刚体平移，任意两点间的坐标差不变。因此两点间距离保持不变，该说法正确。"
+   }
+  },
+  {
+   "id": "dip-judge-24",
+   "type": "judge",
+   "stem": "对相邻三个灰度值 10、10、100 取中值，结果是 10。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "对",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "三个数的中值是排序后位于中间的数。",
+    "detail": "对10、10、100排序后仍为10、10、100，中间值是10。因此取中值结果为10，该说法正确。"
+   }
+  },
+  {
+   "id": "dip-judge-25",
+   "type": "judge",
+   "stem": "在二值图像中，数出某区域包含的前景像素个数，就能得到它的像素面积。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "对",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "二值图像中前景像素个数就是区域的像素面积。",
+    "detail": "二值图像用前景像素表示目标区域，每个像素对应一个面积单位。统计区域内的前景像素数即可得到以像素为单位的面积，该说法正确。"
+   }
+  },
+  {
+   "id": "dip-judge-26",
+   "type": "judge",
+   "stem": "照明方向改变时，同一工件表面的阴影位置可能改变。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "对",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "照明方向改变会改变工件表面阴影的位置。",
+    "detail": "阴影由物体遮挡光线形成，其方向和位置与光源方向密切相关。照明方向变化时，同一工件表面的阴影位置可能随之改变，该说法正确。"
+   }
+  },
+  {
+   "id": "dip-judge-27",
+   "type": "judge",
+   "stem": "静止相机拍摄静止工件时，调焦不准也会使图像模糊。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "对",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "调焦不准会造成离焦模糊。",
+    "detail": "即使相机和工件都静止，若镜头焦距未准确对准工件平面，成像仍会离焦而模糊。因此该说法正确。"
+   }
+  },
+  {
+   "id": "dip-judge-28",
+   "type": "judge",
+   "stem": "用参考图和待测图逐像素比较印刷缺陷前，应先将对应图案对齐。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "对",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "逐像素比较前必须先对齐参考图与待测图。",
+    "detail": "逐像素比较要求对应位置表示同一图案位置，若存在平移、旋转等错位会产生大量假缺陷。先进行图案对齐可保证比较的有效性，该说法正确。"
+   }
+  },
+  {
+   "id": "dip-judge-29",
+   "type": "judge",
+   "stem": "镜头盖完全遮住镜头时，仍能正常拍到外部工件的清晰图像。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "错",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "镜头被完全遮住时无法正常拍摄外部工件。",
+    "detail": "镜头盖完全遮住镜头会阻断外部光线进入成像系统。此时无法获得外部工件的清晰图像，因此该说法错误。"
+   }
+  },
+  {
+   "id": "dip-judge-30",
+   "type": "judge",
+   "stem": "标准 RGB 图像的三个通道分别是红、绿、蓝。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "对",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "标准RGB图像的三个通道是红、绿、蓝。",
+    "detail": "RGB色彩模型以红、绿、蓝三个通道表示颜色。标准RGB图像通常由R、G、B三个通道组成，该说法正确。"
+   }
+  },
+  {
+   "id": "dip-judge-31",
+   "type": "judge",
+   "stem": "一个圆的直径是其半径的一半。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "错",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "圆的直径是半径的两倍，不是一半。",
+    "detail": "圆的基本几何关系为直径等于半径的2倍，即 d=2r。题目说直径是半径的一半，与定义相反，因此选“错”。"
+   }
+  },
+  {
+   "id": "dip-judge-32",
+   "type": "judge",
+   "stem": "通过背光得到的不透明零件剪影，可以用于测量外形尺寸。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "对",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "背光剪影能突出不透明零件的外轮廓，可用于外形尺寸测量。",
+    "detail": "背光照明使背景亮、零件暗，形成高对比度剪影，便于提取外轮廓。通过轮廓像素坐标和标定关系可测量外形尺寸，因此选“对”。"
+   }
+  },
+  {
+   "id": "dip-judge-33",
+   "type": "judge",
+   "stem": "将相同形状的两个二值区域完全重合后取并集，面积等于其中一个区域的面积。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "对",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "两个相同形状区域完全重合时，并集仍等于原区域。",
+    "detail": "若两个二值区域形状相同且完全重合，则它们的像素集合相同。相同集合取并集不增加面积，面积等于其中一个区域的面积，因此选“对”。"
+   }
+  },
+  {
+   "id": "dip-judge-34",
+   "type": "judge",
+   "stem": "两个区域的面积相同，它们的形状就一定相同。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "错",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "面积相同只能说明像素总数相同，不能保证形状相同。",
+    "detail": "面积是区域像素数量的度量，而形状还涉及边界、长宽比和空间分布等特征。例如圆形和正方形可以具有相同面积但形状不同，因此选“错”。"
+   }
+  },
+  {
+   "id": "dip-judge-35",
+   "type": "judge",
+   "stem": "检测圆孔时，知道孔的数量就能确定每个孔的直径。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "错",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "孔的数量不能决定每个孔的直径，直径需逐个测量。",
+    "detail": "知道圆孔数量只能得到目标个数，不能给出各孔的尺寸信息。每个孔的直径需要通过边缘检测、拟合或区域测量等方法分别确定，因此选“错”。"
+   }
+  },
+  {
+   "id": "dip-judge-36",
+   "type": "judge",
+   "stem": "两幅图像只要行数和列数相同，所有相应位置的灰度就必定相同。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "错",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "图像尺寸相同不代表对应像素灰度相同。",
+    "detail": "行数和列数只描述图像的空间分辨率，灰度值取决于具体成像内容和采集条件。两幅同尺寸图像可在对应位置具有不同灰度，因此选“错”。"
+   }
+  },
+  {
+   "id": "dip-judge-37",
+   "type": "judge",
+   "stem": "一幅二值图中可以包含多个相互分离的前景区域。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "对",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "二值图的前景可由多个互不连通区域组成。",
+    "detail": "二值图只区分前景和背景，不要求前景必须连通。多个分离的目标区域可以同时存在于同一幅二值图中，因此选“对”。"
+   }
+  },
+  {
+   "id": "dip-judge-38",
+   "type": "judge",
+   "stem": "无符号 8 位灰度图像可以直接存储灰度值 300。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "错",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "无符号8位图像的灰度范围是0到255，不能直接存300。",
+    "detail": "无符号8位整数可表示的范围为0至255，共256个灰度级。300超出该范围，若要存储需扩展位深或进行缩放量化，因此选“错”。"
+   }
+  },
+  {
+   "id": "dip-judge-39",
+   "type": "judge",
+   "stem": "相机的帧率和单帧曝光时间是同一个物理量。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "错",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "帧率表示每秒采集帧数，曝光时间表示单帧感光时长，二者不是同一物理量。",
+    "detail": "帧率单位通常为帧/秒，描述图像采集速度；曝光时间单位为秒，描述单帧传感器积分时间。二者相关但概念和量纲不同，因此选“错”。"
+   }
+  },
+  {
+   "id": "dip-judge-40",
+   "type": "judge",
+   "stem": "相邻两行中位于同一列的两个像素互为四邻域邻点。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "对",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "相邻两行同一列的像素上下相邻，属于四邻域关系。",
+    "detail": "四邻域包括像素的上、下、左、右四个相邻位置。相邻两行且同一列的两个像素正好是上下相邻，因此互为四邻域邻点，选“对”。"
+   }
+  },
+  {
+   "id": "dip-judge-41",
+   "type": "judge",
+   "stem": "一个二值区域里完全被前景包围、与外部不相连的背景部分称为孔洞。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "对",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "孔洞是被前景完全包围且不与外部连通的背景区域。",
+    "detail": "二值图像中，背景按连通性划分，若某背景连通分量完全被前景包围且无法到达图像边界或外部背景，就称为孔洞。该定义强调“完全包围”和“与外部不相连”，因此题干说法正确。"
+   }
+  },
+  {
+   "id": "dip-judge-42",
+   "type": "judge",
+   "stem": "只检测印刷字符的数量，就能确定每个字符的内容完全正确。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "错",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "字符数量正确不等于字符内容正确。",
+    "detail": "检测字符数量只能得到目标个数，无法判断每个字符具体是什么、是否识别正确或是否存在错字。要确定字符内容通常还需要分割、特征提取和字符识别等处理，因此题干说法错误。"
+   }
+  },
+  {
+   "id": "dip-judge-43",
+   "type": "judge",
+   "stem": "提高图像显示器的亮度会直接改变相机已保存的原始像素值。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "错",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "显示器亮度只影响显示效果，不改变已保存的像素值。",
+    "detail": "相机保存的原始像素值是在采集和存储阶段确定的，显示器亮度属于显示端的视觉呈现参数。调节亮度会改变人眼看到的明暗，但不会直接修改图像文件中的原始像素数据，因此题干说法错误。"
+   }
+  },
+  {
+   "id": "dip-judge-44",
+   "type": "judge",
+   "stem": "黑白相机只能输出纯黑和纯白两种灰度。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "错",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "黑白相机通常输出多级灰度，而不是只有纯黑和纯白。",
+    "detail": "黑白相机一般指单通道灰度相机，其输出可包含从黑到白的多个灰度级，如8位图像有256级灰度。只有二值图像才仅包含黑、白两种值，因此题干说法错误。"
+   }
+  },
+  {
+   "id": "dip-judge-45",
+   "type": "judge",
+   "stem": "圆环的几何中心一定位于圆环的前景像素上。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "错",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "圆环的几何中心通常位于环内的孔洞或背景上。",
+    "detail": "圆环由外圆和内圆之间的前景区域构成，其几何中心是圆心，一般位于中间的孔洞或背景区域，而不是圆环的前景像素上。因此题干说法错误。"
+   }
+  },
+  {
+   "id": "dip-judge-46",
+   "type": "judge",
+   "stem": "两幅图像的灰度直方图相同，图像中各物体的位置也一定相同。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "错",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "直方图只统计灰度分布，不包含空间位置信息。",
+    "detail": "灰度直方图表示各灰度级出现的频数，丢失了像素在图像中的位置关系。两幅图像可以有相同的灰度直方图，但物体位置、排列和形状可能完全不同，因此题干说法错误。"
+   }
+  },
+  {
+   "id": "dip-judge-47",
+   "type": "judge",
+   "stem": "三个数的中值在任何情况下都等于它们的算术平均值。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "错",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "三个数的中值是排序后的中间值，不一定等于算术平均值。",
+    "detail": "中值滤波器取窗口内像素值排序后的中间值，而算术平均值是三个数之和除以3。两者只有在特殊情况下才相等，例如三个数相等或构成等差数列，因此题干说法错误。"
+   }
+  },
+  {
+   "id": "dip-judge-48",
+   "type": "judge",
+   "stem": "对由九个相同灰度构成的窗口取均值，得到的值与原灰度相同。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "对",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "九个相同灰度取均值仍等于原灰度。",
+    "detail": "若窗口中九个像素的灰度都为g，则均值为(9g)/9=g。均值滤波对常数区域不产生改变，因此题干说法正确。"
+   }
+  },
+  {
+   "id": "dip-judge-49",
+   "type": "judge",
+   "stem": "用同一个模板只进行平移搜索，就能保证找到任意旋转角度的非对称目标。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "错",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "仅做平移搜索不能保证匹配任意旋转的非对称目标。",
+    "detail": "模板匹配若只进行平移搜索，模板的方向固定，对旋转后的目标缺乏适应性。非对称目标旋转后外观会明显变化，可能需要旋转模板、旋转不变特征或多角度搜索才能可靠匹配，因此题干说法错误。"
+   }
+  },
+  {
+   "id": "dip-judge-50",
+   "type": "judge",
+   "stem": "四连通的前景区域按八连通判断时，会被分裂为更多区域。",
+   "options": [
+    {
+     "key": "A",
+     "text": "对"
+    },
+    {
+     "key": "B",
+     "text": "错"
+    }
+   ],
+   "correctAnswer": "错",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "判断"
+   ],
+   "topic": "判断",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "八连通比四连通更宽松，不会把四连通区域分裂得更多。",
+    "detail": "八连通允许对角方向连接，包含四连通的所有连接关系，因此四连通的前景区域在八连通判断下仍是连通的，甚至可能把原本分开的区域合并。按八连通不会分裂为更多区域，因此题干说法错误。"
+   }
+  },
+  {
+   "id": "dip-short-1",
+   "type": "short",
+   "stem": "待识别的三个字符按图像横坐标从小到大排列。数字7、2、5的横坐标分别为30、10、20。写出从左到右的字符串（3分），并写出中间的字符。（2分）",
+   "options": [],
+   "correctAnswer": "字符串为257（每位1分），中间为5（2分）。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "字符串为257（每位1分），中间为5（2分）。",
+    "detail": "字符串为257（每位1分），中间为5（2分）。"
+   }
+  },
+  {
+   "id": "dip-short-2",
+   "type": "short",
+   "stem": "某一行的灰度依次为10、10、20、30、30、30。灰度10、20、30各出现几次？（各1分）直方图中最高的柱对应哪个灰度值？（2分）",
+   "options": [],
+   "correctAnswer": "依次为2、1、3次（各1分）。最高柱对应灰度30（2分）。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "依次为2、1、3次（各1分）。最高柱对应灰度30（2分）。",
+    "detail": "依次为2、1、3次（各1分）。最高柱对应灰度30（2分）。"
+   }
+  },
+  {
+   "id": "dip-short-3",
+   "type": "short",
+   "stem": "取灰度序列20、25、120、125。按从左到右用右值减左值，写出三次差分结果（各1分），并指出灰度变化最大的是第几个与第几个像素之间。（2分）",
+   "options": [],
+   "correctAnswer": "差分为5、95、5（各1分）。第2与第3个像素之间（2分）。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "差分为5、95、5（各1分）。第2与第3个像素之间（2分）。",
+    "detail": "差分为5、95、5（各1分）。第2与第3个像素之间（2分）。"
+   }
+  },
+  {
+   "id": "dip-short-4",
+   "type": "short",
+   "stem": "点P的坐标为(2,3)，向右平移5、向上平移2，规定向右为x正向，向上为y正向。求新坐标（各2分），并写出这种变换的名称。（1分）",
+   "options": [],
+   "correctAnswer": "x=7、y=5（各2分），平移（1分）。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "x=7、y=5（各2分），平移（1分）。",
+    "detail": "x=7、y=5（各2分），平移（1分）。"
+   }
+  },
+  {
+   "id": "dip-short-5",
+   "type": "short",
+   "stem": "相机每秒连续采集20帧，图像均被保存。写出相机的帧率（2分），再求连续3秒保存的图像总数。（3分）",
+   "options": [],
+   "correctAnswer": "20帧/秒（2分），20×3=60张（3分）。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "20帧/秒（2分），20×3=60张（3分）。",
+    "detail": "20帧/秒（2分），20×3=60张（3分）。"
+   }
+  },
+  {
+   "id": "dip-short-6",
+   "type": "short",
+   "stem": "拍摄静止工件时，图像过暗。假设传感器未饱和且其他条件不变，应增大还是减小光源亮度？（2分）若只改曝光时间，应延长还是缩短？（3分）",
+   "options": [],
+   "correctAnswer": "增大光源亮度（2分），延长曝光时间（3分）。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "增大光源亮度（2分），延长曝光时间（3分）。",
+    "detail": "增大光源亮度（2分），延长曝光时间（3分）。"
+   }
+  },
+  {
+   "id": "dip-short-7",
+   "type": "short",
+   "stem": "四个区域的编号为甲、乙、丙、丁，面积依次为5、10、16、20个像素。只保留面积在10～16个像素之间的区域，含端点。写出保留的编号（各2分）及总个数。（1分）",
+   "options": [],
+   "correctAnswer": "保留乙、丙（各2分），共2个（1分）。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "保留乙、丙（各2分），共2个（1分）。",
+    "detail": "保留乙、丙（各2分），共2个（1分）。"
+   }
+  },
+  {
+   "id": "dip-short-8",
+   "type": "short",
+   "stem": "一块实心矩形前景区域宽5个像素、高3个像素。求其像素面积（3分），并指出长边沿水平方向还是竖直方向。（2分）",
+   "options": [],
+   "correctAnswer": "面积为5×3=15个像素（3分）。长边沿水平方向（2分）。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "面积为5×3=15个像素（3分）。长边沿水平方向（2分）。",
+    "detail": "面积为5×3=15个像素（3分）。长边沿水平方向（2分）。"
+   }
+  },
+  {
+   "id": "dip-short-9",
+   "type": "short",
+   "stem": "在同一水平视场中，相机甲有500列，乙有1000列。哪台相机每像素对应的物方长度更小？（2分）它是另一台的几分之几？（3分）",
+   "options": [],
+   "correctAnswer": "乙更小（2分），为甲的1/2（3分）。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "乙更小（2分），为甲的1/2（3分）。",
+    "detail": "乙更小（2分），为甲的1/2（3分）。"
+   }
+  },
+  {
+   "id": "dip-short-10",
+   "type": "short",
+   "stem": "在平面直角坐标系中，A(2,4)、B(8,4)。线段AB是水平还是竖直的？（2分）线段长是多少个坐标单位？（3分）",
+   "options": [],
+   "correctAnswer": "水平（2分），长度8-2=6（3分）。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "水平（2分），长度8-2=6（3分）。",
+    "detail": "水平（2分），长度8-2=6（3分）。"
+   }
+  },
+  {
+   "id": "dip-short-11",
+   "type": "short",
+   "stem": "一维前景只有坐标5。膨胀时保留该点，并把它的左、右相邻点变为前景。写出膨胀后的所有前景坐标（3分）及前景点数。（2分）",
+   "options": [],
+   "correctAnswer": "坐标4、5、6（各1分），共3个点（2分）。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "坐标4、5、6（各1分），共3个点（2分）。",
+    "detail": "坐标4、5、6（各1分），共3个点（2分）。"
+   }
+  },
+  {
+   "id": "dip-short-12",
+   "type": "short",
+   "stem": "二值图中只有以下三个前景点，坐标按（行，列）给出，分别为(1,1)、(2,2)、(3,3)。按四连通有几个区域？（3分）按八连通呢？（2分）",
+   "options": [],
+   "correctAnswer": "四连通有3个（3分），八连通有1个（2分）。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "四连通有3个（3分），八连通有1个（2分）。",
+    "detail": "四连通有3个（3分），八连通有1个（2分）。"
+   }
+  },
+  {
+   "id": "dip-short-13",
+   "type": "short",
+   "stem": "在无符号8位灰度图中，亮区已经达到可记录的最高灰度。该灰度是多少？（2分）若要减轻曝光过度，在照明不变时应延长还是缩短曝光时间？（3分）",
+   "options": [],
+   "correctAnswer": "最大灰度为255（2分）。缩短曝光时间（3分）。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "最大灰度为255（2分）。缩短曝光时间（3分）。",
+    "detail": "最大灰度为255（2分）。缩短曝光时间（3分）。"
+   }
+  },
+  {
+   "id": "dip-short-14",
+   "type": "short",
+   "stem": "同一镜头和相机保持位置不变。甲工件距离相机1m，乙工件距离2m，两者尺寸相同且均正对镜头。按针孔模型，哪个像更大？（2分）像高之比甲:乙是多少？（3分）",
+   "options": [],
+   "correctAnswer": "甲的像更大（2分）。像高与距离成反比，甲:乙=2:1（3分）。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "甲的像更大（2分）。像高与距离成反比，甲:乙=2:1（3分）。",
+    "detail": "甲的像更大（2分）。像高与距离成反比，甲:乙=2:1（3分）。"
+   }
+  },
+  {
+   "id": "dip-short-15",
+   "type": "short",
+   "stem": "工件上有一条直边和一个圆孔。要确定直边方向和圆孔圆心，应分别对两组边缘点做哪种拟合？（各2分）已知圆孔半径为3mm，直径是多少？（1分）",
+   "options": [],
+   "correctAnswer": "直边用直线拟合，圆孔用圆拟合（各2分）。直径为2×3=6mm（1分）。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "直边用直线拟合，圆孔用圆拟合（各2分）。直径为2×3=6mm（1分）。",
+    "detail": "直边用直线拟合，圆孔用圆拟合（各2分）。直径为2×3=6mm（1分）。"
+   }
+  },
+  {
+   "id": "dip-short-16",
+   "type": "short",
+   "stem": "一维前景坐标为(2,3,4)。腐蚀时只保留自身及左右相邻位置均为前景的坐标。腐蚀后保留哪个坐标？（3分）共去掉几个点？（2分）",
+   "options": [],
+   "correctAnswer": "保留坐标3（3分），去掉2个点（2分）。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "保留坐标3（3分），去掉2个点（2分）。",
+    "detail": "保留坐标3（3分），去掉2个点（2分）。"
+   }
+  },
+  {
+   "id": "dip-short-17",
+   "type": "short",
+   "stem": "一行二值数据为0、1、1、0、1。将每个0改为1，每个1改为0。按顺序写出处理结果。（每个1分）",
+   "options": [],
+   "correctAnswer": "1、0、0、1、0（每个1分）。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "1、0、0、1、0（每个1分）。",
+    "detail": "1、0、0、1、0（每个1分）。"
+   }
+  },
+  {
+   "id": "dip-short-18",
+   "type": "short",
+   "stem": "识别序列号时，三个步骤为甲“识别每个字符”、乙“定位整行文字”、丙“将整行切成单字符”。按先定位、再分割、后分类的顺序写出编号（3分），并写出OCR的中文名称。（2分）",
+   "options": [],
+   "correctAnswer": "乙、丙、甲（各1分）。光学字符识别（2分）。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "乙、丙、甲（各1分）。光学字符识别（2分）。",
+    "detail": "乙、丙、甲（各1分）。光学字符识别（2分）。"
+   }
+  },
+  {
+   "id": "dip-short-19",
+   "type": "short",
+   "stem": "规定灰度值大于或等于100的像素为前景，记为1，其余为背景，记为0。按原顺序写出灰度值40、99、100、125、200的二值化结果。（每个1分）",
+   "options": [],
+   "correctAnswer": "依次为0、0、1、1、1，每个1分。灰度值等于100时归入前景。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "依次为0、0、1、1、1，每个1分。灰度值等于100时归入前景。",
+    "detail": "依次为0、0、1、1、1，每个1分。灰度值等于100时归入前景。"
+   }
+  },
+  {
+   "id": "dip-short-20",
+   "type": "short",
+   "stem": "前景集合只有4个点，坐标为(1,1)、(1,3)、(3,1)、(3,3)。分别对横、纵坐标取平均，求质心坐标（各2分），再判断质心是否为所列前景点之一。（1分）",
+   "options": [],
+   "correctAnswer": "横坐标2，纵坐标2（各2分），质心(2,2)不在所列点中（1分）。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "横坐标2，纵坐标2（各2分），质心(2,2)不在所列点中（1分）。",
+    "detail": "横坐标2，纵坐标2（各2分），质心(2,2)不在所列点中（1分）。"
+   }
+  },
+  {
+   "id": "dip-short-21",
+   "type": "short",
+   "stem": "字符识别给出三个候选，数字3、5、8的得分分别为0.70、0.75、0.90。得分最高者为首选。首选是哪个数字？（2分）若须达到0.95才可输出，应接受还是拒识？（3分）",
+   "options": [],
+   "correctAnswer": "首选8（2分），最高分低于0.95，应拒识（3分）。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "首选8（2分），最高分低于0.95，应拒识（3分）。",
+    "detail": "首选8（2分），最高分低于0.95，应拒识（3分）。"
+   }
+  },
+  {
+   "id": "dip-short-22",
+   "type": "short",
+   "stem": "输入像素的灰度依次为0、10、30、50、100。按g=2f变换，其中f为输入灰度。按顺序写出五个输出灰度。（每个1分）",
+   "options": [],
+   "correctAnswer": "0、20、60、100、200（每个1分）。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "0、20、60、100、200（每个1分）。",
+    "detail": "0、20、60、100、200（每个1分）。"
+   }
+  },
+  {
+   "id": "dip-short-23",
+   "type": "short",
+   "stem": "一台相机每次采集一整幅二维图，另一台每次只采一行。写出对应的相机类型，分别从面阵和线阵中选取。（各2分）哪一台要逐行拼成完整图像？（1分）",
+   "options": [],
+   "correctAnswer": "前者面阵，后者线阵（各2分）。线阵相机（1分）。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "前者面阵，后者线阵（各2分）。线阵相机（1分）。",
+    "detail": "前者面阵，后者线阵（各2分）。线阵相机（1分）。"
+   }
+  },
+  {
+   "id": "dip-short-24",
+   "type": "short",
+   "stem": "灰度值依次为30、40、40、80、90。规定灰度小于或等于40的为暗目标。写出目标像素数（3分）和背景像素数。（2分）",
+   "options": [],
+   "correctAnswer": "目标3个（3分），背景2个（2分）。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "目标3个（3分），背景2个（2分）。",
+    "detail": "目标3个（3分），背景2个（2分）。"
+   }
+  },
+  {
+   "id": "dip-short-25",
+   "type": "short",
+   "stem": "按g=255-f对无符号8位灰度图取反。原灰度分别为0、55、100、200、255，按顺序写出结果。（每个1分）",
+   "options": [],
+   "correctAnswer": "255、200、155、55、0（每个1分）。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "255、200、155、55、0（每个1分）。",
+    "detail": "255、200、155、55、0（每个1分）。"
+   }
+  },
+  {
+   "id": "dip-short-26",
+   "type": "short",
+   "stem": "图像中一个矩形宽20、高10个像素。宽和高都放大到原来的2倍，新的宽和高各是多少？（各2分）长宽比是否改变？（1分）",
+   "options": [],
+   "correctAnswer": "宽40、高20个像素（各2分），长宽比不变（1分）。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "宽40、高20个像素（各2分），长宽比不变（1分）。",
+    "detail": "宽40、高20个像素（各2分），长宽比不变（1分）。"
+   }
+  },
+  {
+   "id": "dip-short-27",
+   "type": "short",
+   "stem": "用对称结构元素对前景先腐蚀再膨胀，称为什么运算？（2分）先膨胀再腐蚀呢？（2分）其中哪种运算常用于去掉孤立的小亮点？（1分）",
+   "options": [],
+   "correctAnswer": "开运算（2分），闭运算（2分），去小亮点用开运算（1分）。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "开运算（2分），闭运算（2分），去小亮点用开运算（1分）。",
+    "detail": "开运算（2分），闭运算（2分），去小亮点用开运算（1分）。"
+   }
+  },
+  {
+   "id": "dip-short-28",
+   "type": "short",
+   "stem": "灰度图中三个像素的灰度依次为35、10、70。写出最大值、最小值（各1分），再求最大与最小灰度之差。（3分）",
+   "options": [],
+   "correctAnswer": "最大值70、最小值10（各1分），差为70-10=60（3分）。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "最大值70、最小值10（各1分），差为70-10=60（3分）。",
+    "detail": "最大值70、最小值10（各1分），差为70-10=60（3分）。"
+   }
+  },
+  {
+   "id": "dip-short-29",
+   "type": "short",
+   "stem": "相机固定，零件水平匀速运动。曝光时间从2ms缩短到1ms，其他条件不变。曝光期间零件移动的距离变为原来的几分之几？（3分）运动拖影变长还是变短？（2分）",
+   "options": [],
+   "correctAnswer": "匀速运动时，位移与时间成正比。移动距离变为原来的1/2（3分），拖影变短（2分）。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "匀速运动时，位移与时间成正比。移动距离变为原来的1/2（3分），拖影变短（2分）。",
+    "detail": "匀速运动时，位移与时间成正比。移动距离变为原来的1/2（3分），拖影变短（2分）。"
+   }
+  },
+  {
+   "id": "dip-short-30",
+   "type": "short",
+   "stem": "一个3行3列的正方形区域只有中心像素是背景，其余均为前景。填孔前后前景分别有几个像素？（各2分）填孔增加了几个前景像素？（1分）",
+   "options": [],
+   "correctAnswer": "填孔前8个，填孔后9个（各2分），增加1个（1分）。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "填孔前8个，填孔后9个（各2分），增加1个（1分）。",
+    "detail": "填孔前8个，填孔后9个（各2分），增加1个（1分）。"
+   }
+  },
+  {
+   "id": "dip-short-31",
+   "type": "short",
+   "stem": "不透明垫圈位于相机与光源之间。相机拍到的垫圈实体部分比明亮背景亮还是暗？（2分）垫圈中间完全透光的通孔在图像上呈亮区还是暗区？（3分）",
+   "options": [],
+   "correctAnswer": "实体部分暗（2分），通孔呈亮区（3分）。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "实体部分暗（2分），通孔呈亮区（3分）。",
+    "detail": "实体部分暗（2分），通孔呈亮区（3分）。"
+   }
+  },
+  {
+   "id": "dip-short-32",
+   "type": "short",
+   "stem": "下面的二值图中，1为前景，0为背景。仅上下或左右相邻的前景像素相连。共有几个前景区域？（2分）按从左到右的顺序写出各区域的面积，单位为像素。（3分）110001100 001000011",
+   "options": [],
+   "correctAnswer": "共2个区域（2分）。左区3个像素，右区4个像素（各1.5分）。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "共2个区域（2分）。左区3个像素，右区4个像素（各1.5分）。",
+    "detail": "共2个区域（2分）。左区3个像素，右区4个像素（各1.5分）。"
+   }
+  },
+  {
+   "id": "dip-short-33",
+   "type": "short",
+   "stem": "光源、镜头、图像传感器分别负责照明、成像和光电转换中的哪一项？按所列三个部件的顺序作答。（依次为1、2、2分）",
+   "options": [],
+   "correctAnswer": "光源负责照明（1分），镜头负责成像（2分），图像传感器负责光电转换（2分）。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "光源负责照明（1分），镜头负责成像（2分），图像传感器负责光电转换（2分）。",
+    "detail": "光源负责照明（1分），镜头负责成像（2分），图像传感器负责光电转换（2分）。"
+   }
+  },
+  {
+   "id": "dip-short-34",
+   "type": "short",
+   "stem": "一行二值图为1100111001，1是前景，连续的1组成一个区域。共有几个区域？（2分）从左到右写出各区域的像素个数。（3分）",
+   "options": [],
+   "correctAnswer": "共3个区域（2分），依次为2、3、1个像素（各1分）。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "共3个区域（2分），依次为2、3、1个像素（各1分）。",
+    "detail": "共3个区域（2分），依次为2、3、1个像素（各1分）。"
+   }
+  },
+  {
+   "id": "dip-short-35",
+   "type": "short",
+   "stem": "某像素的背景灰度为150，实际灰度为125。该像素比背景暗多少个灰度级？（3分）若至少暗20个灰度级才属于目标，该点是否为目标？（2分）",
+   "options": [],
+   "correctAnswer": "150-125=25（3分），是目标（2分）。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "150-125=25（3分），是目标（2分）。",
+    "detail": "150-125=25（3分），是目标（2分）。"
+   }
+  },
+  {
+   "id": "dip-short-36",
+   "type": "short",
+   "stem": "规定模板的误差越小越好。甲、乙、丙三处误差依次为12、5、8。最优位置是哪一个？（2分）最优与最差的误差相差多少？（3分）",
+   "options": [],
+   "correctAnswer": "最优为乙（2分），相差12-5=7（3分）。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "最优为乙（2分），相差12-5=7（3分）。",
+    "detail": "最优为乙（2分），相差12-5=7（3分）。"
+   }
+  },
+  {
+   "id": "dip-short-37",
+   "type": "short",
+   "stem": "标准图与待测图中的同一标志点横坐标分别为40和45，纵坐标相同。横坐标向右增大。将待测图对齐标准图，应向哪个方向平移？（2分）平移多少个像素？（3分）",
+   "options": [],
+   "correctAnswer": "向左（2分），移动45-40=5个像素（3分）。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "向左（2分），移动45-40=5个像素（3分）。",
+    "detail": "向左（2分），移动45-40=5个像素（3分）。"
+   }
+  },
+  {
+   "id": "dip-short-38",
+   "type": "short",
+   "stem": "流水线上每件产品到位时，传感器都发出一个拍照脉冲。相机采用外部触发还是自由连续采集？（3分）每次脉冲拍1张，收到8次脉冲拍几张？（2分）",
+   "options": [],
+   "correctAnswer": "外部触发（3分），8张（2分）。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "外部触发（3分），8张（2分）。",
+    "detail": "外部触发（3分），8张（2分）。"
+   }
+  },
+  {
+   "id": "dip-short-39",
+   "type": "short",
+   "stem": "某标签上黑字的灰度范围为20～40，白底为180～210。规定灰度小于100记为1，其余记为0。黑字和白底各记为什么值？（各2分）灰度正好等于100记为什么值？（1分）",
+   "options": [],
+   "correctAnswer": "黑字记1，白底记0（各2分）。100记0（1分）。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "黑字记1，白底记0（各2分）。100记0（1分）。",
+    "detail": "黑字记1，白底记0（各2分）。100记0（1分）。"
+   }
+  },
+  {
+   "id": "dip-short-40",
+   "type": "short",
+   "stem": "模板匹配的三个位置甲、乙、丙得分分别为0.60、0.95、0.80。分数越高越好。最佳位置是哪个？（2分）门限为0.80且含等号，哪些位置通过？（3分）",
+   "options": [],
+   "correctAnswer": "最佳为乙（2分），乙、丙通过（各1.5分）。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "最佳为乙（2分），乙、丙通过（各1.5分）。",
+    "detail": "最佳为乙（2分），乙、丙通过（各1.5分）。"
+   }
+  },
+  {
+   "id": "dip-short-41",
+   "type": "short",
+   "stem": "包装件数量检查 一个外箱内有5个小盒，机器视觉系统已数出每盒零件数。每盒应装6个，少于6个为“少装”，多于6个为“多装”，恰好6个为“合格”。整体验收规则5盒分别合格时，判定外箱合格，否则判为不合格。编号：1、2、3、4、5零件数量（个）：6、5、6、7、6（1）按编号顺序写出各项判定结果，每项只写一个类别。（每项2分，共10分）（2）合格和不合格的各有几项？（各2分，共4分）（3）外箱是否合格？说明依据，列出不合格编号。若没有，写“无”。（6分）",
+   "options": [],
+   "correctAnswer": "（1）合格、少装、合格、多装、合格。（2）合格3项，不合格2项。（3）不合格。不满足“5盒必须分别合格”的要求。不合格编号为2、4。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "（1）合格、少装、合格、多装、合格。（2）合格3项，不合格2项。（3）不合格。不满足“5盒必须分别合格”的要求。不合格编号为2、4。",
+    "detail": "（1）合格、少装、合格、多装、合格。（2）合格3项，不合格2项。（3）不合格。不满足“5盒必须分别合格”的要求。不合格编号为2、4。"
+   }
+  },
+  {
+   "id": "dip-short-42",
+   "type": "short",
+   "stem": "印刷缺陷检查 同一张标签上有5个检测区。待测灰度比对应参考灰度高出20或以上，记为“偏亮”。低20或以上，记为“偏暗”。其他情况记为“合格”。整体验收规则5个区域全部合格时，判定标签合格，否则判为不合格。编号：1、2、3、4、5参考灰度：100、100、150、150、120待测灰度：120、91、130、150、135（1）按编号顺序写出各项判定结果，每项只写一个类别。（每项2分，共10分）（2）合格和不合格的各有几项？（各2分，共4分）（3）标签是否合格？说明依据，列出不合格编号。若没有，写“无”。（6分）",
+   "options": [],
+   "correctAnswer": "（1）偏亮、合格、偏暗、合格、合格。（2）合格3项，不合格2项。（3）不合格。不满足“5个区域必须全部合格”的要求。不合格编号为1、3。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "（1）偏亮、合格、偏暗、合格、合格。（2）合格3项，不合格2项。（3）不合格。不满足“5个区域必须全部合格”的要求。不合格编号为1、3。",
+    "detail": "（1）偏亮、合格、偏暗、合格、合格。（2）合格3项，不合格2项。（3）不合格。不满足“5个区域必须全部合格”的要求。不合格编号为1、3。"
+   }
+  },
+  {
+   "id": "dip-short-43",
+   "type": "short",
+   "stem": "模制品毛边检测 检查模制件的5段边缘。每段上毛边总面积在0～10个像素（含端点）时为“合格”，超过10个像素为“超限”。整体验收规则超限的边缘段不超过2段时，判定模制件合格，否则判为不合格。编号：1、2、3、4、5毛边面积（像素）：0、12、10、8、14（1）按编号顺序写出各项判定结果，每项只写一个类别。（每项2分，共10分）（2）合格和不合格的各有几项？（各2分，共4分）（3）模制件是否合格？说明依据，列出不合格编号。若没有，写“无”。（6分）",
+   "options": [],
+   "correctAnswer": "（1）合格、超限、合格、合格、超限。（2）合格3项，不合格2项。（3）合格。满足“超限的边缘段不超过2段”的要求。不合格编号为2、5。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "（1）合格、超限、合格、合格、超限。（2）合格3项，不合格2项。（3）合格。满足“超限的边缘段不超过2段”的要求。不合格编号为2、5。",
+    "detail": "（1）合格、超限、合格、合格、超限。（2）合格3项，不合格2项。（3）合格。满足“超限的边缘段不超过2段”的要求。不合格编号为2、5。"
+   }
+  },
+  {
+   "id": "dip-short-44",
+   "type": "short",
+   "stem": "芯片焊球检查 芯片有5个规定的焊球位置。数量为0记为“缺球”，不再判断面积。有球时，面积小于80记为“过小”，大于120记为“过大”，其余记为“合格”。整体验收规则5个位置全部合格时，判定芯片合格，否则判为不合格。编号：1、2、3、4、5焊球数量：1、0、1、1、1面积（像素）：80、—、65、130、120（1）按编号顺序写出各项判定结果，每项只写一个类别。（每项2分，共10分）（2）合格和不合格的各有几项？（各2分，共4分）（3）芯片是否合格？说明依据，列出不合格编号。若没有，写“无”。（6分）",
+   "options": [],
+   "correctAnswer": "（1）合格、缺球、过小、过大、合格。（2）合格2项，不合格3项。（3）不合格。不满足“5个位置必须全部合格”的要求。不合格编号为2、3、4。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "（1）合格、缺球、过小、过大、合格。（2）合格2项，不合格3项。（3）不合格。不满足“5个位置必须全部合格”的要求。不合格编号为2、3、4。",
+    "detail": "（1）合格、缺球、过小、过大、合格。（2）合格2项，不合格3项。（3）不合格。不满足“5个位置必须全部合格”的要求。不合格编号为2、3、4。"
+   }
+  },
+  {
+   "id": "dip-short-45",
+   "type": "short",
+   "stem": "电极间隙测量 一批有5个火花塞。间隙小于0.70mm为“过窄”，大于0.90mm为“过宽”，其余为“合格”。整体验收规则所有火花塞都合格时，判定整批产品合格，否则判为不合格。编号：1、2、3、4、5间隙（mm）：0.70、0.80、0.75、0.90、0.85（1）按编号顺序写出各项判定结果，每项只写一个类别。（每项2分，共10分）（2）合格和不合格的各有几项？（各2分，共4分）（3）整批产品是否合格？说明依据，列出不合格编号。若没有，写“无”。（6分）",
+   "options": [],
+   "correctAnswer": "（1）合格、合格、合格、合格、合格。（2）合格5项，不合格0项。（3）合格。满足“所有火花塞都合格”的要求。不合格编号为无。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "（1）合格、合格、合格、合格、合格。（2）合格5项，不合格0项。（3）合格。满足“所有火花塞都合格”的要求。不合格编号为无。",
+    "detail": "（1）合格、合格、合格、合格、合格。（2）合格5项，不合格0项。（3）合格。满足“所有火花塞都合格”的要求。不合格编号为无。"
+   }
+  },
+  {
+   "id": "dip-short-46",
+   "type": "short",
+   "stem": "电阻姿态检查 电路板上有5个电阻。安装方向与标准方向相同且角度偏差不超过5°为“合格”。方向相同但角度偏差超过5°为“歪斜”。方向相反一律记为“装反”。整体验收规则5个电阻全部合格时，判定电路板合格，否则判为不合格。编号：1、2、3、4、5方向：相同、相反、相同、相同、相同角度偏差（度）：0、—、6、5、2（1）按编号顺序写出各项判定结果，每项只写一个类别。（每项2分，共10分）（2）合格和不合格的各有几项？（各2分，共4分）（3）电路板是否合格？说明依据，列出不合格编号。若没有，写“无”。（6分）",
+   "options": [],
+   "correctAnswer": "（1）合格、装反、歪斜、合格、合格。（2）合格3项，不合格2项。（3）不合格。不满足“5个电阻必须全部合格”的要求。不合格编号为2、3。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "（1）合格、装反、歪斜、合格、合格。（2）合格3项，不合格2项。（3）不合格。不满足“5个电阻必须全部合格”的要求。不合格编号为2、3。",
+    "detail": "（1）合格、装反、歪斜、合格、合格。（2）合格3项，不合格2项。（3）不合格。不满足“5个电阻必须全部合格”的要求。不合格编号为2、3。"
+   }
+  },
+  {
+   "id": "dip-short-47",
+   "type": "short",
+   "stem": "序列号核验 工件上的序列号有5位。逐位比较标准字符和识别字符。相同记为“合格”、不同记为“错字”。符号“?”表示未读出，此时只记为“漏读”。整体验收规则5位字符全部合格时，判定序列号合格，否则判为不合格。编号：1、2、3、4、5标准字符：A、3、8、B、5识别字符：A、8、?、B、5（1）按编号顺序写出各项判定结果，每项只写一个类别。（每项2分，共10分）（2）合格和不合格的各有几项？（各2分，共4分）（3）序列号是否合格？说明依据，列出不合格编号。若没有，写“无”。（6分）",
+   "options": [],
+   "correctAnswer": "（1）合格、错字、漏读、合格、合格。（2）合格3项，不合格2项。（3）不合格。不满足“5位字符必须全部合格”的要求。不合格编号为2、3。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "（1）合格、错字、漏读、合格、合格。（2）合格3项，不合格2项。（3）不合格。不满足“5位字符必须全部合格”的要求。不合格编号为2、3。",
+    "detail": "（1）合格、错字、漏读、合格、合格。（2）合格3项，不合格2项。（3）不合格。不满足“5位字符必须全部合格”的要求。不合格编号为2、3。"
+   }
+  },
+  {
+   "id": "dip-short-48",
+   "type": "short",
+   "stem": "划痕长度检查 在一块金属板上检查5个区域。每区最长划痕的长度不超过2mm时为“合格”，大于2mm时为“超长”。无划痕时长度按0计。整体验收规则超长的区域不超过1个时，判定金属板合格，否则判为不合格。编号：1、2、3、4、5划痕长度（mm）：1、2、0、3、1.5（1）按编号顺序写出各项判定结果，每项只写一个类别。（每项2分，共10分）（2）合格和不合格的各有几项？（各2分，共4分）（3）金属板是否合格？说明依据，列出不合格编号。若没有，写“无”。（6分）",
+   "options": [],
+   "correctAnswer": "（1）合格、合格、合格、超长、合格。（2）合格4项，不合格1项。（3）合格。满足“超长的区域不超过1个”的要求。不合格编号为4。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "（1）合格、合格、合格、超长、合格。（2）合格4项，不合格1项。（3）合格。满足“超长的区域不超过1个”的要求。不合格编号为4。",
+    "detail": "（1）合格、合格、合格、超长、合格。（2）合格4项，不合格1项。（3）合格。满足“超长的区域不超过1个”的要求。不合格编号为4。"
+   }
+  },
+  {
+   "id": "dip-short-49",
+   "type": "short",
+   "stem": "零件定位检查 托盘上有5个零件。中心向左偏移超过2mm为“偏左”，向右偏移超过2mm为“偏右”，其余为“合格”。表中负值表示向左，正值表示向右，0表示无偏移。整体验收规则至少4个零件合格时，判定托盘合格，否则判为不合格。编号：1、2、3、4、5偏移（mm）：-3、-2、0、2、3（1）按编号顺序写出各项判定结果，每项只写一个类别。（每项2分，共10分）（2）合格和不合格的各有几项？（各2分，共4分）（3）托盘是否合格？说明依据，列出不合格编号。若没有，写“无”。（6分）",
+   "options": [],
+   "correctAnswer": "（1）偏左、合格、合格、合格、偏右。（2）合格3项，不合格2项。（3）不合格。不满足“至少4个零件合格”的要求。不合格编号为1、5。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "（1）偏左、合格、合格、合格、偏右。（2）合格3项，不合格2项。（3）不合格。不满足“至少4个零件合格”的要求。不合格编号为1、5。",
+    "detail": "（1）偏左、合格、合格、合格、偏右。（2）合格3项，不合格2项。（3）不合格。不满足“至少4个零件合格”的要求。不合格编号为1、5。"
+   }
+  },
+  {
+   "id": "dip-short-50",
+   "type": "short",
+   "stem": "冲孔板孔径检查 冲孔板有5个圆孔。实测直径小于9.8mm为“偏小”，大于10.2mm为“偏大”，在9.8～10.2mm之间（含两个端点）为“合格”。整体验收规则不合格孔数不超过1个时，判定冲孔板合格，否则判为不合格。编号：1、2、3、4、5孔径（mm）：9.7、9.8、10.0、10.2、10.4（1）按编号顺序写出各项判定结果，每项只写一个类别。（每项2分，共10分）（2）合格和不合格的各有几项？（各2分，共4分）（3）冲孔板是否合格？说明依据，列出不合格编号。若没有，写“无”。（6分）",
+   "options": [],
+   "correctAnswer": "（1）偏小、合格、合格、合格、偏大。（2）合格3项，不合格2项。（3）不合格。不满足“不合格孔数不超过1个”的要求。不合格编号为1、5。",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "简答论述"
+   ],
+   "topic": "简答论述",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "（1）偏小、合格、合格、合格、偏大。（2）合格3项，不合格2项。（3）不合格。不满足“不合格孔数不超过1个”的要求。不合格编号为1、5。",
+    "detail": "（1）偏小、合格、合格、合格、偏大。（2）合格3项，不合格2项。（3）不合格。不满足“不合格孔数不超过1个”的要求。不合格编号为1、5。"
+   }
+  },
+  {
+   "id": "dip-calc-1",
+   "type": "application",
+   "stem": "区域面积 矩形前景宽 10 个像素，高 8 个像素。每个像素在测量平面上对应 0.25 mm²。公式提示 像素面积＝宽×高。实际面积＝像素面积×单个像素对应的面积。（1）求前景像素总数。（5 分）（2）求前景的实际面积。（5 分）",
+   "options": [],
+   "correctAnswer": "（1）10×8＝80 个。（2）80×0.25＝20 mm²。（原题号 W018）",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "计算"
+   ],
+   "topic": "计算",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "（1）10×8＝80 个。（2）80×0.25＝20 mm²。（原题号 W018）",
+    "detail": "（1）10×8＝80 个。（2）80×0.25＝20 mm²。（原题号 W018）"
+   }
+  },
+  {
+   "id": "dip-calc-2",
+   "type": "application",
+   "stem": "电极间隙 沿垂直于电极边缘的同一测量线，两个边缘位置分别为 12 和 30 像素，每像素对应 0.05 mm。公式提示 像素间距＝较大坐标－较小坐标。实际间隙＝像素间距×每像素对应长度。（1）求两边缘的像素间距。（5 分）（2）求实际间隙。（5 分）",
+   "options": [],
+   "correctAnswer": "（1）30－12＝18 像素。（2）18×0.05＝0.9 mm。（原题号 W023）",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "计算"
+   ],
+   "topic": "计算",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "（1）30－12＝18 像素。（2）18×0.05＝0.9 mm。（原题号 W023）",
+    "detail": "（1）30－12＝18 像素。（2）18×0.05＝0.9 mm。（原题号 W023）"
+   }
+  },
+  {
+   "id": "dip-calc-3",
+   "type": "application",
+   "stem": "双目测距 校正后的平行双目系统主点对齐。左右图对应点的横坐标为 150、130 像素。焦距为 600 像素，基线长 50 mm。公式提示 视差＝左横坐标－右横坐标。深度＝焦距×基线长度÷视差。（1）求视差，单位为像素。（5 分）（2）求深度，单位为 mm。（5 分）",
+   "options": [],
+   "correctAnswer": "（1）150－130＝20 像素。（2）600×50÷20＝1 500 mm。（原题号 W021）",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "计算"
+   ],
+   "topic": "计算",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "（1）150－130＝20 像素。（2）600×50÷20＝1 500 mm。（原题号 W021）",
+    "detail": "（1）150－130＝20 像素。（2）600×50÷20＝1 500 mm。（原题号 W021）"
+   }
+  },
+  {
+   "id": "dip-calc-4",
+   "type": "application",
+   "stem": "重复测量 同一标准件测量三次，读数为 9、10、11 mm。公式提示 均值＝三次读数之和÷3。极差＝最大读数－最小读数。（1）求三次测量的平均值。（5 分）（2）求极差。（5 分）",
+   "options": [],
+   "correctAnswer": "（1）(9＋10＋11)÷3＝10 mm。（2）11－9＝2 mm。（原题号 W029）",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "计算"
+   ],
+   "topic": "计算",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "（1）(9＋10＋11)÷3＝10 mm。（2）11－9＝2 mm。（原题号 W029）",
+    "detail": "（1）(9＋10＋11)÷3＝10 mm。（2）11－9＝2 mm。（原题号 W029）"
+   }
+  },
+  {
+   "id": "dip-calc-5",
+   "type": "application",
+   "stem": "图像存储 一幅灰度图宽 200 像素、高 100 像素。每个像素占 1 字节，不计其他开销。公式提示 像素总数＝宽×高。总字节数＝每幅像素数×每像素字节数×幅数。（1）求一幅图的像素总数。（5 分）（2）存储 5 幅这样的图像共需多少字节？（5 分）",
+   "options": [],
+   "correctAnswer": "（1）200×100＝20 000 像素。（2）20 000×1×5＝100 000 字节。（原题号 W003）",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "计算"
+   ],
+   "topic": "计算",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "（1）200×100＝20 000 像素。（2）20 000×1×5＝100 000 字节。（原题号 W003）",
+    "detail": "（1）200×100＝20 000 像素。（2）20 000×1×5＝100 000 字节。（原题号 W003）"
+   }
+  },
+  {
+   "id": "dip-calc-6",
+   "type": "application",
+   "stem": "灰度梯度 水平相邻的三个像素从左往右的灰度值为 20、80、50。公式提示 每对相邻像素的差分＝右侧灰度－左侧灰度，保留正负号。（1）计算第 1、2 个像素间的差分。（5 分）（2）计算第 2、3 个像素间的差分。（5 分）",
+   "options": [],
+   "correctAnswer": "（1）80－20＝60。（2）50－80＝－30。（原题号 W017）",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "计算"
+   ],
+   "topic": "计算",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "（1）80－20＝60。（2）50－80＝－30。（原题号 W017）",
+    "detail": "（1）80－20＝60。（2）50－80＝－30。（原题号 W017）"
+   }
+  },
+  {
+   "id": "dip-calc-7",
+   "type": "application",
+   "stem": "图像传输 每幅图像占 2 MB，相机每秒采集 10 幅，连续采集 6 秒，不计传输开销。公式提示 每秒数据量＝每幅大小×每秒幅数。总数据量＝每秒数据量×秒数。（1）求每秒产生的数据量。（5 分）（2）求 6 秒内产生的总数据量。（5 分）",
+   "options": [],
+   "correctAnswer": "（1）2×10＝20 MB/s。（2）20×6＝120 MB。（原题号 W005）",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "计算"
+   ],
+   "topic": "计算",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "（1）2×10＝20 MB/s。（2）20×6＝120 MB。（原题号 W005）",
+    "detail": "（1）2×10＝20 MB/s。（2）20×6＝120 MB。（原题号 W005）"
+   }
+  },
+  {
+   "id": "dip-calc-8",
+   "type": "application",
+   "stem": "局部背景差 甲、乙两点的灰度分别为 70、110，对应的局部背景灰度分别为 100、120。公式提示 暗目标的灰度差＝该点局部背景灰度－该点灰度。（1）求甲点的灰度差。（5 分）（2）求乙点的灰度差。（5 分）",
+   "options": [],
+   "correctAnswer": "（1）100－70＝30。（2）120－110＝10。（原题号 W020）",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "计算"
+   ],
+   "topic": "计算",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "（1）100－70＝30。（2）120－110＝10。（原题号 W020）",
+    "detail": "（1）100－70＝30。（2）120－110＝10。（原题号 W020）"
+   }
+  },
+  {
+   "id": "dip-calc-9",
+   "type": "application",
+   "stem": "灰度反转 两个像素的原灰度分别为 25 和 105。按无符号 8 位灰度图进行反转。公式提示 输出灰度＝255－原灰度。（1）计算第一个像素的输出。（5 分）（2）计算第二个像素的输出。（5 分）",
+   "options": [],
+   "correctAnswer": "（1）255－25＝230。（2）255－105＝150。（原题号 W012）",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "计算"
+   ],
+   "topic": "计算",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "（1）255－25＝230。（2）255－105＝150。（原题号 W012）",
+    "detail": "（1）255－25＝230。（2）255－105＝150。（原题号 W012）"
+   }
+  },
+  {
+   "id": "dip-calc-10",
+   "type": "application",
+   "stem": "灰度分布 某区域只有两种灰度，灰度 20 有 3 个像素，灰度 60 有 1 个像素。公式提示 灰度总和＝各灰度值与对应个数的乘积之和。均值＝灰度总和÷像素数。（1）求该区域的灰度总和。（5 分）（2）求该区域的平均灰度。（5 分）",
+   "options": [],
+   "correctAnswer": "（1）20×3＋60×1＝120。（2）120÷4＝30。（原题号 W015）",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "计算"
+   ],
+   "topic": "计算",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "（1）20×3＋60×1＝120。（2）120÷4＝30。（原题号 W015）",
+    "detail": "（1）20×3＋60×1＝120。（2）120÷4＝30。（原题号 W015）"
+   }
+  },
+  {
+   "id": "dip-calc-11",
+   "type": "application",
+   "stem": "成像倍率 工件实际宽度为 40 mm，在传感器上的像宽为 4 mm。另一工件在相同倍率下实际宽 60 mm。公式提示 倍率＝像宽÷物宽。像宽＝物宽×倍率。（1）求成像倍率的绝对值。（5 分）（2）求第二个工件在传感器上的像宽。（5 分）",
+   "options": [],
+   "correctAnswer": "（1）4÷40＝0.1。（2）60×0.1＝6 mm。（原题号 W006）",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "计算"
+   ],
+   "topic": "计算",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "（1）4÷40＝0.1。（2）60×0.1＝6 mm。（原题号 W006）",
+    "detail": "（1）4÷40＝0.1。（2）60×0.1＝6 mm。（原题号 W006）"
+   }
+  },
+  {
+   "id": "dip-calc-12",
+   "type": "application",
+   "stem": "区域占比 一幅二值图有 10 行、10 列，前景包含 30 个像素，其他均为背景。公式提示 背景数＝总像素数－前景数。前景占比＝前景数÷总像素数×100%。（1）求背景像素数。（5 分）（2）求前景面积占整幅图的百分比。（5 分）",
+   "options": [],
+   "correctAnswer": "（1）10×10－30＝70 个。（2）30÷100×100%＝30%。（原题号 W013）",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "计算"
+   ],
+   "topic": "计算",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "（1）10×10－30＝70 个。（2）30÷100×100%＝30%。（原题号 W013）",
+    "detail": "（1）10×10－30＝70 个。（2）30÷100×100%＝30%。（原题号 W013）"
+   }
+  },
+  {
+   "id": "dip-calc-13",
+   "type": "application",
+   "stem": "相机选型 工件宽 80 mm，左右各留 10 mm 余量。要求每像素对应 0.1 mm。公式提示 视场宽度＝工件宽度＋左右余量之和。像素数＝视场宽度÷每像素对应长度。（1）求水平视场宽度。（5 分）（2）求所需的横向像素数。（5 分）",
+   "options": [],
+   "correctAnswer": "（1）80＋10＋10＝100 mm。（2）100÷0.1＝1 000 像素。（原题号 W002）",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "计算"
+   ],
+   "topic": "计算",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "（1）80＋10＋10＝100 mm。（2）100÷0.1＝1 000 像素。（原题号 W002）",
+    "detail": "（1）80＋10＋10＝100 mm。（2）100÷0.1＝1 000 像素。（原题号 W002）"
+   }
+  },
+  {
+   "id": "dip-calc-14",
+   "type": "application",
+   "stem": "邻域滤波 水平三像素窗口内的灰度值从左到右为 30、90、30。只计算中心像素的滤波结果。公式提示 均值为三数之和除以 3。中值为从小到大排列后位于中间的数。（1）求均值滤波的输出。（5 分）（2）写出排序结果并求中值滤波的输出。（5 分）",
+   "options": [],
+   "correctAnswer": "（1）(30＋90＋30)÷3＝50。（2）排序为 30、30、90，中值为 30。（原题号 W011）",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "计算"
+   ],
+   "topic": "计算",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "（1）(30＋90＋30)÷3＝50。（2）排序为 30、30、90，中值为 30。（原题号 W011）",
+    "detail": "（1）(30＋90＋30)÷3＝50。（2）排序为 30、30、90，中值为 30。（原题号 W011）"
+   }
+  },
+  {
+   "id": "dip-calc-15",
+   "type": "application",
+   "stem": "连续拍照 传送带每秒送来 4 个零件，每个零件从两个角度各拍一张。相机连续工作 10 秒。公式提示 每秒图像数＝每秒零件数×每件图像数。总图像数＝每秒图像数×秒数。（1）求每秒需要拍摄的图像数。（5 分）（2）求 10 秒内拍摄的图像总数。（5 分）",
+   "options": [],
+   "correctAnswer": "（1）4×2＝8 张/秒。（2）8×10＝80 张。（原题号 W009）",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "计算"
+   ],
+   "topic": "计算",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "（1）4×2＝8 张/秒。（2）8×10＝80 张。（原题号 W009）",
+    "detail": "（1）4×2＝8 张/秒。（2）8×10＝80 张。（原题号 W009）"
+   }
+  },
+  {
+   "id": "dip-calc-16",
+   "type": "application",
+   "stem": "区域质心 某区域的前景坐标为 (1,2)、(2,2)、(3,2)，每对坐标依次为 x、y。公式提示 质心的 x 坐标取各点 x 的平均值，y 坐标取各点 y 的平均值。（1）求质心的 x 坐标。（5 分）（2）求质心的 y 坐标。（5 分）",
+   "options": [],
+   "correctAnswer": "（1）(1＋2＋3)÷3＝2。（2）(2＋2＋2)÷3＝2。（原题号 W014）",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "计算"
+   ],
+   "topic": "计算",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "（1）(1＋2＋3)÷3＝2。（2）(2＋2＋2)÷3＝2。（原题号 W014）",
+    "detail": "（1）(1＋2＋3)÷3＝2。（2）(2＋2＋2)÷3＝2。（原题号 W014）"
+   }
+  },
+  {
+   "id": "dip-calc-17",
+   "type": "application",
+   "stem": "圆孔直径 拟合得到圆孔半径为 25 个像素，测量平面上每像素对应 0.2 mm。公式提示 直径＝2×半径。实际直径＝像素直径×每像素对应长度。（1）求圆孔的像素直径。（5 分）（2）求圆孔的实际直径。（5 分）",
+   "options": [],
+   "correctAnswer": "（1）2×25＝50 像素。（2）50×0.2＝10 mm。（原题号 W022）",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "计算"
+   ],
+   "topic": "计算",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "（1）2×25＝50 像素。（2）50×0.2＝10 mm。（原题号 W022）",
+    "detail": "（1）2×25＝50 像素。（2）50×0.2＝10 mm。（原题号 W022）"
+   }
+  },
+  {
+   "id": "dip-calc-18",
+   "type": "application",
+   "stem": "孔心偏差 测得孔心坐标为 (13,24) mm，标准孔心为 (10,20) mm。公式提示 分量偏差＝实测坐标－标准坐标。距离＝√(横向偏差²＋纵向偏差²)。（1）求横向和纵向偏差。（5 分）（2）求孔心到标准位置的距离。（5 分）",
+   "options": [],
+   "correctAnswer": "（1）13－10＝3 mm，24－20＝4 mm。（2）√(3²＋4²)＝5 mm。（原题号 W025）",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "计算"
+   ],
+   "topic": "计算",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "（1）13－10＝3 mm，24－20＝4 mm。（2）√(3²＋4²)＝5 mm。（原题号 W025）",
+    "detail": "（1）13－10＝3 mm，24－20＝4 mm。（2）√(3²＋4²)＝5 mm。（原题号 W025）"
+   }
+  },
+  {
+   "id": "dip-calc-19",
+   "type": "application",
+   "stem": "像素与实际尺寸 水平视场宽 100 mm，图像横向有 1 000 个像素。测量平面上各处的像素比例相同。公式提示 像素比例＝视场宽度÷横向像素数。实际宽度＝像素宽度×像素比例。（1）每个像素对应多少毫米？（5 分）（2）图中零件宽 80 个像素，求实际宽度。（5 分）",
+   "options": [],
+   "correctAnswer": "（1）100÷1 000＝0.1 mm/像素。（2）80×0.1＝8 mm。（原题号 W001）",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "计算"
+   ],
+   "topic": "计算",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "（1）100÷1 000＝0.1 mm/像素。（2）80×0.1＝8 mm。（原题号 W001）",
+    "detail": "（1）100÷1 000＝0.1 mm/像素。（2）80×0.1＝8 mm。（原题号 W001）"
+   }
+  },
+  {
+   "id": "dip-calc-20",
+   "type": "application",
+   "stem": "焊球计数 某芯片设计有 4 行焊球，每行 6 个。检测到 22 个焊球，已知无多球且检测无误。公式提示 标准数量＝行数×每行数量。缺球数＝标准数量－实测数量。（1）求焊球的标准数量。（5 分）（2）求缺球数。（5 分）",
+   "options": [],
+   "correctAnswer": "（1）4×6＝24 个。（2）24－22＝2 个。（原题号 W030）",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "计算"
+   ],
+   "topic": "计算",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "（1）4×6＝24 个。（2）24－22＝2 个。（原题号 W030）",
+    "detail": "（1）4×6＝24 个。（2）24－22＝2 个。（原题号 W030）"
+   }
+  },
+  {
+   "id": "dip-calc-21",
+   "type": "application",
+   "stem": "尺寸公差 标准外径为 20 mm，允许偏差为 ±0.2 mm，包含上下限。公式提示 下限＝标准值－允许偏差的绝对值。上限＝标准值＋允许偏差的绝对值。（1）求合格外径的下限。（5 分）（2）求合格外径的上限。（5 分）",
+   "options": [],
+   "correctAnswer": "（1）20－0.2＝19.8 mm。（2）20＋0.2＝20.2 mm。（原题号 W028）",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "计算"
+   ],
+   "topic": "计算",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "（1）20－0.2＝19.8 mm。（2）20＋0.2＝20.2 mm。（原题号 W028）",
+    "detail": "（1）20－0.2＝19.8 mm。（2）20＋0.2＝20.2 mm。（原题号 W028）"
+   }
+  },
+  {
+   "id": "dip-calc-22",
+   "type": "application",
+   "stem": "对比度 一幅图的背景灰度为 180，暗字灰度为 60。现将两个灰度值均增加 20。公式提示 灰度差＝背景灰度－暗字灰度。（1）求处理前的灰度差。（5 分）（2）求处理后的灰度差。（5 分）",
+   "options": [],
+   "correctAnswer": "（1）180－60＝120。（2）(180＋20)－(60＋20)＝120。（原题号 W016）",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "计算"
+   ],
+   "topic": "计算",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "（1）180－60＝120。（2）(180＋20)－(60＋20)＝120。（原题号 W016）",
+    "detail": "（1）180－60＝120。（2）(180＋20)－(60＋20)＝120。（原题号 W016）"
+   }
+  },
+  {
+   "id": "dip-calc-23",
+   "type": "application",
+   "stem": "线阵采样 输送带以 100 mm/s 匀速运动，线阵相机每秒采 500 行。公式提示 行距＝带速÷每秒行数。总行数＝每秒行数×时间。（1）求相邻两行对应的物方间距。（5 分）（2）连续采集 4 s 可得到多少行？（5 分）",
+   "options": [],
+   "correctAnswer": "（1）100÷500＝0.2 mm。（2）500×4＝2 000 行。（原题号 W007）",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "计算"
+   ],
+   "topic": "计算",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "（1）100÷500＝0.2 mm。（2）500×4＝2 000 行。（原题号 W007）",
+    "detail": "（1）100÷500＝0.2 mm。（2）500×4＝2 000 行。（原题号 W007）"
+   }
+  },
+  {
+   "id": "dip-calc-24",
+   "type": "application",
+   "stem": "镜头视场 相机有 1 000 列像素，像元间距为 0.005 mm，镜头成像倍率的绝对值为 0.1。公式提示 传感器宽度＝列数×像元间距。物方视场宽度＝传感器宽度÷倍率绝对值。（1）求传感器的有效宽度。（5 分）（2）求水平物方视场宽度。（5 分）",
+   "options": [],
+   "correctAnswer": "（1）1 000×0.005＝5 mm。（2）5÷0.1＝50 mm。（原题号 W010）",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "计算"
+   ],
+   "topic": "计算",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "（1）1 000×0.005＝5 mm。（2）5÷0.1＝50 mm。（原题号 W010）",
+    "detail": "（1）1 000×0.005＝5 mm。（2）5÷0.1＝50 mm。（原题号 W010）"
+   }
+  },
+  {
+   "id": "dip-calc-25",
+   "type": "application",
+   "stem": "模板误差 模板中两点灰度为 (10,20)，候选甲为 (12,21)，候选乙为 (14,25)。公式提示 误差＝第一对灰度差的绝对值＋第二对灰度差的绝对值。（1）求甲的误差。（5 分）（2）求乙的误差。（5 分）",
+   "options": [],
+   "correctAnswer": "（1）2＋1＝3。（2）4＋5＝9。（原题号 W027）",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "计算"
+   ],
+   "topic": "计算",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "（1）2＋1＝3。（2）4＋5＝9。（原题号 W027）",
+    "detail": "（1）2＋1＝3。（2）4＋5＝9。（原题号 W027）"
+   }
+  },
+  {
+   "id": "dip-calc-26",
+   "type": "application",
+   "stem": "运动拖影 工件在水平面以 200 mm/s 匀速移动，曝光时间为 0.01 s，每像素对应 0.5 mm。公式提示 位移＝速度×时间。拖影像素数＝位移÷每像素对应长度。（1）求曝光期间工件移动的距离。（5 分）（2）求拖影长度，单位为像素。（5 分）",
+   "options": [],
+   "correctAnswer": "（1）200×0.01＝2 mm。（2）2÷0.5＝4 像素。（原题号 W004）",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "计算"
+   ],
+   "topic": "计算",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "（1）200×0.01＝2 mm。（2）2÷0.5＝4 像素。（原题号 W004）",
+    "detail": "（1）200×0.01＝2 mm。（2）2÷0.5＝4 像素。（原题号 W004）"
+   }
+  },
+  {
+   "id": "dip-calc-27",
+   "type": "application",
+   "stem": "字符识别率 100 个字符中有 92 个识别正确，其余识别错误，无拒识。公式提示 错误数＝总数－正确数。正确率＝正确数÷总数×100%。（1）求识别错误的字符数。（5 分）（2）求字符识别正确率。（5 分）",
+   "options": [],
+   "correctAnswer": "（1）100－92＝8 个。（2）92÷100×100%＝92%。（原题号 W026）",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "计算"
+   ],
+   "topic": "计算",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "（1）100－92＝8 个。（2）92÷100×100%＝92%。（原题号 W026）",
+    "detail": "（1）100－92＝8 个。（2）92÷100×100%＝92%。（原题号 W026）"
+   }
+  },
+  {
+   "id": "dip-calc-28",
+   "type": "application",
+   "stem": "图像缩放 原图宽 800 像素、高 600 像素。宽和高都缩小为原来的 1/2。公式提示 新尺寸＝原尺寸×缩放比例。（1）求缩放后的图像宽度。（5 分）（2）求缩放后的图像高度。（5 分）",
+   "options": [],
+   "correctAnswer": "（1）800×1/2＝400 像素。（2）600×1/2＝300 像素。（原题号 W019）",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "计算"
+   ],
+   "topic": "计算",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "（1）800×1/2＝400 像素。（2）600×1/2＝300 像素。（原题号 W019）",
+    "detail": "（1）800×1/2＝400 像素。（2）600×1/2＝300 像素。（原题号 W019）"
+   }
+  },
+  {
+   "id": "dip-calc-29",
+   "type": "application",
+   "stem": "平移定位 点 (5,8) 向右移动 4 个单位、向上移动 3 个单位。向右为 x 正向，向上为 y 正向。公式提示 新坐标＝原坐标＋对应方向的有符号位移。（1）求平移后的 x 坐标。（5 分）（2）求平移后的 y 坐标。（5 分）",
+   "options": [],
+   "correctAnswer": "（1）5＋4＝9。（2）8＋3＝11。（原题号 W024）",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "计算"
+   ],
+   "topic": "计算",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "（1）5＋4＝9。（2）8＋3＝11。（原题号 W024）",
+    "detail": "（1）5＋4＝9。（2）8＋3＝11。（原题号 W024）"
+   }
+  },
+  {
+   "id": "dip-calc-30",
+   "type": "application",
+   "stem": "方形像素 相机在测量平面上的横向和纵向采样间距均为 0.2 mm。矩形图像宽 50 个像素、高 30 个像素。公式提示 实际长度＝对应方向的像素数×采样间距。（1）求矩形工件的实际宽度。（5 分）（2）求矩形工件的实际高度。（5 分）",
+   "options": [],
+   "correctAnswer": "（1）50×0.2＝10 mm。（2）30×0.2＝6 mm。（原题号 W008）",
+   "examTag": "资料",
+   "tags": [
+    "资料",
+    "计算"
+   ],
+   "topic": "计算",
+   "source": "资料·数字图像处理",
+   "answerFormats": {
+    "points": [],
+    "brief": "（1）50×0.2＝10 mm。（2）30×0.2＝6 mm。（原题号 W008）",
+    "detail": "（1）50×0.2＝10 mm。（2）30×0.2＝6 mm。（原题号 W008）"
+   }
+  }
+ ]
+}

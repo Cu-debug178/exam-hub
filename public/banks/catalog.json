@@ -31,12 +31,12 @@
           "questionCount": 656,
           "title": "计算机组成原理 · 期末考纲与模拟真题库（656题）",
           "typeCounts": {
-            "single": 339,
-            "judge": 132,
-            "short": 70,
             "application": 87,
             "blank": 4,
-            "matching": 24
+            "judge": 132,
+            "matching": 24,
+            "short": 70,
+            "single": 339
           }
         }
       ],
@@ -84,6 +84,27 @@
       "id": "maogai",
       "name": "毛泽东思想和中国特色社会主义理论体系概论",
       "shortName": "毛概"
+    },
+    {
+      "banks": [
+        {
+          "file": "/banks/dip-exam.json",
+          "hasExamBlueprint": false,
+          "id": "dip-exam",
+          "questionCount": 230,
+          "title": "凭什么你们这么简单 · 数字图像处理（230题）",
+          "typeCounts": {
+            "application": 30,
+            "judge": 50,
+            "short": 50,
+            "single": 100
+          }
+        }
+      ],
+      "description": "主库 230 题（数字图像处理：选择100 / 判断50 / 简答论述50 / 计算30）",
+      "id": "dip",
+      "name": "凭什么你们这么简单",
+      "shortName": "图像处理"
     }
   ],
   "version": 2

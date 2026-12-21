@@ -111,6 +111,7 @@ export function emptyAdminConfig(): AdminGlobalConfig {
     hiddenTopics: {},
     defaultMockSources: {},
     preloadBankId: DEFAULT_PRELOAD_BANK_ID,
+    subjectNames: {},
   };
 }
 
@@ -201,7 +202,15 @@ export function sanitizeAdminConfig(raw: unknown): AdminGlobalConfig {
   const preloadBankId =
     rawPreload && SAFE_ID_RE.test(rawPreload) ? rawPreload : DEFAULT_PRELOAD_BANK_ID;
 
-  return { hiddenSubjects, hiddenBanks, hiddenTopics, defaultMockSources, preloadBankId };
+  const subjectNames: Record<string, string> = {};
+  if (isPlainObject(raw.subjectNames)) {
+    for (const [id, name] of Object.entries(raw.subjectNames)) {
+      const cleanId = id.trim();
+      const cleanName = typeof name === 'string' ? name.trim().slice(0, 60) : '';
+      if (cleanId && cleanName) subjectNames[cleanId] = cleanName;
+    }
+  }
+  return { hiddenSubjects, hiddenBanks, hiddenTopics, defaultMockSources, preloadBankId, subjectNames };
 }
 
 export function sortCatalogBanks<T extends { id: string }>(banks: readonly T[]): T[] {
@@ -1442,6 +1451,8 @@ export async function resolvePublicCatalog(
     subjectOrder.push(subj.id);
     subjectMap.set(subj.id, {
       ...subj,
+      // 管理员 Shift+点击改的显示名覆盖 catalog 原名，全站统一。
+      name: config.subjectNames?.[subj.id] || subj.name,
       banks: [],
     });
   }
@@ -1525,7 +1536,7 @@ export async function resolvePublicCatalog(
     if (!subj) {
       subj = {
         id: override.subjectId,
-        name: override.subjectId.toUpperCase(),
+        name: config.subjectNames?.[override.subjectId] || override.subjectId.toUpperCase(),
         shortName: override.subjectId.slice(0, 6),
         description: `${override.bank.title}`,
         banks: [],
@@ -1741,7 +1752,7 @@ export async function resolveAdminFullCatalog(
     if (!subj) {
       subj = {
         id: override.subjectId,
-        name: override.subjectId.toUpperCase(),
+        name: config.subjectNames?.[override.subjectId] || override.subjectId.toUpperCase(),
         shortName: override.subjectId.slice(0, 6),
         description: override.bank.title,
         hidden: hiddenSubjects.has(override.subjectId),

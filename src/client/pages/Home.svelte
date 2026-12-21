@@ -14,6 +14,27 @@
     type ExportContextMenuRequest,
   } from '../lib/export/discoverability';
   import { syncStore } from '../stores/sync.svelte';
+  import { fetchAdminCatalog, saveAdminConfig } from '../lib/admin-api';
+
+  // 管理员 Shift+点击科目名 inline 改显示名；普通用户无此入口，接口另有管理员校验。
+  let editingSubjectId = $state<string | null>(null);
+  let editingName = $state('');
+  let renameSaving = $state(false);
+  let renameError = $state('');
+
+  async function commitRename(subject: CatalogSubject) {
+    const name = editingName.trim();
+    if (!name || name === subject.name || renameSaving) { editingSubjectId = null; return; }
+    renameSaving = true; renameError = '';
+    try {
+      const { config } = await fetchAdminCatalog();
+      await saveAdminConfig({ ...config, subjectNames: { ...(config.subjectNames ?? {}), [subject.id]: name } });
+      subject.name = name;
+      editingSubjectId = null;
+    } catch (e) {
+      renameError = e instanceof Error ? e.message : '保存失败';
+    } finally { renameSaving = false; }
+  }
 
   interface Props {
     catalog: BankCatalog | null;
@@ -101,11 +122,40 @@
               onpointerdown={() => prefetchSubjectOnIntent(subject, 'press')}
               onfocus={() => prefetchSubjectOnIntent(subject, 'hover')}
               onblur={() => cancelSubjectIntentPrefetch(subject)}
-              onclick={() => onOpenSubject(subject.id)}
+              onclick={(e) => {
+                if (e.shiftKey && syncStore.isAdmin) {
+                  e.preventDefault();
+                  editingSubjectId = subject.id;
+                  editingName = subject.name;
+                  renameError = '';
+                  return;
+                }
+                onOpenSubject(subject.id);
+              }}
               oncontextmenu={(e) => handleSubjectContextMenu(e, subject, stats.mistakes)}
             >
               <span class="book-cover-rule" aria-hidden="true"></span>
-              <span class="book-cover-title">{subject.name}</span>
+              {#if editingSubjectId === subject.id}
+                <!-- svelte-ignore a11y_autofocus -->
+                <input
+                  class="book-cover-rename"
+                  bind:value={editingName}
+                  maxlength="60"
+                  autofocus
+                  disabled={renameSaving}
+                  onclick={(e) => e.stopPropagation()}
+                  onkeydown={(e) => {
+                    e.stopPropagation();
+                    if (e.key === 'Enter') commitRename(subject);
+                    if (e.key === 'Escape') editingSubjectId = null;
+                  }}
+                  onblur={() => commitRename(subject)}
+                  aria-label="科目显示名"
+                />
+                {#if renameError}<span class="book-cover-meta">{renameError}</span>{/if}
+              {:else}
+                <span class="book-cover-title">{subject.name}</span>
+              {/if}
               <span class="book-cover-meta">
                 {stats.total} 题
               </span>

@@ -124,6 +124,8 @@ export interface AdminGlobalConfig {
   defaultMockSources: Record<string, MockSourceConfig>;
   /** Fallback bank ID preloaded for visitors without a recent local last_exam_id. */
   preloadBankId?: string | null;
+  /** 管理员改的科目显示名，key=subjectId；缺省用 catalog 原名。 */
+  subjectNames?: Record<string, string>;
 }
 
 export interface ExamBlueprintSection {
