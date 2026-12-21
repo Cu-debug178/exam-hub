@@ -2692,9 +2692,12 @@
               </button>
             {/if}
 
+            <!-- 手机端靠左右滑动切题：纯「下一题」时隐藏此钮减杂乱；
+                 交卷/订正/再来一组滑动做不了，仍保留按钮 -->
             <button
               type="button"
               class="btn btn-primary drill-next-btn"
+              class:drill-nav-only={quizStore.canGoNext && !quizStore.isNextLocked}
               disabled={!quizStore.currentQuestion || quizStore.isNextLocked}
               onclick={handleNextAction}
             >

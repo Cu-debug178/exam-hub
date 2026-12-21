@@ -9583,16 +9583,10 @@
       display: none;
     }
 
-    .drill-mobile-icon {
-      display: block;
-    }
-
-    .drill-bottombar .drill-prev-btn {
-      min-inline-size: 44px;
-      min-block-size: 44px;
-      padding: 0;
-      border-radius: 50%;
-      flex-shrink: 0;
+    /* 手机端左右滑动切题，上一题/纯下一题按钮隐藏减杂乱（桌面保留） */
+    .drill-bottombar .drill-prev-btn,
+    .drill-bottombar .drill-next-btn.drill-nav-only {
+      display: none;
     }
 
     .drill-bottombar .drill-answer-btn {
@@ -9631,11 +9625,6 @@
 
     .drill-bottombar .drill-group {
       gap: 5px;
-    }
-
-    .drill-bottombar .drill-prev-btn {
-      min-inline-size: 42px;
-      min-block-size: 42px;
     }
 
     .drill-bottombar .drill-answer-btn,
