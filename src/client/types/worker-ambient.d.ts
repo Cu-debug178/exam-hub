@@ -41,3 +41,39 @@ interface Env {
 interface SubtleCrypto {
   timingSafeEqual(a: ArrayBufferView | ArrayBuffer, b: ArrayBufferView | ArrayBuffer): boolean;
 }
+
+/* PK Durable Object ambient (see header note) */
+interface DurableObjectNamespace {
+  idFromName(name: string): unknown;
+  get(id: unknown): { fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> };
+}
+declare class WebSocketPair {
+  0: WebSocket;
+  1: WebSocket;
+}
+interface WebSocket {
+  serializeAttachment(value: unknown): void;
+  deserializeAttachment(): unknown;
+}
+interface ResponseInit {
+  webSocket?: WebSocket;
+}
+declare module 'cloudflare:workers' {
+  interface DurableObjectState {
+    storage: {
+      get<T>(key: string): Promise<T | undefined>;
+      put(key: string, value: unknown): Promise<void>;
+      delete(key: string): Promise<boolean>;
+      deleteAll(): Promise<void>;
+      setAlarm(time: number): Promise<void>;
+    };
+    acceptWebSocket(ws: WebSocket, tags?: string[]): void;
+    getWebSockets(tag?: string): WebSocket[];
+    blockConcurrencyWhile<T>(cb: () => Promise<T>): Promise<T>;
+  }
+  export class DurableObject<Env = unknown> {
+    ctx: DurableObjectState;
+    env: Env;
+    constructor(ctx: DurableObjectState, env: Env);
+  }
+}

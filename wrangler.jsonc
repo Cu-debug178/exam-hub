@@ -34,5 +34,19 @@
       "database_id": "b5cfe2ba-02e9-4c0b-853d-b1aa6347b540",
       "migrations_dir": "drizzle/migrations"
     }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "PK_ROOM",
+        "class_name": "PkRoom"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["PkRoom"]
+    }
   ]
 }

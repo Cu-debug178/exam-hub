@@ -523,3 +523,109 @@ export interface AdminAiOverview {
   defaults: AiLimits;
   users: AdminAiUserRow[];
 }
+
+// ---------------------------------------------------------------------------
+// Realtime PK Battle Rooms (Cloudflare Durable Object + WebSocket)
+// ---------------------------------------------------------------------------
+
+export type PkStatus = 'lobby' | 'playing' | 'finished';
+export type PkQuestionType = 'single' | 'multi' | 'judge';
+export type PkQuestionCount = 5 | 10 | 20;
+
+export interface PkPlayer {
+  id: string;
+  name: string;
+  score: number;
+  answered: number;
+  correct: number;
+  connected: boolean;
+  /** 本场累计答题用时（ms），用于同分排名（越短越靠前） */
+  totalTimeMs: number;
+}
+
+/** 比赛进行中下发给客户端的脱敏题目（严禁含正确答案与解析） */
+export interface PkPublicQuestion {
+  index: number;
+  id: string;
+  type: PkQuestionType;
+  topic: string;
+  stem: string;
+  options: { key: string; text: string }[];
+}
+
+/** 仅比赛结算阶段下发的题目解析与标准答案 */
+export interface PkReviewQuestion extends PkPublicQuestion {
+  correctAnswer: string | string[];
+  answerFormats: AnswerFormats;
+}
+
+export interface PkAnswerRecord {
+  questionIndex: number;
+  choice: string[];
+  correct: boolean;
+  points: number;
+  elapsedMs: number;
+  answeredAt: number;
+}
+
+export interface PkRoomStatePayload {
+  roomCode: string;
+  hostId: string;
+  bankId: string;
+  bankTitle: string;
+  questionCount: number;
+  status: PkStatus;
+  createdAt: number;
+  startedAt: number | null;
+  finishedAt: number | null;
+  players: PkPlayer[];
+  /** 当前连接玩家自己的作答记录（防刷新丢进度，不泄露他人选择） */
+  myAnswers: PkAnswerRecord[];
+  /** lobby 为空；playing/finished 下发脱敏题目 */
+  questions: PkPublicQuestion[];
+  /** 仅 finished 阶段下发，包含标准答案与解析 */
+  reviewQuestions?: PkReviewQuestion[];
+  /** 本连接对应的玩家 ID */
+  youId: string;
+}
+
+export interface PkCreateRoomRequest {
+  bankId: string;
+  count: PkQuestionCount;
+  name: string;
+  playerId?: string;
+}
+
+export interface PkCreateRoomResponse {
+  roomCode: string;
+  bankId: string;
+  bankTitle: string;
+  questionCount: number;
+  playerId: string;
+}
+
+export interface PkRoomMetaResponse {
+  roomCode: string;
+  bankId: string;
+  bankTitle: string;
+  questionCount: number;
+  status: PkStatus;
+  playerCount: number;
+}
+
+export type PkClientMessage =
+  | { type: 'start' }
+  | { type: 'finish' }
+  | { type: 'answer'; questionIndex: number; choice: string | string[] };
+
+export type PkServerMessage =
+  | { type: 'state'; state: PkRoomStatePayload }
+  | {
+      type: 'result';
+      questionIndex: number;
+      choice: string[];
+      correct: boolean;
+      points: number;
+      totalScore: number;
+    }
+  | { type: 'error'; message: string };

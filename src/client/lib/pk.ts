@@ -1,0 +1,173 @@
+import type {
+  PkCreateRoomRequest,
+  PkCreateRoomResponse,
+  PkQuestionType,
+  PkRoomMetaResponse,
+} from '../../shared/types';
+import type { BankCatalog, CatalogBankEntry } from './banks';
+
+const PLAYER_ID_KEY = 'examhub_pk_player_id';
+const PLAYER_NAME_KEY = 'examhub_pk_name';
+
+export const PK_ROOM_CODE_RE = /^[A-Z0-9]{6}$/;
+export const PK_COUNT_OPTIONS = [5, 10, 20] as const;
+
+export const PK_TYPE_LABELS: Record<PkQuestionType, string> = {
+  single: '单选',
+  multi: '多选',
+  judge: '判断',
+};
+
+function generateFallbackPlayerId(): string {
+  const randomPart = Math.random().toString(36).slice(2, 12);
+  const timePart = Date.now().toString(36);
+  return `p_${timePart}${randomPart}`.slice(0, 24);
+}
+
+export function getOrCreatePkPlayerId(): string {
+  if (typeof window === 'undefined') return generateFallbackPlayerId();
+  try {
+    const existing = window.localStorage.getItem(PLAYER_ID_KEY)?.trim() ?? '';
+    if (/^[a-zA-Z0-9_-]{4,64}$/.test(existing)) {
+      return existing;
+    }
+    const created =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? `p_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`
+        : generateFallbackPlayerId();
+    window.localStorage.setItem(PLAYER_ID_KEY, created);
+    return created;
+  } catch {
+    return generateFallbackPlayerId();
+  }
+}
+
+export function getSavedPkName(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    return (window.localStorage.getItem(PLAYER_NAME_KEY) ?? '').trim().slice(0, 20);
+  } catch {
+    return '';
+  }
+}
+
+export function savePkName(name: string): string {
+  const cleaned = name.replace(/\s+/g, ' ').trim().slice(0, 20);
+  if (typeof window !== 'undefined' && cleaned) {
+    try {
+      window.localStorage.setItem(PLAYER_NAME_KEY, cleaned);
+    } catch {
+      // Ignore storage quota / privacy mode errors.
+    }
+  }
+  return cleaned;
+}
+
+export function normalizeRoomCode(raw: string): string {
+  return raw
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 6);
+}
+
+export function getObjectiveCountForBank(bank: CatalogBankEntry): number {
+  const tc = bank.typeCounts;
+  if (!tc) return 0;
+  return (tc.single ?? 0) + (tc.multi ?? 0) + (tc.judge ?? 0);
+}
+
+export interface PkBankOption {
+  id: string;
+  title: string;
+  subjectId: string;
+  subjectShortName: string;
+  objectiveCount: number;
+}
+
+export function listPkBankOptions(catalog: BankCatalog | null): PkBankOption[] {
+  if (!catalog) return [];
+  const options: PkBankOption[] = [];
+  for (const subject of catalog.subjects) {
+    for (const bank of subject.banks) {
+      const objectiveCount = getObjectiveCountForBank(bank);
+      if (objectiveCount < 5) continue;
+      options.push({
+        id: bank.id,
+        title: bank.title,
+        subjectId: subject.id,
+        subjectShortName: subject.shortName,
+        objectiveCount,
+      });
+    }
+  }
+  return options;
+}
+
+export async function createPkRoom(
+  req: PkCreateRoomRequest
+): Promise<PkCreateRoomResponse> {
+  const res = await fetch('/api/pk/create', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(req),
+  });
+  const data = (await res.json().catch(() => ({}))) as Partial<PkCreateRoomResponse> & {
+    error?: string;
+  };
+  if (!res.ok || !data.roomCode) {
+    throw new Error(data.error || `创建房间失败（${res.status}）`);
+  }
+  return data as PkCreateRoomResponse;
+}
+
+export async function fetchPkRoomMeta(roomCode: string): Promise<PkRoomMetaResponse> {
+  const code = normalizeRoomCode(roomCode);
+  const res = await fetch(`/api/pk/${encodeURIComponent(code)}/meta`, {
+    method: 'GET',
+    cache: 'no-store',
+  });
+  const data = (await res.json().catch(() => ({}))) as Partial<PkRoomMetaResponse> & {
+    error?: string;
+  };
+  if (!res.ok || !data.roomCode) {
+    throw new Error(data.error || '房间不存在或已过期');
+  }
+  return data as PkRoomMetaResponse;
+}
+
+export function buildPkWsUrl(roomCode: string, name: string, playerId: string): string {
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const params = new URLSearchParams({
+    name: name.trim().slice(0, 20) || '同学',
+    playerId,
+  });
+  return `${proto}//${window.location.host}/api/pk/${encodeURIComponent(
+    normalizeRoomCode(roomCode)
+  )}/ws?${params.toString()}`;
+}
+
+export function formatElapsedMs(ms: number): string {
+  const safe = Math.max(0, ms);
+  const sec = safe / 1000;
+  if (sec < 60) {
+    return `${sec.toFixed(sec < 10 ? 1 : 0)}s`;
+  }
+  const m = Math.floor(sec / 60);
+  const rem = Math.round(sec % 60);
+  return `${m}m ${String(rem).padStart(2, '0')}s`;
+}
+
+export function formatPkAnswerLabel(
+  type: PkQuestionType,
+  correctAnswer: string | string[]
+): string {
+  const keys = (Array.isArray(correctAnswer) ? correctAnswer : [correctAnswer])
+    .map((k) => String(k).trim().toUpperCase())
+    .filter(Boolean);
+  if (type === 'judge') {
+    const k = keys[0];
+    if (k === 'T') return '正确（T）';
+    if (k === 'F') return '错误（F）';
+  }
+  return keys.join('、') || '—';
+}

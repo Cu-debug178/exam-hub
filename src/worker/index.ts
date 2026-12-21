@@ -4,6 +4,7 @@ import { adminRoutes } from './routes/admin';
 import { aiRoutes } from './routes/ai';
 import { authRoutes } from './routes/auth';
 import { contentRoutes } from './routes/content';
+import { pkRoutes } from './routes/pk';
 import { syncRoutes } from './routes/sync';
 import { telemetryRoutes } from './routes/telemetry';
 import type { WorkerAppEnv } from './types';
@@ -67,6 +68,7 @@ const api = app
   .route('/sync', syncRoutes)
   .route('/telemetry', telemetryRoutes)
   .route('/ai', aiRoutes)
+  .route('/pk', pkRoutes)
   .route('/admin', adminRoutes);
 
 app.all('/api/*', (c) =>
@@ -76,5 +78,6 @@ app.all('/api/*', (c) =>
 // Fallback non-API requests to static assets when invoked directly on the Worker.
 app.all('*', (c) => c.env.ASSETS.fetch(c.req.raw));
 
+export { PkRoom } from './pk-room';
 export type AppType = typeof api;
 export default app;

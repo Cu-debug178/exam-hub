@@ -1,0 +1,190 @@
+import { Hono } from 'hono';
+import type {
+  PkCreateRoomRequest,
+  PkCreateRoomResponse,
+  PkQuestionCount,
+  PkQuestionType,
+  Question,
+} from '../../shared/types';
+import { resolvePublicBank } from '../lib/bank-store';
+import type { PkStoredQuestion } from '../pk-room';
+import type { WorkerAppEnv } from '../types';
+
+const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const ROOM_CODE_RE = /^[A-Z0-9]{6}$/;
+const VALID_COUNTS = new Set<number>([5, 10, 20]);
+const VALID_PLAYER_ID_RE = /^[a-zA-Z0-9_-]{4,64}$/;
+const MAX_CODE_ATTEMPTS = 5;
+
+function generateRoomCode(): string {
+  const bytes = new Uint8Array(6);
+  crypto.getRandomValues(bytes);
+  let out = '';
+  for (let i = 0; i < 6; i++) {
+    out += ROOM_CODE_ALPHABET[bytes[i] % ROOM_CODE_ALPHABET.length];
+  }
+  return out;
+}
+
+function generatePlayerId(): string {
+  return `p_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+}
+
+function sanitizePlayerName(raw: unknown): string {
+  if (typeof raw !== 'string') return '同学';
+  const cleaned = raw.replace(/\s+/g, ' ').trim().slice(0, 20);
+  return cleaned || '同学';
+}
+
+function isObjectiveQuestion(q: Question): q is Question & {
+  type: PkQuestionType;
+  options: { key: string; text: string }[];
+} {
+  return (
+    (q.type === 'single' || q.type === 'multi' || q.type === 'judge') &&
+    Array.isArray(q.options) &&
+    q.options.length >= 2
+  );
+}
+
+function sampleObjectiveQuestions(questions: Question[], count: PkQuestionCount): PkStoredQuestion[] {
+  const pool = questions.filter(isObjectiveQuestion);
+  if (pool.length < count) {
+    throw new Error(`该题库客观题仅 ${pool.length} 题，不足以开启 ${count} 题 PK`);
+  }
+
+  // Fisher-Yates shuffle using CSPRNG for fair random draws
+  const arr = [...pool];
+  const rand = new Uint32Array(arr.length);
+  crypto.getRandomValues(rand);
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = rand[i] % (i + 1);
+    const tmp = arr[i];
+    arr[i] = arr[j];
+    arr[j] = tmp;
+  }
+
+  return arr.slice(0, count).map((q, index) => ({
+    index,
+    id: q.id,
+    type: q.type,
+    topic: q.topic ?? '',
+    stem: q.stem,
+    options: q.options.map((o) => ({ key: o.key, text: o.text })),
+    correctAnswer: q.correctAnswer,
+    answerFormats: q.answerFormats,
+  }));
+}
+
+/**
+ * Realtime PK battle room routes (guest-friendly, no auth required):
+ * - `POST /api/pk/create`: draws objective questions via ASSETS / D1 override and initializes a DO room
+ * - `GET /api/pk/:room/meta`: lightweight room existence & metadata probe for join validation
+ * - `GET /api/pk/:room/ws`: upgrades to the room's Durable Object WebSocket hibernation handler
+ */
+export const pkRoutes = new Hono<WorkerAppEnv>()
+  .post('/create', async (c) => {
+    let body: Partial<PkCreateRoomRequest>;
+    try {
+      body = (await c.req.json()) as Partial<PkCreateRoomRequest>;
+    } catch {
+      return c.json({ error: '请求格式错误' }, 400);
+    }
+
+    const bankId = typeof body.bankId === 'string' ? body.bankId.trim() : '';
+    const count = Number(body.count) as PkQuestionCount;
+    const name = sanitizePlayerName(body.name);
+    const rawPlayerId = typeof body.playerId === 'string' ? body.playerId.trim() : '';
+    const playerId = VALID_PLAYER_ID_RE.test(rawPlayerId) ? rawPlayerId : generatePlayerId();
+
+    if (!bankId) {
+      return c.json({ error: '请选择题库' }, 400);
+    }
+    if (!VALID_COUNTS.has(count)) {
+      return c.json({ error: '题数仅支持 5 / 10 / 20 题' }, 400);
+    }
+
+    const bank = await resolvePublicBank(c.req.raw, c.env, bankId);
+    if (!bank) {
+      return c.json({ error: '题库不存在或已隐藏' }, 404);
+    }
+
+    let sampled: PkStoredQuestion[];
+    try {
+      sampled = sampleObjectiveQuestions(bank.questions, count);
+    } catch (err) {
+      return c.json(
+        { error: err instanceof Error ? err.message : '客观题数量不足' },
+        400
+      );
+    }
+
+    for (let attempt = 0; attempt < MAX_CODE_ATTEMPTS; attempt++) {
+      const roomCode = generateRoomCode();
+      const stub = c.env.PK_ROOM.get(c.env.PK_ROOM.idFromName(roomCode));
+      const initRes = await stub.fetch('http://pk-room/init', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          roomCode,
+          bankId: bank.id,
+          bankTitle: bank.title,
+          hostId: playerId,
+          hostName: name,
+          questions: sampled,
+        }),
+      });
+
+      if (initRes.status === 409) {
+        continue;
+      }
+      if (!initRes.ok) {
+        return c.json({ error: '创建房间失败，请稍后重试' }, 500);
+      }
+
+      const payload: PkCreateRoomResponse = {
+        roomCode,
+        bankId: bank.id,
+        bankTitle: bank.title,
+        questionCount: sampled.length,
+        playerId,
+      };
+      return c.json(payload, 201);
+    }
+
+    return c.json({ error: '房间码生成繁忙，请重试' }, 503);
+  })
+  .get('/:room/meta', async (c) => {
+    const roomCode = c.req.param('room').trim().toUpperCase();
+    if (!ROOM_CODE_RE.test(roomCode)) {
+      return c.json({ error: '房间码格式错误（需 6 位字母或数字）' }, 400);
+    }
+    const stub = c.env.PK_ROOM.get(c.env.PK_ROOM.idFromName(roomCode));
+    const res = await stub.fetch('http://pk-room/meta', { method: 'GET' });
+    const text = await res.text();
+    return new Response(text, {
+      status: res.status,
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+      },
+    });
+  })
+  .get('/:room/ws', async (c) => {
+    const roomCode = c.req.param('room').trim().toUpperCase();
+    if (!ROOM_CODE_RE.test(roomCode)) {
+      return c.json({ error: '房间码格式错误' }, 400);
+    }
+    const upgradeHeader = c.req.header('Upgrade');
+    if (!upgradeHeader || upgradeHeader.toLowerCase() !== 'websocket') {
+      return c.json({ error: 'Expected WebSocket upgrade' }, 426);
+    }
+
+    const url = new URL(c.req.url);
+    const stub = c.env.PK_ROOM.get(c.env.PK_ROOM.idFromName(roomCode));
+    const forwardUrl = `http://pk-room/ws${url.search}`;
+    return stub.fetch(forwardUrl, {
+      method: 'GET',
+      headers: c.req.raw.headers,
+    });
+  });

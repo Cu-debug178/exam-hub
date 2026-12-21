@@ -6,6 +6,7 @@
   import ExportContextMenu from './components/export/ExportContextMenu.svelte';
   import GuideModal, { shouldAutoShowGuide } from './components/GuideModal.svelte';
   import KeyboardHelpModal from './components/KeyboardHelpModal.svelte';
+  import PkEntryModal from './components/PkEntryModal.svelte';
   import SettingsModal, { type SettingsSection } from './components/SettingsModal.svelte';
   import type ExportModalType from './components/ExportModal.svelte';
   import {
@@ -23,6 +24,7 @@
     findSubjectById,
     findSubjectForBank,
     getCachedExamBank,
+    getSubjectPrimaryBankId,
     invalidateBankCache,
     loadCatalog,
     loadExamBankById,
@@ -40,6 +42,7 @@
     type ExportOpenOverrides,
   } from './lib/export/discoverability';
   import type { ExportContext } from './lib/export/types';
+  import { normalizeRoomCode, PK_ROOM_CODE_RE } from './lib/pk';
   import { normalizeKeyEvent } from './lib/shortcuts';
   import { reportBankLoadMetric, reportVisitHeartbeat } from './lib/telemetry';
   import { applyCursorGlowToDom, applyThemeToDom, detectEinkDevice } from './lib/eink';
@@ -50,6 +53,7 @@
     showToast,
   } from './lib/modern-ui';
   import Home from './pages/Home.svelte';
+  import PkRoom from './pages/PkRoom.svelte';
   import Quiz from './pages/Quiz.svelte';
   import SubjectSpace, { type GenerateMockPayload } from './pages/SubjectSpace.svelte';
   import type { ExamBank } from '../shared/types';
@@ -57,13 +61,16 @@
   import { quizStore, type FilterPreset } from './stores/quiz.svelte';
   import { syncStore, type RemoteResumeAnchor } from './stores/sync.svelte';
 
-  type ActiveView = 'home' | 'subject' | 'quiz' | 'admin';
+  type ActiveView = 'home' | 'subject' | 'quiz' | 'pk' | 'admin';
 
   let view = $state<ActiveView>(
     typeof window !== 'undefined' && window.location.pathname.startsWith('/admin') ? 'admin' : 'home'
   );
   let activeSubjectId = $state<string | null>(null);
   let activeExamId = $state<string | null>(null);
+  let activePkRoom = $state<string | null>(null);
+  let pkEntryOpen = $state(false);
+  let pkInitialBankId = $state<string | null>(null);
   let adminComponentPromise = $derived(
     view === 'admin' ? import('./pages/Admin.svelte').then((m) => m.default) : null
   );
@@ -199,6 +206,7 @@
       mode?: StudyMode | null;
       type?: FilterQuestionType | null;
       paper?: string | null;
+      pk?: string | null;
       pathname?: string | null;
     },
     push = false
@@ -215,11 +223,12 @@
         if (v) url.searchParams.set(k, v);
         else url.searchParams.delete(k);
       };
-      setOrDel('subject', params.subject);
-      setOrDel('exam', params.exam);
-      setOrDel('mode', params.exam ? params.mode : null);
-      setOrDel('type', params.exam ? params.type : null);
-      setOrDel('paper', params.exam && params.mode === 'mock' ? params.paper : null);
+      setOrDel('pk', params.pk);
+      setOrDel('subject', params.pk ? null : params.subject);
+      setOrDel('exam', params.pk ? null : params.exam);
+      setOrDel('mode', !params.pk && params.exam ? params.mode : null);
+      setOrDel('type', !params.pk && params.exam ? params.type : null);
+      setOrDel('paper', !params.pk && params.exam && params.mode === 'mock' ? params.paper : null);
 
       const next = url.pathname + url.search;
       if (next === window.location.pathname + window.location.search) return;
@@ -237,6 +246,7 @@
       view = 'subject';
       activeSubjectId = subjectId;
       activeExamId = null;
+      activePkRoom = null;
       await tick();
       if (typeof window !== 'undefined') window.scrollTo({ top: 0 });
     };
@@ -475,6 +485,7 @@
       view = 'home';
       activeSubjectId = null;
       activeExamId = null;
+      activePkRoom = null;
       await tick();
       if (typeof window !== 'undefined') window.scrollTo({ top: 0 });
     };
@@ -618,8 +629,39 @@
     };
   }
 
+  function openPkEntry(bankId: string | null = null) {
+    pkInitialBankId = bankId;
+    pkEntryOpen = true;
+  }
+
+  async function openPkRoom(
+    roomCode: string,
+    options: { pushHistory?: boolean; animate?: boolean } = {}
+  ) {
+    const code = normalizeRoomCode(roomCode);
+    if (!PK_ROOM_CODE_RE.test(code)) return;
+    const { pushHistory = true, animate = true } = options;
+    const commit = async () => {
+      view = 'pk';
+      activePkRoom = code;
+      activeSubjectId = null;
+      activeExamId = null;
+      pkEntryOpen = false;
+      await tick();
+      if (typeof window !== 'undefined') window.scrollTo({ top: 0 });
+    };
+
+    if (animate && view !== 'pk') {
+      await runDirectionalViewTransition('forward', commit);
+    } else {
+      await commit();
+    }
+
+    syncUrl({ pk: code }, pushHistory);
+  }
+
   function openExport(overrides: ExportOpenOverrides = {}) {
-    if (view === 'admin') return;
+    if (view === 'admin' || view === 'pk') return;
     contextMenuReq = null;
     markExportDiscovered();
     // 若在模拟卷作答/估分中立即呼出导出，先把防抖草稿刷入本地存储，确保复盘导出为最新状态
@@ -687,6 +729,14 @@
       return;
     }
     const params = new URLSearchParams(window.location.search);
+    const urlPk = params.get('pk');
+    if (urlPk) {
+      const code = normalizeRoomCode(urlPk);
+      if (PK_ROOM_CODE_RE.test(code)) {
+        await openPkRoom(code, { pushHistory: false, animate });
+        return;
+      }
+    }
     const urlSubject = params.get('subject');
     const urlExam = params.get('exam');
     const rawMode = params.get('mode');
@@ -906,12 +956,14 @@
   // Suppress auto-modal while onboarding guide, settings, notice center, export, or command palette is open.
   let activeModalAnnouncement = $derived(
     view === 'admin' ||
+      view === 'pk' ||
       guideOpen ||
       settingsOpen ||
       noticeCenterOpen ||
       exportOpen ||
       cmdPaletteOpen ||
-      kbdHelpOpen
+      kbdHelpOpen ||
+      pkEntryOpen
       ? null
       : (scopedAnnouncements.find(
           (a) => a.kind === 'modal' && !isAnnouncementSeen(a, seenAnnouncements)
@@ -932,7 +984,7 @@
   });
 
   let exportContext = $derived.by<ExportContext>(() => ({
-    view: view === 'admin' ? 'home' : view,
+    view: view === 'admin' || view === 'pk' ? 'home' : view,
     catalog,
     subject: activeSubject,
     bank: view === 'quiz' ? quizStore.bank : null,
@@ -1075,6 +1127,15 @@
     {/if}
     <button
       type="button"
+      class="btn btn-sm pk-nav-btn"
+      title="创建或加入联机 PK 对战"
+      onclick={() => openPkEntry(activeSubject ? getSubjectPrimaryBankId(activeSubject) : null)}
+    >
+      <span class="pk-nav-label-full">PK 对战</span>
+      <span class="pk-nav-label-short">PK</span>
+    </button>
+    <button
+      type="button"
       class="btn btn-sm"
       title="切换主题"
       onclick={cycleTheme}
@@ -1182,6 +1243,7 @@
       onStartPresetPaper={handleStartPresetPaper}
       onResumeLast={(examId, mode, qid) =>
         void openBank(examId, mode, { startQid: qid, subjectId: activeSubject.id })}
+      onOpenPk={(bankId) => openPkEntry(bankId)}
       onOpenContextMenu={(req) => (contextMenuReq = req)}
     />
   {:else if catalogLoading}
@@ -1208,6 +1270,12 @@
       </div>
     </main>
   {/if}
+{:else if view === 'pk' && activePkRoom}
+  <PkRoom
+    roomCode={activePkRoom}
+    onExit={() => void backToHome()}
+    onCreateAgain={(bankId) => openPkEntry(bankId)}
+  />
 {:else}
   <Quiz
     loading={bankLoading}
@@ -1251,7 +1319,15 @@
   onCustomize={() => openSettings('shortcuts')}
 />
 
-{#if view !== 'admin'}
+<PkEntryModal
+  open={pkEntryOpen}
+  {catalog}
+  initialBankId={pkInitialBankId}
+  onClose={() => (pkEntryOpen = false)}
+  onEnterRoom={(code) => void openPkRoom(code)}
+/>
+
+{#if view !== 'admin' && view !== 'pk'}
   <CommandPaletteModal
     open={cmdPaletteOpen}
     view={view}

@@ -61,6 +61,7 @@
     onOpenSavedMockPaper: (paper: SavedMockPaper) => void;
     onStartPresetPaper: (bankId: string, presetId: string) => void;
     onResumeLast: (examId: string, mode: StudyMode, qid: string | null) => void;
+    onOpenPk?: (bankId: string | null) => void;
     onOpenContextMenu?: (req: ExportContextMenuRequest) => void;
   }
 
@@ -73,6 +74,7 @@
     onOpenSavedMockPaper,
     onStartPresetPaper,
     onResumeLast,
+    onOpenPk,
     onOpenContextMenu,
   }: Props = $props();
 
@@ -530,6 +532,15 @@
               )}
           >
             继续上次 →
+          </button>
+        {/if}
+        {#if onOpenPk && activeBankEntry}
+          <button
+            type="button"
+            class="btn btn-sm"
+            onclick={() => onOpenPk(activeBankEntry.id)}
+          >
+            联机 PK
           </button>
         {/if}
         {#if mistakeShortcutBankId && subjectStats.mistakes > 0}

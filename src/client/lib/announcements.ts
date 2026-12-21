@@ -47,7 +47,7 @@ export function isAnnouncementSeen(
 
 export function matchesAnnouncementScope(
   item: Pick<AnnouncementRecord, 'targetScope'>,
-  view: 'home' | 'subject' | 'quiz' | 'admin',
+  view: 'home' | 'subject' | 'quiz' | 'pk' | 'admin',
   activeSubjectId: string | null
 ): boolean {
   if (view === 'admin') return false;
