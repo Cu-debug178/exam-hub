@@ -91,6 +91,23 @@ export const pkRoutes = new Hono<WorkerAppEnv>()
     }
     await next();
   })
+  // 大厅（二期）：须在 /:room/* 之前注册，否则 lobby 会被当房间码匹配。
+  // pk_lobby 开关关时拒绝连接（pk_enabled 总闸已在上方中间件校验）。
+  .get('/lobby/ws', async (c) => {
+    if (!(await isFeatureEnabled(c.env, 'pk_lobby'))) {
+      return c.json({ error: 'PK 大厅已关闭' }, 403);
+    }
+    const upgradeHeader = c.req.header('Upgrade');
+    if (!upgradeHeader || upgradeHeader.toLowerCase() !== 'websocket') {
+      return c.json({ error: 'Expected WebSocket upgrade' }, 426);
+    }
+    const url = new URL(c.req.url);
+    const stub = c.env.PK_LOBBY.get(c.env.PK_LOBBY.idFromName('global'));
+    return stub.fetch(`http://pk-lobby/ws${url.search}`, {
+      method: 'GET',
+      headers: c.req.raw.headers,
+    });
+  })
   .post('/create', async (c) => {
     let body: Partial<PkCreateRoomRequest>;
     try {

@@ -10370,6 +10370,179 @@
       font-size: 11.5px;
     }
   }
+
+  /* PK 大厅 / 看台（二期）：单列面板，无卡片嵌套，层级靠字重与间距 */
+  .pk-hall {
+    max-inline-size: 560px;
+    margin: 0 auto;
+    padding-inline: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  .pk-hall-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .pk-hall-title-wrap {
+    flex: 1;
+    min-inline-size: 0;
+  }
+
+  .pk-hall-title {
+    margin: 0;
+    font-size: 1.35rem;
+    font-weight: 700;
+    color: var(--text);
+  }
+
+  .pk-hall-sub {
+    margin: 2px 0 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    color: var(--text-2);
+  }
+
+  .pk-hall-hidden-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    color: var(--text-2);
+    cursor: pointer;
+  }
+
+  .pk-hall-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 18px;
+    border-radius: 20px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .pk-hall-section-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text);
+  }
+
+  .pk-hall-myroom-text {
+    margin: 0;
+    font-size: 14.5px;
+    color: var(--text);
+  }
+
+  .pk-hall-myroom-hint {
+    margin: 4px 0 0;
+    font-size: 12.5px;
+    color: var(--text-2);
+  }
+
+  .pk-hall-actions {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 12px;
+  }
+
+  .pk-hall-empty {
+    margin: 0;
+    font-size: 13.5px;
+    color: var(--text-2);
+  }
+
+  .pk-hall-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .pk-hall-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding-block: 10px;
+  }
+
+  .pk-hall-row + .pk-hall-row {
+    border-top: 1px solid var(--border);
+  }
+
+  .pk-hall-row-main {
+    flex: 1;
+    min-inline-size: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .pk-hall-row-name {
+    font-size: 14.5px;
+    font-weight: 600;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .pk-hall-row-meta {
+    font-size: 12.5px;
+    color: var(--text-2);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .pk-hall-code-row {
+    display: flex;
+    gap: 10px;
+  }
+
+  .pk-hall-code-row .pk-code-input {
+    flex: 1;
+  }
+
+  /* 申请加入横幅：全局浮层，房主在房间里也能同意/拒绝 */
+  .pk-join-banner {
+    position: fixed;
+    inset-inline: 16px;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    z-index: 90;
+    max-inline-size: 520px;
+    margin-inline: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .pk-join-banner-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 14px;
+    border-radius: 18px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    box-shadow: var(--shadow-md, var(--shadow-sm));
+    font-size: 14px;
+    color: var(--text);
+  }
+
+  .pk-join-banner-row span {
+    flex: 1;
+    min-inline-size: 0;
+  }
+
 }
 
 @layer overrides {
@@ -11712,7 +11885,9 @@
     .pk-count-pill,
     .pk-code-pill,
     .pk-feedback-bar,
-    .pk-form-error
+    .pk-form-error,
+    .pk-hall-panel,
+    .pk-join-banner-row
   ) {
     background: #fff !important;
     color: #000 !important;

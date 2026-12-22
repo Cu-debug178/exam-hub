@@ -557,8 +557,7 @@ export const FEATURE_FLAG_DEFS: readonly FeatureFlagDef[] = [
     key: 'pk_lobby',
     label: 'PK 大厅 / 看台',
     description: '在线列表 + 默认房间申请加入（需房主同意）',
-    defaultEnabled: false,
-    pendingNote: '二期接入后生效',
+    defaultEnabled: true,
   },
   {
     key: 'pk_sfx',
@@ -693,4 +692,45 @@ export type PkServerMessage =
       points: number;
       totalScore: number;
     }
+  | { type: 'error'; message: string };
+
+
+// ---------------------------------------------------------------------------
+// PK 大厅 / 看台（二期）：全局 Lobby DO 管在线列表，每人默认房间申请加入。
+// entry 不下发房间码（防绕过申请直接进房）；房主同意后服务端才把码
+// 单独发给申请者。
+// ---------------------------------------------------------------------------
+
+export type PkLobbyStatus = 'idle' | 'waiting' | 'playing';
+
+export interface PkLobbyEntry {
+  playerId: string;
+  name: string;
+  status: PkLobbyStatus;
+  bankTitle: string | null;
+}
+
+export type PkLobbyClientMessage =
+  | {
+      type: 'presence';
+      name: string;
+      status: PkLobbyStatus;
+      bankTitle: string | null;
+      roomCode: string | null;
+      hidden: boolean;
+    }
+  | { type: 'join_request'; targetId: string }
+  | {
+      type: 'join_response';
+      requestId: string;
+      toId: string;
+      approved: boolean;
+      roomCode: string | null;
+    };
+
+export type PkLobbyServerMessage =
+  | { type: 'lobby_state'; entries: PkLobbyEntry[]; youId: string }
+  | { type: 'join_request'; requestId: string; fromId: string; fromName: string }
+  | { type: 'join_approved'; roomCode: string; hostName: string }
+  | { type: 'join_rejected'; hostName: string }
   | { type: 'error'; message: string };

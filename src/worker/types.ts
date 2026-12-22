@@ -18,6 +18,8 @@ export interface AdminPrincipal {
 export interface WorkerBindings extends Env {
   /** Durable Object namespace for realtime PK battle rooms (`PkRoom`). */
   PK_ROOM: DurableObjectNamespace;
+  /** Durable Object namespace for the global PK lobby (`PkLobby`, singleton). */
+  PK_LOBBY: DurableObjectNamespace;
   /** Cloudflare Workers secret for `/admin` portal authentication (`wrangler secret put ADMIN_SECRET`). */
   ADMIN_SECRET?: string;
   /** WorkBuddy gateway base URL (OpenAI-compatible), e.g. https://ai.zhoushoutong.us.ci/wb/v1 */

@@ -79,5 +79,6 @@ app.all('/api/*', (c) =>
 app.all('*', (c) => c.env.ASSETS.fetch(c.req.raw));
 
 export { PkRoom } from './pk-room';
+export { PkLobby } from './pk-lobby';
 export type AppType = typeof api;
 export default app;

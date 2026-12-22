@@ -54,7 +54,9 @@
     showToast,
   } from './lib/modern-ui';
   import Home from './pages/Home.svelte';
+  import PkLobby from './pages/PkLobby.svelte';
   import PkRoom from './pages/PkRoom.svelte';
+  import { pkLobbyStore } from './lib/pk-lobby.svelte';
   import Quiz from './pages/Quiz.svelte';
   import SubjectSpace, { type GenerateMockPayload } from './pages/SubjectSpace.svelte';
   import type { ExamBank } from '../shared/types';
@@ -62,7 +64,7 @@
   import { quizStore, type FilterPreset } from './stores/quiz.svelte';
   import { syncStore, type RemoteResumeAnchor } from './stores/sync.svelte';
 
-  type ActiveView = 'home' | 'subject' | 'quiz' | 'pk' | 'admin';
+  type ActiveView = 'home' | 'subject' | 'quiz' | 'pk' | 'pk-lobby' | 'admin';
 
   let view = $state<ActiveView>(
     typeof window !== 'undefined' && window.location.pathname.startsWith('/admin') ? 'admin' : 'home'
@@ -208,6 +210,7 @@
       type?: FilterQuestionType | null;
       paper?: string | null;
       pk?: string | null;
+      lobby?: boolean;
       pathname?: string | null;
     },
     push = false
@@ -225,11 +228,15 @@
         else url.searchParams.delete(k);
       };
       setOrDel('pk', params.pk);
-      setOrDel('subject', params.pk ? null : params.subject);
-      setOrDel('exam', params.pk ? null : params.exam);
-      setOrDel('mode', !params.pk && params.exam ? params.mode : null);
-      setOrDel('type', !params.pk && params.exam ? params.type : null);
-      setOrDel('paper', !params.pk && params.exam && params.mode === 'mock' ? params.paper : null);
+      setOrDel('lobby', params.lobby ? '1' : null);
+      setOrDel('subject', params.pk || params.lobby ? null : params.subject);
+      setOrDel('exam', params.pk || params.lobby ? null : params.exam);
+      setOrDel('mode', !params.pk && !params.lobby && params.exam ? params.mode : null);
+      setOrDel('type', !params.pk && !params.lobby && params.exam ? params.type : null);
+      setOrDel(
+        'paper',
+        !params.pk && !params.lobby && params.exam && params.mode === 'mock' ? params.paper : null
+      );
 
       const next = url.pathname + url.search;
       if (next === window.location.pathname + window.location.search) return;
@@ -636,9 +643,59 @@
       showToast('PK 功能已关闭');
       return;
     }
+    // 大厅开着时入口直接进看台（房间码在厅内兜底）；关着才用旧弹窗
+    if (featureStore.flags.pk_lobby) {
+      void openPkLobby(bankId);
+      return;
+    }
     pkInitialBankId = bankId;
     pkEntryOpen = true;
   }
+
+  async function openPkLobby(
+    bankId: string | null = null,
+    options: { pushHistory?: boolean; animate?: boolean } = {}
+  ) {
+    if (!featureStore.flags.pk_enabled) {
+      showToast('PK 功能已关闭');
+      return;
+    }
+    if (featureStore.loaded && !featureStore.flags.pk_lobby) {
+      openPkEntry(bankId);
+      return;
+    }
+    const { pushHistory = true, animate = true } = options;
+    pkInitialBankId = bankId;
+    const commit = async () => {
+      view = 'pk-lobby';
+      activePkRoom = null;
+      pkEntryOpen = false;
+      await tick();
+      if (typeof window !== 'undefined') window.scrollTo({ top: 0 });
+    };
+    if (animate && view !== 'pk-lobby') {
+      await runDirectionalViewTransition('forward', commit);
+    } else {
+      await commit();
+    }
+    syncUrl({ lobby: true }, pushHistory);
+  }
+
+  // 房主同意申请后自动进房（申请者可能停在大厅页）
+  $effect(() => {
+    const code = pkLobbyStore.approvedRoomCode;
+    if (!code) return;
+    pkLobbyStore.consumeApprovedRoom();
+    pkLobbyStore.setPresence({ status: 'playing' });
+    void openPkRoom(code);
+  });
+
+  // 离开 PK 相关页面就断开大厅，避免全站常驻连接、看台挂假在线
+  $effect(() => {
+    if (view !== 'pk' && view !== 'pk-lobby' && pkLobbyStore.connected) {
+      pkLobbyStore.disconnect();
+    }
+  });
 
   async function openPkRoom(
     roomCode: string,
@@ -671,7 +728,7 @@
   }
 
   function openExport(overrides: ExportOpenOverrides = {}) {
-    if (view === 'admin' || view === 'pk') return;
+    if (view === 'admin' || view === 'pk' || view === 'pk-lobby') return;
     contextMenuReq = null;
     markExportDiscovered();
     // 若在模拟卷作答/估分中立即呼出导出，先把防抖草稿刷入本地存储，确保复盘导出为最新状态
@@ -739,6 +796,10 @@
       return;
     }
     const params = new URLSearchParams(window.location.search);
+    if (params.get('lobby')) {
+      await openPkLobby(null, { pushHistory: false, animate });
+      return;
+    }
     const urlPk = params.get('pk');
     if (urlPk) {
       const code = normalizeRoomCode(urlPk);
@@ -969,6 +1030,7 @@
   let activeModalAnnouncement = $derived(
     view === 'admin' ||
       view === 'pk' ||
+      view === 'pk-lobby' ||
       guideOpen ||
       settingsOpen ||
       noticeCenterOpen ||
@@ -996,7 +1058,7 @@
   });
 
   let exportContext = $derived.by<ExportContext>(() => ({
-    view: view === 'admin' || view === 'pk' ? 'home' : view,
+    view: view === 'admin' || view === 'pk' || view === 'pk-lobby' ? 'home' : view,
     catalog,
     subject: activeSubject,
     bank: view === 'quiz' ? quizStore.bank : null,
@@ -1284,10 +1346,22 @@
       </div>
     </main>
   {/if}
+{:else if view === 'pk-lobby'}
+  <PkLobby
+    {catalog}
+    initialBankId={pkInitialBankId}
+    onEnterRoom={(code) => void openPkRoom(code)}
+    onBack={() => void backToHome()}
+  />
 {:else if view === 'pk' && activePkRoom}
   <PkRoom
     roomCode={activePkRoom}
-    onExit={() => void backToHome()}
+    onExit={() => {
+      // 从房间退回看台继续等人/申请；大厅没连着才回书架
+      pkLobbyStore.setPresence({ status: 'idle', bankTitle: null, roomCode: null });
+      if (pkLobbyStore.connected) void openPkLobby();
+      else void backToHome();
+    }}
     onCreateAgain={(bankId) => openPkEntry(bankId)}
   />
 {:else}
@@ -1333,6 +1407,30 @@
   onCustomize={() => openSettings('shortcuts')}
 />
 
+{#if pkLobbyStore.incomingRequests.length > 0}
+  <div class="pk-join-banner" role="alert">
+    {#each pkLobbyStore.incomingRequests as req (req.requestId)}
+      <div class="pk-join-banner-row">
+        <span><strong>{req.fromName}</strong> 申请加入你的房间</span>
+        <button
+          type="button"
+          class="btn btn-sm btn-primary"
+          onclick={() => pkLobbyStore.respondJoin(req.requestId, true)}
+        >
+          同意
+        </button>
+        <button
+          type="button"
+          class="btn btn-sm"
+          onclick={() => pkLobbyStore.respondJoin(req.requestId, false)}
+        >
+          拒绝
+        </button>
+      </div>
+    {/each}
+  </div>
+{/if}
+
 <PkEntryModal
   open={pkEntryOpen}
   {catalog}
@@ -1341,7 +1439,7 @@
   onEnterRoom={(code) => void openPkRoom(code)}
 />
 
-{#if view !== 'admin' && view !== 'pk'}
+{#if view !== 'admin' && view !== 'pk' && view !== 'pk-lobby'}
   <CommandPaletteModal
     open={cmdPaletteOpen}
     view={view}

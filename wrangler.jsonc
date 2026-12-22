@@ -40,6 +40,10 @@
       {
         "name": "PK_ROOM",
         "class_name": "PkRoom"
+      },
+      {
+        "name": "PK_LOBBY",
+        "class_name": "PkLobby"
       }
     ]
   },
@@ -47,6 +51,10 @@
     {
       "tag": "v1",
       "new_sqlite_classes": ["PkRoom"]
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": ["PkLobby"]
     }
   ]
 }
