@@ -18,6 +18,7 @@ import type {
 } from '../../shared/types';
 import { adminBankHistory, adminBanks, adminConfig } from '../db/schema';
 import type { WorkerBindings } from '../types';
+import { listSubjectKeys, resolveUnlockedSubjects } from './subject-keys';
 
 export const AUTHORITATIVE_MOCK_ID = 'llm-mock-01';
 export const GLOBAL_CONFIG_KEY = 'global';
@@ -93,6 +94,9 @@ export interface AdminCatalogSubjectView {
   shortName: string;
   description: string;
   hidden: boolean;
+  /** 是否设了密钥隐藏（只下发状态，密钥明文/哈希永不下发）。 */
+  hasKey: boolean;
+  keyUpdatedAt: number | null;
   banks: AdminCatalogBankView[];
 }
 
@@ -1387,8 +1391,10 @@ function resolveBankChannelMeta(params: {
   hasHiddenTopics: boolean;
   configUpdatedAt: number;
   fallbackVersion: number;
+  /** 密钥隐藏科目强制走 API 通道，服务端校验激活凭证后才下发题库。 */
+  forceApi?: boolean;
 }): { file: string; loadMode: BankLoadMode; contentVersion: string } {
-  const { bankId, staticFile, override, hasHiddenTopics, configUpdatedAt, fallbackVersion } = params;
+  const { bankId, staticFile, override, hasHiddenTopics, configUpdatedAt, fallbackVersion, forceApi } = params;
   const staticHash = STATIC_BANK_HASHES[bankId] ?? `v${fallbackVersion}`;
 
   if (override) {
@@ -1403,7 +1409,7 @@ function resolveBankChannelMeta(params: {
     };
   }
 
-  if (hasHiddenTopics) {
+  if (hasHiddenTopics || forceApi) {
     return {
       file: `/api/banks/${encodeURIComponent(bankId)}`,
       loadMode: 'api',
@@ -1433,21 +1439,26 @@ export async function resolvePublicCatalog(
   request: Request,
   env: WorkerBindings
 ): Promise<BankCatalog> {
-  const [staticCatalog, configMeta, overrides] = await Promise.all([
+  const [staticCatalog, configMeta, overrides, subjectKeyRecs] = await Promise.all([
     fetchStaticCatalog(request, env),
     loadAdminConfigWithMetaFromD1(env),
     loadAllAdminBanksFromD1(env),
+    listSubjectKeys(env),
   ]);
   const { config, updatedAt: configUpdatedAt } = configMeta;
 
   const hiddenSubjects = new Set(config.hiddenSubjects);
   const hiddenBanks = new Set(config.hiddenBanks);
+  // 密钥隐藏：设了密钥且本机未激活（凭证校验不过）的科目，目录里直接不下发。
+  const keyLockedSubjects = new Set(subjectKeyRecs.map((r) => r.subjectId));
+  const unlockedSubjects = await resolveUnlockedSubjects(request, env, subjectKeyRecs);
+  const isKeyHidden = (id: string) => keyLockedSubjects.has(id) && !unlockedSubjects.has(id);
 
   const subjectMap = new Map<string, CatalogSubject>();
   const subjectOrder: string[] = [];
 
   for (const subj of staticCatalog.subjects) {
-    if (hiddenSubjects.has(subj.id)) continue;
+    if (hiddenSubjects.has(subj.id) || isKeyHidden(subj.id)) continue;
     subjectOrder.push(subj.id);
     subjectMap.set(subj.id, {
       ...subj,
@@ -1460,7 +1471,7 @@ export async function resolvePublicCatalog(
   const seenBankIds = new Set<string>();
 
   for (const staticSubj of staticCatalog.subjects) {
-    if (hiddenSubjects.has(staticSubj.id)) continue;
+    if (hiddenSubjects.has(staticSubj.id) || isKeyHidden(staticSubj.id)) continue;
     const targetSubj = subjectMap.get(staticSubj.id)!;
 
     for (const staticEntry of staticSubj.banks) {
@@ -1476,6 +1487,7 @@ export async function resolvePublicCatalog(
         hasHiddenTopics: hiddenTopics.size > 0,
         configUpdatedAt,
         fallbackVersion: staticCatalog.version,
+        forceApi: keyLockedSubjects.has(staticSubj.id),
       });
 
       if (override) {
@@ -1530,7 +1542,7 @@ export async function resolvePublicCatalog(
   // Append newly uploaded D1-only banks not present in static catalog.json.
   for (const override of overrides.values()) {
     if (seenBankIds.has(override.bankId)) continue;
-    if (hiddenBanks.has(override.bankId) || hiddenSubjects.has(override.subjectId)) continue;
+    if (hiddenBanks.has(override.bankId) || hiddenSubjects.has(override.subjectId) || isKeyHidden(override.subjectId)) continue;
 
     let subj = subjectMap.get(override.subjectId);
     if (!subj) {
@@ -1554,6 +1566,7 @@ export async function resolvePublicCatalog(
       hasHiddenTopics: hiddenTopics.size > 0,
       configUpdatedAt,
       fallbackVersion: staticCatalog.version,
+      forceApi: keyLockedSubjects.has(override.subjectId),
     });
     subj.banks.push({
       id: override.bankId,
@@ -1627,6 +1640,13 @@ export async function resolvePublicBank(
     return null;
   }
 
+  // 密钥隐藏科目：没有有效激活凭证不下发题库（与目录过滤同一口径）。
+  const subjectKeyRecs = await listSubjectKeys(env);
+  if (subjectKeyRecs.some((r) => r.subjectId === bank.subjectId)) {
+    const unlocked = await resolveUnlockedSubjects(request, env, subjectKeyRecs);
+    if (!unlocked.has(bank.subjectId)) return null;
+  }
+
   const hiddenTopics = getHiddenTopicSetForBank(config, bankId);
   return filterBankByHiddenTopics(bank, hiddenTopics);
 }
@@ -1670,12 +1690,14 @@ export async function resolveAdminFullCatalog(
   config: AdminGlobalConfig;
   allBanks: Map<string, ExamBank>;
 }> {
-  const [staticCatalog, configMeta, overrides, historyCounts] = await Promise.all([
+  const [staticCatalog, configMeta, overrides, historyCounts, subjectKeyRecs] = await Promise.all([
     fetchStaticCatalog(request, env),
     loadAdminConfigWithMetaFromD1(env),
     loadAllAdminBanksFromD1(env),
     listAllBankHistoryCountsFromD1(env),
+    listSubjectKeys(env),
   ]);
+  const keyStatusBySubject = new Map(subjectKeyRecs.map((r) => [r.subjectId, r.updatedAt]));
   const { config, updatedAt: configUpdatedAt } = configMeta;
 
   const hiddenSubjects = new Set(config.hiddenSubjects);
@@ -1693,6 +1715,8 @@ export async function resolveAdminFullCatalog(
       shortName: subj.shortName,
       description: subj.description,
       hidden: hiddenSubjects.has(subj.id),
+      hasKey: keyStatusBySubject.has(subj.id),
+      keyUpdatedAt: keyStatusBySubject.get(subj.id) ?? null,
       banks: [],
     });
   }
@@ -1756,6 +1780,8 @@ export async function resolveAdminFullCatalog(
         shortName: override.subjectId.slice(0, 6),
         description: override.bank.title,
         hidden: hiddenSubjects.has(override.subjectId),
+        hasKey: keyStatusBySubject.has(override.subjectId),
+        keyUpdatedAt: keyStatusBySubject.get(override.subjectId) ?? null,
         banks: [],
       };
       subjectOrder.push(subj.id);

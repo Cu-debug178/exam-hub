@@ -29,6 +29,12 @@
     normalizeKeyEvent,
     SHORTCUT_META_LIST,
   } from '../lib/shortcuts';
+  import {
+    activateSubjectByKey,
+    activatedSubjectCount,
+    clearSubjectActivations,
+  } from '../lib/subject-activation';
+  import { invalidateBankCache } from '../lib/banks';
   import { quizStore } from '../stores/quiz.svelte';
   import { syncStore } from '../stores/sync.svelte';
   import AppleSwitch from './AppleSwitch.svelte';
@@ -40,6 +46,8 @@
     onClose: () => void;
     onOpenGuide: () => void;
     onOpenAdmin?: () => void;
+    /** 密钥激活/清除后刷新目录，让新科目立刻出现在书架。 */
+    onCatalogChanged?: () => void;
     onOpenExport?: (overrides?: ExportOpenOverrides) => void;
   }
 
@@ -50,6 +58,7 @@
     onOpenGuide,
     onOpenAdmin,
     onOpenExport,
+    onCatalogChanged,
   }: Props = $props();
 
   const modKey = getModKeyLabel();
@@ -67,6 +76,10 @@
   let authError = $state('');
   let authSubmitting = $state(false);
   let syncingNow = $state(false);
+  let subjectKeyInput = $state('');
+  let subjectKeyBusy = $state(false);
+  let subjectKeyError = $state('');
+  let activatedCount = $state(0);
   let nowTs = $state(Date.now());
 
   // Interactive shortcut recorder state
@@ -124,6 +137,9 @@
       resetConfirm = '';
       recordingAction = null;
       pendingConflict = null;
+      subjectKeyInput = '';
+      subjectKeyError = '';
+      activatedCount = activatedSubjectCount();
       nowTs = Date.now();
     }
   });
@@ -380,6 +396,35 @@
   async function handleLogout() {
     await syncStore.logout();
     showToast('已退出登录');
+  }
+
+  async function handleActivateSubject() {
+    const key = subjectKeyInput.trim();
+    if (!key || subjectKeyBusy) return;
+    subjectKeyBusy = true;
+    subjectKeyError = '';
+    try {
+      const res = await activateSubjectByKey(key);
+      if (!res.ok) {
+        subjectKeyError = res.error;
+        return;
+      }
+      subjectKeyInput = '';
+      activatedCount = activatedSubjectCount();
+      invalidateBankCache();
+      onCatalogChanged?.();
+      showToast('科目已激活，回到书架就能看见');
+    } finally {
+      subjectKeyBusy = false;
+    }
+  }
+
+  function handleClearActivations() {
+    clearSubjectActivations();
+    activatedCount = 0;
+    invalidateBankCache();
+    onCatalogChanged?.();
+    showToast('已清除本机激活记录');
   }
 
   function handleOpenGuide() {
@@ -801,6 +846,44 @@
                     </button>
                   {/if}
                 </div>
+              </div>
+            {/if}
+          </div>
+
+          <div class="settings-group">
+            <div class="settings-row settings-row-wrap">
+              <label class="settings-label" for="ehSubjectKey">密钥激活科目</label>
+              <div class="flex items-center gap-2">
+                <input
+                  id="ehSubjectKey"
+                  bind:value={subjectKeyInput}
+                  class="eh-input"
+                  type="password"
+                  autocomplete="off"
+                  autocapitalize="none"
+                  autocorrect="off"
+                  spellcheck="false"
+                  maxlength={64}
+                  placeholder="输入科目密钥"
+                  onkeydown={(e) => { if (e.key === 'Enter') void handleActivateSubject(); }}
+                />
+                <button
+                  type="button"
+                  class="btn btn-primary btn-sm"
+                  disabled={subjectKeyBusy || !subjectKeyInput.trim()}
+                  onclick={() => void handleActivateSubject()}
+                >
+                  {subjectKeyBusy ? '激活中…' : '激活'}
+                </button>
+              </div>
+            </div>
+            {#if subjectKeyError}
+              <div class="eh-auth-err" role="alert">{subjectKeyError}</div>
+            {/if}
+            {#if activatedCount > 0}
+              <div class="settings-row">
+                <span class="settings-label">本机已激活 {activatedCount} 个科目</span>
+                <button type="button" class="btn btn-sm" onclick={handleClearActivations}>清除激活</button>
               </div>
             {/if}
           </div>

@@ -1,7 +1,9 @@
 <script lang="ts">
   import type { AdminGlobalConfig, ExamBank, FilterQuestionType } from '../../../shared/types';
   import {
+    clearAdminSubjectKey,
     fetchAdminBankDetail,
+    setAdminSubjectKey,
     restoreStaticAdminBank,
     rollbackAdminBank,
     saveAdminBankWidgets,
@@ -59,6 +61,40 @@
   let busyBankId = $state<string | null>(null);
   let renamingSubjectId = $state<string | null>(null);
   let renamingName = $state('');
+  let keyDrafts = $state<Record<string, string>>({});
+  let keyBusySubjectId = $state<string | null>(null);
+
+  async function handleSetSubjectKey(subjectId: string) {
+    const key = (keyDrafts[subjectId] ?? '').trim();
+    if (key.length < 4 || key.length > 64) {
+      showToast('密钥需为 4–64 位', 3200);
+      return;
+    }
+    keyBusySubjectId = subjectId;
+    try {
+      await setAdminSubjectKey(subjectId, key);
+      keyDrafts = { ...keyDrafts, [subjectId]: '' };
+      await onReload();
+      showToast('密钥已设置，该科目默认隐藏，同学在设置里输密钥激活');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '设置密钥失败', 3200);
+    } finally {
+      keyBusySubjectId = null;
+    }
+  }
+
+  async function handleClearSubjectKey(subjectId: string) {
+    keyBusySubjectId = subjectId;
+    try {
+      await clearAdminSubjectKey(subjectId);
+      await onReload();
+      showToast('密钥已清除，该科目恢复公开显示');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '清除密钥失败', 3200);
+    } finally {
+      keyBusySubjectId = null;
+    }
+  }
 
   function commitSubjectRename(subjectId: string) {
     const name = renamingName.trim().slice(0, 60);
@@ -700,6 +736,9 @@
                 {#if subjHidden}
                   <span class="adm-pill is-warn">已全局隐藏</span>
                 {/if}
+                {#if subj.hasKey}
+                  <span class="adm-pill is-warn">密钥隐藏中</span>
+                {/if}
               </h2>
               {#if subj.description}
                 <span class="adm-muted">{subj.description}</span>
@@ -715,6 +754,26 @@
               />
               <span>{subjHidden ? '题库已隐藏（点开恢复显示）' : '隐藏题库（关掉后同学看不见）'}</span>
             </label>
+          </div>
+
+          <div class="adm-key-row">
+            <span class="adm-muted">密钥隐藏：{subj.hasKey ? '已设置，同学需在设置里输密钥激活才看得见' : '未设置'}</span>
+            <input
+              class="adm-input adm-key-input"
+              type="password"
+              autocomplete="new-password"
+              maxlength="64"
+              placeholder={subj.hasKey ? '输入新密钥更换' : '设置密钥（4–64 位）'}
+              aria-label={`${subj.name} 密钥`}
+              bind:value={keyDrafts[subj.id]}
+              onkeydown={(e) => { if (e.key === 'Enter') void handleSetSubjectKey(subj.id); }}
+            />
+            <button type="button" class="adm-btn adm-btn-sm" disabled={keyBusySubjectId === subj.id} onclick={() => void handleSetSubjectKey(subj.id)}>
+              {subj.hasKey ? '更换密钥' : '设置密钥'}
+            </button>
+            {#if subj.hasKey}
+              <button type="button" class="adm-btn adm-btn-sm" disabled={keyBusySubjectId === subj.id} onclick={() => void handleClearSubjectKey(subj.id)}>清除密钥</button>
+            {/if}
           </div>
 
           <div class="adm-table-wrap">

@@ -219,3 +219,12 @@ export const passwordResetCodes = sqliteTable(
   },
   (table) => [index('idx_password_reset_codes_user').on(table.userId, table.expiresAt)]
 );
+
+// 科目密钥隐藏：管理员给科目设密钥后默认对所有人隐藏，设置里输密钥激活才可见。
+// 只存 PBKDF2 盐+哈希，明文不落库、不下发前端。
+export const subjectKeys = sqliteTable('subject_keys', {
+  subjectId: text('subject_id').primaryKey(),
+  keySalt: text('key_salt').notNull(),
+  keyHash: text('key_hash').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+});

@@ -2,6 +2,12 @@ import { Hono } from 'hono';
 import { listActivePublicAnnouncements } from '../lib/announcements';
 import { resolvePublicBank, resolvePublicCatalog } from '../lib/bank-store';
 import { getFeatureFlags } from '../lib/feature-flags';
+import {
+  activateSubjectByKey,
+  activationRateLimited,
+  normalizeSubjectKey,
+  recordActivationFailure,
+} from '../lib/subject-keys';
 import type { WorkerAppEnv } from '../types';
 
 /**
@@ -21,6 +27,28 @@ export const contentRoutes = new Hono<WorkerAppEnv>()
     const { flags } = await getFeatureFlags(c.env);
     c.header('Cache-Control', 'no-cache');
     return c.json({ flags }, 200);
+  })
+  .post('/subjects/activate', async (c) => {
+    // 密钥激活科目：服务端校验密钥哈希，成功发激活凭证（客户端本地保存）。
+    if (activationRateLimited(c.req.raw)) {
+      return c.json({ error: '尝试次数过多，请稍后再试' }, 429);
+    }
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
+      return c.json({ error: '请求体不是有效 JSON' }, 400);
+    }
+    const key = normalizeSubjectKey(
+      body && typeof body === 'object' ? (body as { key?: unknown }).key : undefined
+    );
+    const hit = key ? await activateSubjectByKey(c.env, key) : null;
+    if (!hit) {
+      recordActivationFailure(c.req.raw);
+      return c.json({ error: '密钥不正确' }, 401);
+    }
+    c.header('Cache-Control', 'no-store');
+    return c.json({ ok: true, subjectId: hit.subjectId, token: hit.token }, 200);
   })
   .get('/announcements', async (c) => {
     const now = Date.now();

@@ -58,6 +58,7 @@ import {
   RESET_CODE_TTL_MS,
 } from '../lib/password-reset';
 import { buildAdminTelemetryReport } from '../lib/telemetry';
+import { clearSubjectKey, normalizeSubjectKey, setSubjectKey } from '../lib/subject-keys';
 import type { WorkerAppEnv } from '../types';
 
 interface AdminUserSummaryRow {
@@ -278,6 +279,31 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       },
       200
     );
+  })
+  .put('/subjects/:id/key', async (c) => {
+    // 科目密钥隐藏：设置/更换密钥（只存哈希，响应只回状态）。
+    const subjectId = c.req.param('id').trim();
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
+      return c.json({ error: '请求体不是有效 JSON' }, 400);
+    }
+    const key = normalizeSubjectKey(
+      body && typeof body === 'object' ? (body as { key?: unknown }).key : undefined
+    );
+    const catalogData = await resolveAdminFullCatalog(c.req.raw, c.env);
+    if (!catalogData.subjects.some((s) => s.id === subjectId)) {
+      return c.json({ error: '科目不存在' }, 404);
+    }
+    const result = await setSubjectKey(c.env, subjectId, key);
+    if (!result.ok) return c.json({ error: result.error }, 400);
+    return c.json({ ok: true, subjectId, hasKey: true, keyUpdatedAt: result.updatedAt }, 200);
+  })
+  .delete('/subjects/:id/key', async (c) => {
+    const subjectId = c.req.param('id').trim();
+    await clearSubjectKey(c.env, subjectId);
+    return c.json({ ok: true, subjectId, hasKey: false, keyUpdatedAt: null }, 200);
   })
   .put('/config', async (c) => {
     let body: unknown;

@@ -918,6 +918,20 @@
     font-family: inherit;
   }
 
+  .adm-key-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-block-start: 8px;
+    font-size: 0.8125rem;
+  }
+
+  .adm-key-input {
+    inline-size: 200px;
+    max-inline-size: 100%;
+  }
+
   /* Compact Swiss Switch */
   .adm-switch-row {
     display: inline-flex;

@@ -13,6 +13,7 @@ import type {
 } from '../../shared/types';
 import { normalizeQuestionType, questionFilterType } from '../stores/quiz.svelte';
 import { deleteCachedBank, readCachedBank, writeCachedBank } from './bank-cache';
+import { subjectActivationsHeader } from './subject-activation';
 
 export type { BankCatalog, BankLoadMode, BankLoadSource, CatalogBankEntry, CatalogSubject };
 
@@ -385,10 +386,14 @@ export function invalidateBankCache(bankId?: string): void {
   }
 }
 
-async function fetchJsonSafe<T>(url: string, signal?: AbortSignal): Promise<T | null> {
+async function fetchJsonSafe<T>(
+  url: string,
+  signal?: AbortSignal,
+  extraHeaders?: Record<string, string>
+): Promise<T | null> {
   try {
     const res = await fetch(url, {
-      headers: { Accept: 'application/json' },
+      headers: { Accept: 'application/json', ...(extraHeaders ?? {}) },
       signal,
     });
     if (!res.ok) return null;
@@ -399,6 +404,12 @@ async function fetchJsonSafe<T>(url: string, signal?: AbortSignal): Promise<T | 
     if (isAbortError(err)) throw err;
     return null;
   }
+}
+
+/** 密钥激活凭证头（无激活返回 undefined，请求保持原样可走中继）。 */
+function activationHeaders(): Record<string, string> | undefined {
+  const value = subjectActivationsHeader();
+  return value ? { 'X-Subject-Activations': value } : undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -505,7 +516,11 @@ export async function loadCatalog(
 ): Promise<BankCatalog> {
   if (cachedCatalog && !options.forceRefresh) return cachedCatalog;
 
-  let raw = await fetchJsonRelayFirst<BankCatalog>('/api/catalog', signal);
+  // 有密钥激活时目录是个性化的，必须直连源站带凭证头，不能走中继共享缓存。
+  const actHeaders = activationHeaders();
+  let raw = actHeaders
+    ? await fetchJsonSafe<BankCatalog>('/api/catalog', signal, actHeaders)
+    : await fetchJsonRelayFirst<BankCatalog>('/api/catalog', signal);
   const fromWorkerApi = Boolean(raw && Array.isArray(raw.subjects));
   if (!fromWorkerApi) {
     const res = await fetch('/banks/catalog.json', {
@@ -599,7 +614,7 @@ async function fetchBankFromNetwork(
       return { bank: staticBank, loadSource: 'static' };
     }
     // Fallback to Worker API if static asset path missed (e.g. newly uploaded D1-only bank).
-    const apiBank = await fetchJsonSafe<ExamBank>(buildApiBankUrl(examId, contentVersion), signal);
+    const apiBank = await fetchJsonSafe<ExamBank>(buildApiBankUrl(examId, contentVersion), signal, activationHeaders());
     if (isValidExamBank(apiBank)) {
       return { bank: apiBank, loadSource: 'api' };
     }
@@ -607,7 +622,7 @@ async function fetchBankFromNetwork(
   }
 
   // `loadMode === 'api'` (D1 override or hidden-topic filtering).
-  const apiBank = await fetchJsonSafe<ExamBank>(buildApiBankUrl(examId, contentVersion), signal);
+  const apiBank = await fetchJsonSafe<ExamBank>(buildApiBankUrl(examId, contentVersion), signal, activationHeaders());
   if (isValidExamBank(apiBank)) {
     return { bank: apiBank, loadSource: 'api' };
   }

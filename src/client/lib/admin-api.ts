@@ -133,6 +133,9 @@ export interface AdminCatalogSubjectItem {
   shortName: string;
   description: string;
   hidden: boolean;
+  /** 密钥隐藏状态（服务端只下发状态，不下发密钥）。 */
+  hasKey: boolean;
+  keyUpdatedAt: number | null;
   banks: AdminCatalogBankItem[];
 }
 
@@ -235,6 +238,29 @@ export async function saveAdminConfig(config: AdminGlobalConfig): Promise<{ ok: 
     method: 'PUT',
     body: JSON.stringify(config),
   });
+  invalidateBankCache();
+  return res;
+}
+
+export async function setAdminSubjectKey(
+  subjectId: string,
+  key: string
+): Promise<{ ok: boolean; hasKey: boolean; keyUpdatedAt: number }> {
+  const res = await requestJson<{ ok: boolean; hasKey: boolean; keyUpdatedAt: number }>(
+    `/api/admin/subjects/${encodeURIComponent(subjectId)}/key`,
+    { method: 'PUT', body: JSON.stringify({ key }) }
+  );
+  invalidateBankCache();
+  return res;
+}
+
+export async function clearAdminSubjectKey(
+  subjectId: string
+): Promise<{ ok: boolean; hasKey: boolean }> {
+  const res = await requestJson<{ ok: boolean; hasKey: boolean }>(
+    `/api/admin/subjects/${encodeURIComponent(subjectId)}/key`,
+    { method: 'DELETE' }
+  );
   invalidateBankCache();
   return res;
 }

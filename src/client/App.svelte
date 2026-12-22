@@ -1397,6 +1397,7 @@
   onOpenGuide={() => (guideOpen = true)}
   onOpenAdmin={openAdminPortal}
   onOpenExport={(overrides) => openExport(overrides)}
+  onCatalogChanged={() => void fetchCatalog(true)}
 />
 
 <GuideModal open={guideOpen} onClose={() => (guideOpen = false)} />
