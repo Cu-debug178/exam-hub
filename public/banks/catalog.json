@@ -92,7 +92,7 @@
           "hasExamBlueprint": false,
           "id": "dip-exam",
           "questionCount": 230,
-          "title": "凭什么你们这么简单 · 数字图像处理（230题）",
+          "title": "云计算（230题）",
           "typeCounts": {
             "application": 30,
             "judge": 50,
@@ -103,8 +103,8 @@
       ],
       "description": "主库 230 题（数字图像处理：选择100 / 判断50 / 简答论述50 / 计算30）",
       "id": "dip",
-      "name": "凭什么你们这么简单",
-      "shortName": "图像处理"
+      "name": "云计算",
+      "shortName": "云计算"
     }
   ],
   "version": 2
