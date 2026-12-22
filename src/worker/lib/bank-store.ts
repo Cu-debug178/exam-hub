@@ -1,6 +1,7 @@
 import { desc, eq, inArray } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { STATIC_BANK_HASHES } from '../../shared/bank-hashes.generated';
+import { normalizeJudgeQuestions } from '../../shared/judge';
 import type {
   AdminGlobalConfig,
   BankCatalog,
@@ -1648,7 +1649,7 @@ export async function resolvePublicBank(
   }
 
   const hiddenTopics = getHiddenTopicSetForBank(config, bankId);
-  return filterBankByHiddenTopics(bank, hiddenTopics);
+  return normalizeJudgeQuestions(filterBankByHiddenTopics(bank, hiddenTopics));
 }
 
 /**
