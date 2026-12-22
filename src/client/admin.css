@@ -2013,3 +2013,49 @@
     letter-spacing: 0.12em;
     user-select: all;
   }
+
+/* 功能开关列表：一行一个开关，靠分隔线分层，不套卡片 */
+.adm-feature-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.adm-feature-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-block: 16px;
+  border-block-end: 1px solid var(--border);
+}
+
+.adm-feature-row:last-child {
+  border-block-end: 0;
+}
+
+.adm-feature-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.adm-feature-label {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9375rem;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.adm-feature-desc {
+  font-size: 0.8125rem;
+  color: var(--text-2);
+}
+
+.adm-feature-updated {
+  font-size: 0.75rem;
+  color: var(--text-3);
+}

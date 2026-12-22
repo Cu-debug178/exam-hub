@@ -177,6 +177,13 @@ export const aiSettings = sqliteTable('ai_settings', {
   value: text('value').notNull(),
 });
 
+// 管理员功能开关：key 见 shared/types.ts FEATURE_FLAG_DEFS，缺行 = 用注册表默认值
+export const featureFlags = sqliteTable('feature_flags', {
+  key: text('key').primaryKey(),
+  enabled: integer('enabled').notNull().default(0), // 0 | 1
+  updatedAt: integer('updated_at').notNull(),
+});
+
 // 阶段 5：全班题库加载耗时与来源分布聚合指标（按北京时间日期 + 题库 + 来源聚合）
 export const bankLoadMetrics = sqliteTable(
   'bank_load_metrics',

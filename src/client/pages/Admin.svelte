@@ -3,6 +3,7 @@
   import AdminAnnouncementsTab from '../components/admin/AdminAnnouncementsTab.svelte';
   import AdminBanksTab from '../components/admin/AdminBanksTab.svelte';
   import AdminBlueprintTab from '../components/admin/AdminBlueprintTab.svelte';
+  import AdminFeaturesTab from '../components/admin/AdminFeaturesTab.svelte';
   import AdminIcon, { type AdminIconName } from '../components/admin/AdminIcon.svelte';
   import AdminOverviewTab from '../components/admin/AdminOverviewTab.svelte';
   import AdminQuestionsTab from '../components/admin/AdminQuestionsTab.svelte';
@@ -39,7 +40,8 @@
     | 'announcements'
     | 'users'
     | 'telemetry'
-    | 'ai';
+    | 'ai'
+    | 'features';
 
   const VALID_TABS: readonly AdminTab[] = [
     'overview',
@@ -50,6 +52,7 @@
     'users',
     'telemetry',
     'ai',
+    'features',
   ];
 
   const NAV_ITEMS: Array<{ id: AdminTab; label: string; icon: AdminIconName; key: string }> = [
@@ -61,6 +64,7 @@
     { id: 'users', label: '用户与进度', icon: 'users', key: '6' },
     { id: 'telemetry', label: '访客与加载统计', icon: 'activity', key: '7' },
     { id: 'ai', label: 'AI 用量', icon: 'sparkles', key: '8' },
+    { id: 'features', label: '功能开关', icon: 'sliders', key: '9' },
   ];
 
   function readInitialTab(): AdminTab {
@@ -418,7 +422,7 @@
           </div>
 
           <div class="adm-rail-foot adm-hide-sm">
-            <span class="adm-kbd-hint">快捷键 <kbd>1</kbd>–<kbd>8</kbd> 切换模块</span>
+            <span class="adm-kbd-hint">快捷键 <kbd>1</kbd>–<kbd>9</kbd> 切换模块</span>
           </div>
         </aside>
 
@@ -467,6 +471,8 @@
             />
           {:else if activeTab === 'ai'}
             <AdminAiTab />
+          {:else if activeTab === 'features'}
+            <AdminFeaturesTab />
           {:else}
             <AdminUsersTab
               initialUsers={overview?.users ?? []}

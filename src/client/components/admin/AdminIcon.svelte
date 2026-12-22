@@ -37,7 +37,8 @@
     | 'pin'
     | 'send'
     | 'activity'
-    | 'sparkles';
+    | 'sparkles'
+    | 'sliders';
 
   interface Props {
     name: AdminIconName;
@@ -188,5 +189,15 @@
   {:else if name === 'sparkles'}
     <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" />
     <path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z" />
+  {:else if name === 'sliders'}
+    <path d="M4 6h10" />
+    <path d="M18 6h2" />
+    <circle cx="16" cy="6" r="2" />
+    <path d="M4 12h4" />
+    <path d="M12 12h8" />
+    <circle cx="10" cy="12" r="2" />
+    <path d="M4 18h12" />
+    <path d="M20 18h0" />
+    <circle cx="18" cy="18" r="2" />
   {/if}
 </svg>

@@ -527,6 +527,69 @@ export interface AdminAiOverview {
 }
 
 // ---------------------------------------------------------------------------
+// 管理员功能开关（feature flags）：新功能上线时在这里登记一个 flag，
+// 管理员后台「功能开关」Tab 自动出现对应开关；配置存 D1 feature_flags 表，
+// 客户端启动拉 /api/features，服务端在对应接口再校验（关了就真关）。
+// ---------------------------------------------------------------------------
+
+export type FeatureFlagKey = 'pk_enabled' | 'pk_lobby' | 'pk_sfx' | 'pk_bgm';
+
+export type FeatureFlags = Record<FeatureFlagKey, boolean>;
+
+export interface FeatureFlagDef {
+  key: FeatureFlagKey;
+  label: string;
+  description: string;
+  /** D1 无记录时的默认值（未上线功能默认关，上线后改这里或后台打开） */
+  defaultEnabled: boolean;
+  /** 功能尚未接入时标注阶段，后台显示提示、开关先持久化 */
+  pendingNote?: string;
+}
+
+export const FEATURE_FLAG_DEFS: readonly FeatureFlagDef[] = [
+  {
+    key: 'pk_enabled',
+    label: 'PK 对战总开关',
+    description: '关闭后隐藏 PK 入口，创建房间 / 加入房间接口一并拒绝',
+    defaultEnabled: true,
+  },
+  {
+    key: 'pk_lobby',
+    label: 'PK 大厅 / 看台',
+    description: '在线列表 + 默认房间申请加入（需房主同意）',
+    defaultEnabled: false,
+    pendingNote: '二期接入后生效',
+  },
+  {
+    key: 'pk_sfx',
+    label: 'PK 音效',
+    description: '答对 / 答错 / 倒计时 / 结算音效（WebAudio 合成）',
+    defaultEnabled: false,
+    pendingNote: '三期接入后生效',
+  },
+  {
+    key: 'pk_bgm',
+    label: 'PK 背景乐',
+    description: '对战背景音乐总闸（用户自己也能关）',
+    defaultEnabled: false,
+    pendingNote: '三期接入后生效',
+  },
+];
+
+export const FEATURE_FLAG_KEYS: readonly FeatureFlagKey[] = FEATURE_FLAG_DEFS.map((d) => d.key);
+
+export function defaultFeatureFlags(): FeatureFlags {
+  const out = {} as FeatureFlags;
+  for (const def of FEATURE_FLAG_DEFS) out[def.key] = def.defaultEnabled;
+  return out;
+}
+
+export interface AdminFeatureFlagsResponse {
+  flags: FeatureFlags;
+  updatedAt: Partial<Record<FeatureFlagKey, number>>;
+}
+
+// ---------------------------------------------------------------------------
 // Realtime PK Battle Rooms (Cloudflare Durable Object + WebSocket)
 // ---------------------------------------------------------------------------
 

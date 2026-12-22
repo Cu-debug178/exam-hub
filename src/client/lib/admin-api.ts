@@ -1,5 +1,6 @@
 import type {
   AdminAiOverview,
+  AdminFeatureFlagsResponse,
   AdminGlobalConfig,
   AdminTelemetryResponse,
   AiLimits,
@@ -9,6 +10,7 @@ import type {
   AnnouncementStatus,
   BankLoadMode,
   ExamBank,
+  FeatureFlagKey,
   ExamBlueprint,
   Question,
   QuestionType,
@@ -533,6 +535,23 @@ export function updateAdminAiUserQuota(
     {
       method: 'PUT',
       body: JSON.stringify(overrides),
+    }
+  );
+}
+
+export function fetchAdminFeatureFlags(): Promise<AdminFeatureFlagsResponse> {
+  return requestJson<AdminFeatureFlagsResponse>('/api/admin/features');
+}
+
+export function updateAdminFeatureFlag(
+  key: FeatureFlagKey,
+  enabled: boolean
+): Promise<{ ok: boolean } & AdminFeatureFlagsResponse> {
+  return requestJson<{ ok: boolean } & AdminFeatureFlagsResponse>(
+    `/api/admin/features/${encodeURIComponent(key)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ enabled }),
     }
   );
 }

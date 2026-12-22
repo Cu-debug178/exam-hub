@@ -7,6 +7,7 @@ import type {
   Question,
 } from '../../shared/types';
 import { resolvePublicBank } from '../lib/bank-store';
+import { isFeatureEnabled } from '../lib/feature-flags';
 import type { PkStoredQuestion } from '../pk-room';
 import type { WorkerAppEnv } from '../types';
 
@@ -83,6 +84,13 @@ function sampleObjectiveQuestions(questions: Question[], count: PkQuestionCount)
  * - `GET /api/pk/:room/ws`: upgrades to the room's Durable Object WebSocket hibernation handler
  */
 export const pkRoutes = new Hono<WorkerAppEnv>()
+  // 管理员功能开关总闸：pk_enabled 关闭时创建/加入/连接全部拒绝（不只是藏入口）
+  .use('*', async (c, next) => {
+    if (!(await isFeatureEnabled(c.env, 'pk_enabled'))) {
+      return c.json({ error: 'PK 功能已关闭' }, 403);
+    }
+    await next();
+  })
   .post('/create', async (c) => {
     let body: Partial<PkCreateRoomRequest>;
     try {

@@ -13,6 +13,7 @@ import {
   users,
 } from '../db/schema';
 import { getAiDefaults, setAiDefaults, todayUtc8 } from '../lib/ai-quota';
+import { getFeatureFlags, isFeatureFlagKey, setFeatureFlag } from '../lib/feature-flags';
 import {
   buildAdminCookieHeader,
   createAdminCookieHeader,
@@ -982,6 +983,24 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
         },
       });
     return c.json({ ok: true }, 200);
+  })
+  // 管理员功能开关：注册表见 shared/types.ts FEATURE_FLAG_DEFS
+  .get('/features', async (c) => {
+    const { flags, updatedAt } = await getFeatureFlags(c.env);
+    return c.json({ flags, updatedAt }, 200);
+  })
+  .put('/features/:key', async (c) => {
+    const key = c.req.param('key');
+    if (!isFeatureFlagKey(key)) {
+      return c.json({ error: '未知功能开关' }, 400);
+    }
+    const body = (await c.req.json().catch(() => null)) as { enabled?: unknown } | null;
+    if (!body || typeof body.enabled !== 'boolean') {
+      return c.json({ error: '请求格式错误' }, 400);
+    }
+    await setFeatureFlag(c.env, key, body.enabled);
+    const { flags, updatedAt } = await getFeatureFlags(c.env);
+    return c.json({ ok: true, flags, updatedAt }, 200);
   })
   .get('/users/:id', async (c) => {
     const userId = Number(c.req.param('id'));

@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { listActivePublicAnnouncements } from '../lib/announcements';
 import { resolvePublicBank, resolvePublicCatalog } from '../lib/bank-store';
+import { getFeatureFlags } from '../lib/feature-flags';
 import type { WorkerAppEnv } from '../types';
 
 /**
@@ -14,6 +15,12 @@ export const contentRoutes = new Hono<WorkerAppEnv>()
     const catalog = await resolvePublicCatalog(c.req.raw, c.env);
     c.header('Cache-Control', 'no-cache');
     return c.json(catalog, 200);
+  })
+  .get('/features', async (c) => {
+    // 管理员功能开关下发：客户端据此隐藏入口，服务端接口另行校验
+    const { flags } = await getFeatureFlags(c.env);
+    c.header('Cache-Control', 'no-cache');
+    return c.json({ flags }, 200);
   })
   .get('/announcements', async (c) => {
     const now = Date.now();

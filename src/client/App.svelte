@@ -43,6 +43,7 @@
   } from './lib/export/discoverability';
   import type { ExportContext } from './lib/export/types';
   import { normalizeRoomCode, PK_ROOM_CODE_RE } from './lib/pk';
+  import { featureStore, loadFeatureFlags } from './lib/features.svelte';
   import { normalizeKeyEvent } from './lib/shortcuts';
   import { reportBankLoadMetric, reportVisitHeartbeat } from './lib/telemetry';
   import { applyCursorGlowToDom, applyThemeToDom, detectEinkDevice } from './lib/eink';
@@ -630,6 +631,11 @@
   }
 
   function openPkEntry(bankId: string | null = null) {
+    // 管理员功能开关：PK 关闭时入口已隐藏，这里再兜底拦深链/旧缓存
+    if (!featureStore.flags.pk_enabled) {
+      showToast('PK 功能已关闭');
+      return;
+    }
     pkInitialBankId = bankId;
     pkEntryOpen = true;
   }
@@ -640,6 +646,10 @@
   ) {
     const code = normalizeRoomCode(roomCode);
     if (!PK_ROOM_CODE_RE.test(code)) return;
+    if (featureStore.loaded && !featureStore.flags.pk_enabled) {
+      showToast('PK 功能已关闭');
+      return;
+    }
     const { pushHistory = true, animate = true } = options;
     const commit = async () => {
       view = 'pk';
@@ -791,6 +801,7 @@
         quizStore.flushPendingMockPersist();
       } else if (document.visibilityState === 'visible' && view !== 'admin') {
         void fetchAnnouncements(false);
+        void loadFeatureFlags();
       }
     };
     const onGlobalKeydown = (e: KeyboardEvent) => {
@@ -873,6 +884,7 @@
       reportVisitHeartbeat();
     }
     void fetchAnnouncements(true);
+    void loadFeatureFlags();
     void fetchCatalog().then((loadedCatalog) => {
       // If deep-linked to an exam without `?subject=`, resolve its parent subject cleanly.
       if (activeExamId && !activeSubjectId) {
@@ -1125,6 +1137,7 @@
         {/if}
       </button>
     {/if}
+    {#if featureStore.flags.pk_enabled}
     <button
       type="button"
       class="btn btn-sm pk-nav-btn"
@@ -1134,6 +1147,7 @@
       <span class="pk-nav-label-full">PK 对战</span>
       <span class="pk-nav-label-short">PK</span>
     </button>
+    {/if}
     <button
       type="button"
       class="btn btn-sm"
