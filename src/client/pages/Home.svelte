@@ -107,6 +107,7 @@
     </div>
   {:else if catalog}
     <section class="home-shelf-section" aria-label="考试科目书架">
+      {#if syncStore.isAdmin}<p class="home-admin-hint">管理员：Shift+点击科目可改名；隐藏题库在后台「题库」页开关。</p>{/if}
       <div class="bookshelf-grid home-shelf-grid">
         {#each catalog.subjects as subject, idx (subject.id)}
           {@const stats = computeSubjectStats(subject, (id) => syncStore.getExamStats(id))}

@@ -57,6 +57,18 @@
   let widgetsLoading = $state(false);
   let widgetsSaving = $state(false);
   let busyBankId = $state<string | null>(null);
+  let renamingSubjectId = $state<string | null>(null);
+  let renamingName = $state('');
+
+  function commitSubjectRename(subjectId: string) {
+    const name = renamingName.trim().slice(0, 60);
+    if (name) {
+      draftConfig = { ...draftConfig, subjectNames: { ...(draftConfig.subjectNames ?? {}), [subjectId]: name } };
+      configDirty = true;
+      showToast('已改名，点「保存全局开关」生效');
+    }
+    renamingSubjectId = null;
+  }
 
   let uploadTargetBankId = $state<string>('');
   let uploadError = $state<string | null>(null);
@@ -674,7 +686,16 @@
           <div class="adm-section-head">
             <div class="adm-section-title-group">
               <h2 class="adm-section-title">
-                {subj.name}
+                {#if renamingSubjectId === subj.id}
+                  <!-- svelte-ignore a11y_autofocus -->
+                  <input class="adm-input" bind:value={renamingName} maxlength="60" autofocus aria-label="科目显示名"
+                    onkeydown={(e) => { if (e.key === 'Enter') commitSubjectRename(subj.id); if (e.key === 'Escape') renamingSubjectId = null; }} />
+                  <button type="button" class="adm-btn adm-btn-sm" onclick={() => commitSubjectRename(subj.id)}>确定</button>
+                  <button type="button" class="adm-btn adm-btn-sm" onclick={() => (renamingSubjectId = null)}>取消</button>
+                {:else}
+                  {draftConfig.subjectNames?.[subj.id] || subj.name}
+                  <button type="button" class="adm-btn adm-btn-sm" title="修改科目显示名" onclick={() => { renamingSubjectId = subj.id; renamingName = draftConfig.subjectNames?.[subj.id] || subj.name; }}>改名</button>
+                {/if}
                 <span class="adm-mono adm-code-tag">{subj.id}</span>
                 {#if subjHidden}
                   <span class="adm-pill is-warn">已全局隐藏</span>
@@ -692,7 +713,7 @@
                 checked={!subjHidden}
                 onchange={() => toggleHiddenSubject(subj.id)}
               />
-              <span>前台显示该科目</span>
+              <span>{subjHidden ? '题库已隐藏（点开恢复显示）' : '隐藏题库（关掉后同学看不见）'}</span>
             </label>
           </div>
 
