@@ -87,6 +87,30 @@ export async function setSubjectKey(
   return { ok: true, updatedAt };
 }
 
+// 自动生成密钥：去掉易混字符（0/O/1/l/I），12 位方便同学手输；
+// 明文只在生成响应里回管理员一次，库里仍只存哈希，丢了只能重新生成。
+const GENERATED_KEY_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+
+export function generateSubjectKeyPlaintext(): string {
+  const bytes = new Uint8Array(12);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => GENERATED_KEY_ALPHABET[b % GENERATED_KEY_ALPHABET.length]).join('');
+}
+
+/** 生成并设置新密钥（更换时旧密钥与旧激活凭证一并失效）。 */
+export async function generateSubjectKey(
+  env: WorkerBindings,
+  subjectId: string
+): Promise<{ ok: true; key: string; updatedAt: number } | { ok: false; error: string }> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const key = generateSubjectKeyPlaintext();
+    const result = await setSubjectKey(env, subjectId, key);
+    if (result.ok) return { ok: true, key, updatedAt: result.updatedAt };
+    if (!result.error.includes('其他科目')) return result;
+  }
+  return { ok: false, error: '生成密钥失败，请重试' };
+}
+
 export async function clearSubjectKey(env: WorkerBindings, subjectId: string): Promise<void> {
   await ensureSubjectKeysTable(env);
   const db = drizzle(env.DB);

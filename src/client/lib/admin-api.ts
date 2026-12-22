@@ -254,6 +254,18 @@ export async function setAdminSubjectKey(
   return res;
 }
 
+/** 自动生成密钥：明文只在本次响应里返回，之后无法再查看。 */
+export async function generateAdminSubjectKey(
+  subjectId: string
+): Promise<{ ok: boolean; hasKey: boolean; key: string; keyUpdatedAt: number }> {
+  const res = await requestJson<{ ok: boolean; hasKey: boolean; key: string; keyUpdatedAt: number }>(
+    `/api/admin/subjects/${encodeURIComponent(subjectId)}/key/generate`,
+    { method: 'POST' }
+  );
+  invalidateBankCache();
+  return res;
+}
+
 export async function clearAdminSubjectKey(
   subjectId: string
 ): Promise<{ ok: boolean; hasKey: boolean }> {

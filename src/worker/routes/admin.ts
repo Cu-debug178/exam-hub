@@ -58,7 +58,12 @@ import {
   RESET_CODE_TTL_MS,
 } from '../lib/password-reset';
 import { buildAdminTelemetryReport } from '../lib/telemetry';
-import { clearSubjectKey, normalizeSubjectKey, setSubjectKey } from '../lib/subject-keys';
+import {
+  clearSubjectKey,
+  generateSubjectKey,
+  normalizeSubjectKey,
+  setSubjectKey,
+} from '../lib/subject-keys';
 import type { WorkerAppEnv } from '../types';
 
 interface AdminUserSummaryRow {
@@ -299,6 +304,21 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     const result = await setSubjectKey(c.env, subjectId, key);
     if (!result.ok) return c.json({ error: result.error }, 400);
     return c.json({ ok: true, subjectId, hasKey: true, keyUpdatedAt: result.updatedAt }, 200);
+  })
+  .post('/subjects/:id/key/generate', async (c) => {
+    // 自动生成密钥：明文只在这次响应里回管理员复制，之后无法再查看。
+    const subjectId = c.req.param('id').trim();
+    const catalogData = await resolveAdminFullCatalog(c.req.raw, c.env);
+    if (!catalogData.subjects.some((s) => s.id === subjectId)) {
+      return c.json({ error: '科目不存在' }, 404);
+    }
+    const result = await generateSubjectKey(c.env, subjectId);
+    if (!result.ok) return c.json({ error: result.error }, 400);
+    c.header('Cache-Control', 'no-store');
+    return c.json(
+      { ok: true, subjectId, hasKey: true, key: result.key, keyUpdatedAt: result.updatedAt },
+      200
+    );
   })
   .delete('/subjects/:id/key', async (c) => {
     const subjectId = c.req.param('id').trim();
