@@ -1,208 +1,189 @@
-import { eq } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/d1';
-import { subjectKeys } from '../db/schema';
+import { parseLimitedKey } from '../../shared/key-format';
+import type { LimitedKeyView, SubjectActivation } from '../../shared/types';
 import type { WorkerBindings } from '../types';
-import { hashPassword, verifyPassword } from './crypto';
-
-/**
- * 科目「密钥隐藏」：管理员给科目设密钥后，/api/catalog 默认不下发该科目；
- * 用户在设置里输入密钥，服务端校验（PBKDF2 哈希比对，明文不落库、不下发）
- * 通过后发一个激活凭证，客户端存 localStorage，之后目录/题库请求带
- * `X-Subject-Activations: subjectId:token,...` 头，服务端据此放行。
- * 凭证由当前密钥哈希派生：管理员换密钥（新盐新哈希）或清除后旧凭证自动失效。
- */
+import { randomHex, verifyPassword } from './crypto';
+import { claimSlot, sha256, withKeyStore } from './key-store';
 
 export const ACTIVATIONS_HEADER = 'x-subject-activations';
-const SAFE_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 
 export interface SubjectKeyRecord {
   subjectId: string;
   keySalt: string;
   keyHash: string;
   updatedAt: number;
+  revokedAt: number;
+  keyWeak: number;
+  legacyRetired: number;
+  original: number;
 }
 
-const ensuredDbs = new WeakSet<object>();
-
-export async function ensureSubjectKeysTable(env: WorkerBindings): Promise<void> {
-  if (!env.DB || ensuredDbs.has(env.DB)) return;
-  await env.DB.prepare(
-    `CREATE TABLE IF NOT EXISTS subject_keys (
-      subject_id TEXT PRIMARY KEY,
-      key_salt TEXT NOT NULL,
-      key_hash TEXT NOT NULL,
-      updated_at INTEGER NOT NULL
-    )`
-  ).run();
-  ensuredDbs.add(env.DB);
+// 不跨请求缓存授权决策：换钥、撤销、清除在不同 Worker 实例也应立即生效。
+export function listSubjectKeys(env: WorkerBindings) {
+  return withKeyStore(env, async (db) => (await db.prepare(
+    `SELECT k.subject_id subjectId, k.key_salt keySalt, k.key_hash keyHash, k.updated_at updatedAt,
+      COALESCE(m.revoked_at, 0) revokedAt, COALESCE(m.key_weak, 1) keyWeak,
+      COALESCE(m.legacy_retired, 0) legacyRetired, m.subject_id IS NULL original
+     FROM subject_keys k LEFT JOIN subject_key_meta m USING(subject_id)`
+  ).all<SubjectKeyRecord>()).results);
 }
 
-export async function listSubjectKeys(env: WorkerBindings): Promise<SubjectKeyRecord[]> {
-  if (!env.DB) return [];
+export function limitedStatus(key: Pick<LimitedKeyView, 'revokedAt' | 'expiresAt' | 'useCount' | 'maxUses'>): LimitedKeyView['status'] {
+  if (key.revokedAt !== null) return 'revoked';
+  if (key.expiresAt !== null && key.expiresAt <= Date.now()) return 'expired';
+  return key.useCount >= key.maxUses ? 'exhausted' : 'active';
+}
+
+type Proof = { origin: 'key' | 'legacy-upgrade'; hash: string } | { origin: 'limited'; id: string };
+
+/** 签发和限次扣减同一事务。只有本次随机摘要成功入库才扣次数，任一 SQL 失败均回滚。 */
+async function issue(db: D1Database, request: Request, subjectId: string, proof: Proof) {
+  const refund = await claimSlot(db, request, 'issue', subjectId);
+  let issued = false;
   try {
-    await ensureSubjectKeysTable(env);
-    const db = drizzle(env.DB);
-    return await db.select().from(subjectKeys).all();
-  } catch (err) {
-    console.error('listSubjectKeys failed', err);
-    return [];
+    const token = randomHex(32);
+    const hash = await sha256(token);
+    const now = Date.now();
+    const id = proof.origin === 'limited' ? proof.id : null;
+    // 校验到入库之间可能发生换钥，按数据库当前状态再次约束插入。
+    const condition = proof.origin === 'limited'
+      ? `EXISTS (SELECT 1 FROM subject_limited_keys WHERE id = ? AND subject_id = k.subject_id
+          AND revoked_at IS NULL AND use_count < max_uses AND (expires_at IS NULL OR expires_at > ?))`
+      : proof.origin === 'key' ? 'k.key_hash = ?'
+      : `COALESCE(m.legacy_retired, 0) = 0 AND ((m.subject_id IS NULL AND k.key_hash = ?)
+          OR EXISTS (SELECT 1 FROM subject_key_legacy l WHERE l.subject_id = k.subject_id
+            AND l.key_hash = ? AND l.updated_at > m.revoked_at))`;
+    const args = proof.origin === 'limited' ? [proof.id, now] : proof.origin === 'key' ? [proof.hash] : [proof.hash, proof.hash];
+    const insert = db.prepare(
+      `INSERT INTO subject_activations (subject_id, token_hash, created_at, origin, limited_key_id)
+       SELECT k.subject_id, ?, MAX(?, COALESCE(m.revoked_at, 0) + 1), ?, ?
+       FROM subject_keys k LEFT JOIN subject_key_meta m USING(subject_id)
+       WHERE k.subject_id = ? AND (` + condition + ') RETURNING id'
+    ).bind(hash, now, proof.origin, id, subjectId, ...args);
+    const statements = [insert];
+    if (id) statements.push(db.prepare(
+      `UPDATE subject_limited_keys SET use_count = use_count + 1, last_used_at = ?
+       WHERE id = ? AND EXISTS (SELECT 1 FROM subject_activations WHERE token_hash = ?)`
+    ).bind(now, id, hash));
+    const [result] = await db.batch<{ id: number }>(statements);
+    const activationId = result.results[0]?.id;
+    issued = !!activationId;
+    return issued ? { subjectId, token, activationId } : null;
+  } finally {
+    if (!issued) await refund();
   }
 }
 
-export function normalizeSubjectKey(raw: unknown): string {
-  return typeof raw === 'string' ? raw.trim() : '';
+interface Lookup extends LimitedKeyView {
+  subjectId: string;
+  keyHash: string;
+  keySalt: string;
 }
 
-export function isValidSubjectKey(key: string): boolean {
-  return key.length >= 4 && key.length <= 64;
+function limitedLookup(db: D1Database, id: string) {
+  return db.prepare(`SELECT subject_id subjectId, key_salt keySalt, key_hash keyHash,
+    max_uses maxUses, use_count useCount, expires_at expiresAt, revoked_at revokedAt
+    FROM subject_limited_keys WHERE id = ?`).bind(id).first<Lookup>();
 }
 
-/** 设置/更换密钥。同一密钥不许给两个科目用，否则激活时无法判断解锁哪科。 */
-export async function setSubjectKey(
-  env: WorkerBindings,
-  subjectId: string,
-  key: string
-): Promise<{ ok: true; updatedAt: number } | { ok: false; error: string }> {
-  if (!SAFE_ID_RE.test(subjectId)) return { ok: false, error: '科目 id 不合法' };
-  if (!isValidSubjectKey(key)) return { ok: false, error: '密钥需为 4–64 位' };
-  const existing = await listSubjectKeys(env);
-  for (const rec of existing) {
-    if (rec.subjectId === subjectId) continue;
-    if (await verifyPassword(key, rec.keySalt, rec.keyHash)) {
-      return { ok: false, error: '这个密钥已用于其他科目，请换一个' };
+const deadKeys = {
+  expired: { status: 410, code: 'key_expired', error: '这个密钥已过期' },
+  revoked: { status: 410, code: 'key_revoked', error: '这个密钥已作废' },
+  exhausted: { status: 409, code: 'key_exhausted', error: '这个密钥已被使用' },
+} as const;
+
+export function activateSubjectByKey(env: WorkerBindings, request: Request, key: string) {
+  return withKeyStore(env, async (db) => {
+    const refund = await claimSlot(db, request, 'activate');
+    let missed = false;
+    try {
+      const parsed = parseLimitedKey(key);
+      const limited = parsed && await limitedLookup(db, parsed.id);
+      if (limited && parsed && await verifyPassword(parsed.secret, limited.keySalt, limited.keyHash)) {
+        const status = limitedStatus(limited);
+        if (status !== 'active') return deadKeys[status];
+        const activation = await issue(db, request, limited.subjectId, { origin: 'limited', id: parsed.id });
+        if (activation) return activation;
+        const fresh = await limitedLookup(db, parsed.id);
+        const reason = fresh && limitedStatus(fresh);
+        return reason && reason !== 'active' ? deadKeys[reason] : deadKeys.revoked;
+      }
+      // 仍支持升级前 4–7 位的固定密钥；新建固定密钥禁止与 OTK 格式冲突。
+      for (const rec of await listSubjectKeys(env)) {
+        if (parsed && !rec.original) continue;
+        if (await verifyPassword(key, rec.keySalt, rec.keyHash)) {
+          const activation = await issue(db, request, rec.subjectId, { origin: 'key', hash: rec.keyHash });
+          if (activation) return activation;
+          break;
+        }
+      }
+      missed = true;
+      return { status: 401, error: '密钥不正确' } as const;
+    } finally {
+      if (!missed) await refund();
     }
-  }
-  await ensureSubjectKeysTable(env);
-  const { saltHex, hashHex } = await hashPassword(key);
-  const updatedAt = Date.now();
-  const db = drizzle(env.DB);
-  const values = { subjectId, keySalt: saltHex, keyHash: hashHex, updatedAt };
-  await db
-    .insert(subjectKeys)
-    .values(values)
-    .onConflictDoUpdate({
-      target: subjectKeys.subjectId,
-      set: { keySalt: saltHex, keyHash: hashHex, updatedAt },
-    });
-  return { ok: true, updatedAt };
+  });
 }
 
-// 自动生成密钥：去掉易混字符（0/O/1/l/I），12 位方便同学手输；
-// 明文只在生成响应里回管理员一次，库里仍只存哈希，丢了只能重新生成。
-const GENERATED_KEY_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+interface OldKey { subjectId: string; keyHash: string; updatedAt: number }
 
-export function generateSubjectKeyPlaintext(): string {
-  const bytes = new Uint8Array(12);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes, (b) => GENERATED_KEY_ALPHABET[b % GENERATED_KEY_ALPHABET.length]).join('');
-}
-
-/** 生成并设置新密钥（更换时旧密钥与旧激活凭证一并失效）。 */
-export async function generateSubjectKey(
-  env: WorkerBindings,
-  subjectId: string
-): Promise<{ ok: true; key: string; updatedAt: number } | { ok: false; error: string }> {
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const key = generateSubjectKeyPlaintext();
-    const result = await setSubjectKey(env, subjectId, key);
-    if (result.ok) return { ok: true, key, updatedAt: result.updatedAt };
-    if (!result.error.includes('其他科目')) return result;
-  }
-  return { ok: false, error: '生成密钥失败，请重试' };
-}
-
-export async function clearSubjectKey(env: WorkerBindings, subjectId: string): Promise<void> {
-  await ensureSubjectKeysTable(env);
-  const db = drizzle(env.DB);
-  await db.delete(subjectKeys).where(eq(subjectKeys.subjectId, subjectId));
-}
-
-function toHex(bytes: Uint8Array): string {
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-/** 激活凭证：由当前密钥哈希派生，换/清密钥后旧凭证自然失效。 */
-export async function activationTokenFor(rec: SubjectKeyRecord): Promise<string> {
-  const digest = await crypto.subtle.digest(
-    'SHA-256',
-    new TextEncoder().encode(`eh-subject-activation:${rec.subjectId}:${rec.keyHash}:${rec.updatedAt}`)
-  );
-  return toHex(new Uint8Array(digest));
-}
-
-async function timingSafeStringEqual(a: string, b: string): Promise<boolean> {
-  const encoder = new TextEncoder();
-  const [da, db] = await Promise.all([
-    crypto.subtle.digest('SHA-256', encoder.encode(a)),
-    crypto.subtle.digest('SHA-256', encoder.encode(b)),
-  ]);
-  return crypto.subtle.timingSafeEqual(da, db);
-}
-
-/** 解析客户端激活头，返回已解锁科目 id 集合（凭证与当前密钥哈希比对）。 */
-export async function resolveUnlockedSubjects(
-  request: Request,
-  env: WorkerBindings,
-  records?: SubjectKeyRecord[]
-): Promise<Set<string>> {
+/** 旧版共享凭证只兼容升级前实际存在的 key；新密钥不会再派生共享凭证。 */
+export async function resolveSubjectActivations(
+  request: Request, env: WorkerBindings, records: SubjectKeyRecord[], renew = false
+) {
   const unlocked = new Set<string>();
-  const header = request.headers.get(ACTIVATIONS_HEADER) ?? '';
-  if (!header) return unlocked;
+  const activationIds = new Map<string, number>();
+  const renewed: SubjectActivation[] = [];
+  const keys = new Map(records.map((r) => [r.subjectId, r]));
   const presented = new Map<string, string>();
-  for (const part of header.split(',')) {
-    const idx = part.indexOf(':');
-    if (idx <= 0) continue;
-    const id = part.slice(0, idx).trim();
-    const token = part.slice(idx + 1).trim();
-    if (SAFE_ID_RE.test(id) && token) presented.set(id, token);
+  for (const part of request.headers.get(ACTIVATIONS_HEADER)?.split(',', 32) ?? []) {
+    const match = /^([a-zA-Z0-9_-]{1,64}):([0-9a-f]{64})$/.exec(part.trim());
+    if (match && keys.has(match[1])) presented.set(match[1], match[2]);
   }
-  if (presented.size === 0) return unlocked;
-  const recs = records ?? (await listSubjectKeys(env));
-  for (const rec of recs) {
-    const token = presented.get(rec.subjectId);
-    if (!token) continue;
-    if (await timingSafeStringEqual(token, await activationTokenFor(rec))) {
-      unlocked.add(rec.subjectId);
+  if (!presented.size) return { unlocked, renewed, activationIds };
+  return withKeyStore(env, async (db) => {
+    const hashes = await Promise.all([...presented.values()].map(sha256));
+    const rows = await db.prepare(`SELECT id, subject_id, token_hash, created_at FROM subject_activations
+      WHERE token_hash IN (` + hashes.map(() => '?').join(',') + ')').bind(...hashes)
+      .all<{ id: number; subject_id: string; token_hash: string; created_at: number }>();
+    const byHash = new Map(rows.results.map((r) => [r.token_hash, r]));
+    let legacy: OldKey[] | undefined;
+    let index = 0;
+    for (const [id, token] of presented) {
+      const rec = keys.get(id)!;
+      const row = byHash.get(hashes[index++]);
+      if (row?.subject_id === id && row.created_at > rec.revokedAt) {
+        unlocked.add(id);
+        activationIds.set(id, row.id);
+        continue;
+      }
+      if (rec.legacyRetired) continue;
+      if (!rec.original) legacy ??= (await db.prepare(
+        'SELECT subject_id subjectId, key_hash keyHash, updated_at updatedAt FROM subject_key_legacy'
+      ).all<OldKey>()).results;
+      for (const old of rec.original ? [rec] : legacy ?? []) {
+        if (old.subjectId !== id || old.updatedAt <= rec.revokedAt) continue;
+        const expected = await sha256('eh-subject-activation:' + id + ':' + old.keyHash + ':' + old.updatedAt);
+        const enc = new TextEncoder();
+        if (!crypto.subtle.timingSafeEqual(enc.encode(expected), enc.encode(token))) continue;
+        unlocked.add(id);
+        if (renew) {
+          try {
+            const replacement = await issue(db, request, id, { origin: 'legacy-upgrade', hash: old.keyHash });
+            if (replacement) {
+              renewed.push(replacement);
+              activationIds.set(id, replacement.activationId);
+            }
+          } catch {
+            // 限流或写入暂时失败时保留有效旧凭证，下次拉取目录再升级。
+          }
+        }
+        break;
+      }
     }
-  }
-  return unlocked;
+    return { unlocked, renewed, activationIds };
+  });
 }
 
-// 激活接口防爆破：单 isolate 内按 IP 记失败次数（best-effort，PBKDF2 本身已很慢）。
-const failWindows = new Map<string, { count: number; resetAt: number }>();
-const FAIL_LIMIT = 20;
-const FAIL_WINDOW_MS = 10 * 60 * 1000;
-
-export function activationRateLimited(request: Request): boolean {
-  const ip = request.headers.get('cf-connecting-ip') ?? 'unknown';
-  const now = Date.now();
-  const entry = failWindows.get(ip);
-  if (!entry || entry.resetAt <= now) return false;
-  return entry.count >= FAIL_LIMIT;
-}
-
-export function recordActivationFailure(request: Request): void {
-  const ip = request.headers.get('cf-connecting-ip') ?? 'unknown';
-  const now = Date.now();
-  const entry = failWindows.get(ip);
-  if (!entry || entry.resetAt <= now) {
-    failWindows.set(ip, { count: 1, resetAt: now + FAIL_WINDOW_MS });
-  } else {
-    entry.count += 1;
-  }
-}
-
-/** 用密钥激活：遍历已设密钥科目逐个校验（科目数很少），命中返回凭证。 */
-export async function activateSubjectByKey(
-  env: WorkerBindings,
-  key: string
-): Promise<{ subjectId: string; token: string } | null> {
-  if (!isValidSubjectKey(key)) return null;
-  const recs = await listSubjectKeys(env);
-  for (const rec of recs) {
-    if (await verifyPassword(key, rec.keySalt, rec.keyHash)) {
-      return { subjectId: rec.subjectId, token: await activationTokenFor(rec) };
-    }
-  }
-  return null;
+export async function resolveUnlockedSubjects(request: Request, env: WorkerBindings, records?: SubjectKeyRecord[]) {
+  return (await resolveSubjectActivations(request, env, records ?? await listSubjectKeys(env))).unlocked;
 }

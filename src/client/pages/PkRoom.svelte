@@ -11,6 +11,7 @@
   import { showToast } from '../lib/modern-ui';
   import {
     buildPkWsUrl,
+    fetchPkRoomMeta,
     formatElapsedMs,
     formatPkAnswerLabel,
     getOrCreatePkPlayerId,
@@ -20,6 +21,7 @@
     PK_TYPE_LABELS,
     savePkName,
   } from '../lib/pk';
+  import { pkLobbyStore } from '../lib/pk-lobby.svelte';
   import { syncStore } from '../stores/sync.svelte';
 
   interface Props {
@@ -157,6 +159,13 @@
     if (msg.type === 'state') {
       const prevStatus = roomState?.status;
       roomState = msg.state;
+      if (msg.state.status !== prevStatus && pkLobbyStore.connected) {
+        if (msg.state.status === 'finished') {
+          pkLobbyStore.setPresence({ status: 'idle', roomCode: null, room: null, bankTitle: null });
+        } else if (msg.state.status === 'playing') {
+          pkLobbyStore.setPresence({ status: 'playing', roomCode: null, room: null, bankTitle: null });
+        }
+      }
       connError = null;
 
       if (msg.state.status === 'playing' && (prevStatus !== 'playing' || !hasInitializedQuestionCursor)) {
@@ -223,7 +232,8 @@
     connError = null;
     reconnectAttempt = 0;
 
-    const connect = (isRetry = false) => {
+    let generation = 0;
+    const connect = async (isRetry = false) => {
       if (disposed || terminalClose) return;
       if (reconnectTimer !== null) {
         clearTimeout(reconnectTimer);
@@ -239,6 +249,16 @@
       }
 
       connStatus = isRetry ? 'reconnecting' : 'connecting';
+      const attempt = ++generation;
+      try {
+        await fetchPkRoomMeta(code, true);
+      } catch (err) {
+        if (disposed || generation !== attempt) return;
+        connError = err instanceof Error ? err.message : '房间连接失败';
+        connStatus = 'error';
+        return;
+      }
+      if (disposed || generation !== attempt) return;
       const url = buildPkWsUrl(code, name, playerId);
       const ws = new WebSocket(url);
       wsRef = ws;
@@ -524,7 +544,7 @@
       <p class="empty-state-title">{connError}</p>
       <p class="empty-state-hint">请确认房间码是否正确，或重新创建一间 PK 房间。</p>
       <div class="pk-empty-actions">
-        <button type="button" class="btn" onclick={onExit}>返回书架</button>
+        <button type="button" class="btn" onclick={onExit}>{pkLobbyStore.connected ? '返回大厅' : '返回书架'}</button>
         {#if !terminalClose}
           <button type="button" class="btn btn-primary" onclick={handleManualRetry}>重试连接</button>
         {/if}
@@ -595,10 +615,10 @@
           <button
             type="button"
             class="btn btn-primary pk-btn-cta"
-            disabled={connStatus !== 'connected'}
+            disabled={connStatus !== 'connected' || roomState.players.filter((p) => p.connected).length < 2}
             onclick={handleStart}
           >
-            开始对战
+            {roomState.players.filter((p) => p.connected).length < 2 ? '等待对手加入' : '开始对战'}
           </button>
         {:else}
           <p class="pk-waiting-note" role="status">等待房主开始对战…</p>
@@ -807,7 +827,7 @@
         </p>
 
         <div class="pk-finish-actions">
-          <button type="button" class="btn" onclick={onExit}>返回书架</button>
+          <button type="button" class="btn" onclick={onExit}>{pkLobbyStore.connected ? '返回大厅' : '返回书架'}</button>
           <button
             type="button"
             class="btn btn-primary"

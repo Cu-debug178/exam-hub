@@ -10,6 +10,7 @@
       "custom_domain": true
     }
   ],
+  "rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }],
   "assets": {
     "directory": "./dist/client",
     "binding": "ASSETS",

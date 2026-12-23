@@ -9,6 +9,7 @@
     getSavedPkName,
     listPkBankOptions,
     nicknameError,
+    pkBankLabel,
     normalizeRoomCode,
     PK_COUNT_OPTIONS,
     PK_ROOM_CODE_RE,
@@ -248,7 +249,7 @@
             {:else}
               {#each bankOptions as bank (bank.id)}
                 <option value={bank.id}>
-                  {bank.subjectShortName} · {bank.title}（客观 {bank.objectiveCount} 题）
+                  {pkBankLabel(bank)} · {bank.objectiveCount} 题
                 </option>
               {/each}
             {/if}

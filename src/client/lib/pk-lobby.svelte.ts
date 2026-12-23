@@ -1,5 +1,6 @@
 import type {
   PkLobbyEntry,
+  PkLobbyRoomInfo,
   PkLobbyServerMessage,
   PkLobbyStatus,
 } from '../../shared/types';
@@ -29,6 +30,7 @@ let approvedRoomCode = $state<string | null>(null);
 let myStatus = $state<PkLobbyStatus>('idle');
 let myRoomCode = $state<string | null>(null);
 let myBankTitle = $state<string | null>(null);
+let myRoom = $state<RoomBrief | null>(null);
 let hidden = $state(false);
 let name = $state('');
 
@@ -39,7 +41,10 @@ let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingTimer: ReturnType<typeof setTimeout> | null = null;
 
 const MAX_RECONNECT = 5;
-const REQUEST_TIMEOUT_MS = 30_000;
+/** 房主 60s 内不处理，服务端会让申请过期；客户端提前一点收起「等待房主同意」。 */
+const REQUEST_TIMEOUT_MS = 55_000;
+
+type RoomBrief = Omit<PkLobbyRoomInfo, 'waitingSince'>;
 
 function sendPresence(): void {
   if (!ws || ws.readyState !== WebSocket.OPEN) return;
@@ -51,6 +56,7 @@ function sendPresence(): void {
       bankTitle: myBankTitle,
       roomCode: myRoomCode,
       hidden,
+      room: myStatus === 'waiting' ? myRoom : null,
     })
   );
 }
@@ -75,10 +81,19 @@ function handleMessage(msg: PkLobbyServerMessage): void {
           ...incomingRequests,
           { requestId: msg.requestId, fromId: msg.fromId, fromName: msg.fromName },
         ];
-        showToast(`${msg.fromName} 申请加入你的房间`);
+      }
+      break;
+    case 'join_cancelled':
+      // 同一条消息发给双方：房主据此收起横幅；申请人（fromId 是自己）据此
+      // 结束「等待房主同意」——自己点取消后立刻生效，不必等服务端确认。
+      if (msg.fromId === youId) {
+        clearPending();
+      } else {
+        incomingRequests = incomingRequests.filter((r) => r.requestId !== msg.requestId);
       }
       break;
     case 'join_approved':
+      if (!pendingTargetId) return;
       clearPending();
       approvedRoomCode = msg.roomCode;
       showToast(`${msg.hostName} 同意了，正在进入房间`);
@@ -101,22 +116,29 @@ function openSocket(): void {
     name: name || '同学',
   });
   connStatus = 'connecting';
-  ws = new WebSocket(`${proto}//${window.location.host}/api/pk/lobby/ws?${params}`);
+  const socket = new WebSocket(`${proto}//${window.location.host}/api/pk/lobby/ws?${params}`);
 
-  ws.onopen = () => {
+  ws = socket;
+  socket.onopen = () => {
+    if (ws !== socket) return;
     connStatus = 'connected';
     reconnectCount = 0;
     sendPresence();
   };
-  ws.onmessage = (event) => {
+  socket.onmessage = (event) => {
+    if (ws !== socket) return;
     try {
       handleMessage(JSON.parse(String(event.data)) as PkLobbyServerMessage);
     } catch {
       // 非 JSON 消息忽略，不让坏包打断大厅
     }
   };
-  ws.onclose = (event) => {
+  socket.onclose = (event) => {
+    if (ws !== socket) return;
     ws = null;
+    clearPending();
+    incomingRequests = [];
+    entries = [];
     if (intentionalClose) {
       connStatus = 'idle';
       return;
@@ -127,7 +149,7 @@ function openSocket(): void {
     reconnectCount += 1;
     reconnectTimer = setTimeout(openSocket, 2000);
   };
-  ws.onerror = () => {
+  socket.onerror = () => {
     // close 事件随后处理重连
   };
 }
@@ -159,6 +181,12 @@ export const pkLobbyStore = {
   },
   get myBankTitle(): string | null {
     return myBankTitle;
+  },
+  get myRoom(): RoomBrief | null {
+    return myRoom;
+  },
+  get myWaitingSince(): number | null {
+    return entries.find((item) => item.playerId === youId)?.room?.waitingSince ?? null;
   },
   get hidden(): boolean {
     return hidden;
@@ -194,6 +222,8 @@ export const pkLobbyStore = {
     if (reconnectTimer) clearTimeout(reconnectTimer);
     reconnectTimer = null;
     clearPending();
+    approvedRoomCode = null;
+    youId = '';
     ws?.close();
     ws = null;
     connStatus = 'idle';
@@ -202,18 +232,22 @@ export const pkLobbyStore = {
     myStatus = 'idle';
     myRoomCode = null;
     myBankTitle = null;
+    myRoom = null;
   },
 
   setPresence(patch: {
     status?: PkLobbyStatus;
     bankTitle?: string | null;
     roomCode?: string | null;
+    room?: RoomBrief | null;
     hidden?: boolean;
     name?: string;
   }): void {
+    if (patch.status && patch.status !== 'waiting') incomingRequests = [];
     if (patch.status !== undefined) myStatus = patch.status;
     if (patch.bankTitle !== undefined) myBankTitle = patch.bankTitle;
     if (patch.roomCode !== undefined) myRoomCode = patch.roomCode;
+    if (patch.room !== undefined) myRoom = patch.room;
     if (patch.hidden !== undefined) hidden = patch.hidden;
     if (patch.name !== undefined && patch.name.trim()) name = savePkName(patch.name);
     sendPresence();
@@ -228,9 +262,22 @@ export const pkLobbyStore = {
     pendingTargetId = targetId;
     ws.send(JSON.stringify({ type: 'join_request', targetId }));
     pendingTimer = setTimeout(() => {
-      clearPending();
+      pkLobbyStore.cancelJoin();
       showToast('申请超时，房主可能不在');
     }, REQUEST_TIMEOUT_MS);
+  },
+
+  /** 撤回自己尚未被处理的申请；之后仍需保持 idle 状态才对其他人可见。 */
+  cancelJoin(): void {
+    const targetId = pendingTargetId;
+    clearPending();
+    if (
+      targetId &&
+      ws &&
+      ws.readyState === WebSocket.OPEN
+    ) {
+      ws.send(JSON.stringify({ type: 'join_cancel', targetId }));
+    }
   },
 
   respondJoin(requestId: string, approved: boolean): void {

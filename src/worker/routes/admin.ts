@@ -59,11 +59,11 @@ import {
 } from '../lib/password-reset';
 import { buildAdminTelemetryReport } from '../lib/telemetry';
 import {
-  clearSubjectKey,
-  generateSubjectKey,
-  normalizeSubjectKey,
-  setSubjectKey,
-} from '../lib/subject-keys';
+  createLimitedSubjectKey, getSubjectKeyAdminOverview, keySubjects,
+  resetSubjectAccess, revokeLimitedSubjectKey, setSubjectKey,
+} from '../lib/subject-key-admin';
+import { randomKeyPart } from '../../shared/key-format';
+import { claimSlot, withKeyStore } from '../lib/key-store';
 import type { WorkerAppEnv } from '../types';
 import { adminFeedbackRoutes } from './feedback';
 
@@ -287,45 +287,68 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       200
     );
   })
-  .put('/subjects/:id/key', async (c) => {
-    // 科目密钥隐藏：设置/更换密钥（只存哈希，响应只回状态）。
-    const subjectId = c.req.param('id').trim();
-    let body: unknown;
-    try {
-      body = await c.req.json();
-    } catch {
-      return c.json({ error: '请求体不是有效 JSON' }, 400);
-    }
-    const key = normalizeSubjectKey(
-      body && typeof body === 'object' ? (body as { key?: unknown }).key : undefined
-    );
-    const catalogData = await resolveAdminFullCatalog(c.req.raw, c.env);
-    if (!catalogData.subjects.some((s) => s.id === subjectId)) {
+  .get('/subject-keys', async (c) => {
+    const subjects = await withKeyStore(c.env, () => getSubjectKeyAdminOverview(c.req.raw, c.env));
+    return c.json({ subjects });
+  })
+  .use('/subjects/:id/*', async (c, next) => {
+    const id = c.req.param('id');
+    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(id) || !(await withKeyStore(c.env, () => keySubjects(c.req.raw, c.env))).has(id)) {
       return c.json({ error: '科目不存在' }, 404);
     }
-    const result = await setSubjectKey(c.env, subjectId, key);
-    if (!result.ok) return c.json({ error: result.error }, 400);
-    return c.json({ ok: true, subjectId, hasKey: true, keyUpdatedAt: result.updatedAt }, 200);
+    await next();
+  })
+  .put('/subjects/:id/key', async (c) => {
+    const body: unknown = await c.req.json().catch(() => null);
+    if (!isPlainObject(body) || typeof body.key !== 'string') return c.json({ error: '密钥无效' }, 400);
+    const { key, keep = true, expectedUpdatedAt } = body;
+    if (typeof keep !== 'boolean' && !(Array.isArray(keep) && keep.length &&
+      keep.every((n) => Number.isSafeInteger(n) && n > 0) && new Set(keep).size === keep.length)) {
+      return c.json({ error: '请检查需要保留的凭证编号' }, 400);
+    }
+    if (expectedUpdatedAt != null && (typeof expectedUpdatedAt !== 'number' || !Number.isSafeInteger(expectedUpdatedAt))) {
+      return c.json({ error: '密钥版本无效' }, 400);
+    }
+    const result = await withKeyStore(c.env, () => setSubjectKey(c.env, c.req.param('id'), key.trim(), keep, expectedUpdatedAt));
+    return result.ok ? c.json(result) : c.json({ error: result.error }, 400);
   })
   .post('/subjects/:id/key/generate', async (c) => {
-    // 自动生成密钥：明文只在这次响应里回管理员复制，之后无法再查看。
-    const subjectId = c.req.param('id').trim();
-    const catalogData = await resolveAdminFullCatalog(c.req.raw, c.env);
-    if (!catalogData.subjects.some((s) => s.id === subjectId)) {
-      return c.json({ error: '科目不存在' }, 404);
+    // 兼容旧管理页：无请求体的「重新生成」仍按其确认文案撤销旧授权。
+    const text = await c.req.text();
+    const body: unknown = text ? await Promise.resolve().then(() => JSON.parse(text)).catch(() => null) : { keep: false };
+    if (!isPlainObject(body) || (body.keep !== undefined && typeof body.keep !== 'boolean')) {
+      return c.json({ error: '保留选项无效' }, 400);
     }
-    const result = await generateSubjectKey(c.env, subjectId);
-    if (!result.ok) return c.json({ error: result.error }, 400);
-    c.header('Cache-Control', 'no-store');
-    return c.json(
-      { ok: true, subjectId, hasKey: true, key: result.key, keyUpdatedAt: result.updatedAt },
-      200
-    );
+    const key = randomKeyPart(12);
+    const result = await withKeyStore(c.env, () => setSubjectKey(c.env, c.req.param('id'), key, body.keep !== false));
+    return result.ok ? c.json({ ...result, key }) : c.json({ error: result.error }, 400);
   })
   .delete('/subjects/:id/key', async (c) => {
-    const subjectId = c.req.param('id').trim();
-    await clearSubjectKey(c.env, subjectId);
-    return c.json({ ok: true, subjectId, hasKey: false, keyUpdatedAt: null }, 200);
+    const subjectId = c.req.param('id');
+    await resetSubjectAccess(c.env, subjectId, 'clear');
+    return c.json({ ok: true, subjectId, hasKey: false, keyUpdatedAt: null });
+  })
+  .post('/subjects/:id/key/revoke-all', async (c) => {
+    const subjectId = c.req.param('id');
+    const revokedAt = await resetSubjectAccess(c.env, subjectId, 'revoke');
+    return c.json({ ok: true, subjectId, revokedAt });
+  })
+  .post('/subjects/:id/key/retire-legacy', async (c) => {
+    const subjectId = c.req.param('id');
+    await resetSubjectAccess(c.env, subjectId, 'retire');
+    return c.json({ ok: true, subjectId });
+  })
+  .post('/subjects/:id/limited-keys', async (c) => {
+    const body: unknown = await c.req.json().catch(() => null);
+    if (!isPlainObject(body)) return c.json({ error: '请求格式错误' }, 400);
+    const result = await withKeyStore(c.env, () => createLimitedSubjectKey(c.env, c.req.param('id'), body));
+    return result.ok ? c.json(result) : c.json({ error: result.error }, 400);
+  })
+  .delete('/subjects/:id/limited-keys/:kid', async (c) => {
+    const subjectId = c.req.param('id');
+    const id = c.req.param('kid');
+    const ok = await revokeLimitedSubjectKey(c.env, subjectId, id);
+    return ok ? c.json({ ok, subjectId, id }) : c.json({ error: '密钥不存在' }, 404);
   })
   .put('/config', async (c) => {
     let body: unknown;
@@ -1340,6 +1363,8 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     return c.json(report, 200);
   });
 
+let warnedSecret = false;
+
 export const adminRoutes = new Hono<WorkerAppEnv>()
   .post('/login', async (c) => {
     if (!isAdminSecretConfigured(c.env)) {
@@ -1361,11 +1386,17 @@ export const adminRoutes = new Hono<WorkerAppEnv>()
       return c.json({ error: '请输入管理员密钥' }, 400);
     }
 
+    if (!warnedSecret && c.env.ADMIN_SECRET!.length < 24) {
+      warnedSecret = true;
+      console.warn('建议将 ADMIN_SECRET 更新为至少 24 位的随机值');
+    }
+    const refund = await withKeyStore(c.env, (db) => claimSlot(db, c.req.raw, 'admin'));
     const valid = await verifyAdminSecretInput(secret, c.env);
     if (!valid) {
       return c.json({ error: '管理员密钥错误' }, 401);
     }
 
+    await refund();
     c.header('Set-Cookie', await createAdminCookieHeader(c.env.ADMIN_SECRET!, c.req.raw));
     return c.json({ ok: true, authenticated: true, authMode: 'secret' as const }, 200);
   })

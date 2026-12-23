@@ -1,3 +1,4 @@
+import { activationHeaders } from './subject-activation';
 import type {
   PkCreateRoomRequest,
   PkCreateRoomResponse,
@@ -18,6 +19,33 @@ export const PK_TYPE_LABELS: Record<PkQuestionType, string> = {
   multi: '多选',
   judge: '判断',
 };
+
+/** 固定展示顺序：单选 → 多选 → 判断 */
+export const PK_TYPE_ORDER: readonly PkQuestionType[] = ['single', 'multi', 'judge'];
+
+/** 所选题型的客观题总数；types 为空数组时按全部客观题计 */
+export function countPkQuestions(
+  bank: Pick<CatalogBankEntry, 'typeCounts'>,
+  types?: readonly PkQuestionType[]
+): number {
+  const tc = bank.typeCounts;
+  if (!tc) return 0;
+  const picked = types && types.length > 0 ? types : PK_TYPE_ORDER;
+  let total = 0;
+  for (const type of picked) {
+    total += tc[type] ?? 0;
+  }
+  return total;
+}
+
+/**
+ * 列表里显示的短标签。题库标题很长（如「软件质量测试 · 全题型精选题库（489题）」），
+ * 下拉里放不下；这里优先取「·」前的科目名，再退化到标题本身。
+ */
+export function pkBankLabel(bank: Pick<CatalogBankEntry, 'title'>): string {
+  const head = bank.title.split('·')[0].trim();
+  return (head || bank.title).replace(/（\d+\s*题\s*）$/, '');
+}
 
 function generateFallbackPlayerId(): string {
   const randomPart = Math.random().toString(36).slice(2, 12);
@@ -83,6 +111,9 @@ export interface PkBankOption {
   subjectId: string;
   subjectShortName: string;
   objectiveCount: number;
+  requiresActivation: boolean;
+  /** 各题型客观题数量，题型筛选时按它禁用凑不齐的题数 */
+  typeCounts: Record<PkQuestionType, number>;
 }
 
 export function listPkBankOptions(catalog: BankCatalog | null): PkBankOption[] {
@@ -90,6 +121,7 @@ export function listPkBankOptions(catalog: BankCatalog | null): PkBankOption[] {
   const options: PkBankOption[] = [];
   for (const subject of catalog.subjects) {
     for (const bank of subject.banks) {
+      const tc = bank.typeCounts;
       const objectiveCount = getObjectiveCountForBank(bank);
       if (objectiveCount < 5) continue;
       options.push({
@@ -98,6 +130,12 @@ export function listPkBankOptions(catalog: BankCatalog | null): PkBankOption[] {
         subjectId: subject.id,
         subjectShortName: subject.shortName,
         objectiveCount,
+        requiresActivation: !!bank.requiresActivation,
+        typeCounts: {
+          single: tc?.single ?? 0,
+          multi: tc?.multi ?? 0,
+          judge: tc?.judge ?? 0,
+        },
       });
     }
   }
@@ -109,7 +147,7 @@ export async function createPkRoom(
 ): Promise<PkCreateRoomResponse> {
   const res = await fetch('/api/pk/create', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...activationHeaders() },
     body: JSON.stringify(req),
   });
   const data = (await res.json().catch(() => ({}))) as Partial<PkCreateRoomResponse> & {
@@ -121,10 +159,11 @@ export async function createPkRoom(
   return data as PkCreateRoomResponse;
 }
 
-export async function fetchPkRoomMeta(roomCode: string): Promise<PkRoomMetaResponse> {
+export async function fetchPkRoomMeta(roomCode: string, connect = false): Promise<PkRoomMetaResponse> {
   const code = normalizeRoomCode(roomCode);
-  const res = await fetch(`/api/pk/${encodeURIComponent(code)}/meta`, {
+  const res = await fetch(`/api/pk/${encodeURIComponent(code)}/meta` + (connect ? '?connect=1' : ''), {
     method: 'GET',
+    headers: activationHeaders(),
     cache: 'no-store',
   });
   const data = (await res.json().catch(() => ({}))) as Partial<PkRoomMetaResponse> & {

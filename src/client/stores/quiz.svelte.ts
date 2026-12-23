@@ -10,7 +10,7 @@ import type {
   QuestionType,
   StudyMode,
 } from '../../shared/types';
-import { questionFilterTags } from '../../shared/types';
+import { questionFilterTags, STANDARD_QUESTION_TYPES } from '../../shared/types';
 import {
   DEFAULT_BATCH_SIZE,
   MAX_BATCH_SIZE,
@@ -27,14 +27,7 @@ import {
 } from './mock-papers.svelte';
 import { evaluateMockPool, matchesBlueprintSection } from '../lib/mock-sources';
 
-export const STANDARD_QUESTION_TYPES = [
-  'single',
-  'multi',
-  'judge',
-  'blank',
-  'short',
-  'application',
-] as const satisfies readonly QuestionType[];
+export { STANDARD_QUESTION_TYPES };
 
 /** 筛选栏题型规范顺序（含填空、连线）；实际显示哪些由 availableFilterTypes 按当前题库动态决定。 */
 export const FILTER_QUESTION_TYPES = [

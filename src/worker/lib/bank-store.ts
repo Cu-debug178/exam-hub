@@ -16,10 +16,11 @@ import type {
   Question,
   QuestionType,
   FilterQuestionType,
+  SubjectActivation,
 } from '../../shared/types';
 import { adminBankHistory, adminBanks, adminConfig } from '../db/schema';
 import type { WorkerBindings } from '../types';
-import { listSubjectKeys, resolveUnlockedSubjects } from './subject-keys';
+import { listSubjectKeys, resolveSubjectActivations, resolveUnlockedSubjects } from './subject-keys';
 
 export const AUTHORITATIVE_MOCK_ID = 'llm-mock-01';
 export const GLOBAL_CONFIG_KEY = 'global';
@@ -97,6 +98,7 @@ export interface AdminCatalogSubjectView {
   hidden: boolean;
   /** 是否设了密钥隐藏（只下发状态，密钥明文/哈希永不下发）。 */
   hasKey: boolean;
+  keyWeak: boolean;
   keyUpdatedAt: number | null;
   banks: AdminCatalogBankView[];
 }
@@ -1439,7 +1441,7 @@ function resolveBankChannelMeta(params: {
 export async function resolvePublicCatalog(
   request: Request,
   env: WorkerBindings
-): Promise<BankCatalog> {
+): Promise<BankCatalog & { renewedActivations?: SubjectActivation[]; activeSubjectIds?: string[] }> {
   const [staticCatalog, configMeta, overrides, subjectKeyRecs] = await Promise.all([
     fetchStaticCatalog(request, env),
     loadAdminConfigWithMetaFromD1(env),
@@ -1452,7 +1454,7 @@ export async function resolvePublicCatalog(
   const hiddenBanks = new Set(config.hiddenBanks);
   // 密钥隐藏：设了密钥且本机未激活（凭证校验不过）的科目，目录里直接不下发。
   const keyLockedSubjects = new Set(subjectKeyRecs.map((r) => r.subjectId));
-  const unlockedSubjects = await resolveUnlockedSubjects(request, env, subjectKeyRecs);
+  const { unlocked: unlockedSubjects, renewed, activationIds } = await resolveSubjectActivations(request, env, subjectKeyRecs, true);
   const isKeyHidden = (id: string) => keyLockedSubjects.has(id) && !unlockedSubjects.has(id);
 
   const subjectMap = new Map<string, CatalogSubject>();
@@ -1588,6 +1590,7 @@ export async function resolvePublicCatalog(
     .filter((s) => s.banks.length > 0)
     .map((s) => ({
       ...s,
+      ...(activationIds.has(s.id) ? { activationId: activationIds.get(s.id) } : {}),
       banks: sortCatalogBanks(s.banks),
     }));
 
@@ -1600,11 +1603,22 @@ export async function resolvePublicCatalog(
       ? config.preloadBankId
       : null;
 
-  const hasDefaultMock = Object.keys(config.defaultMockSources).length > 0;
+  for (const rec of subjectKeyRecs) {
+    for (const bank of subjectMap.get(rec.subjectId)?.banks ?? []) {
+      bank.contentVersion += '-locked-' + rec.updatedAt + '-' + rec.revokedAt;
+      bank.requiresActivation = true;
+    }
+  }
+  const defaultMockSources = Object.fromEntries(Object.entries(config.defaultMockSources)
+    .filter(([id]) => !isKeyHidden(id)));
+  const hasDefaultMock = Object.keys(defaultMockSources).length > 0;
   return {
     version: staticCatalog.version,
     subjects,
-    ...(hasDefaultMock ? { defaultMockSources: config.defaultMockSources } : {}),
+    ...(hasDefaultMock ? { defaultMockSources } : {}),
+    ...(renewed.length ? { renewedActivations: renewed } : {}),
+    // 临时「全局隐藏」并不撤销有效凭证，客户端不能仅按目录中是否显示来清理。
+    ...(request.headers.has('x-subject-activations') ? { activeSubjectIds: [...unlockedSubjects] } : {}),
     ...(preloadBankId ? { preloadBankId } : {}),
   };
 }
@@ -1717,6 +1731,7 @@ export async function resolveAdminFullCatalog(
       description: subj.description,
       hidden: hiddenSubjects.has(subj.id),
       hasKey: keyStatusBySubject.has(subj.id),
+      keyWeak: !!subjectKeyRecs.find((r) => r.subjectId === subj.id)?.keyWeak,
       keyUpdatedAt: keyStatusBySubject.get(subj.id) ?? null,
       banks: [],
     });
@@ -1782,6 +1797,7 @@ export async function resolveAdminFullCatalog(
         description: override.bank.title,
         hidden: hiddenSubjects.has(override.subjectId),
         hasKey: keyStatusBySubject.has(override.subjectId),
+        keyWeak: !!subjectKeyRecs.find((r) => r.subjectId === override.subjectId)?.keyWeak,
         keyUpdatedAt: keyStatusBySubject.get(override.subjectId) ?? null,
         banks: [],
       };

@@ -7,7 +7,7 @@ import type {
   Question,
   QuestionType,
 } from '../../shared/types';
-import { QUESTION_TYPE_RAW_ORDER } from './banks';
+import { STANDARD_QUESTION_TYPES } from '../../shared/types';
 
 export interface SubjectMockSourcePref {
   enabledBankIds: string[];
@@ -49,7 +49,7 @@ export interface MockTopicStat {
 
 const STORAGE_KEY = 'exam_hub_v2_mock_sources';
 const STORAGE_VERSION = 1;
-const VALID_TYPES = new Set<string>(QUESTION_TYPE_RAW_ORDER);
+const VALID_TYPES = new Set<string>(STANDARD_QUESTION_TYPES);
 
 function normalizeType(raw: string): QuestionType {
   return VALID_TYPES.has(raw) ? (raw as QuestionType) : 'short';

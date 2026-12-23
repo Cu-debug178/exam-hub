@@ -14,6 +14,7 @@ import type { WorkerAppEnv } from '../types';
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ROOM_CODE_RE = /^[A-Z0-9]{6}$/;
 const VALID_COUNTS = new Set<number>([5, 10, 20]);
+const VALID_TYPES: readonly PkQuestionType[] = ['single', 'multi', 'judge'];
 const VALID_PLAYER_ID_RE = /^[a-zA-Z0-9_-]{4,64}$/;
 const MAX_CODE_ATTEMPTS = 5;
 
@@ -48,10 +49,30 @@ function isObjectiveQuestion(q: Question): q is Question & {
   );
 }
 
-function sampleObjectiveQuestions(questions: Question[], count: PkQuestionCount): PkStoredQuestion[] {
-  const pool = questions.filter(isObjectiveQuestion);
+/** 解析题型白名单：undefined = 全部客观题；返回 'invalid' 表示参数不合法 */
+function parseQuestionTypes(raw: unknown): PkQuestionType[] | null | 'invalid' {
+  if (raw === undefined || raw === null) return null;
+  if (!Array.isArray(raw) || raw.length === 0) return 'invalid';
+  const picked = new Set(raw);
+  if ([...picked].some((item) => !VALID_TYPES.includes(item as PkQuestionType))) {
+    return 'invalid';
+  }
+  // 固定按 single → multi → judge 输出，顺序不受请求影响。
+  return VALID_TYPES.filter((type) => picked.has(type));
+}
+
+function sampleObjectiveQuestions(
+  questions: Question[],
+  count: PkQuestionCount,
+  types: PkQuestionType[] | null,
+): PkStoredQuestion[] {
+  // 先用类型守卫收窄，再按题型白名单过滤，避免在回调里丢失窄化。
+  const pool = questions.filter(isObjectiveQuestion).filter(
+    (q) => types === null || types.includes(q.type),
+  );
   if (pool.length < count) {
-    throw new Error(`该题库客观题仅 ${pool.length} 题，不足以开启 ${count} 题 PK`);
+    const scope = types === null ? '客观题' : '所选题型客观题';
+    throw new Error(`该题库${scope}仅 ${pool.length} 题，不足以开启 ${count} 题 PK`);
   }
 
   // Fisher-Yates shuffle using CSPRNG for fair random draws
@@ -128,6 +149,10 @@ export const pkRoutes = new Hono<WorkerAppEnv>()
     if (!VALID_COUNTS.has(count)) {
       return c.json({ error: '题数仅支持 5 / 10 / 20 题' }, 400);
     }
+    const types = parseQuestionTypes(body.types);
+    if (types === 'invalid') {
+      return c.json({ error: '题型参数无效' }, 400);
+    }
 
     const bank = await resolvePublicBank(c.req.raw, c.env, bankId);
     if (!bank) {
@@ -136,7 +161,7 @@ export const pkRoutes = new Hono<WorkerAppEnv>()
 
     let sampled: PkStoredQuestion[];
     try {
-      sampled = sampleObjectiveQuestions(bank.questions, count);
+      sampled = sampleObjectiveQuestions(bank.questions, count, types);
     } catch (err) {
       return c.json(
         { error: err instanceof Error ? err.message : '客观题数量不足' },
@@ -153,6 +178,7 @@ export const pkRoutes = new Hono<WorkerAppEnv>()
         body: JSON.stringify({
           roomCode,
           bankId: bank.id,
+          subjectId: bank.subjectId,
           bankTitle: bank.title,
           hostId: playerId,
           hostName: name,
@@ -185,15 +211,20 @@ export const pkRoutes = new Hono<WorkerAppEnv>()
       return c.json({ error: '房间码格式错误（需 6 位字母或数字）' }, 400);
     }
     const stub = c.env.PK_ROOM.get(c.env.PK_ROOM.idFromName(roomCode));
-    const res = await stub.fetch('http://pk-room/meta', { method: 'GET' });
-    const text = await res.text();
-    return new Response(text, {
-      status: res.status,
-      headers: {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': 'no-store',
-      },
-    });
+    // 只把激活头交给本站房间校验。连接前换一张短效、仅当前房间可用的入场票。
+    const headers = new Headers();
+    const activations = c.req.header('X-Subject-Activations');
+    if (activations) headers.set('X-Subject-Activations', activations);
+    const connect = c.req.query('connect') === '1';
+    const res = await stub.fetch('http://pk-room/meta' + (connect ? '?connect=1' : ''), { headers });
+    const response = new Response(res.body, res);
+    const ticket = response.headers.get('X-PK-Ticket');
+    response.headers.delete('X-PK-Ticket');
+    if (connect && ticket) {
+      const secure = new URL(c.req.url).protocol === 'https:' ? '; Secure' : '';
+      response.headers.append('Set-Cookie', 'eh_pk=' + ticket + '; Path=/api/pk/' + roomCode + '/ws; Max-Age=30; HttpOnly; SameSite=Strict' + secure);
+    }
+    return response;
   })
   .get('/:room/ws', async (c) => {
     const roomCode = c.req.param('room').trim().toUpperCase();
@@ -207,6 +238,9 @@ export const pkRoutes = new Hono<WorkerAppEnv>()
 
     const url = new URL(c.req.url);
     const stub = c.env.PK_ROOM.get(c.env.PK_ROOM.idFromName(roomCode));
+    if (c.req.header('Origin') && c.req.header('Origin') !== url.origin) {
+      return c.json({ error: '仅允许本站连接' }, 403);
+    }
     const forwardUrl = `http://pk-room/ws${url.search}`;
     return stub.fetch(forwardUrl, {
       method: 'GET',

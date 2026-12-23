@@ -1,3 +1,4 @@
+import { activationHeaders } from './subject-activation';
 import type { AiExplainResult, AiGradeResult, AiQuotaInfo } from '../../shared/types';
 
 export type AiChatRole = 'user' | 'assistant';
@@ -173,6 +174,7 @@ export async function explainQuestion(
       method: 'POST',
       credentials: 'same-origin',
       headers: {
+        ...activationHeaders(),
         Accept: 'application/json',
         'Content-Type': 'application/json',
       },
@@ -199,6 +201,7 @@ export async function gradeAnswer(params: GradeAnswerParams): Promise<AiGradeRes
       method: 'POST',
       credentials: 'same-origin',
       headers: {
+        ...activationHeaders(),
         Accept: 'application/json',
         'Content-Type': 'application/json',
       },
@@ -260,6 +263,7 @@ export async function askAiStream(
       method: 'POST',
       credentials: 'same-origin',
       headers: {
+        ...activationHeaders(),
         Accept: 'text/event-stream',
         'Content-Type': 'application/json',
       },

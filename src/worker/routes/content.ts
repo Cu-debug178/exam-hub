@@ -2,12 +2,7 @@ import { Hono } from 'hono';
 import { listActivePublicAnnouncements } from '../lib/announcements';
 import { resolvePublicBank, resolvePublicCatalog } from '../lib/bank-store';
 import { getFeatureFlags } from '../lib/feature-flags';
-import {
-  activateSubjectByKey,
-  activationRateLimited,
-  normalizeSubjectKey,
-  recordActivationFailure,
-} from '../lib/subject-keys';
+import { activateSubjectByKey, ACTIVATIONS_HEADER } from '../lib/subject-keys';
 import type { WorkerAppEnv } from '../types';
 
 /**
@@ -19,7 +14,8 @@ import type { WorkerAppEnv } from '../types';
 export const contentRoutes = new Hono<WorkerAppEnv>()
   .get('/catalog', async (c) => {
     const catalog = await resolvePublicCatalog(c.req.raw, c.env);
-    c.header('Cache-Control', 'no-cache');
+    c.header('Cache-Control', c.req.header(ACTIVATIONS_HEADER) ? 'private, no-store' : 'no-cache');
+    c.header('Vary', ACTIVATIONS_HEADER);
     return c.json(catalog, 200);
   })
   .get('/features', async (c) => {
@@ -29,26 +25,16 @@ export const contentRoutes = new Hono<WorkerAppEnv>()
     return c.json({ flags }, 200);
   })
   .post('/subjects/activate', async (c) => {
-    // 密钥激活科目：服务端校验密钥哈希，成功发激活凭证（客户端本地保存）。
-    if (activationRateLimited(c.req.raw)) {
-      return c.json({ error: '尝试次数过多，请稍后再试' }, 429);
+    const body = await c.req.json<{ key?: unknown }>().catch(() => null);
+    if (typeof body?.key !== 'string' || !body.key.trim() || body.key.length > 200) {
+      return c.json({ error: '请输入密钥' }, 400);
     }
-    let body: unknown;
-    try {
-      body = await c.req.json();
-    } catch {
-      return c.json({ error: '请求体不是有效 JSON' }, 400);
+    const result = await activateSubjectByKey(c.env, c.req.raw, body.key.trim());
+    if ('error' in result) {
+      const { status, ...payload } = result;
+      return c.json(payload, status);
     }
-    const key = normalizeSubjectKey(
-      body && typeof body === 'object' ? (body as { key?: unknown }).key : undefined
-    );
-    const hit = key ? await activateSubjectByKey(c.env, key) : null;
-    if (!hit) {
-      recordActivationFailure(c.req.raw);
-      return c.json({ error: '密钥不正确' }, 401);
-    }
-    c.header('Cache-Control', 'no-store');
-    return c.json({ ok: true, subjectId: hit.subjectId, token: hit.token }, 200);
+    return c.json({ ok: true, ...result });
   })
   .get('/announcements', async (c) => {
     const now = Date.now();
@@ -62,6 +48,7 @@ export const contentRoutes = new Hono<WorkerAppEnv>()
     if (!bank) {
       return c.json({ error: '题库不存在或已隐藏' }, 404);
     }
-    c.header('Cache-Control', 'no-cache');
+    c.header('Cache-Control', c.req.header(ACTIVATIONS_HEADER) ? 'private, no-store' : 'no-cache');
+    c.header('Vary', ACTIVATIONS_HEADER);
     return c.json(bank, 200);
   });

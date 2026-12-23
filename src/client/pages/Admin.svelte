@@ -1,6 +1,7 @@
 <script lang="ts">
   import AdminAiTab from '../components/admin/AdminAiTab.svelte';
   import AdminAnnouncementsTab from '../components/admin/AdminAnnouncementsTab.svelte';
+  import AdminKeysTab from '../components/admin/AdminKeysTab.svelte';
   import AdminBanksTab from '../components/admin/AdminBanksTab.svelte';
   import AdminBlueprintTab from '../components/admin/AdminBlueprintTab.svelte';
   import AdminFeaturesTab from '../components/admin/AdminFeaturesTab.svelte';
@@ -37,6 +38,7 @@
   export type AdminTab =
     | 'overview'
     | 'banks'
+    | 'keys'
     | 'questions'
     | 'blueprint'
     | 'announcements'
@@ -49,6 +51,7 @@
   const NAV_ITEMS: Array<{ id: AdminTab; label: string; icon: AdminIconName; key: string }> = [
     { id: 'overview', label: '概览仪表盘', icon: 'dashboard', key: '1' },
     { id: 'banks', label: '题库与目录', icon: 'books', key: '2' },
+    { id: 'keys', label: '密钥设置', icon: 'key', key: 'k' },
     { id: 'questions', label: '单题纠错', icon: 'edit', key: '3' },
     { id: 'blueprint', label: '模拟卷蓝图', icon: 'blueprint', key: '4' },
     { id: 'announcements', label: '通知与公告', icon: 'megaphone', key: '5' },
@@ -67,6 +70,7 @@
     return NAV_ITEMS.find((n) => n.id === raw)?.id ?? 'overview';
   }
 
+  let keyTarget = $state('');
   let activeTab = $state<AdminTab>(readInitialTab());
   let checkingAuth = $state(true);
   let me = $state<AdminMeResponse | null>(null);
@@ -209,7 +213,7 @@
         return;
       }
       if (document.querySelector('dialog[open]')) return;
-      const item = navItems.find((n) => n.key === e.key);
+      const item = navItems.find((n) => n.key === e.key.toLowerCase());
       if (item) {
         e.preventDefault();
         switchTab(item.id);
@@ -287,7 +291,7 @@
       </div>
 
       <nav class="adm-topbar-right" aria-label="后台顶部操作">
-        {#if me?.authenticated}
+        {#if me?.authenticated && activeTab !== 'keys'}
           <button
             type="button"
             class="adm-btn adm-btn-ghost"
@@ -420,7 +424,7 @@
           </div>
 
           <div class="adm-rail-foot adm-hide-sm">
-            <span class="adm-kbd-hint">快捷键 <kbd>1</kbd>–<kbd>9</kbd>{#if featureStore.flags.feedback_enabled}、<kbd>0</kbd>{/if} 切换模块</span>
+            <span class="adm-kbd-hint">快捷键 <kbd>1</kbd>–<kbd>9</kbd>{#if featureStore.flags.feedback_enabled}、<kbd>0</kbd>{/if} 切换模块，<kbd>K</kbd> 密钥</span>
           </div>
         </aside>
 
@@ -440,12 +444,15 @@
             />
           {:else if activeTab === 'banks'}
             <AdminBanksTab
+              onManageKeys={(id) => { keyTarget = id; switchTab('keys'); }}
               {catalogData}
               loading={catalogLoading}
               onReload={loadWorkspaceData}
               onJumpBlueprint={handleJumpBlueprint}
               onJumpQuestions={(bankId) => handleJumpQuestionsFilter({ bankId })}
             />
+          {:else if activeTab === 'keys'}
+            <AdminKeysTab bind:target={keyTarget} onMutated={loadCatalog} />
           {:else if activeTab === 'questions'}
             <AdminQuestionsTab
               {catalogData}

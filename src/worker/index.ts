@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
+import { KeyRateLimitError, SubjectKeyStoreUnavailableError } from './lib/key-store';
 import { adminRoutes } from './routes/admin';
 import { aiRoutes } from './routes/ai';
 import { authRoutes } from './routes/auth';
@@ -20,6 +21,12 @@ import type { WorkerAppEnv } from './types';
 const app = new Hono<WorkerAppEnv>();
 
 app.onError((err, c) => {
+  if (err instanceof KeyRateLimitError || err instanceof SubjectKeyStoreUnavailableError) {
+    const limited = err instanceof KeyRateLimitError;
+    return c.json({ error: limited ? err.message : '服务暂时不可用，请稍后重试' }, limited ? 429 : 503, {
+      'Cache-Control': 'no-store', 'Retry-After': limited ? String(err.retryAfter) : '30',
+    });
+  }
   if (err instanceof HTTPException) {
     const message = err.status === 400 ? '请求格式错误' : err.message;
     return c.json({ error: message }, err.status, { 'Cache-Control': 'no-store' });

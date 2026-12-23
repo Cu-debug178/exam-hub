@@ -9,6 +9,11 @@ import { after, before, test } from 'node:test';
 registerHooks({
   resolve(specifier, context, next) {
     if (specifier === 'cloudflare:workers') return { shortCircuit: true, url: 'data:text/javascript,export class DurableObject {}' };
+    // Match Wrangler's Text module rule instead of appending .ts to migration imports.
+    if (specifier.endsWith('.sql') && context.parentURL?.endsWith('.ts')) {
+      const sql = readFileSync(new URL(specifier, context.parentURL), 'utf8');
+      return { shortCircuit: true, url: 'data:text/javascript,export default ' + encodeURIComponent(JSON.stringify(sql)) };
+    }
     if (specifier.startsWith('.') && context.parentURL?.endsWith('.ts') && !specifier.endsWith('.ts')) {
       return next(specifier + '.ts', context);
     }
@@ -19,13 +24,13 @@ const worker = (await import('../src/worker/index.ts')).default;
 const sqlite = new DatabaseSync(':memory:');
 const db = {
   prepare(sql) {
-    const stmt = sqlite.prepare(sql);
+    // D1 依次执行 batch 内建表、建索引；提前 prepare 索引时 SQLite 还找不到表。
     let args = [];
     return {
       bind(...params) { args = params; return this; },
-      async run() { return stmt.run(...args); },
-      async all() { return { results: stmt.all(...args) }; },
-      async raw() { stmt.setReturnArrays(true); return stmt.all(...args); },
+      async run() { return sqlite.prepare(sql).run(...args); },
+      async all() { return { results: sqlite.prepare(sql).all(...args) }; },
+      async raw() { const stmt = sqlite.prepare(sql); stmt.setReturnArrays(true); return stmt.all(...args); },
     };
   },
   async batch(queries) { for (const query of queries) await query.run(); },
@@ -36,7 +41,7 @@ const originalFetch = globalThis.fetch;
 globalThis.fetch = async (_url, { body }) => {
   const input = JSON.parse(JSON.parse(body).messages[1].content);
   calls.push(input);
-  if (input.title === '超时') return new Response(new ReadableStream());
+  if (input.title === '网络问题') return new Response(new ReadableStream());
   const content = input.title === '分类'
     ? JSON.stringify({ type: 'feature', missing: ['scenario'] })
     : JSON.stringify({ type: 'bug', missing: ['<b>invalid</b>'] });
@@ -169,9 +174,13 @@ test('AI 自动分类和追问只消耗一次 ask，异常输出和响应体超�
   assert.equal(item.aiType, 'feature');
   assert.deepEqual(item.followUp.questions, check.questions);
   assert.equal((await json('/api/ai/quota', user)).ask.used, 1);
-  assert.equal((await json(path, user, report)).questions.length, 2);
+  // 用未给出步骤或现象的反馈测两个回退分支。「按」和「超时」分别会命中已有信息的规则。
+  const fallback = await json(path, user, { ...report, title: '页面问题' });
+  assert.equal(fallback.questions.length, 2);
+  assert.match(fallback.questions[0], /操作/);
+  assert.match(fallback.questions[1], /实际发生/);
   const start = Date.now();
-  assert.equal((await json(path, user, { ...report, title: '超时' })).questions.length, 2);
+  assert.deepEqual((await json(path, user, { ...report, title: '网络问题' })).questions, fallback.questions);
   assert.ok(Date.now() - start < 7000);
   assert.equal(calls.length, 3);
 });

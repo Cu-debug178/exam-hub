@@ -2,6 +2,12 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { createTestHarness } from 'wrangler';
+import staticCatalog from '../public/banks/catalog.json' with { type: 'json' };
+
+// 静态题库持续合并更新；用独立的构建目录核对 API，不能写死旧库题数。
+const catalogBanks = staticCatalog.subjects.flatMap((s) => s.banks);
+const coaCount = catalogBanks.find((b) => b.id === 'coa-exam').questionCount;
+const sqtCount = catalogBanks.find((b) => b.id === 'sqt-401').questionCount;
 
 const TEST_ADMIN_SECRET = 'exam-hub-test-secret-' + randomUUID();
 
@@ -52,21 +58,19 @@ test('public /api/catalog and /api/banks/:id fall back to static assets and serv
   const catRes = await req('/api/catalog');
   assert.equal(catRes.status, 200);
   const cat = await catRes.json();
-  assert.equal(cat.subjects.length, 2);
+  assert.deepEqual(cat.subjects.map((s) => s.id).sort(), staticCatalog.subjects.map((s) => s.id).sort());
 
   const sqt = cat.subjects.find((s) => s.id === 'sqt');
   const coa = cat.subjects.find((s) => s.id === 'coa');
   assert.ok(sqt && coa);
-  assert.equal(sqt.banks.find((b) => b.id === 'sqt-401')?.questionCount, 406);
-  assert.equal(sqt.banks.find((b) => b.id === 'sqt-chapter-supp')?.questionCount, 83);
-  assert.equal(coa.banks.find((b) => b.id === 'coa-exam')?.questionCount, 134);
+  assert.equal(sqt.banks.find((b) => b.id === 'sqt-401')?.questionCount, sqtCount);
+  assert.equal(sqt.banks.some((b) => b.id === 'sqt-chapter-supp'), false);
+  assert.equal(coa.banks.find((b) => b.id === 'coa-exam')?.questionCount, coaCount);
 
   const sqtMain = await (await req('/api/banks/sqt-401')).json();
-  const sqtSupp = await (await req('/api/banks/sqt-chapter-supp')).json();
   const coaBank = await (await req('/api/banks/coa-exam')).json();
-  assert.equal(sqtMain.questions.length, 406);
-  assert.equal(sqtSupp.questions.length, 83);
-  assert.equal(coaBank.questions.length, 134);
+  assert.equal(sqtMain.questions.length, sqtCount);
+  assert.equal(coaBank.questions.length, coaCount);
 
   const coa47 = coaBank.questions.find((q) => q.id === 'coa-47');
   const coa64 = coaBank.questions.find((q) => q.id === 'coa-64');
@@ -156,7 +160,7 @@ test('D1 bank override, duplicate ID rejection, 3-version history rollback, ques
   assert.equal(addQ.status, 201);
 
   const afterAdd = await (await req('/api/banks/coa-exam')).json();
-  assert.equal(afterAdd.questions.length, 135);
+  assert.equal(afterAdd.questions.length, coaCount + 1);
   assert.ok(afterAdd.questions.some((q) => q.id === 'coa-custom-99'));
 
   // Edit it twice + delete once to produce >3 history entries and verify pruning to 3
@@ -210,25 +214,27 @@ test('D1 bank override, duplicate ID rejection, 3-version history rollback, ques
   assert.match((await badBp.json()).error, /题池数量不足/);
 
   // Global config hides a bank and hides a topic cleanly
+  const hiddenTopic = afterAdd.questions.find((q) => q.topic)?.topic;
+  assert.ok(hiddenTopic);
+  assert.equal((await req('/api/banks/javaee-exam')).status, 200);
   const cfgRes = await req('/api/admin/config', {
     method: 'PUT',
     cookie: adminCookie,
     body: {
       hiddenSubjects: [],
-      hiddenBanks: ['sqt-chapter-supp'],
-      hiddenTopics: { 'coa-exam': ['第1章 计算机系统概论'] },
+      hiddenBanks: ['javaee-exam'],
+      hiddenTopics: { 'coa-exam': [hiddenTopic] },
       defaultMockSources: { sqt: { enabledBankIds: ['sqt-401'] } },
     },
   });
   assert.equal(cfgRes.status, 200);
 
   const filteredCat = await (await req('/api/catalog')).json();
-  const sqtAfter = filteredCat.subjects.find((s) => s.id === 'sqt');
-  assert.equal(sqtAfter.banks.some((b) => b.id === 'sqt-chapter-supp'), false);
-  const hiddenBankRes = await req('/api/banks/sqt-chapter-supp');
+  assert.equal(filteredCat.subjects.some((s) => s.banks.some((b) => b.id === 'javaee-exam')), false);
+  const hiddenBankRes = await req('/api/banks/javaee-exam');
   assert.equal(hiddenBankRes.status, 404);
   const coaFiltered = await (await req('/api/banks/coa-exam')).json();
-  assert.equal(coaFiltered.questions.some((q) => q.topic === '第1章 计算机系统概论'), false);
+  assert.equal(coaFiltered.questions.some((q) => q.topic === hiddenTopic), false);
 
   // Clear config & restore static default
   await req('/api/admin/config', {
@@ -242,7 +248,7 @@ test('D1 bank override, duplicate ID rejection, 3-version history rollback, ques
   });
   assert.equal(restoreRes.status, 200);
   const coaRestored = await (await req('/api/banks/coa-exam')).json();
-  assert.equal(coaRestored.questions.length, 134);
+  assert.equal(coaRestored.questions.length, coaCount);
 });
 
 test('overview top 10 mistakes and user progress reset work against D1', async () => {
@@ -542,6 +548,9 @@ test('telemetry beacon collects anonymous/auth visitors, multi-account IP/device
 test('admin widgets endpoint and question editor validate and persist kind: "grid-stepper"', async () => {
   const adminCookie = await loginAsAdmin();
 
+  // COA 已有题目引用根组件，测试只增删自己的模板，保留现有引用。
+  const { bank } = await (await req('/api/admin/banks/coa-exam', { cookie: adminCookie })).json();
+  const existing = bank.widgets ?? {};
   const validGridWidget = {
     kind: 'grid-stepper',
     title: '主存交叉编址解析',
@@ -568,7 +577,7 @@ test('admin widgets endpoint and question editor validate and persist kind: "gri
   const badRes = await req('/api/admin/banks/coa-exam/widgets', {
     method: 'PUT',
     cookie: adminCookie,
-    body: { widgets: { 'mem-grid': badWidget } },
+    body: { widgets: { ...existing, 'mem-grid': badWidget } },
   });
   assert.equal(badRes.status, 400);
 
@@ -576,14 +585,14 @@ test('admin widgets endpoint and question editor validate and persist kind: "gri
   const saveWidgetsRes = await req('/api/admin/banks/coa-exam/widgets', {
     method: 'PUT',
     cookie: adminCookie,
-    body: { widgets: { 'mem-grid': validGridWidget } },
+    body: { widgets: { ...existing, 'mem-grid': validGridWidget } },
   });
   assert.equal(saveWidgetsRes.status, 200);
 
   // Verify admin catalog exposes widgetKeys
   const adminCat = await (await req('/api/admin/catalog', { cookie: adminCookie })).json();
   const coaEntry = adminCat.subjects.find((s) => s.id === 'coa')?.banks.find((b) => b.id === 'coa-exam');
-  assert.deepEqual(coaEntry?.widgetKeys, ['mem-grid']);
+  assert.deepEqual(coaEntry?.widgetKeys.slice().sort(), [...Object.keys(existing), 'mem-grid'].sort());
 
   // 3. Create question referencing root `mem-grid` with `activeMode` + `activeStep`
   const addQOk = await req('/api/admin/banks/coa-exam/questions', {
@@ -627,7 +636,7 @@ test('admin widgets endpoint and question editor validate and persist kind: "gri
   const removeInUse = await req('/api/admin/banks/coa-exam/widgets', {
     method: 'PUT',
     cookie: adminCookie,
-    body: { widgets: null },
+    body: { widgets: existing },
   });
   assert.equal(removeInUse.status, 400);
 

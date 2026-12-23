@@ -1,6 +1,8 @@
 // 前后端共享的核心数据契约，避免字段命名不一致
 
-export type QuestionType = 'single' | 'multi' | 'judge' | 'blank' | 'short' | 'application';
+// 题库、刷题与组卷共用同一顺序，不能让组卷模块反向导入题库加载器形成初始化环。
+export const STANDARD_QUESTION_TYPES = ['single', 'multi', 'judge', 'blank', 'short', 'application'] as const;
+export type QuestionType = (typeof STANDARD_QUESTION_TYPES)[number];
 /** 筛选层虚拟题型：连线题数据上是 blank + 题干【连线匹配】，筛选/计数时单列「连线」且不计入普通填空，避免重复。 */
 export type FilterQuestionType = QuestionType | 'matching';
 export type AnswerFormat = 'points' | 'brief' | 'detail';
@@ -84,6 +86,7 @@ export interface CatalogBankEntry {
   color?: string;
   /** 加载通道：'static' 静态直连 /banks/*.json 绕过 Worker 计费；'api' 走 /api/banks/:id（D1 覆盖或隐藏章节过滤） */
   loadMode: BankLoadMode;
+  requiresActivation?: boolean;
   /** 内容版本指纹：static 取构建期 8 位 SHA-256 短 hash；api 取 D1 updated_at */
   contentVersion: string;
 }
@@ -92,11 +95,51 @@ export interface CatalogBankEntry {
 export type BankCatalogItem = CatalogBankEntry;
 
 export interface CatalogSubject {
+  /** 当前浏览器的激活编号，仅用于与管理员核对，不能用于访问。 */
+  activationId?: number;
   id: string;
   name: string;
   shortName: string;
   description: string;
   banks: CatalogBankEntry[];
+}
+
+export interface LimitedKeyView {
+  id: string;
+  label: string;
+  maxUses: number;
+  useCount: number;
+  expiresAt: number | null;
+  createdAt: number;
+  lastUsedAt: number | null;
+  revokedAt: number | null;
+  status: 'active' | 'exhausted' | 'expired' | 'revoked';
+}
+
+export interface ActivationView {
+  id: number;
+  createdAt: number;
+  origin: 'key' | 'legacy-upgrade' | 'limited';
+  limitedKeyId: string | null;
+}
+
+export interface SubjectKeyOverview {
+  subjectId: string;
+  name: string;
+  hasKey: boolean;
+  keyWeak: boolean;
+  keyUpdatedAt: number | null;
+  revokedAt: number;
+  legacyRetired: boolean;
+  activationCount: number;
+  activations: ActivationView[];
+  limitedKeys: LimitedKeyView[];
+}
+
+export interface SubjectActivation {
+  activationId: number;
+  subjectId: string;
+  token: string;
 }
 
 export interface BankCatalog {
@@ -730,6 +773,8 @@ export interface PkCreateRoomRequest {
   count: PkQuestionCount;
   name: string;
   playerId?: string;
+  /** 只抽这些题型（不传 = 题库全部客观题）；至少一种 */
+  types?: PkQuestionType[];
 }
 
 export interface PkCreateRoomResponse {
@@ -775,11 +820,23 @@ export type PkServerMessage =
 
 export type PkLobbyStatus = 'idle' | 'waiting' | 'playing';
 
+/** 看台行上的房间信息（不含房间码） */
+export interface PkLobbyRoomInfo {
+  /** 科目简称，如「软测」 */
+  subject: string;
+  questionCount: number;
+  types: PkQuestionType[];
+  /** 服务端认定的开始等待时刻（ms），用于显示「已等待 3 分钟」 */
+  waitingSince: number;
+}
+
 export interface PkLobbyEntry {
   playerId: string;
   name: string;
   status: PkLobbyStatus;
   bankTitle: string | null;
+  /** 仅 waiting 状态有值 */
+  room: PkLobbyRoomInfo | null;
 }
 
 export type PkLobbyClientMessage =
@@ -790,8 +847,12 @@ export type PkLobbyClientMessage =
       bankTitle: string | null;
       roomCode: string | null;
       hidden: boolean;
+      /** waiting 时的房间描述；waitingSince 由服务端填写，客户端传入会被忽略 */
+      room?: Omit<PkLobbyRoomInfo, 'waitingSince'> | null;
     }
   | { type: 'join_request'; targetId: string }
+  /** 申请人撤回尚未处理的申请 */
+  | { type: 'join_cancel'; targetId: string }
   | {
       type: 'join_response';
       requestId: string;
@@ -803,6 +864,8 @@ export type PkLobbyClientMessage =
 export type PkLobbyServerMessage =
   | { type: 'lobby_state'; entries: PkLobbyEntry[]; youId: string }
   | { type: 'join_request'; requestId: string; fromId: string; fromName: string }
+  /** 申请人撤回了申请，房主据此收起横幅 */
+  | { type: 'join_cancelled'; requestId: string; fromId: string }
   | { type: 'join_approved'; roomCode: string; hostName: string }
   | { type: 'join_rejected'; hostName: string }
   | { type: 'error'; message: string };

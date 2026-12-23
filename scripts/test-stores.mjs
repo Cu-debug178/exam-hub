@@ -300,6 +300,12 @@ async function runTests() {
   });
 
   try {
+    // 从书架入口加载时也必须区分原始题型，不能因初始化环全部被归为简答题。
+    await server.ssrLoadModule('/src/client/lib/banks.ts');
+    const { evaluateMockPool, matchesBlueprintSection } = await server.ssrLoadModule('/src/client/lib/mock-sources.ts');
+    const pool = evaluateMockPool(null, [mockBank]);
+    assert.deepEqual(pool.typeCounts, { single: 1, multi: 1, judge: 1, blank: 1, short: 1, application: 0 });
+    assert.equal(matchesBlueprintSection(mockBank.questions[0], { type: 'judge', examTag: '单选' }), false);
     const syncMod = await server.ssrLoadModule('/src/client/stores/sync.svelte.ts');
     const quizMod = await server.ssrLoadModule('/src/client/stores/quiz.svelte.ts');
     const mockPapersMod = await server.ssrLoadModule('/src/client/stores/mock-papers.svelte.ts');

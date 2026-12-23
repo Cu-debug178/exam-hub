@@ -1,5 +1,7 @@
 import type {
   AdminAiOverview,
+  SubjectKeyOverview,
+  LimitedKeyView,
   AdminFeatureFlagsResponse,
   AdminFeedbackItem,
   AdminFeedbackSummary,
@@ -142,6 +144,7 @@ export interface AdminCatalogSubjectItem {
   hidden: boolean;
   /** 密钥隐藏状态（服务端只下发状态，不下发密钥）。 */
   hasKey: boolean;
+  keyWeak: boolean;
   keyUpdatedAt: number | null;
   banks: AdminCatalogBankItem[];
 }
@@ -219,40 +222,26 @@ export async function saveAdminConfig(config: AdminGlobalConfig): Promise<{ ok: 
   return res;
 }
 
-export async function setAdminSubjectKey(
-  subjectId: string,
-  key: string
-): Promise<{ ok: boolean; hasKey: boolean; keyUpdatedAt: number }> {
-  const res = await requestJson<{ ok: boolean; hasKey: boolean; keyUpdatedAt: number }>(
-    `/api/admin/subjects/${encodeURIComponent(subjectId)}/key`,
-    { method: 'PUT', body: JSON.stringify({ key }) }
-  );
-  invalidateBankCache();
-  return res;
+export function fetchAdminKeys() {
+  return requestJson<{ subjects: SubjectKeyOverview[] }>('/api/admin/subject-keys');
 }
 
-/** 自动生成密钥：明文只在本次响应里返回，之后无法再查看。 */
-export async function generateAdminSubjectKey(
-  subjectId: string
-): Promise<{ ok: boolean; hasKey: boolean; key: string; keyUpdatedAt: number }> {
-  const res = await requestJson<{ ok: boolean; hasKey: boolean; key: string; keyUpdatedAt: number }>(
-    `/api/admin/subjects/${encodeURIComponent(subjectId)}/key/generate`,
-    { method: 'POST' }
-  );
+async function keyAction<T = { ok: true }>(id: string, path: string, method: string, body?: object) {
+  const result = await requestJson<T>('/api/admin/subjects/' + encodeURIComponent(id) + '/' + path,
+    { method, body: body ? JSON.stringify(body) : undefined });
   invalidateBankCache();
-  return res;
+  return result;
 }
 
-export async function clearAdminSubjectKey(
-  subjectId: string
-): Promise<{ ok: boolean; hasKey: boolean }> {
-  const res = await requestJson<{ ok: boolean; hasKey: boolean }>(
-    `/api/admin/subjects/${encodeURIComponent(subjectId)}/key`,
-    { method: 'DELETE' }
-  );
-  invalidateBankCache();
-  return res;
-}
+export const setAdminSubjectKey = (id: string, key: string, keep: boolean | number[], expectedUpdatedAt: number | null) =>
+  keyAction(id, 'key', 'PUT', { key, keep, expectedUpdatedAt });
+export const clearAdminSubjectKey = (id: string) => keyAction(id, 'key', 'DELETE');
+export const revokeAllActivations = (id: string) => keyAction(id, 'key/revoke-all', 'POST');
+export const retireLegacyActivations = (id: string) => keyAction(id, 'key/retire-legacy', 'POST');
+export const revokeLimitedKey = (id: string, kid: string) =>
+  keyAction(id, 'limited-keys/' + encodeURIComponent(kid), 'DELETE');
+export const createLimitedKey = (id: string, maxUses: number, expiresInDays?: number, label?: string) =>
+  keyAction<{ plaintext: string; limitedKey: LimitedKeyView }>(id, 'limited-keys', 'POST', { maxUses, expiresInDays, label });
 
 export function fetchAdminBankDetail(bankId: string): Promise<AdminBankDetailResponse> {
   return requestJson<AdminBankDetailResponse>(`/api/admin/banks/${encodeURIComponent(bankId)}`);

@@ -2,8 +2,10 @@ import { DurableObject } from 'cloudflare:workers';
 import type { WorkerBindings } from './types';
 import type {
   PkLobbyEntry,
+  PkLobbyRoomInfo,
   PkLobbyServerMessage,
   PkLobbyStatus,
+  PkQuestionType,
 } from '../shared/types';
 import { nicknameBlockError, sanitizeNickname } from '../shared/nickname';
 
@@ -13,11 +15,18 @@ interface LobbyAttachment {
   status: PkLobbyStatus;
   bankTitle: string | null;
   roomCode: string | null;
+  /** 等待房间时客户端上报的房间描述（科目 / 题数 / 题型），不含房间码 */
+  room: Omit<PkLobbyRoomInfo, 'waitingSince'> | null;
+  /** 进入等待状态的时刻，由服务端在状态切到 waiting 时写入，客户端不可伪造 */
+  waitingSince: number | null;
   hidden: boolean;
   lastRequestAt: number;
+  /** 随申请者的 socket 一起休眠恢复，不依赖常驻内存。 */
+  pending?: PendingRequest;
 }
 
 interface PendingRequest {
+  requestId: string;
   fromId: string;
   hostId: string;
   roomCode: string;
@@ -27,6 +36,8 @@ interface PendingRequest {
 const PLAYER_ID_RE = /^[a-zA-Z0-9_-]{4,64}$/;
 const ROOM_CODE_RE = /^[A-Z0-9]{6}$/;
 const STATUSES: PkLobbyStatus[] = ['idle', 'waiting', 'playing'];
+const QUESTION_TYPES: PkQuestionType[] = ['single', 'multi', 'judge'];
+const MAX_NAME = 80;
 const STATUS_ORDER: Record<PkLobbyStatus, number> = {
   waiting: 0,
   idle: 1,
@@ -54,10 +65,21 @@ function isStatus(value: unknown): value is PkLobbyStatus {
   return typeof value === 'string' && STATUSES.includes(value as PkLobbyStatus);
 }
 
-export class PkLobby extends DurableObject<WorkerBindings> {
-  // 仅保存短期申请；DO 休眠后丢失是可接受的，房间码仍由房间连接确认。
-  private readonly pendingRequests = new Map<string, PendingRequest>();
+function isRoomInfo(value: unknown): value is Omit<PkLobbyRoomInfo, 'waitingSince'> {
+  if (!isRecord(value)) return false;
+  return (
+    typeof value.subject === 'string' &&
+    typeof value.questionCount === 'number' &&
+    Number.isInteger(value.questionCount) &&
+    value.questionCount > 0 &&
+    value.questionCount <= 200 &&
+    Array.isArray(value.types) &&
+    value.types.length > 0 &&
+    value.types.every((item) => QUESTION_TYPES.includes(item as PkQuestionType))
+  );
+}
 
+export class PkLobby extends DurableObject<WorkerBindings> {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     if (request.method !== 'GET' || url.pathname !== '/ws') {
@@ -90,6 +112,8 @@ export class PkLobby extends DurableObject<WorkerBindings> {
       status: 'idle',
       bankTitle: null,
       roomCode: null,
+      room: null,
+      waitingSince: null,
       hidden: false,
       lastRequestAt: 0,
     };
@@ -122,7 +146,9 @@ export class PkLobby extends DurableObject<WorkerBindings> {
 
     const attachment = this.attachmentOf(webSocket);
     if (!attachment) return;
-    this.removeExpiredRequests();
+    this.cancelRequests((pending) => pending.expiresAt <= Date.now());
+    // 清理过期申请可能刷新了本连接的 attachment。
+    if (attachment.pending && attachment.pending.expiresAt <= Date.now()) delete attachment.pending;
 
     switch (parsed.type) {
       case 'presence':
@@ -130,6 +156,9 @@ export class PkLobby extends DurableObject<WorkerBindings> {
         break;
       case 'join_request':
         this.handleJoinRequest(webSocket, attachment, parsed);
+        break;
+      case 'join_cancel':
+        this.handleJoinCancel(webSocket, attachment, parsed);
         break;
       case 'join_response':
         this.handleJoinResponse(webSocket, attachment, parsed);
@@ -149,6 +178,7 @@ export class PkLobby extends DurableObject<WorkerBindings> {
     } catch {
       // Hibernation API 可能已关闭该 socket。
     }
+    this.dropRequestsOfGonePlayers(webSocket);
     this.broadcastState();
   }
 
@@ -158,6 +188,7 @@ export class PkLobby extends DurableObject<WorkerBindings> {
     } catch {
       // 连接已失效时无需重复关闭。
     }
+    this.dropRequestsOfGonePlayers(webSocket);
     this.broadcastState();
   }
 
@@ -203,6 +234,10 @@ export class PkLobby extends DurableObject<WorkerBindings> {
         name: item.name,
         status: item.status,
         bankTitle: item.bankTitle,
+        room:
+          item.status === 'waiting' && item.room
+            ? { ...item.room, waitingSince: item.waitingSince ?? Date.now() }
+            : null,
         // entry 不下发房间码，防绕过申请直接进房；同意后单独发给申请者。
       }))
       .sort(
@@ -240,20 +275,41 @@ export class PkLobby extends DurableObject<WorkerBindings> {
       return;
     }
 
+    // room 为可选字段：旧客户端不传，看台上就只显示昵称。
+    if (message.room !== undefined && message.room !== null && !isRoomInfo(message.room)) {
+      this.send(socket, { type: 'error', message: 'presence 参数无效' });
+      return;
+    }
+
     const roomCode =
       typeof message.roomCode === 'string' && ROOM_CODE_RE.test(message.roomCode)
         ? message.roomCode
         : null;
+    const waiting = message.status === 'waiting' && roomCode !== null;
+    // 只有「重新开始等待」才重置计时：同一房间的重复上报保持原等待时长。
+    const waitingSince =
+      waiting && attachment.waitingSince !== null && attachment.roomCode === roomCode
+        ? attachment.waitingSince
+        : waiting
+          ? Date.now()
+          : null;
+
+    // 房主不再等待（取消或离开原房间）后，指向旧房间的申请一并作废。
+    if (message.hidden || !waiting || attachment.roomCode !== roomCode) {
+      this.cancelRequests((pending) => pending.hostId === attachment.playerId);
+    }
 
     socket.serializeAttachment({
       ...attachment,
       name: cleanName(message.name),
-      status: message.status,
+      status: waiting ? 'waiting' : message.status,
       bankTitle:
         typeof message.bankTitle === 'string'
-          ? message.bankTitle.slice(0, 80)
+          ? message.bankTitle.slice(0, MAX_NAME)
           : null,
       roomCode,
+      room: waiting && isRoomInfo(message.room) ? message.room : null,
+      waitingSince,
       hidden: message.hidden,
     } satisfies LobbyAttachment);
     this.broadcastState();
@@ -279,7 +335,7 @@ export class PkLobby extends DurableObject<WorkerBindings> {
 
     if (
       !target ||
-      target.status !== 'waiting' ||
+      target.hidden || attachment.status !== 'idle' || target.status !== 'waiting' ||
       !target.roomCode ||
       !ROOM_CODE_RE.test(target.roomCode)
     ) {
@@ -293,14 +349,16 @@ export class PkLobby extends DurableObject<WorkerBindings> {
       return;
     }
 
-    socket.serializeAttachment({ ...attachment, lastRequestAt: now });
     const requestId = crypto.randomUUID();
-    this.pendingRequests.set(requestId, {
-      fromId: attachment.playerId,
-      hostId: targetId,
-      roomCode: target.roomCode,
-      expiresAt: now + REQUEST_TTL,
-    });
+    if (attachment.pending) this.notifyCancellation(attachment.pending);
+    socket.serializeAttachment({
+      ...attachment,
+      lastRequestAt: now,
+      pending: {
+        requestId, fromId: attachment.playerId, hostId: targetId,
+        roomCode: target.roomCode, expiresAt: now + REQUEST_TTL,
+      },
+    } satisfies LobbyAttachment);
 
     for (const targetSocket of targetSockets) {
       this.send(targetSocket, {
@@ -327,40 +385,68 @@ export class PkLobby extends DurableObject<WorkerBindings> {
       return;
     }
 
-    const pending = this.pendingRequests.get(requestId);
-    if (!pending || pending.expiresAt <= Date.now()) {
-      this.pendingRequests.delete(requestId);
+    const applicant = this.socketsOf(toId).find((s) => this.attachmentOf(s)?.pending?.requestId === requestId);
+    const state = applicant && this.attachmentOf(applicant);
+    const pending = state?.pending;
+    if (!applicant || !state || !pending || pending.expiresAt <= Date.now() ||
+        pending.hostId !== attachment.playerId || pending.roomCode !== attachment.roomCode ||
+        attachment.hidden || attachment.status !== 'waiting') {
       this.send(socket, { type: 'error', message: '申请已失效' });
       return;
     }
-    if (pending.hostId !== attachment.playerId || pending.fromId !== toId) {
-      this.send(socket, { type: 'error', message: '无权处理该申请' });
+    delete state.pending;
+    applicant.serializeAttachment(state);
+    this.send(applicant, approved
+      ? { type: 'join_approved', roomCode: pending.roomCode, hostName: attachment.name }
+      : { type: 'join_rejected', hostName: attachment.name });
+  }
+
+  private handleJoinCancel(
+    socket: WebSocket,
+    attachment: LobbyAttachment,
+    message: Record<string, unknown>,
+  ): void {
+    const targetId = message.targetId;
+    if (typeof targetId !== 'string') {
+      this.send(socket, { type: 'error', message: 'join_cancel 参数无效' });
       return;
     }
+    this.cancelRequests(
+      (pending) => pending.fromId === attachment.playerId && pending.hostId === targetId,
+    );
+  }
 
-    this.pendingRequests.delete(requestId);
-    const accepted = approved && ROOM_CODE_RE.test(pending.roomCode);
-
-    // 房间码取申请时记录的值，客户端响应中的值只用于确认格式。
-    for (const applicant of this.openSockets()) {
-      if (this.attachmentOf(applicant)?.playerId !== pending.fromId) continue;
-      this.send(
-        applicant,
-        accepted
-          ? {
-              type: 'join_approved',
-              roomCode: pending.roomCode,
-              hostName: attachment.name,
-            }
-          : { type: 'join_rejected', hostName: attachment.name },
-      );
+  /**
+   * 撤回申请并同时通知双方：房主收起横幅，申请人结束「等待房主同意」。
+   * 申请人已断线时其通知自然发不出去。
+   */
+  private cancelRequests(where: (pending: PendingRequest) => boolean): void {
+    for (const socket of this.openSockets()) {
+      const state = this.attachmentOf(socket);
+      if (!state?.pending || !where(state.pending)) continue;
+      const { pending } = state;
+      delete state.pending;
+      socket.serializeAttachment(state);
+      this.notifyCancellation(pending);
     }
   }
 
-  private removeExpiredRequests(): void {
-    const now = Date.now();
-    for (const [requestId, pending] of this.pendingRequests) {
-      if (pending.expiresAt <= now) this.pendingRequests.delete(requestId);
+  private notifyCancellation({ hostId, fromId, requestId }: PendingRequest): void {
+    for (const socket of [...this.socketsOf(hostId), ...this.socketsOf(fromId)]) {
+      this.send(socket, { type: 'join_cancelled', requestId, fromId });
     }
+  }
+
+  private socketsOf(playerId: string): WebSocket[] {
+    return this.openSockets().filter(
+      (item) => this.attachmentOf(item)?.playerId === playerId,
+    );
+  }
+
+  private dropRequestsOfGonePlayers(socket: WebSocket): void {
+    const gone = this.attachmentOf(socket);
+    if (!gone) return;
+    if (gone.pending) this.notifyCancellation(gone.pending);
+    this.cancelRequests((pending) => pending.hostId === gone.playerId);
   }
 }

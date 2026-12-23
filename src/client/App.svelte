@@ -137,6 +137,10 @@
     catalogError = null;
     try {
       catalog = await loadCatalog(undefined, { forceRefresh });
+      if (forceRefresh && ((view === 'quiz' && activeExamId && !findSubjectForBank(activeExamId, catalog)) ||
+        (view === 'subject' && activeSubjectId && !findSubjectById(activeSubjectId, catalog)))) {
+        await backToHome({ pushHistory: false, animate: false });
+      }
       return catalog;
     } catch (err) {
       catalogError = err instanceof Error ? err.message : '加载目录失败';
@@ -689,6 +693,9 @@
     const { pushHistory = true, animate = true } = options;
     pkInitialBankId = bankId;
     const commit = async () => {
+      if (pkLobbyStore.myStatus === 'playing') {
+        pkLobbyStore.setPresence({ status: 'idle', bankTitle: null, roomCode: null, room: null });
+      }
       view = 'pk-lobby';
       activePkRoom = null;
       pkEntryOpen = false;
@@ -708,13 +715,12 @@
     const code = pkLobbyStore.approvedRoomCode;
     if (!code) return;
     pkLobbyStore.consumeApprovedRoom();
-    pkLobbyStore.setPresence({ status: 'playing' });
-    void openPkRoom(code);
+    if (view === 'pk-lobby') void openPkRoom(code);
   });
 
   // 离开 PK 相关页面就断开大厅，避免全站常驻连接、看台挂假在线
   $effect(() => {
-    if (view !== 'pk' && view !== 'pk-lobby' && pkLobbyStore.connected) {
+    if (view !== 'pk' && view !== 'pk-lobby' && pkLobbyStore.connStatus !== 'idle') {
       pkLobbyStore.disconnect();
     }
   });
@@ -1380,7 +1386,7 @@
     roomCode={activePkRoom}
     onExit={() => {
       // 从房间退回看台继续等人/申请；大厅没连着才回书架
-      pkLobbyStore.setPresence({ status: 'idle', bankTitle: null, roomCode: null });
+      pkLobbyStore.setPresence({ status: 'idle', bankTitle: null, roomCode: null, room: null });
       if (pkLobbyStore.connected) void openPkLobby();
       else void backToHome();
     }}
@@ -1421,6 +1427,7 @@
   onOpenGuide={() => (guideOpen = true)}
   onOpenAdmin={openAdminPortal}
   onOpenExport={(overrides) => openExport(overrides)}
+  subjects={catalog?.subjects}
   onCatalogChanged={() => void fetchCatalog(true)}
 />
 
@@ -1440,7 +1447,11 @@
         <button
           type="button"
           class="btn btn-sm btn-primary"
-          onclick={() => pkLobbyStore.respondJoin(req.requestId, true)}
+          onclick={() => {
+            pkLobbyStore.respondJoin(req.requestId, true);
+            const code = pkLobbyStore.myRoomCode;
+            if (view === 'pk-lobby' && code) void openPkRoom(code);
+          }}
         >
           同意
         </button>

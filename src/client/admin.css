@@ -927,9 +927,67 @@
     font-size: 0.8125rem;
   }
 
-  .adm-key-input {
-    inline-size: 200px;
-    max-inline-size: 100%;
+  .adm-keys-layout {
+    display: grid;
+    grid-template-columns: minmax(150px, 23%) minmax(0, 1fr);
+    gap: 24px;
+  }
+
+  .adm-keys-list, .adm-keys-options {
+    display: grid;
+    align-content: start;
+    gap: 10px;
+    border: 0;
+    padding: 0;
+    margin: 0;
+  }
+
+  .adm-keys-list .adm-btn {
+    justify-content: space-between;
+    white-space: normal;
+    text-align: start;
+  }
+
+  .adm-keys-detail, .adm-keys-detail .adm-section {
+    min-inline-size: 0;
+  }
+
+  .adm-keys-detail .adm-table td {
+    white-space: nowrap;
+  }
+
+  .adm-keys-detail .adm-table .adm-muted {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .adm-keys-options {
+    margin-block-start: 16px;
+    font-size: 0.875rem;
+  }
+
+  .adm-activation-picker {
+    display: grid;
+    max-block-size: min(24dvh, 220px);
+    overflow-y: auto;
+    font-size: 0.8125rem;
+  }
+
+  .adm-activation-picker label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
+    overflow-wrap: anywhere;
+  }
+
+  .adm-keys-options legend {
+    margin-block-end: 10px;
+  }
+
+  @media (max-width: 800px) {
+    .adm-keys-layout { grid-template-columns: minmax(0, 1fr); }
+    .adm-keys-list { display: flex; flex-wrap: wrap; }
   }
 
   /* Compact Swiss Switch */

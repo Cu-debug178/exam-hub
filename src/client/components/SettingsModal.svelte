@@ -5,6 +5,7 @@
 <script lang="ts">
   import type {
     AnswerFormat,
+    CatalogSubject,
     FeedbackContext,
     MasteryThreshold,
     PracticeOrder,
@@ -53,6 +54,7 @@
     onOpenAdmin?: () => void;
     /** 密钥激活/清除后刷新目录，让新科目立刻出现在书架。 */
     onCatalogChanged?: () => void;
+    subjects?: CatalogSubject[];
     onOpenExport?: (overrides?: ExportOpenOverrides) => void;
   }
 
@@ -65,6 +67,7 @@
     onOpenAdmin,
     onOpenExport,
     onCatalogChanged,
+    subjects = [],
   }: Props = $props();
 
   const modKey = getModKeyLabel();
@@ -86,6 +89,7 @@
   let subjectKeyBusy = $state(false);
   let subjectKeyError = $state('');
   let activatedCount = $state(0);
+  let confirmingClear = $state(false);
   let nowTs = $state(Date.now());
 
   // Interactive shortcut recorder state
@@ -185,6 +189,7 @@
       pendingConflict = null;
       subjectKeyInput = '';
       subjectKeyError = '';
+      confirmingClear = false;
       activatedCount = activatedSubjectCount();
       nowTs = Date.now();
     }
@@ -456,6 +461,7 @@
         return;
       }
       subjectKeyInput = '';
+      confirmingClear = false;
       activatedCount = activatedSubjectCount();
       invalidateBankCache();
       onCatalogChanged?.();
@@ -466,6 +472,7 @@
   }
 
   function handleClearActivations() {
+    confirmingClear = false;
     clearSubjectActivations();
     activatedCount = 0;
     invalidateBankCache();
@@ -918,8 +925,8 @@
                   autocapitalize="none"
                   autocorrect="off"
                   spellcheck="false"
-                  maxlength={64}
-                  placeholder="输入科目密钥"
+                  maxlength={200}
+                  placeholder="固定、一次性或限次密钥"
                   onkeydown={(e) => { if (e.key === 'Enter') void handleActivateSubject(); }}
                 />
                 <button
@@ -936,9 +943,24 @@
               <div class="eh-auth-err" role="alert">{subjectKeyError}</div>
             {/if}
             {#if activatedCount > 0}
-              <div class="settings-row">
-                <span class="settings-label">本机已激活 {activatedCount} 个科目</span>
-                <button type="button" class="btn btn-sm" onclick={handleClearActivations}>清除激活</button>
+              <div class="settings-row settings-row-wrap">
+                {#if confirmingClear}
+                  <span class="settings-label">清除后需要重新激活，已使用的一次性密钥不能再次兑换。</span>
+                  <div class="flex items-center gap-2">
+                    <button type="button" class="btn btn-sm" onclick={() => confirmingClear = false}>取消</button>
+                    <button type="button" class="btn btn-sm" disabled={subjectKeyBusy} onclick={handleClearActivations}>确认清除</button>
+                  </div>
+                {:else}
+                  <div>
+                    <span class="settings-label">本机已激活 {activatedCount} 个科目</span>
+                    {#each subjects as s (s.id)}
+                      {#if s.activationId}
+                        <p class="text-xs mt-1">{s.name} · 凭证 #{s.activationId}</p>
+                      {/if}
+                    {/each}
+                  </div>
+                  <button type="button" class="btn btn-sm" disabled={subjectKeyBusy} onclick={() => confirmingClear = true}>清除激活</button>
+                {/if}
               </div>
             {/if}
           </div>

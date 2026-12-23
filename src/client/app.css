@@ -10371,17 +10371,24 @@
     }
   }
 
-  /* PK 大厅 / 看台（二期）：单列面板，无卡片嵌套，层级靠字重与间距 */
+  /* PK 大厅（三期）：桌面两列——宽列看台、窄列「快速开始」（建房 + 房间码加入）；
+     窄屏回落单列，顺序不变。全页只有一层卡片，看台行靠分隔线与字重分层。 */
   .pk-hall {
-    max-inline-size: 560px;
+    max-inline-size: 1040px;
     margin: 0 auto;
     padding-inline: 16px;
-    display: flex;
-    flex-direction: column;
-    gap: 20px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 328px;
+    grid-template-areas:
+      "head head"
+      "lobby aside";
+    align-items: start;
+    column-gap: 20px;
+    row-gap: 20px;
   }
 
   .pk-hall-head {
+    grid-area: head;
     display: flex;
     align-items: center;
     gap: 12px;
@@ -10397,6 +10404,8 @@
     font-size: 1.35rem;
     font-weight: 700;
     color: var(--text);
+    /* 标题区可收缩到 0，不禁止换行的话窄屏会被昵称挤成一字一行 */
+    white-space: nowrap;
   }
 
   .pk-hall-sub {
@@ -10406,15 +10415,75 @@
     gap: 6px;
     font-size: 12.5px;
     color: var(--text-2);
+    white-space: nowrap;
+  }
+
+  /* 昵称收进顶栏：圆形首字头像 + 无边框输入框，避免再占一块表单 */
+  .pk-hall-name {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-inline-size: 0;
+  }
+
+  .pk-hall-avatar {
+    flex: none;
+    inline-size: 32px;
+    block-size: 32px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: var(--primary-surface);
+    color: var(--primary);
+    font-size: 14px;
+    font-weight: 700;
+  }
+
+  .pk-hall-name-input {
+    inline-size: 104px;
+    max-inline-size: 100%;
+    padding: 6px 8px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--text);
+    font-size: 14px;
+    font-weight: 600;
+    transition:
+      background-color var(--dur-tap) var(--ease-out),
+      border-color var(--dur-tap) var(--ease-out);
+  }
+
+  .pk-hall-name-input:hover {
+    background: var(--surface-hover);
+  }
+
+  .pk-hall-name-input:focus-visible {
+    outline: none;
+    border-color: var(--primary);
+    background: var(--surface);
   }
 
   .pk-hall-hidden-toggle {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
+    flex: none;
     font-size: 13px;
     color: var(--text-2);
     cursor: pointer;
+  }
+
+  .pk-hall-lobby {
+    grid-area: lobby;
+    /* 不随右列拉伸：大厅没人时只有一句空态文案，等高会留下大片空白 */
+  }
+
+  .pk-hall-aside {
+    grid-area: aside;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
   }
 
   .pk-hall-panel {
@@ -10435,28 +10504,10 @@
     color: var(--text);
   }
 
-  .pk-hall-myroom-text {
-    margin: 0;
-    font-size: 14.5px;
-    color: var(--text);
-  }
-
-  .pk-hall-myroom-hint {
-    margin: 4px 0 0;
-    font-size: 12.5px;
-    color: var(--text-2);
-  }
-
-  .pk-hall-actions {
-    display: flex;
-    gap: 10px;
-    flex-wrap: wrap;
-    margin-top: 12px;
-  }
-
   .pk-hall-empty {
     margin: 0;
     font-size: 13.5px;
+    line-height: 1.6;
     color: var(--text-2);
   }
 
@@ -10471,12 +10522,22 @@
   .pk-hall-row {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding-block: 10px;
+    gap: 12px;
+    padding-block: 11px;
   }
 
   .pk-hall-row + .pk-hall-row {
     border-top: 1px solid var(--border);
+  }
+
+  .pk-hall-row.is-playing .pk-hall-row-name,
+  .pk-hall-row.is-idle .pk-hall-row-name {
+    color: var(--text-2);
+    font-weight: 500;
+  }
+
+  .pk-hall-row.is-playing .pk-hall-row-meta {
+    color: var(--text-3);
   }
 
   .pk-hall-row-main {
@@ -10484,6 +10545,7 @@
     min-inline-size: 0;
     display: flex;
     flex-direction: column;
+    gap: 2px;
   }
 
   .pk-hall-row-name {
@@ -10503,6 +10565,161 @@
     white-space: nowrap;
   }
 
+  .pk-hall-row-wait {
+    margin-inline-start: 8px;
+    color: var(--text-3);
+  }
+
+  .pk-hall-pending {
+    color: var(--text-2);
+  }
+
+  /* 「在线的人」折叠组：空闲的人不能申请，默认收起，不挤占等待房间 */
+  .pk-hall-idle-toggle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-block-start: 2px;
+    padding: 6px 0 2px;
+    border: 0;
+    border-top: 1px solid var(--border);
+    background: none;
+    color: var(--text-2);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: start;
+  }
+
+  .pk-hall-idle-chevron {
+    display: inline-block;
+    font-size: 14px;
+    line-height: 1;
+    transition: transform var(--dur-tap) var(--ease-out);
+  }
+
+  .pk-hall-idle-chevron.is-open {
+    transform: rotate(180deg);
+  }
+
+  .pk-hall-list.is-idle {
+    flex-flow: row wrap;
+    column-gap: 4px;
+  }
+
+  .pk-hall-row.is-idle {
+    width: auto;
+    padding-block: 6px;
+  }
+
+  .pk-hall-list.is-idle .pk-hall-row + .pk-hall-row {
+    border-top: 0;
+  }
+
+  .pk-hall-row.is-idle .pk-hall-row-name::after {
+    content: "·";
+    margin-inline-start: 4px;
+    color: var(--text-3);
+    font-weight: 400;
+  }
+
+  /* 建房：科目 / 题型都是短标签胶囊，数量跟在标签后，不再展示长题库标题 */
+  .pk-hall-chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .pk-hall-chip {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 5px;
+    min-block-size: 36px;
+    padding-inline: 12px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition:
+      background-color var(--dur-tap) var(--ease-out),
+      border-color var(--dur-tap) var(--ease-out),
+      color var(--dur-tap) var(--ease-out),
+      transform var(--dur-tap) var(--ease-out);
+  }
+
+  .pk-hall-chip.is-active {
+    background: var(--primary-surface);
+    border-color: var(--primary);
+    color: var(--primary);
+  }
+
+  .pk-hall-chip:active {
+    transform: scale(0.965);
+  }
+
+  .pk-hall-type-pill {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 5px;
+    min-block-size: 36px;
+    /* 题型行是 flex 换行、按内容撑开，不像题数那样等分三格，
+       所以需要自己的左右内边距，数字才不会贴边 */
+    flex: none;
+    white-space: nowrap;
+    padding-inline: 12px;
+  }
+
+  /* 空态旁的开房按钮只在单列布局出现：此时建房面板在下方屏幕外 */
+  .pk-hall-empty-action {
+    display: none;
+  }
+
+  .pk-hall-chip-count {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .pk-hall-chip.is-active .pk-hall-chip-count,
+  .pk-hall-type-pill.is-active .pk-hall-chip-count {
+    color: inherit;
+    opacity: 0.75;
+  }
+
+  /* 房主房间卡：房间码是主角，放大等宽字，旁边直接复制 */
+  .pk-hall-code-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .pk-hall-room-code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 34px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    line-height: 1.15;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .pk-hall-room-meta {
+    margin: -4px 0 0;
+    font-size: 13px;
+    color: var(--text-2);
+  }
+
+  .pk-hall-actions {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
   .pk-hall-code-row {
     display: flex;
     gap: 10px;
@@ -10510,6 +10727,58 @@
 
   .pk-hall-code-row .pk-code-input {
     flex: 1;
+    min-inline-size: 0;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .pk-hall-chip:hover:not(.is-active) {
+      border-color: var(--border-strong);
+      background: var(--surface-hover);
+    }
+  }
+
+  @media (max-width: 760px) {
+    .pk-hall {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas:
+        "head"
+        "lobby"
+        "aside";
+    }
+
+    /* 窄屏顶栏放不下四样东西：返回 + 标题一行，昵称 + 隐身另起一行靠右 */
+    .pk-hall-head {
+      flex-wrap: wrap;
+      row-gap: 10px;
+    }
+
+    /* 标题区不再吃掉剩余宽度，昵称 + 隐身整组才会整体换到下一行 */
+    .pk-hall-title-wrap {
+      flex: 0 1 auto;
+    }
+
+    .pk-hall-name {
+      margin-inline-start: auto;
+    }
+
+    .pk-hall-name-input {
+      inline-size: 96px;
+    }
+
+    .pk-hall-lobby {
+      min-block-size: 0;
+    }
+
+    .pk-hall-empty-action {
+      display: inline-flex;
+      flex: none;
+      margin-inline-start: 12px;
+    }
+
+    .pk-hall-empty-row {
+      display: flex;
+      align-items: center;
+    }
   }
 
   /* 申请加入横幅：全局浮层，房主在房间里也能同意/拒绝 */
@@ -10519,6 +10788,8 @@
     bottom: calc(16px + env(safe-area-inset-bottom, 0px));
     z-index: 90;
     max-inline-size: 520px;
+    max-block-size: 50dvh;
+    overflow-y: auto;
     margin-inline: auto;
     display: flex;
     flex-direction: column;
@@ -10562,7 +10833,7 @@
 
     :where(
       .nav-sync-dot, .remote-resume-dot, .eh-ann-bell-dot, .eh-ann-unread-dot,
-      .pk-conn-dot, .pk-online-dot,
+      .pk-conn-dot, .pk-online-dot, .pk-hall-avatar,
       .book-create-plus, .book-delete-btn, .opt-key, .eh-point-bullet,
       .eh-icon-close, .settings-avatar, .drill-more-dot,
       .quiz-back-btn, .quiz-tool-iconable, .drill-prev-btn,
@@ -10608,6 +10879,7 @@
     .pk-count-pill,
     .pk-code-pill,
     .pk-input,
+    .pk-hall-chip,
     .eh-code-wrap,
     .eh-popover-panel[popover],
     dialog.eh-dialog,
@@ -11887,6 +12159,9 @@
     .pk-feedback-bar,
     .pk-form-error,
     .pk-hall-panel,
+    .pk-hall-chip,
+    .pk-hall-avatar,
+    .pk-hall-name-input,
     .pk-join-banner-row
   ) {
     background: #fff !important;
@@ -11895,7 +12170,7 @@
     box-shadow: none !important;
   }
 
-  html[data-eink="on"] :is(.pk-count-pill.is-active, .pk-step-pill.is-active, .pk-leader-row.is-me) {
+  html[data-eink="on"] :is(.pk-count-pill.is-active, .pk-hall-chip.is-active, .pk-step-pill.is-active, .pk-leader-row.is-me) {
     background: #000 !important;
     color: #fff !important;
   }

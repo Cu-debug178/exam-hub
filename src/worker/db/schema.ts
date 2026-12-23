@@ -254,3 +254,67 @@ export const subjectKeys = sqliteTable('subject_keys', {
   keyHash: text('key_hash').notNull(),
   updatedAt: integer('updated_at').notNull(),
 });
+
+// 科目密钥二期。固定密钥与限次密钥只存 PBKDF2 盐+哈希，激活凭证只存 SHA-256，
+// 明文密钥和凭证只在生成时返回一次。
+// revoked_at：这个时刻之前签发的旧凭证全部作废（换/清密钥时选「全部失效」会推进它）。
+// key_weak 默认 1：升级前设置的密钥最短只有 4 位，后台据此提示更换。
+export const subjectKeyMeta = sqliteTable('subject_key_meta', {
+  subjectId: text('subject_id').primaryKey(),
+  revokedAt: integer('revoked_at').notNull().default(0),
+  keyWeak: integer('key_weak').notNull().default(1),
+  legacyRetired: integer('legacy_retired').notNull().default(0),
+});
+
+// 升级前签发的凭证由「密钥哈希 + 更新时间」确定。换密钥时选「保留已激活的人」，
+// 就把旧组合登记在这里，旧设备无需重新激活；每个科目只留最近几个版本。
+export const subjectKeyLegacy = sqliteTable(
+  'subject_key_legacy',
+  {
+    subjectId: text('subject_id').notNull(),
+    keyHash: text('key_hash').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.subjectId, table.keyHash] })]
+);
+
+// 激活凭证：激活成功后签发的随机 token，只存 SHA-256，可逐条或整体撤销。
+export const subjectActivations = sqliteTable(
+  'subject_activations',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    subjectId: text('subject_id').notNull(),
+    tokenHash: text('token_hash').notNull().unique(),
+    createdAt: integer('created_at').notNull(),
+    origin: text('origin').notNull().default('key'),
+    limitedKeyId: text('limited_key_id'),
+  },
+  (table) => [index('idx_subject_activations_subject').on(table.subjectId, table.createdAt)]
+);
+
+// 限次密钥（max_uses = 1 即一次性密钥）：用完 / 过期 / 被撤销后不能再激活。
+export const subjectLimitedKeys = sqliteTable(
+  'subject_limited_keys',
+  {
+    id: text('id').primaryKey(),
+    subjectId: text('subject_id').notNull(),
+    keySalt: text('key_salt').notNull(),
+    keyHash: text('key_hash').notNull(),
+    maxUses: integer('max_uses').notNull(),
+    useCount: integer('use_count').notNull().default(0),
+    label: text('label').notNull().default(''),
+    expiresAt: integer('expires_at'),
+    createdAt: integer('created_at').notNull(),
+    lastUsedAt: integer('last_used_at'),
+    revokedAt: integer('revoked_at'),
+  },
+  (table) => [index('idx_subject_limited_keys_subject').on(table.subjectId, table.createdAt)]
+);
+
+// 失败计数落到 D1：Worker 各实例不共享内存，只靠内存限流时换个实例就重新计数。
+// scope 区分登录、激活和签发，不保存 IP 明文。
+export const activationRateLimits = sqliteTable('activation_rate_limits', {
+  scope: text('scope').primaryKey(),
+  windowStart: integer('window_start').notNull(),
+  failCount: integer('fail_count').notNull().default(0),
+});

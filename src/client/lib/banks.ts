@@ -8,12 +8,12 @@ import type {
   Question,
   QuestionStateRecord,
   FilterQuestionType,
-  QuestionType,
+  SubjectActivation,
   StudyMode,
 } from '../../shared/types';
 import { normalizeQuestionType, questionFilterType } from '../stores/quiz.svelte';
 import { deleteCachedBank, readCachedBank, writeCachedBank } from './bank-cache';
-import { subjectActivationsHeader } from './subject-activation';
+import { activationHeaders, applyRenewedActivations, readSubjectActivations } from './subject-activation';
 import { normalizeObjectiveQuestions } from '../../shared/judge';
 
 export type { BankCatalog, BankLoadMode, BankLoadSource, CatalogBankEntry, CatalogSubject };
@@ -80,14 +80,7 @@ export const QUESTION_TYPE_BOOK_ORDER: readonly FilterQuestionType[] = [
 ];
 
 /** 原始题型顺序（导出分组、后台统计、模拟卷蓝图）：连线归 blank，不单列。 */
-export const QUESTION_TYPE_RAW_ORDER: readonly QuestionType[] = [
-  'single',
-  'multi',
-  'judge',
-  'blank',
-  'short',
-  'application',
-];
+export { STANDARD_QUESTION_TYPES as QUESTION_TYPE_RAW_ORDER } from '../../shared/types';
 
 export function pickBookColor(index: number, explicit?: string): string {
   if (explicit) return explicit;
@@ -407,12 +400,6 @@ async function fetchJsonSafe<T>(
   }
 }
 
-/** 密钥激活凭证头（无激活返回 undefined，请求保持原样可走中继）。 */
-function activationHeaders(): Record<string, string> | undefined {
-  const value = subjectActivationsHeader();
-  return value ? { 'X-Subject-Activations': value } : undefined;
-}
-
 // ---------------------------------------------------------------------------
 // Mainland relay (Beijing cache front-end) with direct-origin fallback
 // ---------------------------------------------------------------------------
@@ -518,20 +505,22 @@ export async function loadCatalog(
   if (cachedCatalog && !options.forceRefresh) return cachedCatalog;
 
   // 有密钥激活时目录是个性化的，必须直连源站带凭证头，不能走中继共享缓存。
-  const actHeaders = activationHeaders();
+  const sent = readSubjectActivations();
+  const actHeaders = activationHeaders(sent);
+  type CatalogResponse = BankCatalog & { activeSubjectIds?: string[]; renewedActivations?: SubjectActivation[] };
   let raw = actHeaders
-    ? await fetchJsonSafe<BankCatalog>('/api/catalog', signal, actHeaders)
-    : await fetchJsonRelayFirst<BankCatalog>('/api/catalog', signal);
-  const fromWorkerApi = Boolean(raw && Array.isArray(raw.subjects));
-  if (!fromWorkerApi) {
-    const res = await fetch('/banks/catalog.json', {
-      headers: { Accept: 'application/json' },
-      signal,
-    });
-    if (!res.ok) {
-      throw new Error(`加载题库目录失败 (HTTP ${res.status})`);
+    ? await fetchJsonSafe<CatalogResponse>('/api/catalog', signal, actHeaders)
+    : await fetchJsonRelayFirst<CatalogResponse>('/api/catalog', signal);
+  if (raw && Array.isArray(raw.subjects)) {
+    if (actHeaders && Array.isArray(raw.activeSubjectIds)) {
+      applyRenewedActivations(sent, raw.activeSubjectIds, raw.renewedActivations ?? []);
     }
-    raw = (await res.json()) as BankCatalog;
+  } else {
+    // 只有纯前端开发预览可以退回未经过权限过滤的原始静态目录。
+    if (!import.meta.env.DEV) throw new Error('暂时无法验证科目权限，请稍后重试');
+    raw = await fetchJsonSafe<BankCatalog>('/banks/catalog.json', signal);
+    if (!raw || !Array.isArray(raw.subjects)) throw new Error('加载题库目录失败');
+    if (cachedCatalog && cachedCatalog.subjects.length > raw.subjects.length) return cachedCatalog;
   }
 
   const version = raw?.version ?? 2;
@@ -576,6 +565,7 @@ export function getCachedExamBank(examId: string): ExamBank | null {
   const mem = cachedBanks.get(examId);
   if (!mem) return null;
   const entry = findCatalogBankEntry(examId, cachedCatalog);
+  if (!entry || entry.requiresActivation) return null;
   if (entry?.contentVersion && mem.contentVersion && mem.contentVersion !== entry.contentVersion) {
     return null;
   }
@@ -628,14 +618,7 @@ async function fetchBankFromNetwork(
   if (isValidExamBank(apiBank)) {
     return { bank: apiBank, loadSource: 'api' };
   }
-  // Standalone `vite dev` fallback when Worker API is not running.
-  const fallbackBank = await fetchJsonRelayFirst<ExamBank>(
-    buildStaticBankUrl(entry, examId, contentVersion),
-    signal
-  );
-  if (isValidExamBank(fallbackBank)) {
-    return { bank: fallbackBank, loadSource: 'static' };
-  }
+  // API 拒绝或不可用时不退回未经授权的静态资源。
   throw new Error(`加载题库失败 (${examId})`);
 }
 
@@ -666,10 +649,12 @@ export async function loadExamBankWithMeta(
     }
   }
   const entry = findCatalogBankEntry(examId, catalog);
-  const expectedVersion = entry?.contentVersion ?? '';
+  if (!entry) throw new Error('题库不存在或需要密钥激活');
+  const expectedVersion = entry.contentVersion ?? '';
+  const allowCache = !entry.requiresActivation;
 
   // Tier 1: Memory Map
-  if (!forceRefresh) {
+  if (!forceRefresh && allowCache) {
     const memBank = getMemoryHit(examId, expectedVersion);
     if (memBank) {
       const preloadHit = !isPreload && preloadedBankIds.has(examId);
@@ -684,7 +669,7 @@ export async function loadExamBankWithMeta(
   }
 
   // In-flight deduplication: share an existing fetch (promoting background preloads when opened).
-  if (!forceRefresh) {
+  if (!forceRefresh && allowCache) {
     const existing = inFlightLoads.get(examId);
     if (existing) {
       if (!isPreload) {
@@ -716,7 +701,7 @@ export async function loadExamBankWithMeta(
     loadSource: Exclude<BankLoadSource, 'memory'>;
   }> => {
     // Tier 2: IndexedDB (exact contentVersion match only)
-    if (!forceRefresh && expectedVersion) {
+    if (allowCache && !forceRefresh && expectedVersion) {
       const idbBank = await readCachedBank(examId, expectedVersion);
       if (effectiveSignal?.aborted) {
         throw new DOMException('Aborted', 'AbortError');
@@ -731,6 +716,7 @@ export async function loadExamBankWithMeta(
     // Tier 3: Network (static direct vs Worker API) + async IndexedDB write-back
     const netRes = await fetchBankFromNetwork(examId, entry, effectiveSignal);
     netRes.bank = normalizeObjectiveQuestions(netRes.bank);
+    if (!allowCache) return netRes;
     cachedBanks.set(netRes.bank.id, { bank: netRes.bank, contentVersion: expectedVersion });
     if (expectedVersion) {
       void writeCachedBank(netRes.bank.id, expectedVersion, netRes.bank);
@@ -809,7 +795,7 @@ function runSilentPreload(bankId: string, options: { allowOnSlowNetwork?: boolea
   if (!options.allowOnSlowNetwork && isSlowOrSaveDataNetwork()) return Promise.resolve();
 
   const entry = findCatalogBankEntry(bankId, cachedCatalog);
-  if (!entry) return Promise.resolve();
+  if (!entry || entry.requiresActivation) return Promise.resolve();
   if (getMemoryHit(bankId, entry.contentVersion)) return Promise.resolve();
 
   const existing = inFlightLoads.get(bankId);

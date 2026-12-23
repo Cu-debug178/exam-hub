@@ -13,6 +13,10 @@ import type {
   PkStatus,
 } from '../shared/types';
 import type { WorkerBindings } from './types';
+import { listSubjectKeys, resolveSubjectActivations, type SubjectKeyRecord } from './lib/subject-keys';
+import { resolveRawBankForAdmin } from './lib/bank-store';
+import { randomHex } from './lib/crypto';
+import { sha256, withKeyStore } from './lib/key-store';
 import { nicknameBlockError, sanitizeNickname } from '../shared/nickname';
 
 export interface PkStoredQuestion {
@@ -30,6 +34,7 @@ interface PkStoredRoom {
   roomCode: string;
   hostId: string;
   bankId: string;
+  subjectId: string;
   bankTitle: string;
   status: PkStatus;
   createdAt: number;
@@ -42,14 +47,22 @@ interface PkStoredRoom {
 interface PkInitPayload {
   roomCode: string;
   bankId: string;
+  subjectId: string;
   bankTitle: string;
   hostId: string;
   hostName: string;
   questions: PkStoredQuestion[];
 }
 
+interface RoomPass {
+  subjectId: string;
+  epoch: number;
+  activationId?: number;
+}
+
 interface WsAttachment {
   playerId: string;
+  pass?: RoomPass;
 }
 
 const ROOM_STORAGE_KEY = 'room';
@@ -163,7 +176,7 @@ export class PkRoom extends DurableObject<WorkerBindings> {
     }
 
     if (request.method === 'GET' && url.pathname === '/meta') {
-      return this.handleMeta();
+      return this.handleMeta(request, url.searchParams.get('connect') === '1');
     }
 
     if (url.pathname === '/ws') {
@@ -207,7 +220,7 @@ export class PkRoom extends DurableObject<WorkerBindings> {
     for (const ws of this.ctx.getWebSockets()) {
       try {
         const meta = ws.deserializeAttachment() as WsAttachment | null;
-        if (meta?.playerId) connected.add(meta.playerId);
+        if (meta?.playerId && ws.readyState === WebSocket.OPEN) connected.add(meta.playerId);
       } catch {
         // Ignore sockets without attachment metadata.
       }
@@ -299,6 +312,7 @@ export class PkRoom extends DurableObject<WorkerBindings> {
       roomCode: body.roomCode,
       hostId: body.hostId,
       bankId: body.bankId,
+      subjectId: body.subjectId,
       bankTitle: body.bankTitle,
       status: 'lobby',
       createdAt: now,
@@ -324,10 +338,52 @@ export class PkRoom extends DurableObject<WorkerBindings> {
     return jsonResponse({ ok: true, roomCode: room.roomCode }, 201);
   }
 
-  private async handleMeta(): Promise<Response> {
+  private async roomProtection(request: Request, room: PkStoredRoom) {
+    // 旧版房间没有 subjectId，过渡期内仍按其源题库判断权限。
+    const subject = room.subjectId || (await resolveRawBankForAdmin(request, this.env, room.bankId))?.bank.subjectId;
+    if (!subject) throw new Error('房间题库不可用');
+    return (await listSubjectKeys(this.env)).find((k) => k.subjectId === subject);
+  }
+
+  /** 票据只引用内部记录；入场和首次下发题目前都按最新撤销状态复核。 */
+  private async passValidator(key: SubjectKeyRecord, passes: (RoomPass | undefined)[]) {
+    const ids = passes.flatMap((p) => p?.activationId ? [p.activationId] : []);
+    const valid = new Set<number>();
+    if (ids.length) {
+      const rows = await withKeyStore(this.env, (db) => db.prepare(
+        'SELECT id FROM subject_activations WHERE subject_id = ? AND created_at > ? AND id IN (SELECT value FROM json_each(?))'
+      ).bind(key.subjectId, key.revokedAt, JSON.stringify(ids)).all<{ id: number }>());
+      for (const row of rows.results) valid.add(row.id);
+    }
+    return (p?: RoomPass) => p?.subjectId === key.subjectId && p.epoch === key.revokedAt &&
+      (p.activationId ? valid.has(p.activationId) : !key.legacyRetired);
+  }
+
+  private async checkStartAccess(room: PkStoredRoom) {
+    const key = await this.roomProtection(new Request('http://pk-room/start'), room);
+    if (!key) return true;
+    const players = this.ctx.getWebSockets().filter((s) => s.readyState === WebSocket.OPEN)
+      .map((s) => ({ socket: s, pass: (s.deserializeAttachment() as WsAttachment | null)?.pass }));
+    const valid = await this.passValidator(key, players.map((p) => p.pass));
+    let ready = true;
+    for (const { socket, pass } of players) {
+      if (valid(pass)) continue;
+      ready = false;
+      this.sendMessage(socket, { type: 'error', message: '科目授权已更新，请重新激活后进房' });
+      socket.close(PK_WS_CLOSE_LOCKED, 'Subject access changed');
+    }
+    return ready;
+  }
+
+  private async handleMeta(request: Request, connect: boolean): Promise<Response> {
     const room = await this.loadRoom();
     if (!room) {
       return jsonResponse({ error: '房间不存在或已过期' }, 404);
+    }
+    const key = await this.roomProtection(request, room);
+    const auth = key && await resolveSubjectActivations(request, this.env, [key]);
+    if (key && !auth?.unlocked.has(key.subjectId)) {
+      return jsonResponse({ error: '请先在设置中激活该科目，再加入房间' }, 403);
     }
     const meta: PkRoomMetaResponse = {
       roomCode: room.roomCode,
@@ -337,7 +393,15 @@ export class PkRoom extends DurableObject<WorkerBindings> {
       status: room.status,
       playerCount: room.players.length,
     };
-    return jsonResponse(meta, 200);
+    const response = jsonResponse(meta, 200);
+    if (key && connect) {
+      // 浏览器 WS 无法附加自定义请求头。长期激活凭证不进入 URL、Cookie 或房间存储。
+      const ticket = randomHex(32);
+      const pass: RoomPass = { subjectId: key.subjectId, epoch: key.revokedAt, activationId: auth?.activationIds.get(key.subjectId) };
+      await this.ctx.storage.put('ticket:' + await sha256(ticket), { until: Date.now() + 30_000, pass });
+      response.headers.set('X-PK-Ticket', ticket);
+    }
+    return response;
   }
 
   private async handleWebSocketUpgrade(request: Request, url: URL): Promise<Response> {
@@ -352,7 +416,23 @@ export class PkRoom extends DurableObject<WorkerBindings> {
     }
     const name = sanitizeName(url.searchParams.get('name'));
 
-    const room = await this.loadRoom();
+    let pass: RoomPass | undefined;
+    let room = await this.loadRoom();
+    if (room) {
+      const key = await this.roomProtection(request, room);
+      if (key) {
+        const ticket = /(?:^|;\s*)eh_pk=([a-f0-9]{64})(?:;|$)/.exec(request.headers.get('Cookie') ?? '')?.[1];
+        const id = ticket && 'ticket:' + await sha256(ticket);
+        const entry = id && await this.ctx.storage.get<{ until: number; pass: RoomPass }>(id);
+        if (!id || !entry || !await this.ctx.storage.delete(id) || entry.until <= Date.now() ||
+          !(await this.passValidator(key, [entry.pass]))(entry.pass)) {
+          return jsonResponse({ error: '请重新验证科目激活状态' }, 403);
+        }
+        pass = entry.pass;
+      }
+      // D1 等待期间其他玩家可能已加入或开局，切勿用旧快照覆盖房间。
+      room = await this.loadRoom();
+    }
     if (!room) {
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);
@@ -407,7 +487,7 @@ export class PkRoom extends DurableObject<WorkerBindings> {
 
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
-    server.serializeAttachment({ playerId } satisfies WsAttachment);
+    server.serializeAttachment({ playerId, pass } satisfies WsAttachment);
     this.ctx.acceptWebSocket(server, [playerId]);
 
     await this.saveRoom(room);
@@ -452,10 +532,28 @@ export class PkRoom extends DurableObject<WorkerBindings> {
         this.sendMessage(ws, { type: 'error', message: '对战已经开始或已结束' });
         return;
       }
-      room.status = 'playing';
-      room.startedAt = Date.now();
-      await this.saveRoom(room);
-      await this.broadcastState(room);
+      // 校验的是同一批在线玩家，不能在等待 D1 时接纳尚未复核的新连接。
+      await this.ctx.blockConcurrencyWhile(async () => {
+        try {
+          if (!await this.checkStartAccess(room)) {
+            if (ws.readyState === WebSocket.OPEN) this.sendMessage(ws, { type: 'error', message: '有玩家授权已失效，请确认人数后重新开局' });
+            return;
+          }
+        } catch {
+          this.sendMessage(ws, { type: 'error', message: '暂时无法验证科目权限，请稍后再试' });
+          return;
+        }
+        const present = this.getConnectedPlayerIds();
+        room.players = room.players.filter((p) => present.has(p.id));
+        if (!present.has(room.hostId) || room.players.length < 2) {
+          this.sendMessage(ws, { type: 'error', message: '至少需要两名在线玩家才能开局' });
+          return;
+        }
+        room.status = 'playing';
+        room.startedAt = Date.now();
+        await this.saveRoom(room);
+        await this.broadcastState(room);
+      });
       return;
     }
 
@@ -590,6 +688,12 @@ export class PkRoom extends DurableObject<WorkerBindings> {
     if (!room) return;
     const connectedIds = this.getConnectedPlayerIds();
     let changed = false;
+    if (room.status === 'lobby') {
+      // 开局前退出应释放席位；比赛中掉线则保留分数和恢复资格。
+      const kept = room.players.filter((p) => p.id === room.hostId || connectedIds.has(p.id));
+      changed = kept.length !== room.players.length;
+      room.players = kept;
+    }
     for (const p of room.players) {
       const next = connectedIds.has(p.id);
       if (p.connected !== next) {

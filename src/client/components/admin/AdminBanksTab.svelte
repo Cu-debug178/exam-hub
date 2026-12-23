@@ -1,9 +1,7 @@
 <script lang="ts">
   import type { AdminGlobalConfig, ExamBank, FilterQuestionType } from '../../../shared/types';
   import {
-    clearAdminSubjectKey,
     fetchAdminBankDetail,
-    generateAdminSubjectKey,
     restoreStaticAdminBank,
     rollbackAdminBank,
     saveAdminBankWidgets,
@@ -28,11 +26,12 @@
     catalogData: AdminCatalogResponse | null;
     loading: boolean;
     onReload: () => Promise<void>;
+    onManageKeys: (id: string) => void;
     onJumpBlueprint: (bankId: string) => void;
     onJumpQuestions: (bankId: string) => void;
   }
 
-  let { catalogData, loading, onReload, onJumpBlueprint, onJumpQuestions }: Props = $props();
+  let { catalogData, loading, onReload, onManageKeys, onJumpBlueprint, onJumpQuestions }: Props = $props();
 
   type StatusFilter = 'all' | 'overridden' | 'blueprint' | 'hidden';
 
@@ -61,50 +60,6 @@
   let busyBankId = $state<string | null>(null);
   let renamingSubjectId = $state<string | null>(null);
   let renamingName = $state('');
-  // 自动生成的密钥明文只在生成后暂存本页供复制，刷新/离开即消失，无法再查看。
-  let generatedKeys = $state<Record<string, string>>({});
-  let keyBusySubjectId = $state<string | null>(null);
-
-  async function handleGenerateSubjectKey(subjectId: string, regenerate: boolean) {
-    if (regenerate && !confirm('重新生成后旧密钥立刻失效，已激活的同学也要用新密钥重新激活。确定更换？')) return;
-    keyBusySubjectId = subjectId;
-    try {
-      const res = await generateAdminSubjectKey(subjectId);
-      generatedKeys = { ...generatedKeys, [subjectId]: res.key };
-      await onReload();
-      showToast('密钥已生成，复制发给同学；只显示这一次');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '生成密钥失败', 3200);
-    } finally {
-      keyBusySubjectId = null;
-    }
-  }
-
-  async function handleCopySubjectKey(subjectId: string) {
-    const key = generatedKeys[subjectId];
-    if (!key) return;
-    try {
-      await navigator.clipboard.writeText(key);
-      showToast('密钥已复制');
-    } catch {
-      showToast('复制失败，请长按/选中密钥手动复制', 3200);
-    }
-  }
-
-  async function handleClearSubjectKey(subjectId: string) {
-    keyBusySubjectId = subjectId;
-    try {
-      await clearAdminSubjectKey(subjectId);
-      const { [subjectId]: _removed, ...rest } = generatedKeys;
-      generatedKeys = rest;
-      await onReload();
-      showToast('密钥已清除，该科目恢复公开显示');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '清除密钥失败', 3200);
-    } finally {
-      keyBusySubjectId = null;
-    }
-  }
 
   function commitSubjectRename(subjectId: string) {
     const name = renamingName.trim().slice(0, 60);
@@ -746,9 +701,6 @@
                 {#if subjHidden}
                   <span class="adm-pill is-warn">已全局隐藏</span>
                 {/if}
-                {#if subj.hasKey}
-                  <span class="adm-pill is-warn">密钥隐藏中</span>
-                {/if}
               </h2>
               {#if subj.description}
                 <span class="adm-muted">{subj.description}</span>
@@ -767,25 +719,12 @@
           </div>
 
           <div class="adm-key-row">
-            <span class="adm-muted">密钥隐藏：{subj.hasKey ? '已设置，同学在设置里输密钥激活才看得见' : '未设置'}</span>
-            {#if generatedKeys[subj.id]}
-              <input
-                class="adm-input adm-key-input adm-mono"
-                type="text"
-                readonly
-                value={generatedKeys[subj.id]}
-                aria-label={`${subj.name} 生成的密钥`}
-                onclick={(e) => (e.currentTarget as HTMLInputElement).select()}
-              />
-              <button type="button" class="adm-btn adm-btn-sm" onclick={() => void handleCopySubjectKey(subj.id)}>复制密钥</button>
-              <span class="adm-muted">只显示这一次，刷新后无法再看，丢了就重新生成</span>
-            {/if}
-            <button type="button" class="adm-btn adm-btn-sm" disabled={keyBusySubjectId === subj.id} onclick={() => void handleGenerateSubjectKey(subj.id, subj.hasKey)}>
-              {subj.hasKey ? '重新生成（更换）' : '生成密钥'}
-            </button>
-            {#if subj.hasKey}
-              <button type="button" class="adm-btn adm-btn-sm" disabled={keyBusySubjectId === subj.id} onclick={() => void handleClearSubjectKey(subj.id)}>清除密钥</button>
-            {/if}
+            <span class="adm-pill" class:is-primary={subj.hasKey} class:is-warn={subj.keyWeak}>
+              {subj.keyWeak ? '密钥保护 · 建议更换' : subj.hasKey ? '密钥保护' : '未上锁'}
+            </span>
+            <button type="button" class="adm-btn adm-btn-sm" onclick={() => {
+              if (!configDirty || confirm('离开此页将放弃未保存的全局开关，继续吗？')) onManageKeys(subj.id);
+            }}>管理密钥</button>
           </div>
 
           <div class="adm-table-wrap">
