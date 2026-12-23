@@ -14,7 +14,7 @@ import type {
 import { normalizeQuestionType, questionFilterType } from '../stores/quiz.svelte';
 import { deleteCachedBank, readCachedBank, writeCachedBank } from './bank-cache';
 import { subjectActivationsHeader } from './subject-activation';
-import { normalizeJudgeQuestions } from '../../shared/judge';
+import { normalizeObjectiveQuestions } from '../../shared/judge';
 
 export type { BankCatalog, BankLoadMode, BankLoadSource, CatalogBankEntry, CatalogSubject };
 
@@ -567,7 +567,7 @@ export async function loadExamBankByFile(
     throw new Error(`加载题库失败 (HTTP ${res.status})`);
   }
   const bank = (await res.json()) as ExamBank;
-  const normalized = normalizeJudgeQuestions(bank);
+  const normalized = normalizeObjectiveQuestions(bank);
   cachedBanks.set(normalized.id, { bank: normalized, contentVersion: '' });
   return normalized;
 }
@@ -722,14 +722,15 @@ export async function loadExamBankWithMeta(
         throw new DOMException('Aborted', 'AbortError');
       }
       if (idbBank) {
-        cachedBanks.set(idbBank.id, { bank: normalizeJudgeQuestions(idbBank), contentVersion: expectedVersion });
-        return { bank: normalizeJudgeQuestions(idbBank), loadSource: 'idb' };
+        const bank = normalizeObjectiveQuestions(idbBank);
+        cachedBanks.set(bank.id, { bank, contentVersion: expectedVersion });
+        return { bank, loadSource: 'idb' };
       }
     }
 
     // Tier 3: Network (static direct vs Worker API) + async IndexedDB write-back
     const netRes = await fetchBankFromNetwork(examId, entry, effectiveSignal);
-    netRes.bank = normalizeJudgeQuestions(netRes.bank);
+    netRes.bank = normalizeObjectiveQuestions(netRes.bank);
     cachedBanks.set(netRes.bank.id, { bank: netRes.bank, contentVersion: expectedVersion });
     if (expectedVersion) {
       void writeCachedBank(netRes.bank.id, expectedVersion, netRes.bank);

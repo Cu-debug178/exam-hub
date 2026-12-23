@@ -51,16 +51,19 @@
           "file": "/banks/javaee-exam.json",
           "hasExamBlueprint": false,
           "id": "javaee-exam",
-          "questionCount": 375,
-          "title": "JavaEE · 线上测试+期中+资料（375题）",
+          "questionCount": 683,
+          "title": "JavaEE · 线上测试+期中+资料+学习通自测+模拟卷（683题）",
           "typeCounts": {
-            "blank": 91,
-            "judge": 144,
-            "single": 140
+            "application": 3,
+            "blank": 96,
+            "judge": 298,
+            "multi": 5,
+            "short": 51,
+            "single": 230
           }
         }
       ],
-      "description": "主库 375 题（第一次线上测试39 + 资料98 + 第2-7次线上测试与期中238；单选140 / 填空91 / 判断144）",
+      "description": "主库 683 题（含学习通模拟考试固定卷42题、学习通自测266题、第一次线上测试39题、资料98题、第2–7次线上测试与期中238题）。模拟卷部分答案存疑，已标注。",
       "id": "javaee",
       "name": "JavaEE",
       "shortName": "JavaEE"

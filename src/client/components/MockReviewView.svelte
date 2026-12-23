@@ -224,11 +224,13 @@
         </div>
       </div>
 
-      <div class="flex flex-wrap items-center gap-2">
-        <button type="button" class="btn btn-primary btn-sm" onclick={onRedraw}>
-          再生成一套
-        </button>
-      </div>
+      {#if quizStore.hasExamBlueprint}
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" class="btn btn-primary btn-sm" onclick={onRedraw}>
+            再生成一套
+          </button>
+        </div>
+      {/if}
     </div>
 
     <div class="mock-score-breakdown">

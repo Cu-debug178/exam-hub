@@ -733,8 +733,8 @@
     </div>
   </section>
 
-  <!-- 书架二：生成模拟卷 + 历次生成的模拟卷书本 -->
-  {#if hasBlueprint && blueprintBankEntry}
+  <!-- 固定卷自带题序和分值，只有随机组卷需要蓝图。 -->
+  {#if blueprintBankEntry && (hasBlueprint || presetPapers.length > 0)}
     <section class="shelf-group" aria-labelledby="shelf-mock-heading">
       <div class="shelf-group-head">
         <h2 id="shelf-mock-heading" class="shelf-group-title">期末模拟卷</h2>
@@ -743,6 +743,8 @@
             已生成 {generatedPapers.length} 套
           {:else if blueprint}
             {blueprint.totalScore} 分 · {blueprint.durationMinutes} 分钟
+          {:else if !hasBlueprint}
+            固定卷 {presetPapers.length} 套
           {:else}
             按期末配比随机组卷
           {/if}
@@ -780,7 +782,7 @@
                 {:else if attempt}
                   进行中
                 {:else}
-                  老师原卷
+                  {hasBlueprint ? '老师原卷' : '固定卷'}
                 {/if}
               </span>
               <span class="book-cover-rule" aria-hidden="true"></span>
@@ -795,40 +797,42 @@
           </div>
         {/each}
 
-        <!-- 生成模拟卷书本槽 -->
-        <div class="book-slot book-stagger" style="--stagger-i: 0;">
-          <button
-            type="button"
-            class="book-cover book-cover-create eh-glow-surface"
-            onpointerenter={(e) => {
-              if (e.pointerType === 'mouse') prefetchBankOnIntent(blueprintBankEntry.id, 'hover');
-            }}
-            onpointerleave={() => cancelBankIntentPrefetch(blueprintBankEntry.id)}
-            onpointerdown={() => prefetchBankOnIntent(blueprintBankEntry.id, 'press')}
-            onclick={() => void handleOpenMockPreview()}
-          >
-            <span class="book-create-plus" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="22" height="22">
-                <path
-                  d="M12 5v14M5 12h14"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                />
-              </svg>
-            </span>
-            <span class="book-cover-title">生成模拟卷</span>
-            <span class="book-cover-meta">
-              {#if blueprint}
-                {blueprintQuestionCount} 题 · 满分 {blueprint.totalScore} 分
-              {:else}
-                按真题配比随机组卷
-              {/if}
-            </span>
-          </button>
-          <div class="book-create-caption">自定义题库与章节来源并组卷</div>
-        </div>
+        {#if hasBlueprint}
+          <!-- 生成模拟卷书本槽 -->
+          <div class="book-slot book-stagger" style="--stagger-i: 0;">
+            <button
+              type="button"
+              class="book-cover book-cover-create eh-glow-surface"
+              onpointerenter={(e) => {
+                if (e.pointerType === 'mouse') prefetchBankOnIntent(blueprintBankEntry.id, 'hover');
+              }}
+              onpointerleave={() => cancelBankIntentPrefetch(blueprintBankEntry.id)}
+              onpointerdown={() => prefetchBankOnIntent(blueprintBankEntry.id, 'press')}
+              onclick={() => void handleOpenMockPreview()}
+            >
+              <span class="book-create-plus" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22">
+                  <path
+                    d="M12 5v14M5 12h14"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                  />
+                </svg>
+              </span>
+              <span class="book-cover-title">生成模拟卷</span>
+              <span class="book-cover-meta">
+                {#if blueprint}
+                  {blueprintQuestionCount} 题 · 满分 {blueprint.totalScore} 分
+                {:else}
+                  按真题配比随机组卷
+                {/if}
+              </span>
+            </button>
+            <div class="book-create-caption">自定义题库与章节来源并组卷</div>
+          </div>
+        {/if}
 
         <!-- 每次生成的模拟卷均以独立书本呈现 -->
         {#each generatedPapers as paper, idx (paper.id)}

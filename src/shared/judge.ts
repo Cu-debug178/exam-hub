@@ -47,7 +47,19 @@ export function normalizeJudgeQuestion(q: Question): Question {
   };
 }
 
-export function normalizeJudgeQuestions<T extends { questions: Question[] }>(bank: T): T {
-  if (!bank?.questions?.some((q) => q.type === 'judge')) return bank;
-  return { ...bank, questions: bank.questions.map(normalizeJudgeQuestion) };
+function normalizeObjectiveQuestion(q: Question): Question {
+  if (q.type !== 'multi') return normalizeJudgeQuestion(q);
+
+  // 学习通会把多选答案连写为 "ABD"。仅在每个字母都对应独立选项时拆分，保留自定义多字符键。
+  const raw = q.correctAnswer;
+  if (typeof raw !== 'string' || !/^[A-Z]{2,}$/.test(raw) || !q.options?.length) return q;
+  const keys = new Set(q.options.map((option) => option.key));
+  if (keys.has(raw)) return q;
+  const choices = raw.split('');
+  return choices.every((key) => keys.has(key)) ? { ...q, correctAnswer: choices } : q;
+}
+
+export function normalizeObjectiveQuestions<T extends { questions: Question[] }>(bank: T): T {
+  if (!bank?.questions?.some((q) => q.type === 'judge' || q.type === 'multi')) return bank;
+  return { ...bank, questions: bank.questions.map(normalizeObjectiveQuestion) };
 }

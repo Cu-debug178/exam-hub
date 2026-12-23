@@ -2238,20 +2238,22 @@
         onclickcapture={handleSwipeClickCapture}
       >
         <div class="drill-inner" bind:this={drillInnerEl}>
-          {#if quizStore.mode === 'mock' && quizStore.examBlueprint}
+          {#if quizStore.mode === 'mock' && quizStore.activeMockExam}
             <div class="mock-header-strip">
               <div class="min-w-0">
                 <div class="mock-paper-title">
-                  {quizStore.activeMockPaperTitle ?? quizStore.examBlueprint.title}
+                  {quizStore.activeMockExam.title}
                 </div>
                 <div class="mock-paper-meta">
-                  满分 {mockSummary.totalMax} 分 · 限时 {quizStore.examBlueprint.durationMinutes} 分钟 · 已答 {mockSummary.answeredCount}/{mockSummary.totalQuestions}
+                  满分 {mockSummary.totalMax} 分 · 限时 {quizStore.activeMockExam.durationMinutes} 分钟 · 已答 {mockSummary.answeredCount}/{mockSummary.totalQuestions}
                 </div>
               </div>
               <div class="flex shrink-0 items-center gap-1.5">
-                <button type="button" class="btn btn-sm" onclick={handleRedrawMock}>
-                  生成新卷
-                </button>
+                {#if quizStore.hasExamBlueprint}
+                  <button type="button" class="btn btn-sm" onclick={handleRedrawMock}>
+                    生成新卷
+                  </button>
+                {/if}
                 <button type="button" class="btn btn-primary btn-sm" onclick={handleSubmitMock}>
                   交卷估分
                 </button>
@@ -2615,15 +2617,11 @@
               </svg>
               <span class="drill-prev-label">上一题</span>
             </button>
-            {#if quizStore.mode === 'mock'}
-              <button
-                type="button"
-                class="btn"
-                onclick={handleRedrawMock}
-              >
+            {#if quizStore.mode === 'mock' && quizStore.hasExamBlueprint}
+              <button type="button" class="btn" onclick={handleRedrawMock}>
                 生成新卷
               </button>
-            {:else}
+            {:else if quizStore.mode !== 'mock'}
               <button
                 type="button"
                 class="btn drill-answer-btn"

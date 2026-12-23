@@ -528,6 +528,12 @@ export class QuizStore {
 
   examBlueprint = $derived<ExamBlueprint | null>(this.bank?.examBlueprint ?? null);
 
+  // A fixed paper owns its time limit and can be taken without a draw blueprint.
+  activeMockExam = $derived(
+    (this.activeMockPaperId ? this.#mockPapers?.getById(this.activeMockPaperId) : null) ??
+      this.examBlueprint
+  );
+
   /** Count of active filter criteria for the compact topbar Filter button badge. */
   activeFilterCount = $derived<number>(
     this.filter.includeTypes.length +
@@ -1192,11 +1198,7 @@ export class QuizStore {
     }
 
     this.bank = bank;
-    let targetMode: StudyMode = options.mode ?? this.mode;
-    if (targetMode === 'mock' && !(bank.examBlueprint && bank.examBlueprint.sections.length > 0)) {
-      targetMode = 'practice';
-    }
-    this.mode = targetMode;
+    this.mode = options.mode ?? this.mode;
 
     if (options.batchSize !== undefined) {
       this.#explicitBatchSize =
@@ -1204,19 +1206,16 @@ export class QuizStore {
     }
 
     if (this.mode === 'mock') {
-      if (options.savedMockPaper && options.savedMockPaper.bankId === bank.id) {
-        this.loadSavedMockPaper(options.savedMockPaper);
-      } else if (this.#mockPapers) {
-        const latest = this.#mockPapers.getLatestUnsubmitted(bank.id);
-        if (latest) {
-          this.loadSavedMockPaper(latest);
-        } else {
-          this.createSavedMockPaper(bank.subjectId);
-        }
-      } else {
-        this.drawMockPaper();
+      const saved = options.savedMockPaper?.bankId === bank.id
+        ? options.savedMockPaper
+        : this.#mockPapers?.getLatestUnsubmitted(bank.id);
+      if (saved && this.loadSavedMockPaper(saved)) return;
+      if (this.hasExamBlueprint) {
+        if (this.#mockPapers) this.createSavedMockPaper(bank.subjectId);
+        else this.drawMockPaper();
+        return;
       }
-      return;
+      this.mode = 'practice';
     }
 
     const useOrdered = options.ordered ?? this.mode === 'recite';

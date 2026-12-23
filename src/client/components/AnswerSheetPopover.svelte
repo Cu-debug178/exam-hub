@@ -256,16 +256,18 @@
 
   {#if quizStore.mode === 'mock'}
     <div class="popover-foot popover-foot-split">
-      <button
-        type="button"
-        class="btn btn-sm"
-        onclick={() => {
-          onClose();
-          onRedrawMock?.();
-        }}
-      >
-        生成新卷
-      </button>
+      {#if quizStore.hasExamBlueprint}
+        <button
+          type="button"
+          class="btn btn-sm"
+          onclick={() => {
+            onClose();
+            onRedrawMock?.();
+          }}
+        >
+          生成新卷
+        </button>
+      {/if}
       {#if !quizStore.mockSubmitted}
         <button
           type="button"

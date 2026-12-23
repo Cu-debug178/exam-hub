@@ -1351,6 +1351,25 @@ async function runTests() {
       assert.equal(hydratedPapers.remove(p2.id), true);
       assert.equal(hydratedPapers.listBySubject('sqt').length, 1);
 
+      // A fixed paper can be taken and resumed even when the bank has no random draw.
+      const preset = {
+        id: 'fixed', title: '固定卷', durationMinutes: 90, totalScore: 3,
+        sections: [{ id: 'fixed-1', title: '第一组', scorePerQuestion: 1.5, questionIds: ['demo-3', 'demo-1'] }],
+      };
+      const fixedBank = { ...FIXTURE_BANK, presetPapers: [preset] };
+      quiz2.loadBank(fixedBank, { mode: 'practice' });
+      const fixed = quiz2.createPresetMockPaper(preset.id);
+      assert.ok(fixed);
+      assert.equal(quiz2.hasExamBlueprint, false);
+      assert.equal(quiz2.activeMockExam.durationMinutes, 90);
+      assert.deepEqual(quiz2.currentSetIds, preset.sections[0].questionIds);
+      quiz2.selectOption('T');
+      quiz2.loadBank(fixedBank, { mode: 'mock', savedMockPaper: hydratedPapers.getById(fixed.id) });
+      assert.equal(quiz2.mode, 'mock');
+      assert.equal(quiz2.activeMockPaperId, fixed.id);
+      assert.deepEqual(quiz2.selectedOptions, ['T']);
+      assert.equal(quiz2.submitMockExam().summary.objectiveScore, 1.5);
+
       sync.destroy();
       console.log('✓ Test 14 passed: Saved mock paper shelf persistence, restore, delete & per-type book presets');
     }
@@ -1793,6 +1812,19 @@ async function runTests() {
         .map((o) => o.displayKey)
         .join('、');
       assert.equal(multiResolved.displayText, expectedMultiVisual);
+
+      // A compact answer must grade and shuffle like an array without mutating the source bank.
+      const { normalizeObjectiveQuestions } = await server.ssrLoadModule('/src/shared/judge.ts');
+      const compact = { ...multiQ, correctAnswer: 'ABC' };
+      const custom = { ...compact, options: [...compact.options, { key: 'ABC', text: '组合键' }] };
+      const unknown = { ...compact, correctAnswer: 'AX' };
+      const normalized = normalizeObjectiveQuestions({ questions: [compact, custom, unknown, multiQ] });
+      assert.equal(compact.correctAnswer, 'ABC');
+      assert.deepEqual(normalized.questions[0].correctAnswer, multiQ.correctAnswer);
+      assert.deepEqual(resolveDisplayedCorrectAnswer(normalized.questions[0], multiOpts), multiResolved);
+      assert.equal(normalized.questions[1], custom);
+      assert.equal(normalized.questions[2], unknown);
+      assert.equal(normalized.questions[3], multiQ);
 
       // Single answer resolution maps canonical 'B' to its current visual letter
       const singleResolved = resolveDisplayedCorrectAnswer(singleQ, singleOpts);
