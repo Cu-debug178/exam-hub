@@ -742,7 +742,7 @@
       <a class="resource-link" href="/history-atlas.html" target="_blank" rel="noopener">
         <span class="resource-link-main">
           <strong>中国近现代史 · 银蓝滚轮时间长卷</strong>
-          <small>1840—2026 时间轴、会议制度与届次矩阵 · GPT</small>
+          <small>1840—2026 时间轴、会议制度与届次矩阵 · Cu</small>
         </span>
         <span class="resource-link-arrow" aria-hidden="true">↗</span>
       </a>
