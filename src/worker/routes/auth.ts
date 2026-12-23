@@ -18,6 +18,7 @@ import {
   RESET_CODE_MAX_ATTEMPTS,
 } from '../lib/password-reset';
 import type { WorkerAppEnv } from '../types';
+import { IMPERSONATION_ERROR, isImpersonatingOwner, sanitizeNickname } from '../../shared/nickname';
 
 export interface RegisterRequestBody {
   username: string;
@@ -56,10 +57,13 @@ export const authRoutes = new Hono<WorkerAppEnv>()
       }
 
       const rawDisplayName = typeof value.displayName === 'string' ? value.displayName.trim() : '';
-      const displayName = rawDisplayName.slice(0, 24) || undefined;
+      if (isImpersonatingOwner(username) || isImpersonatingOwner(rawDisplayName)) {
+        return c.json({ error: IMPERSONATION_ERROR }, 400);
+      }
+      const displayName = sanitizeNickname(rawDisplayName).slice(0, 24) || undefined;
 
       const validated: RegisterRequestBody = {
-        username,
+        username: sanitizeNickname(username),
         password,
         ...(displayName !== undefined ? { displayName } : {}),
       };
@@ -71,7 +75,7 @@ export const authRoutes = new Hono<WorkerAppEnv>()
       }
 
       const { username, password, displayName: rawDisplayName } = c.req.valid('json');
-      const displayName = rawDisplayName || username;
+      const displayName = sanitizeNickname(rawDisplayName || username);
       const db = drizzle(c.env.DB);
 
       const existing = await db

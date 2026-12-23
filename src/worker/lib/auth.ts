@@ -4,6 +4,7 @@ import { createMiddleware } from 'hono/factory';
 import { sessions, users } from '../db/schema';
 import type { AuthUser, PublicUser, WorkerAppEnv } from '../types';
 import { randomHex } from './crypto';
+import { sanitizeNickname } from '../../shared/nickname';
 
 const SESSION_COOKIE = 'exam_sid';
 const SESSION_MAX_AGE_SECONDS = 30 * 86400;
@@ -90,7 +91,7 @@ export function toPublicUser(user: PublicUser): PublicUser {
   return {
     id: user.id,
     username: user.username,
-    displayName: user.displayName,
+    displayName: sanitizeNickname(user.displayName),
     role: user.role || 'user',
   };
 }

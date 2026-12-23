@@ -5,6 +5,7 @@ import type {
   PkLobbyServerMessage,
   PkLobbyStatus,
 } from '../shared/types';
+import { isImpersonatingOwner, sanitizeNickname } from '../shared/nickname';
 
 interface LobbyAttachment {
   playerId: string;
@@ -40,7 +41,9 @@ function json(data: PkLobbyServerMessage, status = 200): Response {
 
 function cleanName(value: unknown): string {
   if (typeof value !== 'string') return '同学';
-  return value.replace(/\s+/g, ' ').trim().slice(0, 20) || '同学';
+  const cleaned = sanitizeNickname(value.replace(/\s+/g, ' ').trim()).slice(0, 20);
+  if (!cleaned || isImpersonatingOwner(cleaned)) return '同学';
+  return cleaned;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

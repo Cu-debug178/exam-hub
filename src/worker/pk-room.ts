@@ -13,6 +13,7 @@ import type {
   PkStatus,
 } from '../shared/types';
 import type { WorkerBindings } from './types';
+import { isImpersonatingOwner, sanitizeNickname } from '../shared/nickname';
 
 export interface PkStoredQuestion {
   index: number;
@@ -119,8 +120,9 @@ function toReviewQuestion(q: PkStoredQuestion): PkReviewQuestion {
 }
 
 function sanitizeName(raw: string | null): string {
-  const cleaned = (raw ?? '').replace(/\s+/g, ' ').trim().slice(0, 20);
-  return cleaned || '同学';
+  const cleaned = sanitizeNickname((raw ?? '').replace(/\s+/g, ' ').trim()).slice(0, 20);
+  if (!cleaned || isImpersonatingOwner(cleaned)) return '同学';
+  return cleaned;
 }
 
 function isValidPlayerId(raw: string | null): raw is string {

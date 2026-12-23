@@ -8,6 +8,7 @@
     getOrCreatePkPlayerId,
     getSavedPkName,
     listPkBankOptions,
+    nicknameError,
     normalizeRoomCode,
     PK_COUNT_OPTIONS,
     PK_ROOM_CODE_RE,
@@ -99,7 +100,10 @@
     if (submitting) return;
     errorMsg = null;
 
+    const nameErr = nicknameError(playerName);
+    if (nameErr) { errorMsg = nameErr; return; }
     const cleanName = savePkName(playerName || '同学');
+    playerName = cleanName;
     if (!selectedBank) {
       errorMsg = '当前没有可用客观题题库';
       return;
@@ -139,7 +143,10 @@
       return;
     }
 
+    const nameErr = nicknameError(playerName);
+    if (nameErr) { errorMsg = nameErr; return; }
     const cleanName = savePkName(playerName || '同学');
+    playerName = cleanName;
     submitting = true;
     try {
       await fetchPkRoomMeta(code);

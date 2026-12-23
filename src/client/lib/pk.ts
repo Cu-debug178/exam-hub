@@ -5,6 +5,7 @@ import type {
   PkRoomMetaResponse,
 } from '../../shared/types';
 import type { BankCatalog, CatalogBankEntry } from './banks';
+import { IMPERSONATION_ERROR, isImpersonatingOwner, sanitizeNickname } from '../../shared/nickname';
 
 const PLAYER_ID_KEY = 'examhub_pk_player_id';
 const PLAYER_NAME_KEY = 'examhub_pk_name';
@@ -45,14 +46,14 @@ export function getOrCreatePkPlayerId(): string {
 export function getSavedPkName(): string {
   if (typeof window === 'undefined') return '';
   try {
-    return (window.localStorage.getItem(PLAYER_NAME_KEY) ?? '').trim().slice(0, 20);
+    return sanitizeNickname((window.localStorage.getItem(PLAYER_NAME_KEY) ?? '').trim()).slice(0, 20);
   } catch {
     return '';
   }
 }
 
 export function savePkName(name: string): string {
-  const cleaned = name.replace(/\s+/g, ' ').trim().slice(0, 20);
+  const cleaned = sanitizeNickname(name.replace(/\s+/g, ' ').trim()).slice(0, 20);
   if (typeof window !== 'undefined' && cleaned) {
     try {
       window.localStorage.setItem(PLAYER_NAME_KEY, cleaned);
@@ -138,7 +139,7 @@ export async function fetchPkRoomMeta(roomCode: string): Promise<PkRoomMetaRespo
 export function buildPkWsUrl(roomCode: string, name: string, playerId: string): string {
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   const params = new URLSearchParams({
-    name: name.trim().slice(0, 20) || '同学',
+    name: sanitizeNickname(name.trim()).slice(0, 20) || '同学',
     playerId,
   });
   return `${proto}//${window.location.host}/api/pk/${encodeURIComponent(
@@ -170,4 +171,9 @@ export function formatPkAnswerLabel(
     if (k === 'F') return '错误（F）';
   }
   return keys.join('、') || '—';
+}
+
+/** 冒充站长的昵称拦截提示；「周之父」不在此列（自动变「周之子」）。 */
+export function nicknameError(name: string): string | null {
+  return isImpersonatingOwner(name) ? IMPERSONATION_ERROR : null;
 }

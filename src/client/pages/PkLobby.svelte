@@ -8,6 +8,7 @@
     getOrCreatePkPlayerId,
     getSavedPkName,
     listPkBankOptions,
+    nicknameError,
     normalizeRoomCode,
     PK_COUNT_OPTIONS,
     PK_ROOM_CODE_RE,
@@ -60,10 +61,13 @@
     }
   });
 
-  function commitName() {
+  function commitName(): boolean {
+    const nameErr = nicknameError(playerName);
+    if (nameErr) { errorMsg = nameErr; return false; }
     const clean = savePkName(playerName || '同学');
     playerName = clean;
     pkLobbyStore.setPresence({ name: clean });
+    return true;
   }
 
   async function handleCreateMyRoom() {
@@ -73,7 +77,7 @@
       errorMsg = `该题库客观题仅 ${selectedBank.objectiveCount} 题，请减少题数`;
       return;
     }
-    commitName();
+    if (!commitName()) return;
     submitting = true;
     try {
       const created = await createPkRoom({
@@ -110,7 +114,7 @@
     const code = normalizeRoomCode(joinCode);
     if (!PK_ROOM_CODE_RE.test(code) || submitting) return;
     errorMsg = null;
-    commitName();
+    if (!commitName()) return;
     submitting = true;
     try {
       await fetchPkRoomMeta(code);

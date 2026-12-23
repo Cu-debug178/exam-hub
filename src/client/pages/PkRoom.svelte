@@ -15,6 +15,7 @@
     formatPkAnswerLabel,
     getOrCreatePkPlayerId,
     getSavedPkName,
+    nicknameError,
     normalizeRoomCode,
     PK_TYPE_LABELS,
     savePkName,
@@ -330,7 +331,10 @@
 
   function submitNameGate(e: SubmitEvent) {
     e.preventDefault();
+    const nameErr = nicknameError(gateNameInput);
+    if (nameErr) { showToast(nameErr); return; }
     const cleaned = savePkName(gateNameInput || '同学');
+    gateNameInput = cleaned;
     activeName = cleaned;
     needsNameGate = false;
   }
