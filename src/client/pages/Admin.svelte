@@ -4,6 +4,7 @@
   import AdminBanksTab from '../components/admin/AdminBanksTab.svelte';
   import AdminBlueprintTab from '../components/admin/AdminBlueprintTab.svelte';
   import AdminFeaturesTab from '../components/admin/AdminFeaturesTab.svelte';
+  import AdminFeedbackTab from '../components/admin/AdminFeedbackTab.svelte';
   import AdminIcon, { type AdminIconName } from '../components/admin/AdminIcon.svelte';
   import AdminOverviewTab from '../components/admin/AdminOverviewTab.svelte';
   import AdminQuestionsTab from '../components/admin/AdminQuestionsTab.svelte';
@@ -21,6 +22,7 @@
     type AdminMeResponse,
     type AdminOverviewResponse,
   } from '../lib/admin-api';
+  import { featureStore } from '../lib/features.svelte';
   import { showToast } from '../lib/modern-ui';
   import '../admin.css';
 
@@ -41,19 +43,8 @@
     | 'users'
     | 'telemetry'
     | 'ai'
-    | 'features';
-
-  const VALID_TABS: readonly AdminTab[] = [
-    'overview',
-    'banks',
-    'questions',
-    'blueprint',
-    'announcements',
-    'users',
-    'telemetry',
-    'ai',
-    'features',
-  ];
+    | 'features'
+    | 'feedback';
 
   const NAV_ITEMS: Array<{ id: AdminTab; label: string; icon: AdminIconName; key: string }> = [
     { id: 'overview', label: '概览仪表盘', icon: 'dashboard', key: '1' },
@@ -65,12 +56,15 @@
     { id: 'telemetry', label: '访客与加载统计', icon: 'activity', key: '7' },
     { id: 'ai', label: 'AI 用量', icon: 'sparkles', key: '8' },
     { id: 'features', label: '功能开关', icon: 'sliders', key: '9' },
+    { id: 'feedback', label: '反馈', icon: 'send', key: '0' },
   ];
+
+  let navItems = $derived(NAV_ITEMS.filter((n) => n.id !== 'feedback' || featureStore.flags.feedback_enabled));
 
   function readInitialTab(): AdminTab {
     if (typeof window === 'undefined') return 'overview';
     const raw = new URLSearchParams(window.location.search).get('tab');
-    return raw && VALID_TABS.includes(raw as AdminTab) ? (raw as AdminTab) : 'overview';
+    return NAV_ITEMS.find((n) => n.id === raw)?.id ?? 'overview';
   }
 
   let activeTab = $state<AdminTab>(readInitialTab());
@@ -195,7 +189,11 @@
     void checkSession();
   });
 
-  // 键盘数字键 1–5 快速切换后台模块（仅当未聚焦表单控件且无弹窗打开时生效）
+  $effect(() => {
+    if (activeTab === 'feedback' && !featureStore.flags.feedback_enabled) switchTab('overview');
+  });
+
+  // 按显式键位切换，隐藏反馈页签时保留其余模块的快捷键。
   $effect(() => {
     if (typeof window === 'undefined' || !me?.authenticated) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -211,10 +209,10 @@
         return;
       }
       if (document.querySelector('dialog[open]')) return;
-      const idx = Number(e.key) - 1;
-      if (idx >= 0 && idx < NAV_ITEMS.length) {
+      const item = navItems.find((n) => n.key === e.key);
+      if (item) {
         e.preventDefault();
-        switchTab(NAV_ITEMS[idx].id);
+        switchTab(item.id);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -403,7 +401,7 @@
           </div>
 
           <div class="adm-nav" role="tablist" aria-orientation="vertical">
-            {#each NAV_ITEMS as item (item.id)}
+            {#each navItems as item (item.id)}
               <button
                 type="button"
                 role="tab"
@@ -422,7 +420,7 @@
           </div>
 
           <div class="adm-rail-foot adm-hide-sm">
-            <span class="adm-kbd-hint">快捷键 <kbd>1</kbd>–<kbd>9</kbd> 切换模块</span>
+            <span class="adm-kbd-hint">快捷键 <kbd>1</kbd>–<kbd>9</kbd>{#if featureStore.flags.feedback_enabled}、<kbd>0</kbd>{/if} 切换模块</span>
           </div>
         </aside>
 
@@ -473,6 +471,10 @@
             <AdminAiTab />
           {:else if activeTab === 'features'}
             <AdminFeaturesTab />
+          {:else if activeTab === 'feedback'}
+            {#if featureStore.flags.feedback_enabled}
+              <AdminFeedbackTab />
+            {/if}
           {:else}
             <AdminUsersTab
               initialUsers={overview?.users ?? []}

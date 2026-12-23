@@ -80,6 +80,12 @@ function providerChain(env: WorkerBindings): ProviderConfig[] {
 export interface AiCallOptions {
   /** Hard output cap; keeps answers short and upstream credit/traffic spend bounded. */
   maxTokens?: number;
+  /** 反馈用一个总时限覆盖所有通道和响应体读取，避免逐个等待 30 秒。 */
+  signal?: AbortSignal;
+}
+
+export function hasAiProvider(env: WorkerBindings): boolean {
+  return providerChain(env).length > 0;
 }
 
 async function callProvider(
@@ -104,7 +110,7 @@ async function callProvider(
         temperature: 0.3,
         ...(options?.maxTokens ? { max_tokens: options.maxTokens } : {}),
       }),
-      signal: controller.signal,
+      signal: options?.signal ?? controller.signal,
     });
   } finally {
     clearTimeout(timer);
@@ -124,6 +130,7 @@ export async function aiChat(
 
   let lastError: unknown = null;
   for (const provider of chain) {
+    if (options?.signal?.aborted) throw new AiUnavailableError();
     try {
       const resp = await callProvider(provider, messages, false, options);
       if (!resp.ok) {
@@ -140,6 +147,7 @@ export async function aiChat(
       }
       return { text, provider: provider.name };
     } catch (err) {
+      if (options?.signal?.aborted) throw new AiUnavailableError();
       lastError = err;
     }
   }

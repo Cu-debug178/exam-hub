@@ -22,6 +22,12 @@ export const featureStore = {
   },
 };
 
+// 后台修改开关后，导航和返回前台时的入口都需要立即反映已保存的配置。
+export function applyFeatureFlags(next: FeatureFlags): void {
+  flags = { ...next };
+  loaded = true;
+}
+
 export async function loadFeatureFlags(): Promise<void> {
   try {
     const res = await fetch('/api/features', { headers: { Accept: 'application/json' } });
@@ -32,8 +38,7 @@ export async function loadFeatureFlags(): Promise<void> {
     for (const key of FEATURE_FLAG_KEYS) {
       if (typeof data.flags[key] === 'boolean') next[key] = data.flags[key] as boolean;
     }
-    flags = next;
-    loaded = true;
+    applyFeatureFlags(next);
   } catch {
     // 静默回落默认值，见文件头注释
   }

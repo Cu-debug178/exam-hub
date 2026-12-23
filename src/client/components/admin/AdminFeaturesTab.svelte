@@ -5,6 +5,7 @@
     type FeatureFlagKey,
   } from '../../../shared/types';
   import { fetchAdminFeatureFlags, updateAdminFeatureFlag } from '../../lib/admin-api';
+  import { applyFeatureFlags } from '../../lib/features.svelte';
   import { showToast } from '../../lib/modern-ui';
   import AppleSwitch from '../AppleSwitch.svelte';
   import AdminIcon from './AdminIcon.svelte';
@@ -25,6 +26,7 @@
     error = null;
     try {
       data = await fetchAdminFeatureFlags();
+      applyFeatureFlags(data.flags);
     } catch (err) {
       error = err instanceof Error ? err.message : '加载功能开关失败';
     } finally {
@@ -45,6 +47,7 @@
     try {
       const res = await updateAdminFeatureFlag(key, enabled);
       data = { flags: res.flags, updatedAt: res.updatedAt };
+      applyFeatureFlags(res.flags);
       showToast(`${label}已${enabled ? '开启' : '关闭'}`);
     } catch (err) {
       data = previous;

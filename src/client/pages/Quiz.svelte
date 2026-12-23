@@ -394,39 +394,41 @@
     writeAiDrawerOpen(next);
   }
 
-  function pickVisibleReciteQid(): string | null {
+  export function visibleQuestionId(): string | null {
+    // 背题和交卷复盘按滚动位置定位，currentIndex 只跟踪逐题作答。
+    const review = quizStore.mode === 'mock' && quizStore.mockSubmitted;
+    if (!review && quizStore.mode !== 'recite') return quizStore.currentQuestion?.id ?? null;
     if (typeof document !== 'undefined') {
-      const cards = document.querySelectorAll<HTMLElement>('.recite-container .q-item[id^="q-"]');
+      const prefix = review ? 'mock-q-' : 'q-';
+      const cards = document.querySelectorAll<HTMLElement>('.q-item[id^="' + prefix + '"]');
       const threshold = (topbarHeight || 56) + 24;
       for (const card of cards) {
         const rect = card.getBoundingClientRect();
+        if (rect.top >= window.innerHeight) break;
         if (rect.bottom > threshold) {
-          return card.id.slice(2);
+          return card.id.slice(prefix.length);
         }
       }
     }
-    return quizStore.currentSet[0]?.id ?? null;
+    return review ? null : quizStore.currentSet[0]?.id ?? null;
   }
 
   function handleToggleAiDrawer() {
     if (!aiDrawerOpen && quizStore.mode === 'recite') {
-      reciteAiQid = pickVisibleReciteQid();
+      reciteAiQid = visibleQuestionId();
     }
     setAiDrawerOpen(!aiDrawerOpen);
   }
 
   function handleOpenAiForQuestion(qid?: string) {
     if (quizStore.mode === 'recite') {
-      reciteAiQid = qid ?? pickVisibleReciteQid();
+      reciteAiQid = qid ?? visibleQuestionId();
     }
     setAiDrawerOpen(true);
   }
 
   function handleOpenAiExplain(qid?: string) {
-    const targetQid =
-      quizStore.mode === 'recite'
-        ? (qid ?? pickVisibleReciteQid())
-        : (qid ?? quizStore.currentQuestion?.id ?? null);
+    const targetQid = qid ?? visibleQuestionId();
     if (!targetQid) return;
     if (quizStore.mode === 'recite') {
       reciteAiQid = targetQid;

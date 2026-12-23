@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
-  import type { AnnouncementRecord, FilterQuestionType, StudyMode, UserSettingsRecord } from '../shared/types';
+  import type { AnnouncementRecord, FeedbackContext, FilterQuestionType, StudyMode, UserSettingsRecord } from '../shared/types';
   import AnnouncementModals from './components/AnnouncementModals.svelte';
   import CommandPaletteModal from './components/CommandPaletteModal.svelte';
   import ExportContextMenu from './components/export/ExportContextMenu.svelte';
@@ -84,9 +84,11 @@
 
   let bankLoading = $state(false);
   let bankLoadError = $state<string | null>(null);
+  let quizView = $state<ReturnType<typeof Quiz>>();
 
   let settingsOpen = $state(false);
   let settingsSection = $state<SettingsSection>('account');
+  let feedbackContext = $state<FeedbackContext>({ page: 'home' });
   let guideOpen = $state(false);
   let kbdHelpOpen = $state(false);
   let cmdPaletteOpen = $state(false);
@@ -578,7 +580,27 @@
     showToast(`已切换为${THEME_LABEL_MAP[next]}`);
   }
 
+  function feedbackId(id?: string | null) {
+    // 深链参数或旧题号可能超出接口限制，缺少定位信息时仍允许提交。
+    return id && id.length <= 128 && !/[?#&\s]/.test(id) ? id : undefined;
+  }
+
   function openSettings(section: SettingsSection = 'account') {
+    // 书架、科目和做题页共用 /，用视图名标识页面，不带 URL 查询串和答题内容。
+    const context: FeedbackContext = { page: view, subjectId: feedbackId(activeSubjectId) };
+    if (view === 'quiz') {
+      context.bankId = feedbackId(activeExamId);
+      if (!bankLoading && !bankLoadError && quizStore.bank?.id === activeExamId) {
+        context.mode = quizStore.mode;
+        // 从命令面板打开设置时也以题目视图为准，避免背题时总是关联第一题。
+        const qid = quizView?.visibleQuestionId();
+        if (qid) {
+          context.questionId = feedbackId(qid);
+          context.bankId = feedbackId(quizStore.getOwnerBankId(qid)) ?? context.bankId;
+        }
+      }
+    }
+    feedbackContext = context;
     settingsSection = section;
     settingsOpen = true;
   }
@@ -1366,12 +1388,13 @@
   />
 {:else}
   <Quiz
+    bind:this={quizView}
     loading={bankLoading}
     loadError={bankLoadError}
     backLabel={quizBackLabel}
     onBackHome={() => void handleBackFromQuiz()}
     onRetryLoad={() => activeExamId && void openBank(activeExamId, quizStore.mode, { animate: false })}
-    onOpenSettings={(section) => openSettings(section)}
+    onOpenSettings={openSettings}
     onModeSync={(mode) =>
       activeExamId &&
       syncUrl(
@@ -1392,6 +1415,7 @@
 
 <SettingsModal
   open={settingsOpen}
+  {feedbackContext}
   initialSection={settingsSection}
   onClose={() => (settingsOpen = false)}
   onOpenGuide={() => (guideOpen = true)}

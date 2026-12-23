@@ -1,4 +1,5 @@
 import { sqliteTable, integer, text, primaryKey, index } from 'drizzle-orm/sqlite-core';
+import type { AdminFeedbackItem, FeedbackStatus, FeedbackType } from '../../shared/types';
 
 // 保留现有 users 表，确保旧账号密码哈希无缝兼容
 export const users = sqliteTable('users', {
@@ -183,6 +184,31 @@ export const featureFlags = sqliteTable('feature_flags', {
   enabled: integer('enabled').notNull().default(0), // 0 | 1
   updatedAt: integer('updated_at').notNull(),
 });
+
+export const feedback = sqliteTable(
+  'feedback',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    nickname: text('nickname').notNull(),
+    type: text('type').$type<FeedbackType>().notNull(),
+    title: text('title').notNull(),
+    content: text('content').notNull(),
+    context: text('context_json', { mode: 'json' }).$type<AdminFeedbackItem['context']>().notNull(),
+    status: text('status').$type<FeedbackStatus>().notNull().default('pending'),
+    aiType: text('ai_type').$type<FeedbackType>(),
+    followUp: text('follow_up_json', { mode: 'json' }).$type<AdminFeedbackItem['followUp']>(),
+    reply: text('admin_reply').notNull().default(''),
+    matchKey: text('match_key').notNull(),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    index('idx_feedback_user_created').on(table.userId, table.createdAt),
+    index('idx_feedback_status_type').on(table.status, table.type),
+    index('idx_feedback_match').on(table.matchKey),
+  ]
+);
 
 // 阶段 5：全班题库加载耗时与来源分布聚合指标（按北京时间日期 + 题库 + 来源聚合）
 export const bankLoadMetrics = sqliteTable(

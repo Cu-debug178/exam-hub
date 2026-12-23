@@ -1,10 +1,11 @@
 <script lang="ts" module>
-  export type SettingsSection = 'account' | 'practice' | 'shortcuts' | 'appearance' | 'data';
+  export type SettingsSection = 'account' | 'practice' | 'feedback' | 'shortcuts' | 'appearance' | 'data';
 </script>
 
 <script lang="ts">
   import type {
     AnswerFormat,
+    FeedbackContext,
     MasteryThreshold,
     PracticeOrder,
     ShortcutAction,
@@ -35,13 +36,17 @@
     clearSubjectActivations,
   } from '../lib/subject-activation';
   import { invalidateBankCache } from '../lib/banks';
+  import { featureStore } from '../lib/features.svelte';
+  import { requestJson } from '../lib/request-json';
   import { quizStore } from '../stores/quiz.svelte';
   import { syncStore } from '../stores/sync.svelte';
   import AppleSwitch from './AppleSwitch.svelte';
   import BatchSizeControl from './BatchSizeControl.svelte';
+  import FeedbackPanel from './FeedbackPanel.svelte';
 
   interface Props {
     open: boolean;
+    feedbackContext: FeedbackContext;
     initialSection?: SettingsSection;
     onClose: () => void;
     onOpenGuide: () => void;
@@ -53,6 +58,7 @@
 
   let {
     open,
+    feedbackContext,
     initialSection = 'account',
     onClose,
     onOpenGuide,
@@ -90,13 +96,53 @@
     key: string;
   } | null>(null);
 
-  const SECTIONS: Array<{ id: SettingsSection; label: string }> = [
+  const allSections: Array<{ id: SettingsSection; label: string }> = [
     { id: 'account', label: '账号与同步' },
     { id: 'practice', label: '刷题与掌握' },
+    { id: 'feedback', label: '反馈' },
     { id: 'shortcuts', label: '快捷键' },
     { id: 'appearance', label: '外观与阅读' },
     { id: 'data', label: '数据与帮助' },
   ];
+
+  let feedbackEnabled = $derived(featureStore.flags.feedback_enabled);
+  let sections = $derived(allSections.filter((s) => s.id !== 'feedback' || feedbackEnabled));
+  let feedbackLogin = $state(false);
+  let feedbackLatest = $state(0);
+  let feedbackSeen = $state(0);
+  let feedbackUnread = $derived(feedbackLatest > feedbackSeen);
+
+  $effect(() => {
+    if (!feedbackEnabled && activeSection === 'feedback') activeSection = 'account';
+    if (!open || activeSection !== 'account' || !feedbackEnabled) feedbackLogin = false;
+    if (feedbackLogin && syncStore.isAuthenticated) activeSection = 'feedback';
+  });
+
+  $effect(() => {
+    const userId = syncStore.user?.id;
+    feedbackLatest = 0;
+    feedbackSeen = 0;
+    if (!open || !feedbackEnabled || !userId) return;
+    // 设置打开时只读最近处理时间，正文留到「我的反馈」按需加载。
+    try {
+      feedbackSeen = Number(localStorage.getItem('examhub_feedback_seen_' + userId)) || 0;
+    } catch { /* 禁用本地存储时仅标记本次查看。 */ }
+    const controller = new AbortController();
+    void requestJson<{ latest: number }>('/api/feedback/updates', { signal: controller.signal })
+      .then(({ latest }) => {
+        if (!controller.signal.aborted) feedbackLatest = latest;
+      })
+      .catch(() => { /* 提醒请求失败不影响设置与反馈表单。 */ });
+    return () => controller.abort();
+  });
+
+  function markFeedbackSeen(timestamp: number) {
+    if (!syncStore.user || timestamp <= feedbackSeen) return;
+    feedbackSeen = timestamp;
+    try {
+      localStorage.setItem('examhub_feedback_seen_' + syncStore.user.id, String(timestamp));
+    } catch { /* 无持久化权限。 */ }
+  }
 
   const SHORTCUT_GROUPS: Array<{ id: 'options' | 'navigation' | 'grading'; label: string }> = [
     { id: 'options', label: '选项键（同时兼容数字 1–4）' },
@@ -268,19 +314,19 @@
   function handleNavKeydown(e: KeyboardEvent, idx: number) {
     let nextIdx = -1;
     if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
-      nextIdx = (idx + 1) % SECTIONS.length;
+      nextIdx = (idx + 1) % sections.length;
     } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
-      nextIdx = (idx - 1 + SECTIONS.length) % SECTIONS.length;
+      nextIdx = (idx - 1 + sections.length) % sections.length;
     } else if (e.key === 'Home') {
       nextIdx = 0;
     } else if (e.key === 'End') {
-      nextIdx = SECTIONS.length - 1;
+      nextIdx = sections.length - 1;
     }
     if (nextIdx >= 0) {
       e.preventDefault();
-      activeSection = SECTIONS[nextIdx].id;
+      activeSection = sections[nextIdx].id;
       queueMicrotask(() => {
-        document.getElementById(`ehSettingsTab-${SECTIONS[nextIdx].id}`)?.focus();
+        document.getElementById('ehSettingsTab-' + activeSection)?.focus();
       });
     }
   }
@@ -465,7 +511,7 @@
   });
 
   let currentSectionTitle = $derived(
-    SECTIONS.find((s) => s.id === activeSection)?.label ?? '设置'
+    sections.find((s) => s.id === activeSection)?.label ?? '设置'
   );
 </script>
 
@@ -502,7 +548,7 @@
       </div>
 
       <div class="settings-nav-list" role="tablist" aria-label="设置分类">
-        {#each SECTIONS as sec, idx (sec.id)}
+        {#each sections as sec, idx (sec.id)}
           <button
             id={`ehSettingsTab-${sec.id}`}
             type="button"
@@ -545,6 +591,11 @@
                   stroke="currentColor"
                   stroke-width="1.8"
                 />
+              </svg>
+            {:else if sec.id === 'feedback'}
+              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M6 4h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-9l-6 3V7a3 3 0 0 1 3-3Z" />
+                <path d="M8 9h8M8 13h5" />
               </svg>
             {:else if sec.id === 'shortcuts'}
               <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
@@ -590,6 +641,10 @@
               </svg>
             {/if}
             <span>{sec.label}</span>
+            {#if sec.id === 'feedback' && feedbackUnread}
+              <span class="eh-ann-unread-dot" aria-hidden="true"></span>
+              <span class="visually-hidden">有新进展</span>
+            {/if}
           </button>
         {/each}
       </div>
@@ -984,6 +1039,23 @@
               </div>
             </div>
           </div>
+        {:else if activeSection === 'feedback'}
+          {#if open && feedbackEnabled && syncStore.user}
+            {#key syncStore.user.id}
+              <FeedbackPanel context={feedbackContext} unread={feedbackUnread} onSeen={markFeedbackSeen} />
+            {/key}
+          {:else if open && feedbackEnabled}
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <p class="text-sm">登录后可提交反馈、查看处理进度和回复。</p>
+              <button type="button" class="btn btn-primary btn-sm" onclick={() => {
+                authMode = 'login';
+                authError = '';
+                activeSection = 'account';
+                feedbackLogin = true;
+                queueMicrotask(() => document.getElementById('ehAuthUser')?.focus());
+              }}>去登录</button>
+            </div>
+          {/if}
         {:else if activeSection === 'shortcuts'}
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="text-xs" style="color: var(--text-3);">

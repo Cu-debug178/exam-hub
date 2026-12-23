@@ -65,6 +65,7 @@ import {
   setSubjectKey,
 } from '../lib/subject-keys';
 import type { WorkerAppEnv } from '../types';
+import { adminFeedbackRoutes } from './feedback';
 
 interface AdminUserSummaryRow {
   id: number;
@@ -90,6 +91,7 @@ interface TopMistakeRow {
 
 const protectedAdminRoutes = new Hono<WorkerAppEnv>()
   .use('*', requireAdminAuth)
+  .route('/feedback', adminFeedbackRoutes)
   // -------------------------------------------------------------------------
   // 1. Overview Dashboard: Catalog stats + D1 user/state stats + Top 10 Mistakes
   // -------------------------------------------------------------------------

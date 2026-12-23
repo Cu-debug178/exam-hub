@@ -532,7 +532,7 @@ export interface AdminAiOverview {
 // 客户端启动拉 /api/features，服务端在对应接口再校验（关了就真关）。
 // ---------------------------------------------------------------------------
 
-export type FeatureFlagKey = 'pk_enabled' | 'pk_lobby' | 'pk_sfx' | 'pk_bgm';
+export type FeatureFlagKey = 'pk_enabled' | 'pk_lobby' | 'pk_sfx' | 'pk_bgm' | 'feedback_enabled';
 
 export type FeatureFlags = Record<FeatureFlagKey, boolean>;
 
@@ -547,6 +547,12 @@ export interface FeatureFlagDef {
 }
 
 export const FEATURE_FLAG_DEFS: readonly FeatureFlagDef[] = [
+  {
+    key: 'feedback_enabled',
+    label: '用户反馈',
+    description: '关闭后隐藏反馈入口，暂停提交、查看和后台处理',
+    defaultEnabled: true,
+  },
   {
     key: 'pk_enabled',
     label: 'PK 对战总开关',
@@ -586,6 +592,72 @@ export function defaultFeatureFlags(): FeatureFlags {
 export interface AdminFeatureFlagsResponse {
   flags: FeatureFlags;
   updatedAt: Partial<Record<FeatureFlagKey, number>>;
+}
+
+export const FEEDBACK_TYPES = {
+  bug: '功能异常',
+  feature: '功能建议',
+  question_error: '题目纠错',
+  other: '其他',
+} as const;
+export const FEEDBACK_STATUSES = {
+  pending: '待处理',
+  reviewing: '审核中',
+  accepted: '已采纳',
+  rejected: '未采纳',
+  done: '已完成',
+} as const;
+export const FEEDBACK_LIMITS = { daily: 10, title: 80, content: 2000, supplement: 1000, reply: 2000 } as const;
+export type FeedbackType = keyof typeof FEEDBACK_TYPES;
+export type FeedbackStatus = keyof typeof FEEDBACK_STATUSES;
+
+export interface FeedbackContext {
+  page: string;
+  subjectId?: string;
+  bankId?: string;
+  questionId?: string;
+  mode?: StudyMode;
+}
+
+export interface FeedbackInput {
+  type: FeedbackType;
+  title: string;
+  content: string;
+  context: FeedbackContext;
+  /** 缺省时检查信息，空字符串表示主动跳过补充。 */
+  supplement?: string;
+}
+
+export type FeedbackResult =
+  | { needsFollowUp: true; questions: string[] }
+  | { needsFollowUp: false; id: number };
+
+export interface FeedbackItem {
+  id: number;
+  type: FeedbackType;
+  title: string;
+  content: string;
+  followUp: { questions: string[]; supplement: string } | null;
+  status: FeedbackStatus;
+  reply: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface AdminFeedbackItem extends FeedbackItem {
+  userId: number;
+  nickname: string;
+  context: FeedbackContext & { ua: string };
+  aiType: FeedbackType | null;
+  similarCount: number;
+}
+
+export type AdminFeedbackSummary = Pick<AdminFeedbackItem,
+  'id' | 'title' | 'type' | 'status' | 'nickname' | 'createdAt' | 'similarCount'>;
+
+export interface FeedbackPage<T = FeedbackItem> {
+  items: T[];
+  hasMore: boolean;
 }
 
 // ---------------------------------------------------------------------------

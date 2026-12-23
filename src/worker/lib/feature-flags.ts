@@ -50,7 +50,8 @@ export async function getFeatureFlags(
       }
     }
   } catch (err) {
-    // 读不到配置时回落默认值：PK 默认开，不因 D1 抖动把功能误关
+    // 缺行仍按默认值开启。读库故障时暂停反馈，避免后台已关闭却仍能提交。
+    flags.feedback_enabled = false;
     console.error('getFeatureFlags failed, using defaults', err);
   }
   return { flags, updatedAt };

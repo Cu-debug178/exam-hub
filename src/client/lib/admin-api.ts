@@ -1,6 +1,8 @@
 import type {
   AdminAiOverview,
   AdminFeatureFlagsResponse,
+  AdminFeedbackItem,
+  AdminFeedbackSummary,
   AdminGlobalConfig,
   AdminTelemetryResponse,
   AiLimits,
@@ -10,12 +12,17 @@ import type {
   AnnouncementStatus,
   BankLoadMode,
   ExamBank,
-  FeatureFlagKey,
   ExamBlueprint,
+  FeatureFlagKey,
+  FeedbackItem,
+  FeedbackPage,
+  FeedbackStatus,
+  FeedbackType,
   Question,
   QuestionType,
 } from '../../shared/types';
 import { invalidateBankCache } from './banks';
+import { requestJson } from './request-json';
 
 export interface AdminMeResponse {
   authenticated: boolean;
@@ -178,36 +185,6 @@ export interface AdminQuestionSearchResponse {
     examTags: string[];
     tags: string[];
   };
-}
-
-async function requestJson<T>(url: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(url, {
-    credentials: 'same-origin',
-    ...init,
-    headers: {
-      Accept: 'application/json',
-      ...(init.body ? { 'Content-Type': 'application/json' } : {}),
-      ...(init.headers ?? {}),
-    },
-  });
-
-  const text = await res.text();
-  let data: unknown = null;
-  try {
-    data = text ? JSON.parse(text) : null;
-  } catch {
-    data = null;
-  }
-
-  if (!res.ok) {
-    const errMsg =
-      data && typeof data === 'object' && 'error' in data && typeof (data as { error: unknown }).error === 'string'
-        ? (data as { error: string }).error
-        : `请求失败 (HTTP ${res.status})`;
-    throw new Error(errMsg);
-  }
-
-  return data as T;
 }
 
 export function fetchAdminMe(): Promise<AdminMeResponse> {
@@ -592,4 +569,24 @@ export function updateAdminFeatureFlag(
       body: JSON.stringify({ enabled }),
     }
   );
+}
+
+export function fetchAdminFeedback(
+  type: FeedbackType | '', status: FeedbackStatus | '', page: number, signal: AbortSignal
+): Promise<FeedbackPage<AdminFeedbackSummary>> {
+  // 空筛选项必须省略，服务端把显式空串视为非法枚举值。
+  const params = new URLSearchParams({ page: String(page) });
+  if (type) params.set('type', type);
+  if (status) params.set('status', status);
+  return requestJson('/api/admin/feedback?' + params, { signal });
+}
+
+export function fetchAdminFeedbackDetail(id: number, signal: AbortSignal): Promise<{ item: AdminFeedbackItem }> {
+  return requestJson('/api/admin/feedback/' + id, { signal });
+}
+
+export function updateAdminFeedback(
+  id: number, changes: { status?: FeedbackStatus; reply?: string }
+): Promise<{ item: FeedbackItem }> {
+  return requestJson('/api/admin/feedback/' + id, { method: 'PUT', body: JSON.stringify(changes) });
 }
