@@ -18,7 +18,7 @@ import {
   RESET_CODE_MAX_ATTEMPTS,
 } from '../lib/password-reset';
 import type { WorkerAppEnv } from '../types';
-import { IMPERSONATION_ERROR, isImpersonatingOwner, sanitizeNickname } from '../../shared/nickname';
+import { nicknameBlockError, sanitizeNickname } from '../../shared/nickname';
 
 export interface RegisterRequestBody {
   username: string;
@@ -57,8 +57,9 @@ export const authRoutes = new Hono<WorkerAppEnv>()
       }
 
       const rawDisplayName = typeof value.displayName === 'string' ? value.displayName.trim() : '';
-      if (isImpersonatingOwner(username) || isImpersonatingOwner(rawDisplayName)) {
-        return c.json({ error: IMPERSONATION_ERROR }, 400);
+      const blockError = nicknameBlockError(username) ?? nicknameBlockError(rawDisplayName);
+      if (blockError) {
+        return c.json({ error: blockError }, 400);
       }
       const displayName = sanitizeNickname(rawDisplayName).slice(0, 24) || undefined;
 

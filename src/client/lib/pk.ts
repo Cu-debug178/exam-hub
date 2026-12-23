@@ -5,7 +5,7 @@ import type {
   PkRoomMetaResponse,
 } from '../../shared/types';
 import type { BankCatalog, CatalogBankEntry } from './banks';
-import { IMPERSONATION_ERROR, isImpersonatingOwner, sanitizeNickname } from '../../shared/nickname';
+import { nicknameBlockError, sanitizeNickname } from '../../shared/nickname';
 
 const PLAYER_ID_KEY = 'examhub_pk_player_id';
 const PLAYER_NAME_KEY = 'examhub_pk_name';
@@ -175,5 +175,5 @@ export function formatPkAnswerLabel(
 
 /** 冒充站长的昵称拦截提示；「周之父」不在此列（自动变「周之子」）。 */
 export function nicknameError(name: string): string | null {
-  return isImpersonatingOwner(name) ? IMPERSONATION_ERROR : null;
+  return nicknameBlockError(name);
 }
