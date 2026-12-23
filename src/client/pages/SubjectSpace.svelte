@@ -733,6 +733,22 @@
     </div>
   </section>
 
+  {#if subject.id === 'maogai'}
+    <section class="shelf-group" aria-labelledby="shelf-resource-heading">
+      <div class="shelf-group-head">
+        <h2 id="shelf-resource-heading" class="shelf-group-title">复习资料</h2>
+        <span class="shelf-sub">时间轴长卷</span>
+      </div>
+      <a class="resource-link" href="/history-atlas.html" target="_blank" rel="noopener">
+        <span class="resource-link-main">
+          <strong>中国近现代史 · 银蓝滚轮时间长卷</strong>
+          <small>1840—2026 时间轴、会议制度与届次矩阵 · 整理：剑指长安城</small>
+        </span>
+        <span class="resource-link-arrow" aria-hidden="true">↗</span>
+      </a>
+    </section>
+  {/if}
+
   <!-- 固定卷自带题序和分值，只有随机组卷需要蓝图。 -->
   {#if blueprintBankEntry && (hasBlueprint || presetPapers.length > 0)}
     <section class="shelf-group" aria-labelledby="shelf-mock-heading">

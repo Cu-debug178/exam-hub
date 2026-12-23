@@ -1709,6 +1709,18 @@
     font-variant-numeric: tabular-nums;
   }
 
+  .resource-link {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    padding: 18px 20px; border: 1px solid var(--border); border-radius: 17px;
+    color: var(--text); text-decoration: none; background: var(--surface, transparent);
+    transition: border-color .2s ease, transform .2s ease;
+  }
+  .resource-link:hover { border-color: var(--text-3); transform: translateY(-1px); }
+  .resource-link-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .resource-link-main strong { font-size: 1rem; letter-spacing: -0.01em; }
+  .resource-link-main small { color: var(--text-3); font-size: 0.8125rem; line-height: 1.5; }
+  .resource-link-arrow { font-size: 1.25rem; color: var(--text-3); flex: none; }
+
   /* 低权重栏目空占位：单层虚线面，不嵌套卡片；e-ink 下保持纯黑白 */
   .shelf-low-empty {
     margin: 0;
