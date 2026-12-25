@@ -4449,19 +4449,19 @@
    "options": [],
    "correctAnswer": [
     "bridge",
-    "–network",
+    "--network",
     "connect",
     "inspect"
    ],
    "answerFormats": {
     "points": [
      "空1：bridge",
-     "空2：–network",
+     "空2：--network",
      "空3：connect",
      "空4：inspect"
     ],
     "brief": "创建Docker桥接网络，接入新旧两个容器并查询该网络的详细配置与成员。",
-    "detail": "①bridge指定--driver参数采用桥接网络驱动创建lab网络；②–network用于启动容器时直接加入指定网络（CLI规范应为双短横线--network）；③connect用于将已存在的运行容器client接入lab网络；④inspect用于查看lab网络子网配置及已接入容器详情。（注：此答案存疑）"
+    "detail": "①bridge指定--driver参数采用桥接网络驱动创建lab网络；②--network用于启动容器时直接加入指定网络；③connect用于将已存在的运行容器client接入lab网络；④inspect用于查看lab网络子网配置及已接入容器详情。"
    }
   },
   {
@@ -4767,20 +4767,20 @@
    "stem": "假设卷能正常创建。新建 10 GiB 的 data 卷，轮询至可用后挂给 vm01，查看卷详情。等待条件填写 Cinder 的可用状态值。\n\n```\nexport OS_VOLUME_API_VERSION=3\nset -e\nopenstack server show vm01\nopenstack volume create ①______ 10 data\nuntil [ \"$(openstack volume show data -f value -c status)\" = ②______ ]\ndo sleep 2; done\nopenstack server ③______ vm01 data\nopenstack volume ④______ data\nopenstack server volume list vm01\nopenstack volume list\n```",
    "options": [],
    "correctAnswer": [
-    "–size",
+    "--size",
     "available",
     "add volume",
     "show"
    ],
    "answerFormats": {
     "points": [
-     "空1：–size",
+     "空1：--size",
      "空2：available",
      "空3：add volume",
      "空4：show"
     ],
     "brief": "用OpenStack CLI创建云盘，轮询至可用后挂载到实例并查看详情。",
-    "detail": "①–size用于指定创建云硬盘的容量为10GiB（CLI规范应为双短横线--size）；②available为Cinder卷创建就绪且可挂载的状态值；③add volume将已就绪的数据卷挂载至虚拟机vm01；④show用于查询并展示指定数据卷data的完整属性信息。（注：此答案存疑）"
+    "detail": "①--size用于指定创建云硬盘的容量为10GiB；②available为Cinder卷创建就绪且可挂载的状态值；③add volume将已就绪的数据卷挂载至虚拟机vm01；④show用于查询并展示指定数据卷data的完整属性信息。"
    }
   },
   {
