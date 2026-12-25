@@ -108,6 +108,28 @@
       "id": "dip",
       "name": "云计算",
       "shortName": "云计算"
+    },
+    {
+      "banks": [
+        {
+          "file": "/banks/cloud-exam.json",
+          "hasExamBlueprint": false,
+          "id": "cloud-exam",
+          "questionCount": 206,
+          "title": "云计算技术 · 单元测试1～4（206题）",
+          "typeCounts": {
+            "application": 25,
+            "blank": 29,
+            "judge": 27,
+            "short": 35,
+            "single": 90
+          }
+        }
+      ],
+      "description": "主库 206 题（单元测试1～4：单选90 / 判断27 / 分录29 / 简答35 / 画图25，画图题带答案图）",
+      "id": "cloud",
+      "name": "云计算技术",
+      "shortName": "云计算"
     }
   ],
   "version": 2
