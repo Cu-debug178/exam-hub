@@ -3,12 +3,17 @@ import type {
   AnswerFormats,
   PkAnswerRecord,
   PkClientMessage,
+  PkDuelPlayerState,
+  PkDuelState,
+  PkMode,
   PkPlayer,
   PkPublicQuestion,
   PkQuestionType,
   PkReviewQuestion,
   PkRoomMetaResponse,
   PkRoomStatePayload,
+  PkRoundPlayerResult,
+  PkRoundResult,
   PkServerMessage,
   PkStatus,
 } from '../shared/types';
@@ -30,21 +35,42 @@ export interface PkStoredQuestion {
   answerFormats: AnswerFormats;
 }
 
+/**
+ * 决斗内部状态。比公开的 PkDuelState 多两项：
+ * - roundStartedAt：用时以服务端开题时刻为准，客户端时钟不可信；
+ * - decided：winnerId=null 既可能是「未定」也可能是「平局」，必须单独标记。
+ */
+interface PkStoredDuel {
+  roundIndex: number;
+  phaseEndsAt: number;
+  roundStartedAt: number;
+  limitMs: number;
+  maxHp: number;
+  players: PkDuelPlayerState[];
+  lastResult: PkRoundResult | null;
+  winnerId: string | null;
+  ko: boolean;
+  decided: boolean;
+}
+
 interface PkStoredRoom {
   roomCode: string;
   hostId: string;
   bankId: string;
   subjectId: string;
   bankTitle: string;
+  mode: PkMode;
   status: PkStatus;
   createdAt: number;
   startedAt: number | null;
   finishedAt: number | null;
   players: PkPlayer[];
   questions: PkStoredQuestion[];
+  duel: PkStoredDuel | null;
+  rematchRequestedBy: string | null;
 }
 
-interface PkInitPayload {
+export interface PkInitPayload {
   roomCode: string;
   bankId: string;
   subjectId: string;
@@ -52,6 +78,9 @@ interface PkInitPayload {
   hostId: string;
   hostName: string;
   questions: PkStoredQuestion[];
+  mode: PkMode;
+  /** 房主 sessionToken 的 sha256；明文只在建房响应里回给房主 */
+  hostTokenHash: string;
 }
 
 interface RoomPass {
@@ -65,13 +94,42 @@ interface WsAttachment {
   pass?: RoomPass;
 }
 
+/** 每个玩家看到的题面：洗牌后的选项 + 双向 key 映射 */
+interface OptionView {
+  options: { key: string; text: string }[];
+  toOriginal: Map<string, string>;
+  toDisplay: Map<string, string>;
+}
+
 const ROOM_STORAGE_KEY = 'room';
 const ANSWERS_KEY_PREFIX = 'ans:';
+const TOKEN_KEY_PREFIX = 'tok:';
 const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_PLAYERS = 12;
 const SPEED_BONUS_WINDOW_MS = 20_000;
 const MAX_SPEED_BONUS = 50;
 const BASE_CORRECT_SCORE = 100;
+
+const DUEL_COUNTDOWN_MS = 3200;
+const DUEL_REVEAL_MS = 2200;
+const DUEL_ROUND_LIMIT_MS: Record<PkQuestionType, number> = {
+  judge: 12_000,
+  single: 20_000,
+  multi: 30_000,
+};
+const DUEL_COMBO_STREAK = 3;
+const DUEL_COMBO_MULTIPLIER = 1.2;
+const DUEL_FORFEIT_MISSED_ROUNDS = 2;
+/** 网络往返让「截止前一瞬」的提交晚到几百毫秒；宽限内仍收，用时按时限封顶 */
+const DUEL_SUBMIT_GRACE_MS = 300;
+/** alarm 偶有提前几十毫秒触发；容差内视为到点，避免空转一次再排程 */
+const ALARM_EARLY_TOLERANCE_MS = 50;
+const OPTION_LABELS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+/**
+ * 「以上都对 / 上述均错」这类选项的语义依赖位置，洗牌会让题目变错；
+ * 题目只要含这类选项就整题不洗，宁可少一点防抄也不能出错题。
+ */
+const POSITION_DEPENDENT_OPTION_RE = /以上|上述|前述|前面|均(?:正确|错误|不正确|对|不对)|都(?:正确|错误|不正确|对|不对)|全部(?:正确|错误)|all of the above|none of the above/i;
 
 /** 终端关闭码：客户端收到后停止自动重连，避免无限重试 */
 export const PK_WS_CLOSE_REPLACED = 4001;
@@ -113,6 +171,73 @@ function evaluateAnswer(question: PkStoredQuestion, choice: string[]): boolean {
   return Boolean(expectedKey) && choice.length === 1 && choice[0] === expectedKey;
 }
 
+/** FNV-1a → mulberry32：同一 (玩家, 题) 永远同一顺序，刷新/重连题面不跳。 */
+function seededPermutation(seed: string, n: number): number[] {
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i++) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  let a = h >>> 0;
+  const rand = () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const order = Array.from({ length: n }, (_, i) => i);
+  for (let i = n - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  return order;
+}
+
+/**
+ * 选项按 (playerId + questionId) 洗牌并重标 A/B/C…，两人同题字母不同，抄字母无效。
+ * judge 不洗（对/错两项洗了只会添乱）；位置相关选项整题不洗（见上方正则）。
+ */
+function buildOptionView(q: PkStoredQuestion, playerId: string): OptionView {
+  const identity = (): OptionView => {
+    const toOriginal = new Map<string, string>();
+    for (const o of q.options) toOriginal.set(normalizeKey(o.key), normalizeKey(o.key));
+    return { options: q.options, toOriginal, toDisplay: new Map(toOriginal) };
+  };
+  if (
+    q.type === 'judge' ||
+    q.options.length > OPTION_LABELS.length ||
+    q.options.some((o) => POSITION_DEPENDENT_OPTION_RE.test(o.text))
+  ) {
+    return identity();
+  }
+  const order = seededPermutation(`${playerId}:${q.id}`, q.options.length);
+  const toOriginal = new Map<string, string>();
+  const toDisplay = new Map<string, string>();
+  const options = order.map((srcIdx, displayIdx) => {
+    const src = q.options[srcIdx];
+    const label = OPTION_LABELS[displayIdx];
+    toOriginal.set(label, normalizeKey(src.key));
+    toDisplay.set(normalizeKey(src.key), label);
+    return { key: label, text: src.text };
+  });
+  return { options, toOriginal, toDisplay };
+}
+
+/** 展示 key → 原始 key；含未知 key 时返回 null（拒收，而不是静默丢弃导致误判）。 */
+function mapChoiceToOriginal(view: OptionView, choice: string[]): string[] | null {
+  const out: string[] = [];
+  for (const k of choice) {
+    const orig = view.toOriginal.get(k);
+    if (!orig) return null;
+    out.push(orig);
+  }
+  return out;
+}
+
+function mapChoiceToDisplay(view: OptionView, choice: string[]): string[] {
+  return choice.map((k) => view.toDisplay.get(normalizeKey(k)) ?? k);
+}
+
 function toPublicQuestion(q: PkStoredQuestion): PkPublicQuestion {
   return {
     index: q.index,
@@ -122,6 +247,10 @@ function toPublicQuestion(q: PkStoredQuestion): PkPublicQuestion {
     stem: q.stem,
     options: q.options,
   };
+}
+
+function toViewerQuestion(q: PkStoredQuestion, playerId: string): PkPublicQuestion {
+  return { ...toPublicQuestion(q), options: buildOptionView(q, playerId).options };
 }
 
 function toReviewQuestion(q: PkStoredQuestion): PkReviewQuestion {
@@ -161,11 +290,64 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
+/** 血量按题数缩放：KO 只在实力悬殊局提前发生，均势局打满题数判胜。 */
+function duelMaxHp(questionCount: number): number {
+  if (questionCount <= 5) return 600;
+  if (questionCount <= 10) return 1000;
+  return 1600;
+}
+
+function duelLimitFor(q: PkStoredQuestion | undefined): number {
+  return q ? DUEL_ROUND_LIMIT_MS[q.type] ?? DUEL_ROUND_LIMIT_MS.single : DUEL_ROUND_LIMIT_MS.single;
+}
+
+function isDuelLiveStatus(status: PkStatus): boolean {
+  return status === 'countdown' || status === 'round' || status === 'reveal';
+}
+
+function resetPlayerStats(p: PkPlayer, hp: number): void {
+  p.score = 0;
+  p.answered = 0;
+  p.correct = 0;
+  p.totalTimeMs = 0;
+  p.hp = hp;
+  p.streak = 0;
+}
+
+function cryptoShuffle<T>(input: readonly T[]): T[] {
+  const arr = [...input];
+  const rand = new Uint32Array(arr.length);
+  crypto.getRandomValues(rand);
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = rand[i] % (i + 1);
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function rejectSocket(message: string, code: number, reason: string): Response {
+  const pair = new WebSocketPair();
+  const [client, server] = Object.values(pair);
+  server.accept();
+  try {
+    server.send(JSON.stringify({ type: 'error', message } satisfies PkServerMessage));
+  } catch {
+    // ignore
+  }
+  server.close(code, reason);
+  return new Response(null, { status: 101, webSocket: client });
+}
+
 /**
  * Cloudflare Durable Object for realtime Exam Hub PK battle rooms.
  * Uses the WebSocket Hibernation API (`ctx.acceptWebSocket`) and stores room
  * state + per-player answers in DO storage so rooms survive hibernation cleanly.
- * Correct answers & analysis never leave DO storage until `status === 'finished'`.
+ *
+ * Two engines share one room:
+ * - race：旧自由竞速，一次下发全部题（洗牌后），finished 才给答案；
+ * - duel：2 人同步回合，DO alarm 是 hibernation 下唯一可靠时钟，驱动
+ *   countdown → round → reveal → … → finished；题目逐回合下发，reveal 才揭答案。
+ * 同一个 alarm 同时承担 24h TTL，排程永远取「阶段截止」与「过期」中较早者。
  */
 export class PkRoom extends DurableObject<WorkerBindings> {
   async fetch(request: Request): Promise<Response> {
@@ -193,11 +375,29 @@ export class PkRoom extends DurableObject<WorkerBindings> {
       await this.ctx.storage.deleteAll();
       return null;
     }
+    // 升级前建的房间没有这些字段：协议只增不改，统一在读入口补默认值。
+    room.mode ??= 'race';
+    room.duel ??= null;
+    room.rematchRequestedBy ??= null;
+    for (const p of room.players) {
+      p.hp ??= 0;
+      p.streak ??= 0;
+    }
     return room;
   }
 
   private async saveRoom(room: PkStoredRoom): Promise<void> {
     await this.ctx.storage.put(ROOM_STORAGE_KEY, room);
+  }
+
+  /** 唯一的 alarm 排程入口：阶段截止与 TTL 取较早者（setAlarm 会覆盖旧值）。 */
+  private async scheduleAlarm(room: PkStoredRoom): Promise<void> {
+    const ttlAt = room.createdAt + ROOM_TTL_MS;
+    const phaseAt =
+      room.mode === 'duel' && room.duel && isDuelLiveStatus(room.status)
+        ? room.duel.phaseEndsAt
+        : Number.POSITIVE_INFINITY;
+    await this.ctx.storage.setAlarm(Math.min(ttlAt, phaseAt));
   }
 
   private async loadPlayerAnswers(playerId: string): Promise<Record<string, PkAnswerRecord>> {
@@ -213,6 +413,15 @@ export class PkRoom extends DurableObject<WorkerBindings> {
     answers: Record<string, PkAnswerRecord>
   ): Promise<void> {
     await this.ctx.storage.put(`${ANSWERS_KEY_PREFIX}${playerId}`, answers);
+  }
+
+  /** 释放席位时连同凭证与作答一起清掉：同一 playerId 之后再进是全新入座。 */
+  private async forgetPlayers(ids: readonly string[]): Promise<void> {
+    if (ids.length === 0) return;
+    for (const id of ids) {
+      await this.ctx.storage.delete(`${TOKEN_KEY_PREFIX}${id}`);
+      await this.ctx.storage.delete(`${ANSWERS_KEY_PREFIX}${id}`);
+    }
   }
 
   private getConnectedPlayerIds(): Set<string> {
@@ -239,32 +448,86 @@ export class PkRoom extends DurableObject<WorkerBindings> {
     return sortPlayersForLeaderboard(hydrated, joinOrder);
   }
 
+  /** 把一条回合结果的 key 翻译成该玩家看到的题面（finished 时保持原始 key）。 */
+  private viewRoundResult(room: PkStoredRoom, result: PkRoundResult, youId: string): PkRoundResult {
+    if (room.status === 'finished') return result;
+    const q = room.questions[result.questionIndex];
+    if (!q) return result;
+    const view = buildOptionView(q, youId);
+    return {
+      ...result,
+      correctAnswer: mapChoiceToDisplay(view, result.correctAnswer),
+      results: result.results.map((r) => ({ ...r, choice: mapChoiceToDisplay(view, r.choice) })),
+    };
+  }
+
+  private buildDuelState(room: PkStoredRoom, youId: string): PkDuelState | null {
+    const duel = room.duel;
+    if (room.mode !== 'duel' || !duel) return null;
+    const showQuestion = room.status === 'round' || room.status === 'reveal';
+    const q = showQuestion ? room.questions[duel.roundIndex] : undefined;
+    return {
+      roundIndex: duel.roundIndex,
+      phaseEndsAt: duel.phaseEndsAt,
+      serverNow: Date.now(),
+      limitMs: duel.limitMs,
+      maxHp: duel.maxHp,
+      currentQuestion: q ? toViewerQuestion(q, youId) : null,
+      players: duel.players.map((p) => ({ ...p })),
+      lastResult: duel.lastResult ? this.viewRoundResult(room, duel.lastResult, youId) : null,
+      winnerId: duel.winnerId,
+      ko: duel.ko,
+      rematchRequestedBy: room.rematchRequestedBy,
+    };
+  }
+
   private buildStatePayload(
     room: PkStoredRoom,
     youId: string,
     myAnswersMap: Record<string, PkAnswerRecord>
   ): PkRoomStatePayload {
-    const myAnswers = Object.values(myAnswersMap).sort((a, b) => a.questionIndex - b.questionIndex);
-    const publicQuestions =
-      room.status === 'lobby' ? [] : room.questions.map(toPublicQuestion);
+    const finished = room.status === 'finished';
+    const duelLive = room.mode === 'duel' && isDuelLiveStatus(room.status);
+    // 回合内本回合记录带 correct 字段，揭晓前下发等于提前公布对错，必须隐藏。
+    const hiddenIndex = duelLive && room.status !== 'reveal' && room.duel ? room.duel.roundIndex : -1;
+    const myAnswers = Object.values(myAnswersMap)
+      .filter((a) => a.questionIndex !== hiddenIndex)
+      .sort((a, b) => a.questionIndex - b.questionIndex)
+      .map((a) => {
+        const q = room.questions[a.questionIndex];
+        if (finished || !q) return a;
+        return { ...a, choice: mapChoiceToDisplay(buildOptionView(q, youId), a.choice) };
+      });
+
+    let questions: PkPublicQuestion[] = [];
+    if (finished) {
+      // 与 reviewQuestions 同为原始顺序，myAnswers 此时也是原始 key，三者对得上。
+      questions = room.questions.map(toPublicQuestion);
+    } else if (room.status === 'playing') {
+      questions = room.questions.map((q) => toViewerQuestion(q, youId));
+    }
+
     const payload: PkRoomStatePayload = {
       roomCode: room.roomCode,
       hostId: room.hostId,
       bankId: room.bankId,
       bankTitle: room.bankTitle,
       questionCount: room.questions.length,
+      mode: room.mode,
       status: room.status,
       createdAt: room.createdAt,
       startedAt: room.startedAt,
       finishedAt: room.finishedAt,
       players: this.withLiveConnectionFlags(room),
       myAnswers,
-      questions: publicQuestions,
+      questions,
       youId,
+      duel: this.buildDuelState(room, youId),
+      rematchRequestedBy: room.rematchRequestedBy,
     };
 
-    // 防作弊：仅在整场结算完成后才下发正确答案与解析
-    if (room.status === 'finished') {
+    // 防作弊：仅在整场结算完成后才下发正确答案与解析（决斗含未打完的题，供复盘）
+    if (finished) {
       payload.reviewQuestions = room.questions.map(toReviewQuestion);
     }
     return payload;
@@ -314,6 +577,7 @@ export class PkRoom extends DurableObject<WorkerBindings> {
       bankId: body.bankId,
       subjectId: body.subjectId,
       bankTitle: body.bankTitle,
+      mode: body.mode === 'duel' ? 'duel' : 'race',
       status: 'lobby',
       createdAt: now,
       startedAt: null,
@@ -327,13 +591,20 @@ export class PkRoom extends DurableObject<WorkerBindings> {
           correct: 0,
           connected: false,
           totalTimeMs: 0,
+          hp: 0,
+          streak: 0,
         },
       ],
       questions: body.questions,
+      duel: null,
+      rematchRequestedBy: null,
     };
 
     await this.saveRoom(room);
-    await this.ctx.storage.setAlarm(now + ROOM_TTL_MS);
+    if (typeof body.hostTokenHash === 'string' && body.hostTokenHash) {
+      await this.ctx.storage.put(`${TOKEN_KEY_PREFIX}${body.hostId}`, body.hostTokenHash);
+    }
+    await this.scheduleAlarm(room);
 
     return jsonResponse({ ok: true, roomCode: room.roomCode }, 201);
   }
@@ -390,6 +661,7 @@ export class PkRoom extends DurableObject<WorkerBindings> {
       bankId: room.bankId,
       bankTitle: room.bankTitle,
       questionCount: room.questions.length,
+      mode: room.mode,
       status: room.status,
       playerCount: room.players.length,
     };
@@ -416,6 +688,13 @@ export class PkRoom extends DurableObject<WorkerBindings> {
     }
     const name = sanitizeName(url.searchParams.get('name'));
 
+    // 哈希计算是非存储 await，可能让其他事件插队；放在最终 loadRoom 之前，
+    // 保证之后「读房间 → 改 → 存」之间只有存储操作（受 input gate 保护）。
+    const presentedToken = url.searchParams.get('token')?.trim() ?? '';
+    const presentedHash = presentedToken ? await sha256(presentedToken) : '';
+    const freshToken = randomHex(32);
+    const freshTokenHash = await sha256(freshToken);
+
     let pass: RoomPass | undefined;
     let room = await this.loadRoom();
     if (room) {
@@ -434,31 +713,18 @@ export class PkRoom extends DurableObject<WorkerBindings> {
       room = await this.loadRoom();
     }
     if (!room) {
-      const pair = new WebSocketPair();
-      const [client, server] = Object.values(pair);
-      server.accept();
-      this.sendMessage(server, { type: 'error', message: '房间不存在或已过期' });
-      server.close(PK_WS_CLOSE_NOT_FOUND, 'Room not found');
-      return new Response(null, { status: 101, webSocket: client });
+      return rejectSocket('房间不存在或已过期', PK_WS_CLOSE_NOT_FOUND, 'Room not found');
     }
 
+    const tokenKey = `${TOKEN_KEY_PREFIX}${playerId}`;
+    let issueToken = false;
     let player = room.players.find((p) => p.id === playerId);
     if (!player) {
       if (room.status !== 'lobby') {
-        const pair = new WebSocketPair();
-        const [client, server] = Object.values(pair);
-        server.accept();
-        this.sendMessage(server, { type: 'error', message: '比赛已开始，无法中途加入' });
-        server.close(PK_WS_CLOSE_LOCKED, 'Match already started');
-        return new Response(null, { status: 101, webSocket: client });
+        return rejectSocket('比赛已开始，无法中途加入', PK_WS_CLOSE_LOCKED, 'Match already started');
       }
       if (room.players.length >= MAX_PLAYERS) {
-        const pair = new WebSocketPair();
-        const [client, server] = Object.values(pair);
-        server.accept();
-        this.sendMessage(server, { type: 'error', message: `房间人数已满（最多 ${MAX_PLAYERS} 人）` });
-        server.close(PK_WS_CLOSE_LOCKED, 'Room is full');
-        return new Response(null, { status: 101, webSocket: client });
+        return rejectSocket(`房间人数已满（最多 ${MAX_PLAYERS} 人）`, PK_WS_CLOSE_LOCKED, 'Room is full');
       }
       player = {
         id: playerId,
@@ -468,12 +734,29 @@ export class PkRoom extends DurableObject<WorkerBindings> {
         correct: 0,
         connected: true,
         totalTimeMs: 0,
+        hp: 0,
+        streak: 0,
       };
       room.players.push(player);
+      issueToken = true;
     } else {
+      // playerId 是 localStorage 自报的，只有持凭证才能接管席位；
+      // 校验放在踢旧连接之前，冒充者连真玩家的连接都踢不掉。
+      const storedHash = await this.ctx.storage.get<string>(tokenKey);
+      if (storedHash) {
+        if (!presentedHash || presentedHash !== storedHash) {
+          return rejectSocket('身份校验失败，请在原设备重新进入房间', PK_WS_CLOSE_LOCKED, 'Session token mismatch');
+        }
+      } else {
+        // 升级前就在房内的玩家没有凭证记录：首次重连补发，之后同样强制校验。
+        issueToken = true;
+      }
       // 允许断线重连后保留分数进度，并更新最新昵称
       player.name = name;
       player.connected = true;
+    }
+    if (issueToken) {
+      await this.ctx.storage.put(tokenKey, freshTokenHash);
     }
 
     // 同一玩家开新标签页时关闭旧连接，防止双倍回包与状态漂移
@@ -491,9 +774,515 @@ export class PkRoom extends DurableObject<WorkerBindings> {
     this.ctx.acceptWebSocket(server, [playerId]);
 
     await this.saveRoom(room);
+    if (issueToken) {
+      // 先发凭证再发状态：客户端拿到 state 前就已能持久化 token。
+      this.sendMessage(server, { type: 'session', token: freshToken });
+    }
     await this.broadcastState(room);
 
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  // ---------------------------------------------------------------------------
+  // 决斗状态机
+  // ---------------------------------------------------------------------------
+
+  /** 进入 countdown：调用方须已把 room.players 收敛为恰好 2 人（顺序即左右站位）。 */
+  private beginDuel(room: PkStoredRoom, now: number): void {
+    const maxHp = duelMaxHp(room.questions.length);
+    for (const p of room.players) resetPlayerStats(p, maxHp);
+    room.status = 'countdown';
+    room.startedAt = now;
+    room.finishedAt = null;
+    room.rematchRequestedBy = null;
+    room.duel = {
+      roundIndex: 0,
+      phaseEndsAt: now + DUEL_COUNTDOWN_MS,
+      roundStartedAt: 0,
+      limitMs: duelLimitFor(room.questions[0]),
+      maxHp,
+      players: room.players.map((p) => ({
+        id: p.id,
+        hp: maxHp,
+        streak: 0,
+        answeredThisRound: false,
+        missedRounds: 0,
+      })),
+      lastResult: null,
+      winnerId: null,
+      ko: false,
+      decided: false,
+    };
+  }
+
+  private beginRound(room: PkStoredRoom, index: number, now: number): void {
+    const duel = room.duel!;
+    if (index >= room.questions.length) {
+      // 理论不可达（最后一回合结算必定 decided），兜底防止越界卡死。
+      this.finishMatch(room, now);
+      return;
+    }
+    const limit = duelLimitFor(room.questions[index]);
+    room.status = 'round';
+    duel.roundIndex = index;
+    duel.roundStartedAt = now;
+    duel.limitMs = limit;
+    duel.phaseEndsAt = now + limit;
+    for (const p of duel.players) p.answeredThisRound = false;
+  }
+
+  private finishMatch(room: PkStoredRoom, now: number): void {
+    room.status = 'finished';
+    room.finishedAt = now;
+  }
+
+  /**
+   * 回合结算（双方都答完或截止）。胜负在这里就定下并写入 lastResult/duel.winnerId，
+   * 但状态先进 reveal 播 2.2s，reveal 结束才转 finished——决胜动画需要这段舞台，
+   * KO 也不例外。
+   */
+  private async settleDuelRound(room: PkStoredRoom, now: number): Promise<void> {
+    const duel = room.duel!;
+    const qIndex = duel.roundIndex;
+    const question = room.questions[qIndex];
+    const limit = duel.limitMs;
+    const connected = this.getConnectedPlayerIds();
+
+    const answerMaps = await Promise.all(duel.players.map((dp) => this.loadPlayerAnswers(dp.id)));
+    const outcomes = duel.players.map((dp, i) => {
+      const rec = answerMaps[i][String(qIndex)];
+      if (!rec) {
+        return { rec: null, correct: false, timedOut: true, choice: [] as string[], elapsedMs: limit, damage: 0, streak: 0 };
+      }
+      const elapsedMs = Math.min(Math.max(0, rec.elapsedMs), limit);
+      if (!rec.correct) {
+        return { rec, correct: false, timedOut: false, choice: rec.choice, elapsedMs, damage: 0, streak: 0 };
+      }
+      const streak = dp.streak + 1;
+      const speedBonus = Math.round(MAX_SPEED_BONUS * Math.max(0, limit - elapsedMs) / limit);
+      let damage = BASE_CORRECT_SCORE + speedBonus;
+      if (streak >= DUEL_COMBO_STREAK) damage = Math.round(damage * DUEL_COMBO_MULTIPLIER);
+      return { rec, correct: true, timedOut: false, choice: rec.choice, elapsedMs, damage, streak };
+    });
+
+    // 伤害打在对方身上；先算未截断的血量，双双见底时才能比出谁「更没血」。
+    const rawHp = duel.players.map((dp, i) => dp.hp - outcomes[1 - i].damage);
+
+    await Promise.all(
+      duel.players.map(async (dp, i) => {
+        const o = outcomes[i];
+        dp.hp = Math.max(0, rawHp[i]);
+        dp.streak = o.streak;
+        dp.missedRounds = o.timedOut ? dp.missedRounds + 1 : 0;
+        const player = room.players.find((p) => p.id === dp.id);
+        if (player) {
+          player.hp = dp.hp;
+          player.streak = dp.streak;
+          player.score += o.damage;
+          if (o.correct) player.correct += 1;
+          player.totalTimeMs += o.elapsedMs;
+          player.answered = Object.keys(answerMaps[i]).length;
+        }
+        if (o.rec) {
+          o.rec.points = o.damage;
+          o.rec.elapsedMs = o.elapsedMs;
+          await this.savePlayerAnswers(dp.id, answerMaps[i]);
+        }
+      })
+    );
+
+    const [a, b] = duel.players;
+    let decided = false;
+    let ko = false;
+    let winnerId: string | null = null;
+    if (rawHp[0] <= 0 || rawHp[1] <= 0) {
+      decided = true;
+      ko = true;
+      if (rawHp[0] <= 0 && rawHp[1] <= 0) {
+        winnerId = rawHp[0] === rawHp[1] ? null : rawHp[0] > rawHp[1] ? a.id : b.id;
+      } else {
+        winnerId = rawHp[0] > 0 ? a.id : b.id;
+      }
+    } else {
+      // 断线且连续 2 回合没答：判负，避免对方对着空气打完整场。
+      const forfeit = duel.players.map(
+        (dp) => !connected.has(dp.id) && dp.missedRounds >= DUEL_FORFEIT_MISSED_ROUNDS
+      );
+      if (forfeit[0] || forfeit[1]) {
+        decided = true;
+        winnerId = forfeit[0] && forfeit[1] ? null : forfeit[0] ? b.id : a.id;
+      } else if (qIndex >= room.questions.length - 1) {
+        decided = true;
+        winnerId = this.pickWinnerOnPoints(room);
+      }
+    }
+
+    const results: PkRoundPlayerResult[] = duel.players.map((dp, i) => ({
+      playerId: dp.id,
+      correct: outcomes[i].correct,
+      timedOut: outcomes[i].timedOut,
+      choice: outcomes[i].choice,
+      damage: outcomes[i].damage,
+      hpAfter: dp.hp,
+      streakAfter: dp.streak,
+      elapsedMs: outcomes[i].elapsedMs,
+    }));
+    duel.lastResult = {
+      questionIndex: qIndex,
+      correctAnswer: question ? normalizeChoiceList(question.correctAnswer) : [],
+      results,
+      ko,
+      winnerId: decided ? winnerId : null,
+    };
+    duel.decided = decided;
+    duel.winnerId = decided ? winnerId : null;
+    duel.ko = ko;
+    room.status = 'reveal';
+    duel.phaseEndsAt = now + DUEL_REVEAL_MS;
+  }
+
+  /** 打满题数：血高者胜 → 正确数多者胜 → 总用时少者胜 → 平局。 */
+  private pickWinnerOnPoints(room: PkStoredRoom): string | null {
+    const [da, db] = room.duel!.players;
+    if (da.hp !== db.hp) return da.hp > db.hp ? da.id : db.id;
+    const pa = room.players.find((p) => p.id === da.id);
+    const pb = room.players.find((p) => p.id === db.id);
+    if (!pa || !pb) return null;
+    if (pa.correct !== pb.correct) return pa.correct > pb.correct ? pa.id : pb.id;
+    if (pa.totalTimeMs !== pb.totalTimeMs) return pa.totalTimeMs < pb.totalTimeMs ? pa.id : pb.id;
+    return null;
+  }
+
+  /** alarm 到点推进一个阶段。 */
+  private async advanceDuel(room: PkStoredRoom, now: number): Promise<void> {
+    const duel = room.duel;
+    if (!duel) return;
+    if (room.status === 'countdown') {
+      this.beginRound(room, 0, now);
+    } else if (room.status === 'round') {
+      await this.settleDuelRound(room, now);
+    } else if (room.status === 'reveal') {
+      if (duel.decided) this.finishMatch(room, now);
+      else this.beginRound(room, duel.roundIndex + 1, now);
+    }
+  }
+
+  private async handleDuelAnswer(
+    ws: WebSocket,
+    room: PkStoredRoom,
+    playerId: string,
+    rawIndex: unknown,
+    rawChoice: unknown
+  ): Promise<void> {
+    const duel = room.duel;
+    if (room.status !== 'round' || !duel) {
+      this.sendMessage(ws, { type: 'error', message: '当前不在答题阶段' });
+      return;
+    }
+    const dp = duel.players.find((p) => p.id === playerId);
+    const player = room.players.find((p) => p.id === playerId);
+    if (!dp || !player) {
+      this.sendMessage(ws, { type: 'error', message: '你不在本场对决中' });
+      return;
+    }
+    const questionIndex = Number(rawIndex);
+    if (questionIndex !== duel.roundIndex) {
+      this.sendMessage(ws, { type: 'error', message: '回合已切换，本次提交无效' });
+      return;
+    }
+    const now = Date.now();
+    if (now > duel.phaseEndsAt + DUEL_SUBMIT_GRACE_MS) {
+      this.sendMessage(ws, { type: 'error', message: '本回合已超时' });
+      return;
+    }
+    if (dp.answeredThisRound) {
+      this.sendMessage(ws, { type: 'error', message: '本回合已作答，不可重复提交' });
+      return;
+    }
+    const question = room.questions[questionIndex];
+    const displayChoice = normalizeChoiceList(rawChoice);
+    if (!question || displayChoice.length === 0) {
+      this.sendMessage(ws, { type: 'error', message: '请先选择答案' });
+      return;
+    }
+    const choice = mapChoiceToOriginal(buildOptionView(question, playerId), displayChoice);
+    if (!choice) {
+      this.sendMessage(ws, { type: 'error', message: '选项无效' });
+      return;
+    }
+
+    const myAnswers = await this.loadPlayerAnswers(playerId);
+    const qKey = String(questionIndex);
+    if (myAnswers[qKey]) {
+      this.sendMessage(ws, { type: 'error', message: '本回合已作答，不可重复提交' });
+      return;
+    }
+    const elapsedMs = Math.min(Math.max(0, now - duel.roundStartedAt), duel.limitMs);
+    // points 在结算时回填为实际伤害（连对加成要到结算才知道）。
+    myAnswers[qKey] = {
+      questionIndex,
+      choice,
+      correct: evaluateAnswer(question, choice),
+      points: 0,
+      elapsedMs,
+      answeredAt: now,
+    };
+    await this.savePlayerAnswers(playerId, myAnswers);
+    dp.answeredThisRound = true;
+    player.answered = Object.keys(myAnswers).length;
+
+    // 双方都答完立即结算，不让秒答的人干等满时限。
+    if (duel.players.every((p) => p.answeredThisRound)) {
+      await this.settleDuelRound(room, now);
+    }
+    await this.saveRoom(room);
+    await this.scheduleAlarm(room);
+
+    this.sendMessage(ws, { type: 'answer_ack', questionIndex });
+    await this.broadcastState(room);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 竞速
+  // ---------------------------------------------------------------------------
+
+  private async handleRaceAnswer(
+    ws: WebSocket,
+    room: PkStoredRoom,
+    playerId: string,
+    rawIndex: unknown,
+    rawChoice: unknown
+  ): Promise<void> {
+    if (room.status !== 'playing') {
+      this.sendMessage(ws, { type: 'error', message: '当前不在答题阶段' });
+      return;
+    }
+    const player = room.players.find((p) => p.id === playerId);
+    if (!player) {
+      this.sendMessage(ws, { type: 'error', message: '玩家不在房间中' });
+      return;
+    }
+
+    const questionIndex = Number(rawIndex);
+    if (
+      !Number.isInteger(questionIndex) ||
+      questionIndex < 0 ||
+      questionIndex >= room.questions.length
+    ) {
+      this.sendMessage(ws, { type: 'error', message: '题号无效' });
+      return;
+    }
+
+    const displayChoice = normalizeChoiceList(rawChoice);
+    if (displayChoice.length === 0) {
+      this.sendMessage(ws, { type: 'error', message: '请先选择答案' });
+      return;
+    }
+    const question = room.questions[questionIndex];
+    const choice = mapChoiceToOriginal(buildOptionView(question, playerId), displayChoice);
+    if (!choice) {
+      this.sendMessage(ws, { type: 'error', message: '选项无效' });
+      return;
+    }
+
+    const myAnswers = await this.loadPlayerAnswers(playerId);
+    const qKey = String(questionIndex);
+    if (myAnswers[qKey]) {
+      this.sendMessage(ws, { type: 'error', message: '该题已作答，不可重复提交' });
+      return;
+    }
+
+    const now = Date.now();
+    const prevTimes = Object.values(myAnswers).map((a) => a.answeredAt);
+    const lastTimestamp =
+      prevTimes.length > 0 ? Math.max(...prevTimes) : (room.startedAt ?? now);
+    const elapsedMs = Math.max(0, now - lastTimestamp);
+
+    const correct = evaluateAnswer(question, choice);
+    const speedBonus = correct
+      ? Math.max(
+          0,
+          Math.round(
+            MAX_SPEED_BONUS * (1 - Math.min(elapsedMs, SPEED_BONUS_WINDOW_MS) / SPEED_BONUS_WINDOW_MS)
+          )
+        )
+      : 0;
+    const points = correct ? BASE_CORRECT_SCORE + speedBonus : 0;
+
+    myAnswers[qKey] = {
+      questionIndex,
+      choice,
+      correct,
+      points,
+      elapsedMs,
+      answeredAt: now,
+    };
+    await this.savePlayerAnswers(playerId, myAnswers);
+
+    player.answered = Object.keys(myAnswers).length;
+    if (correct) {
+      player.correct += 1;
+      player.score += points;
+    }
+    player.totalTimeMs += elapsedMs;
+
+    // 所有房间内玩家均答完全部题目后自动进入结算阶段
+    if (
+      room.players.length > 0 &&
+      room.players.every((p) => p.answered >= room.questions.length)
+    ) {
+      this.finishMatch(room, now);
+    }
+
+    await this.saveRoom(room);
+
+    this.sendMessage(ws, {
+      type: 'result',
+      questionIndex,
+      // 回显玩家自己题面上的 key（与 myAnswers 进行中的口径一致）
+      choice: displayChoice,
+      correct,
+      points,
+      totalScore: player.score,
+    });
+    await this.broadcastState(room);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 开局 / 再来一局
+  // ---------------------------------------------------------------------------
+
+  /**
+   * 只保留在线玩家入座；返回 false 表示人数不足（已给 ws 回错误）。
+   * 开局与重赛共用：都是「以当前在线的人重新开一场」。
+   */
+  private async seatPresentPlayers(ws: WebSocket, room: PkStoredRoom, notEnoughMessage: string): Promise<boolean> {
+    const present = this.getConnectedPlayerIds();
+    const removed = room.players.filter((p) => !present.has(p.id)).map((p) => p.id);
+    const kept = room.players.filter((p) => present.has(p.id));
+    if (!present.has(room.hostId) && room.status === 'lobby') {
+      this.sendMessage(ws, { type: 'error', message: notEnoughMessage });
+      return false;
+    }
+    if (kept.length < 2) {
+      this.sendMessage(ws, { type: 'error', message: notEnoughMessage });
+      return false;
+    }
+    room.players = kept;
+    await this.forgetPlayers(removed);
+    return true;
+  }
+
+  /** 按模式起跑；决斗恰好 2 人，多于 2 人自动降级竞速（决斗引擎只有左右两个站位）。 */
+  private launchMatch(room: PkStoredRoom, now: number): void {
+    if (room.mode === 'duel' && room.players.length > 2) {
+      room.mode = 'race';
+    }
+    if (room.mode === 'duel') {
+      this.beginDuel(room, now);
+      return;
+    }
+    for (const p of room.players) resetPlayerStats(p, 0);
+    room.duel = null;
+    room.status = 'playing';
+    room.startedAt = now;
+    room.finishedAt = null;
+    room.rematchRequestedBy = null;
+  }
+
+  private async handleStart(ws: WebSocket, room: PkStoredRoom, playerId: string): Promise<void> {
+    if (playerId !== room.hostId) {
+      this.sendMessage(ws, { type: 'error', message: '仅房主可以开始对战' });
+      return;
+    }
+    if (room.status !== 'lobby') {
+      this.sendMessage(ws, { type: 'error', message: '对战已经开始或已结束' });
+      return;
+    }
+    // 校验的是同一批在线玩家，不能在等待 D1 时接纳尚未复核的新连接。
+    await this.ctx.blockConcurrencyWhile(async () => {
+      try {
+        if (!await this.checkStartAccess(room)) {
+          if (ws.readyState === WebSocket.OPEN) this.sendMessage(ws, { type: 'error', message: '有玩家授权已失效，请确认人数后重新开局' });
+          return;
+        }
+      } catch {
+        this.sendMessage(ws, { type: 'error', message: '暂时无法验证科目权限，请稍后再试' });
+        return;
+      }
+      if (!await this.seatPresentPlayers(ws, room, '至少需要两名在线玩家才能开局')) return;
+      this.launchMatch(room, Date.now());
+      await this.saveRoom(room);
+      await this.scheduleAlarm(room);
+      await this.broadcastState(room);
+    });
+  }
+
+  private async handleRematch(
+    ws: WebSocket,
+    room: PkStoredRoom,
+    playerId: string,
+    action: 'rematch_request' | 'rematch_accept' | 'rematch_decline'
+  ): Promise<void> {
+    if (room.status !== 'finished') {
+      this.sendMessage(ws, { type: 'error', message: '结算后才能发起再来一局' });
+      return;
+    }
+    if (!room.players.some((p) => p.id === playerId)) {
+      this.sendMessage(ws, { type: 'error', message: '玩家不在房间中' });
+      return;
+    }
+
+    if (action === 'rematch_decline') {
+      // 被邀请方拒绝或发起方撤回，都只是清掉邀请。
+      if (!room.rematchRequestedBy) return;
+      room.rematchRequestedBy = null;
+      await this.saveRoom(room);
+      await this.broadcastState(room);
+      return;
+    }
+
+    const requester = room.rematchRequestedBy;
+    // 对方已发起时，accept 开局；双方几乎同时点「再来一局」时后到的 request 也视同 accept，免得互等。
+    const shouldStart = requester !== null && requester !== playerId;
+    if (!shouldStart) {
+      // 自己 accept 自己的邀请无效；重复 request 幂等。
+      if (action === 'rematch_request' && requester === null) {
+        room.rematchRequestedBy = playerId;
+        await this.saveRoom(room);
+        await this.broadcastState(room);
+      }
+      return;
+    }
+
+    await this.ctx.blockConcurrencyWhile(async () => {
+      try {
+        if (!await this.checkStartAccess(room)) {
+          if (ws.readyState === WebSocket.OPEN) this.sendMessage(ws, { type: 'error', message: '有玩家授权已失效，无法再来一局' });
+          return;
+        }
+      } catch {
+        this.sendMessage(ws, { type: 'error', message: '暂时无法验证科目权限，请稍后再试' });
+        return;
+      }
+      if (!await this.seatPresentPlayers(ws, room, '对手已离开房间，无法再来一局')) return;
+
+      for (const p of room.players) {
+        await this.ctx.storage.delete(`${ANSWERS_KEY_PREFIX}${p.id}`);
+      }
+
+      // 同一批题换顺序：省去重新抽题（无需再读题库），又不至于完全照搬上一局。
+      room.questions = cryptoShuffle(room.questions).map((q, index) => ({ ...q, index }));
+      if (room.mode === 'duel' && room.players.length === 2) {
+        // 左右换边，房主身份不变。
+        room.players = [room.players[1], room.players[0]];
+      }
+      room.duel = null;
+      this.launchMatch(room, Date.now());
+      await this.saveRoom(room);
+      await this.scheduleAlarm(room);
+      await this.broadcastState(room);
+    });
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
@@ -515,6 +1304,10 @@ export class PkRoom extends DurableObject<WorkerBindings> {
       this.sendMessage(ws, { type: 'error', message: '消息格式错误' });
       return;
     }
+    if (!parsed || typeof parsed !== 'object') {
+      this.sendMessage(ws, { type: 'error', message: '消息格式错误' });
+      return;
+    }
 
     const room = await this.loadRoom();
     if (!room) {
@@ -523,146 +1316,36 @@ export class PkRoom extends DurableObject<WorkerBindings> {
       return;
     }
 
-    if (parsed.type === 'start') {
-      if (meta.playerId !== room.hostId) {
-        this.sendMessage(ws, { type: 'error', message: '仅房主可以开始对战' });
+    switch (parsed.type) {
+      case 'start':
+        await this.handleStart(ws, room, meta.playerId);
         return;
-      }
-      if (room.status !== 'lobby') {
-        this.sendMessage(ws, { type: 'error', message: '对战已经开始或已结束' });
-        return;
-      }
-      // 校验的是同一批在线玩家，不能在等待 D1 时接纳尚未复核的新连接。
-      await this.ctx.blockConcurrencyWhile(async () => {
-        try {
-          if (!await this.checkStartAccess(room)) {
-            if (ws.readyState === WebSocket.OPEN) this.sendMessage(ws, { type: 'error', message: '有玩家授权已失效，请确认人数后重新开局' });
-            return;
-          }
-        } catch {
-          this.sendMessage(ws, { type: 'error', message: '暂时无法验证科目权限，请稍后再试' });
+      case 'finish':
+        if (meta.playerId !== room.hostId) {
+          this.sendMessage(ws, { type: 'error', message: '仅房主可以提前结束结算' });
           return;
         }
-        const present = this.getConnectedPlayerIds();
-        room.players = room.players.filter((p) => present.has(p.id));
-        if (!present.has(room.hostId) || room.players.length < 2) {
-          this.sendMessage(ws, { type: 'error', message: '至少需要两名在线玩家才能开局' });
-          return;
-        }
-        room.status = 'playing';
-        room.startedAt = Date.now();
+        // 只对竞速生效：决斗由回合引擎自己收尾，房主不能中途掐断对手。
+        if (room.status !== 'playing') return;
+        this.finishMatch(room, Date.now());
         await this.saveRoom(room);
         await this.broadcastState(room);
-      });
-      return;
+        return;
+      case 'answer':
+        if (room.mode === 'duel') {
+          await this.handleDuelAnswer(ws, room, meta.playerId, parsed.questionIndex, parsed.choice);
+        } else {
+          await this.handleRaceAnswer(ws, room, meta.playerId, parsed.questionIndex, parsed.choice);
+        }
+        return;
+      case 'rematch_request':
+      case 'rematch_accept':
+      case 'rematch_decline':
+        await this.handleRematch(ws, room, meta.playerId, parsed.type);
+        return;
+      default:
+        this.sendMessage(ws, { type: 'error', message: '未知消息类型' });
     }
-
-    if (parsed.type === 'finish') {
-      if (meta.playerId !== room.hostId) {
-        this.sendMessage(ws, { type: 'error', message: '仅房主可以提前结束结算' });
-        return;
-      }
-      if (room.status !== 'playing') return;
-      room.status = 'finished';
-      room.finishedAt = Date.now();
-      await this.saveRoom(room);
-      await this.broadcastState(room);
-      return;
-    }
-
-    if (parsed.type === 'answer') {
-      if (room.status !== 'playing') {
-        this.sendMessage(ws, { type: 'error', message: '当前不在答题阶段' });
-        return;
-      }
-      const player = room.players.find((p) => p.id === meta.playerId);
-      if (!player) {
-        this.sendMessage(ws, { type: 'error', message: '玩家不在房间中' });
-        return;
-      }
-
-      const questionIndex = Number(parsed.questionIndex);
-      if (
-        !Number.isInteger(questionIndex) ||
-        questionIndex < 0 ||
-        questionIndex >= room.questions.length
-      ) {
-        this.sendMessage(ws, { type: 'error', message: '题号无效' });
-        return;
-      }
-
-      const choice = normalizeChoiceList(parsed.choice);
-      if (choice.length === 0) {
-        this.sendMessage(ws, { type: 'error', message: '请先选择答案' });
-        return;
-      }
-
-      const myAnswers = await this.loadPlayerAnswers(meta.playerId);
-      const qKey = String(questionIndex);
-      if (myAnswers[qKey]) {
-        this.sendMessage(ws, { type: 'error', message: '该题已作答，不可重复提交' });
-        return;
-      }
-
-      const now = Date.now();
-      const prevTimes = Object.values(myAnswers).map((a) => a.answeredAt);
-      const lastTimestamp =
-        prevTimes.length > 0 ? Math.max(...prevTimes) : (room.startedAt ?? now);
-      const elapsedMs = Math.max(0, now - lastTimestamp);
-
-      const question = room.questions[questionIndex];
-      const correct = evaluateAnswer(question, choice);
-      const speedBonus = correct
-        ? Math.max(
-            0,
-            Math.round(
-              MAX_SPEED_BONUS * (1 - Math.min(elapsedMs, SPEED_BONUS_WINDOW_MS) / SPEED_BONUS_WINDOW_MS)
-            )
-          )
-        : 0;
-      const points = correct ? BASE_CORRECT_SCORE + speedBonus : 0;
-
-      myAnswers[qKey] = {
-        questionIndex,
-        choice,
-        correct,
-        points,
-        elapsedMs,
-        answeredAt: now,
-      };
-      await this.savePlayerAnswers(meta.playerId, myAnswers);
-
-      player.answered = Object.keys(myAnswers).length;
-      if (correct) {
-        player.correct += 1;
-        player.score += points;
-      }
-      player.totalTimeMs += elapsedMs;
-
-      // 所有房间内玩家均答完全部题目后自动进入结算阶段
-      if (
-        room.players.length > 0 &&
-        room.players.every((p) => p.answered >= room.questions.length)
-      ) {
-        room.status = 'finished';
-        room.finishedAt = now;
-      }
-
-      await this.saveRoom(room);
-
-      this.sendMessage(ws, {
-        type: 'result',
-        questionIndex,
-        choice,
-        correct,
-        points,
-        totalScore: player.score,
-      });
-      await this.broadcastState(room);
-      return;
-    }
-
-    this.sendMessage(ws, { type: 'error', message: '未知消息类型' });
   }
 
   async webSocketClose(ws: WebSocket, code: number, reason: string, _wasClean: boolean): Promise<void> {
@@ -691,8 +1374,17 @@ export class PkRoom extends DurableObject<WorkerBindings> {
     if (room.status === 'lobby') {
       // 开局前退出应释放席位；比赛中掉线则保留分数和恢复资格。
       const kept = room.players.filter((p) => p.id === room.hostId || connectedIds.has(p.id));
-      changed = kept.length !== room.players.length;
-      room.players = kept;
+      const removed = room.players.filter((p) => !kept.includes(p)).map((p) => p.id);
+      if (removed.length > 0) {
+        changed = true;
+        room.players = kept;
+        await this.forgetPlayers(removed);
+      }
+    }
+    // 邀请人已离开时撤掉悬空的重赛邀请，免得对方点了接受却开不了局。
+    if (room.rematchRequestedBy && !connectedIds.has(room.rematchRequestedBy)) {
+      room.rematchRequestedBy = null;
+      changed = true;
     }
     for (const p of room.players) {
       const next = connectedIds.has(p.id);
@@ -708,6 +1400,22 @@ export class PkRoom extends DurableObject<WorkerBindings> {
   }
 
   async alarm(): Promise<void> {
-    await this.ctx.storage.deleteAll();
+    // loadRoom 自带 TTL 判定：过期即 deleteAll 并返回 null。
+    const room = await this.loadRoom();
+    if (!room) {
+      await this.ctx.storage.deleteAll();
+      return;
+    }
+    if (
+      room.mode === 'duel' &&
+      room.duel &&
+      isDuelLiveStatus(room.status) &&
+      Date.now() + ALARM_EARLY_TOLERANCE_MS >= room.duel.phaseEndsAt
+    ) {
+      await this.advanceDuel(room, Date.now());
+      await this.saveRoom(room);
+      await this.broadcastState(room);
+    }
+    await this.scheduleAlarm(room);
   }
 }

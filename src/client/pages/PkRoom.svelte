@@ -2,12 +2,18 @@
   import type {
     PkAnswerRecord,
     PkClientMessage,
+    PkDuelPlayerState,
     PkPublicQuestion,
     PkReviewQuestion,
+    PkRoomStatePayload,
+    PkRoundPlayerResult,
+    PkRoundResult,
     PkServerMessage,
   } from '../../shared/types';
   import AiMathText from '../components/AiMathText.svelte';
+  import PkArena from '../components/PkArena.svelte';
   import RichText from '../components/RichText.svelte';
+  import { featureStore } from '../lib/features.svelte';
   import { showToast } from '../lib/modern-ui';
   import {
     buildPkWsUrl,
@@ -15,19 +21,37 @@
     formatElapsedMs,
     formatPkAnswerLabel,
     getOrCreatePkPlayerId,
+    getPkSessionToken,
     getSavedPkName,
     nicknameError,
     normalizeRoomCode,
     PK_TYPE_LABELS,
     savePkName,
+    savePkSessionToken,
   } from '../lib/pk';
   import { pkLobbyStore } from '../lib/pk-lobby.svelte';
+  import {
+    isPkMuted,
+    playPkSfx,
+    setPkMuted,
+    unlockPkSfx,
+    type PkSfxEvent,
+  } from '../lib/pk-sfx';
   import { syncStore } from '../stores/sync.svelte';
 
   interface Props {
     roomCode: string;
     onExit: () => void;
     onCreateAgain: (bankId: string) => void;
+  }
+
+  interface ArenaFighter {
+    id: string;
+    name: string;
+    hp: number;
+    streak: number;
+    connected: boolean;
+    answered: boolean;
   }
 
   let { roomCode, onExit, onCreateAgain }: Props = $props();
@@ -52,9 +76,11 @@
   let terminalClose = $state(false);
   let reconnectAttempt = $state(0);
 
-  let roomState = $state<import('../../shared/types').PkRoomStatePayload | null>(null);
+  let roomState = $state<PkRoomStatePayload | null>(null);
   let activeIndex = $state(0);
   let multiDraft = $state<Record<number, string[]>>({});
+  // 决斗回合未揭晓前 myAnswers 不含本回合记录，本地保留展示 key 以便锁定态高亮已选项。
+  let localDisplayChoices = $state<Record<number, string[]>>({});
   let submittingQuestion = $state<number | null>(null);
   let lastResult = $state<{
     questionIndex: number;
@@ -64,11 +90,74 @@
   let leaderboardExpanded = $state(false);
   let copiedKind = $state<'code' | 'link' | null>(null);
 
+  let sfxMuted = $state(isPkMuted());
+  let clockOffsetMs = $state(0);
+  let nowTickMs = $state(Date.now());
+
   let wsRef: WebSocket | null = null;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let advanceTimer: ReturnType<typeof setTimeout> | null = null;
   let copyTimer: ReturnType<typeof setTimeout> | null = null;
   let hasInitializedQuestionCursor = false;
+  let lastTickKey = '';
+
+  function defaultDuelMaxHp(questionCount: number): number {
+    if (questionCount <= 5) return 600;
+    if (questionCount <= 10) return 1000;
+    return 1600;
+  }
+
+  function normKey(raw: string): string {
+    return raw.trim().toUpperCase();
+  }
+
+  function toggleMute() {
+    sfxMuted = !sfxMuted;
+    setPkMuted(sfxMuted);
+    if (!sfxMuted) unlockPkSfx();
+  }
+
+  function triggerSfx(event: PkSfxEvent, opts?: { step?: number }) {
+    if (!featureStore.flags.pk_sfx || sfxMuted) return;
+    playPkSfx(event, opts);
+  }
+
+  let isDuel = $derived((roomState?.mode ?? 'race') === 'duel');
+  let duelState = $derived(roomState?.duel ?? null);
+  let duelMaxHp = $derived(duelState?.maxHp ?? defaultDuelMaxHp(roomState?.questionCount ?? 10));
+
+  let arenaPhase = $derived<'lobby' | 'countdown' | 'round' | 'reveal' | 'finished' | null>(
+    !roomState || !isDuel || roomState.status === 'playing' ? null : roomState.status
+  );
+
+  // 决斗期间以 duel.players 为左右顺序基准，避免排行榜按分数重排导致双方在擂台上左右跳边。
+  let arenaSides = $derived.by((): { left: ArenaFighter | null; right: ArenaFighter | null } => {
+    if (!roomState || !isDuel) return { left: null, right: null };
+    const playerMap = new Map(roomState.players.map((p) => [p.id, p]));
+    if (duelState && duelState.players.length > 0) {
+      const fighters = duelState.players.slice(0, 2).map((dp): ArenaFighter => {
+        const base = playerMap.get(dp.id);
+        return {
+          id: dp.id,
+          name: base?.name ?? '对手',
+          hp: dp.hp,
+          streak: dp.streak,
+          connected: base?.connected ?? false,
+          answered: dp.answeredThisRound,
+        };
+      });
+      return { left: fighters[0] ?? null, right: fighters[1] ?? null };
+    }
+    const standby = roomState.players.slice(0, 2).map((p): ArenaFighter => ({
+      id: p.id,
+      name: p.name,
+      hp: duelMaxHp,
+      streak: 0,
+      connected: p.connected,
+      answered: false,
+    }));
+    return { left: standby[0] ?? null, right: standby[1] ?? null };
+  });
 
   let myAnswersByIndex = $derived.by(() => {
     const map: Record<number, PkAnswerRecord> = {};
@@ -82,6 +171,7 @@
 
   let isHost = $derived(Boolean(roomState && roomState.hostId === roomState.youId));
   let myPlayer = $derived(roomState?.players.find((p) => p.id === roomState?.youId) ?? null);
+  let connectedCount = $derived(roomState?.players.filter((p) => p.connected).length ?? 0);
   let myRank = $derived.by(() => {
     if (!roomState) return 0;
     const idx = roomState.players.findIndex((p) => p.id === roomState?.youId);
@@ -97,6 +187,69 @@
   let selectedMultiKeys = $derived<string[]>(multiDraft[activeIndex] ?? []);
   let hasUnfinishedPeer = $derived(
     Boolean(roomState?.players.some((p) => p.answered < totalQuestions))
+  );
+
+  let duelQuestion = $derived<PkPublicQuestion | null>(duelState?.currentQuestion ?? null);
+  let myDuelState = $derived<PkDuelPlayerState | null>(
+    duelState?.players.find((p) => p.id === roomState?.youId) ?? null
+  );
+  let opponentDuelState = $derived<PkDuelPlayerState | null>(
+    duelState?.players.find((p) => p.id !== roomState?.youId) ?? null
+  );
+  let myDuelAnswered = $derived(Boolean(myDuelState?.answeredThisRound));
+  let duelSelectedMultiKeys = $derived<string[]>(
+    duelQuestion ? multiDraft[duelQuestion.index] ?? [] : []
+  );
+  let duelLastResult = $derived<PkRoundResult | null>(duelState?.lastResult ?? null);
+  let myDuelRoundResult = $derived<PkRoundPlayerResult | null>(
+    duelLastResult?.results.find((r) => r.playerId === roomState?.youId) ?? null
+  );
+  let oppDuelRoundResult = $derived<PkRoundPlayerResult | null>(
+    duelLastResult?.results.find((r) => r.playerId !== roomState?.youId) ?? null
+  );
+  let duelWinnerPlayer = $derived(
+    duelState?.winnerId
+      ? roomState?.players.find((p) => p.id === duelState.winnerId) ?? null
+      : null
+  );
+
+  let duelRemainingMs = $derived.by(() => {
+    if (!duelState?.phaseEndsAt) return 0;
+    return Math.max(0, duelState.phaseEndsAt - (nowTickMs + clockOffsetMs));
+  });
+  let duelRemainingSec = $derived(Math.ceil(duelRemainingMs / 1000));
+
+  // 竞速模式气势条：展示自己与第一名（若自己第一则与第二名）的进度及分差。
+  let raceLeader = $derived(roomState?.players[0] ?? null);
+  let raceRival = $derived.by(() => {
+    if (!roomState || roomState.players.length < 2) return null;
+    if (roomState.players[0]?.id === roomState.youId) {
+      return roomState.players[1] ?? null;
+    }
+    return roomState.players[0] ?? null;
+  });
+  let raceMyPct = $derived(
+    totalQuestions > 0 ? Math.min(100, Math.round(((myPlayer?.answered ?? 0) / totalQuestions) * 100)) : 0
+  );
+  let raceRivalPct = $derived(
+    totalQuestions > 0 && raceRival
+      ? Math.min(100, Math.round((raceRival.answered / totalQuestions) * 100))
+      : 0
+  );
+
+  let rematchRequestedBy = $derived(
+    roomState?.rematchRequestedBy ?? roomState?.duel?.rematchRequestedBy ?? null
+  );
+  let rematchRequester = $derived(
+    rematchRequestedBy
+      ? roomState?.players.find((p) => p.id === rematchRequestedBy) ?? null
+      : null
+  );
+  let isMyRematchRequest = $derived(
+    Boolean(rematchRequestedBy && rematchRequestedBy === roomState?.youId)
+  );
+  let hasIncomingRematch = $derived(
+    Boolean(rematchRequestedBy && rematchRequestedBy !== roomState?.youId)
   );
 
   let reviewQuestions = $derived<PkReviewQuestion[]>(roomState?.reviewQuestions ?? []);
@@ -125,6 +278,25 @@
       clearTimeout(advanceTimer);
       advanceTimer = null;
     }
+    if (copyTimer !== null) {
+      clearTimeout(copyTimer);
+      copyTimer = null;
+    }
+  }
+
+  function resetMatchLocalState() {
+    if (advanceTimer !== null) {
+      clearTimeout(advanceTimer);
+      advanceTimer = null;
+    }
+    activeIndex = 0;
+    multiDraft = {};
+    localDisplayChoices = {};
+    submittingQuestion = null;
+    lastResult = null;
+    leaderboardExpanded = false;
+    hasInitializedQuestionCursor = false;
+    lastTickKey = '';
   }
 
   function sendWs(msg: PkClientMessage): boolean {
@@ -148,6 +320,63 @@
     return Math.max(0, total - 1);
   }
 
+  function isActiveBattleStatus(status: PkRoomStatePayload['status'] | undefined): boolean {
+    return status === 'playing' || status === 'countdown' || status === 'round' || status === 'reveal';
+  }
+
+  function handleStateTransitionSfx(prev: PkRoomStatePayload | null, next: PkRoomStatePayload) {
+    // 首次拉到状态（例如刷新重连进房）不补播历史跃迁音效，避免噪音。
+    if (!prev) return;
+
+    const prevRematch = prev.rematchRequestedBy ?? prev.duel?.rematchRequestedBy ?? null;
+    const nextRematch = next.rematchRequestedBy ?? next.duel?.rematchRequestedBy ?? null;
+    if (nextRematch && nextRematch !== prevRematch && nextRematch !== next.youId) {
+      triggerSfx('invite');
+    }
+
+    if (next.mode === 'duel' && next.duel) {
+      if (
+        next.status === 'round' &&
+        (prev.status !== 'round' || prev.duel?.roundIndex !== next.duel.roundIndex)
+      ) {
+        triggerSfx('question');
+      }
+
+      if (
+        next.status === 'reveal' &&
+        (prev.status !== 'reveal' ||
+          prev.duel?.lastResult?.questionIndex !== next.duel.lastResult?.questionIndex)
+      ) {
+        const res = next.duel.lastResult;
+        if (res) {
+          const myRes = res.results.find((r) => r.playerId === next.youId);
+          if (res.ko) {
+            triggerSfx('ko');
+          } else if (myRes?.correct) {
+            triggerSfx(myRes.streakAfter >= 3 ? 'combo' : 'hit');
+          } else {
+            triggerSfx('wrong');
+          }
+        }
+      }
+
+      if (next.status === 'finished' && prev.status !== 'finished') {
+        if (next.duel.winnerId === next.youId) {
+          triggerSfx('win');
+        } else if (next.duel.ko && prev.status !== 'reveal') {
+          triggerSfx('ko');
+        }
+      }
+      return;
+    }
+
+    if (next.status === 'finished' && prev.status !== 'finished') {
+      if (next.players[0]?.id === next.youId) {
+        triggerSfx('win');
+      }
+    }
+  }
+
   function handleIncomingMessage(raw: string) {
     let msg: PkServerMessage;
     try {
@@ -156,34 +385,77 @@
       return;
     }
 
+    if (msg.type === 'session') {
+      if (msg.token) {
+        savePkSessionToken(normalizedCode, msg.token);
+      }
+      return;
+    }
+
+    if (msg.type === 'answer_ack') {
+      if (submittingQuestion === msg.questionIndex) {
+        submittingQuestion = null;
+      }
+      return;
+    }
+
     if (msg.type === 'state') {
-      const prevStatus = roomState?.status;
-      roomState = msg.state;
-      if (msg.state.status !== prevStatus && pkLobbyStore.connected) {
-        if (msg.state.status === 'finished') {
+      const prev = roomState;
+      const next = msg.state;
+
+      // 房内重赛开始（finished -> 新开局，或 startedAt 变化）时清空上一局本地作答缓存。
+      const isRematchRestart =
+        Boolean(prev) &&
+        ((prev!.status === 'finished' && next.status !== 'finished') ||
+          (prev!.startedAt !== null &&
+            next.startedAt !== null &&
+            prev!.startedAt !== next.startedAt));
+      if (isRematchRestart) {
+        resetMatchLocalState();
+      }
+
+      if (next.duel) {
+        clockOffsetMs = next.duel.serverNow - Date.now();
+        nowTickMs = Date.now();
+        if (prev?.duel?.roundIndex !== next.duel.roundIndex) {
+          submittingQuestion = null;
+          lastTickKey = '';
+        }
+      }
+
+      roomState = next;
+      connError = null;
+      handleStateTransitionSfx(prev, next);
+
+      if (next.status !== prev?.status && pkLobbyStore.connected) {
+        if (next.status === 'finished') {
           pkLobbyStore.setPresence({ status: 'idle', roomCode: null, room: null, bankTitle: null });
-        } else if (msg.state.status === 'playing') {
+        } else if (isActiveBattleStatus(next.status) && !isActiveBattleStatus(prev?.status)) {
           pkLobbyStore.setPresence({ status: 'playing', roomCode: null, room: null, bankTitle: null });
         }
       }
-      connError = null;
 
-      if (msg.state.status === 'playing' && (prevStatus !== 'playing' || !hasInitializedQuestionCursor)) {
+      if (next.status === 'playing' && (prev?.status !== 'playing' || !hasInitializedQuestionCursor)) {
         const map: Record<number, PkAnswerRecord> = {};
-        for (const rec of msg.state.myAnswers) map[rec.questionIndex] = rec;
-        activeIndex = findFirstUnansweredIndex(msg.state.questionCount, map);
+        for (const rec of next.myAnswers) map[rec.questionIndex] = rec;
+        activeIndex = findFirstUnansweredIndex(next.questionCount, map);
         hasInitializedQuestionCursor = true;
       }
 
       if (submittingQuestion !== null) {
-        const done = msg.state.myAnswers.some((a) => a.questionIndex === submittingQuestion);
-        if (done) submittingQuestion = null;
+        const doneInRace = next.myAnswers.some((a) => a.questionIndex === submittingQuestion);
+        const doneInDuel =
+          next.mode === 'duel' &&
+          next.duel?.roundIndex === submittingQuestion &&
+          Boolean(next.duel.players.find((p) => p.id === next.youId)?.answeredThisRound);
+        if (doneInRace || doneInDuel) submittingQuestion = null;
       }
       return;
     }
 
     if (msg.type === 'result') {
       submittingQuestion = null;
+      triggerSfx(msg.correct ? 'hit' : 'wrong');
       lastResult = {
         questionIndex: msg.questionIndex,
         correct: msg.correct,
@@ -220,6 +492,43 @@
       showToast(msg.message);
     }
   }
+
+  // 仅在决斗计时阶段启动 100ms 轻量时钟，用于驱动剩余秒数展示与最后 3 秒滴答音效。
+  $effect(() => {
+    const state = roomState;
+    if (
+      !state ||
+      state.mode !== 'duel' ||
+      !state.duel?.phaseEndsAt ||
+      (state.status !== 'countdown' && state.status !== 'round' && state.status !== 'reveal')
+    ) {
+      return;
+    }
+
+    const phase = state.status;
+    const roundIdx = state.duel.roundIndex;
+    const endsAt = state.duel.phaseEndsAt;
+
+    const tick = () => {
+      const now = Date.now();
+      nowTickMs = now;
+      if (phase === 'round' || phase === 'countdown') {
+        const remMs = Math.max(0, endsAt - (now + clockOffsetMs));
+        const sec = Math.ceil(remMs / 1000);
+        if (sec >= 1 && sec <= 3) {
+          const key = `${phase}:${roundIdx}:${sec}`;
+          if (key !== lastTickKey) {
+            lastTickKey = key;
+            triggerSfx('tick', { step: sec });
+          }
+        }
+      }
+    };
+
+    tick();
+    const timer = setInterval(tick, 100);
+    return () => clearInterval(timer);
+  });
 
   $effect(() => {
     const code = normalizedCode;
@@ -259,7 +568,9 @@
         return;
       }
       if (disposed || generation !== attempt) return;
-      const url = buildPkWsUrl(code, name, playerId);
+      // 每次连接都现读本地 token：房主建房后已有，加入者首次连上收到 session 消息后会写入。
+      const sessionToken = getPkSessionToken(code);
+      const url = buildPkWsUrl(code, name, playerId, sessionToken);
       const ws = new WebSocket(url);
       wsRef = ws;
 
@@ -289,7 +600,7 @@
           connStatus = 'error';
           if (!connError) {
             if (event.code === 4004) connError = '房间不存在或已过期';
-            else if (event.code === 4009) connError = '无法加入该房间（已开始或人数已满）';
+            else if (event.code === 4009) connError = '无法加入该房间（已开始、人数已满或凭证无效）';
             else if (event.code === 4001) connError = '你已在其他窗口进入此房间';
           }
           return;
@@ -353,6 +664,7 @@
     e.preventDefault();
     const nameErr = nicknameError(gateNameInput);
     if (nameErr) { showToast(nameErr); return; }
+    unlockPkSfx();
     const cleaned = savePkName(gateNameInput || '同学');
     gateNameInput = cleaned;
     activeName = cleaned;
@@ -360,6 +672,7 @@
   }
 
   function handleStart() {
+    unlockPkSfx();
     sendWs({ type: 'start' });
   }
 
@@ -367,19 +680,41 @@
     sendWs({ type: 'finish' });
   }
 
+  function handleRematchRequest() {
+    unlockPkSfx();
+    sendWs({ type: 'rematch_request' });
+  }
+
+  function handleRematchAccept() {
+    unlockPkSfx();
+    sendWs({ type: 'rematch_accept' });
+  }
+
+  function handleRematchDecline() {
+    sendWs({ type: 'rematch_decline' });
+  }
+
   function handleSelectSingleOrJudge(key: string) {
     if (!currentQuestion || currentAnswerRecord || submittingQuestion !== null) return;
+    unlockPkSfx();
+    triggerSfx('select');
     if (advanceTimer !== null) {
       clearTimeout(advanceTimer);
       advanceTimer = null;
     }
+    const norm = normKey(key);
+    localDisplayChoices = { ...localDisplayChoices, [currentQuestion.index]: [norm] };
     submittingQuestion = currentQuestion.index;
-    sendWs({ type: 'answer', questionIndex: currentQuestion.index, choice: key });
+    if (!sendWs({ type: 'answer', questionIndex: currentQuestion.index, choice: norm })) {
+      submittingQuestion = null;
+    }
   }
 
   function handleToggleMulti(key: string) {
     if (!currentQuestion || currentAnswerRecord || submittingQuestion !== null) return;
-    const norm = key.trim().toUpperCase();
+    unlockPkSfx();
+    triggerSfx('select');
+    const norm = normKey(key);
     const cur = multiDraft[currentQuestion.index] ?? [];
     const exists = cur.includes(norm);
     const next = exists ? cur.filter((k) => k !== norm) : [...cur, norm];
@@ -390,12 +725,72 @@
     if (!currentQuestion || currentAnswerRecord || submittingQuestion !== null) return;
     const choice = multiDraft[currentQuestion.index] ?? [];
     if (choice.length === 0) return;
+    unlockPkSfx();
     if (advanceTimer !== null) {
       clearTimeout(advanceTimer);
       advanceTimer = null;
     }
+    localDisplayChoices = { ...localDisplayChoices, [currentQuestion.index]: [...choice] };
     submittingQuestion = currentQuestion.index;
-    sendWs({ type: 'answer', questionIndex: currentQuestion.index, choice });
+    if (!sendWs({ type: 'answer', questionIndex: currentQuestion.index, choice })) {
+      submittingQuestion = null;
+    }
+  }
+
+  function handleDuelSelectSingleOrJudge(key: string) {
+    if (
+      !duelQuestion ||
+      roomState?.status !== 'round' ||
+      myDuelAnswered ||
+      submittingQuestion !== null
+    ) {
+      return;
+    }
+    unlockPkSfx();
+    triggerSfx('select');
+    const norm = normKey(key);
+    localDisplayChoices = { ...localDisplayChoices, [duelQuestion.index]: [norm] };
+    submittingQuestion = duelQuestion.index;
+    if (!sendWs({ type: 'answer', questionIndex: duelQuestion.index, choice: norm })) {
+      submittingQuestion = null;
+    }
+  }
+
+  function handleDuelToggleMulti(key: string) {
+    if (
+      !duelQuestion ||
+      roomState?.status !== 'round' ||
+      myDuelAnswered ||
+      submittingQuestion !== null
+    ) {
+      return;
+    }
+    unlockPkSfx();
+    triggerSfx('select');
+    const norm = normKey(key);
+    const cur = multiDraft[duelQuestion.index] ?? [];
+    const exists = cur.includes(norm);
+    const next = exists ? cur.filter((k) => k !== norm) : [...cur, norm];
+    multiDraft = { ...multiDraft, [duelQuestion.index]: next };
+  }
+
+  function handleDuelSubmitMulti() {
+    if (
+      !duelQuestion ||
+      roomState?.status !== 'round' ||
+      myDuelAnswered ||
+      submittingQuestion !== null
+    ) {
+      return;
+    }
+    const choice = multiDraft[duelQuestion.index] ?? [];
+    if (choice.length === 0) return;
+    unlockPkSfx();
+    localDisplayChoices = { ...localDisplayChoices, [duelQuestion.index]: [...choice] };
+    submittingQuestion = duelQuestion.index;
+    if (!sendWs({ type: 'answer', questionIndex: duelQuestion.index, choice })) {
+      submittingQuestion = null;
+    }
   }
 
   function jumpToQuestion(idx: number) {
@@ -431,9 +826,10 @@
     optKey: string,
     record: PkAnswerRecord | null
   ): string {
-    const norm = optKey.trim().toUpperCase();
+    const norm = normKey(optKey);
     if (record) {
-      const picked = record.choice.includes(norm);
+      const pickedList = localDisplayChoices[question.index] ?? record.choice;
+      const picked = pickedList.map(normKey).includes(norm);
       if (picked) {
         return record.correct ? 'opt-item is-readonly opt-correct' : 'opt-item is-readonly opt-wrong';
       }
@@ -445,17 +841,54 @@
     return 'opt-item';
   }
 
+  function getDuelOptionClass(question: PkPublicQuestion, optKey: string): string {
+    const norm = normKey(optKey);
+
+    if (roomState?.status === 'reveal') {
+      const correctKeys = (duelLastResult?.correctAnswer ?? []).map(normKey);
+      const pickedKeys = (
+        localDisplayChoices[question.index] ?? myDuelRoundResult?.choice ?? []
+      ).map(normKey);
+      const isCorrect = correctKeys.includes(norm);
+      const isSelected = pickedKeys.includes(norm);
+
+      if (question.type === 'multi') {
+        if (isCorrect && isSelected) return 'opt-item is-readonly opt-correct';
+        if (isCorrect && !isSelected) return 'opt-item is-readonly opt-missed';
+        if (!isCorrect && isSelected) return 'opt-item is-readonly opt-wrong';
+        return 'opt-item is-readonly opt-dim';
+      }
+      if (isCorrect) return 'opt-item is-readonly opt-correct';
+      if (isSelected && !isCorrect) return 'opt-item is-readonly opt-wrong';
+      return 'opt-item is-readonly opt-dim';
+    }
+
+    if (myDuelAnswered || submittingQuestion === question.index) {
+      const pickedKeys = (
+        localDisplayChoices[question.index] ?? myAnswersByIndex[question.index]?.choice ?? []
+      ).map(normKey);
+      return pickedKeys.includes(norm)
+        ? 'opt-item is-readonly selected'
+        : 'opt-item is-readonly opt-dim';
+    }
+
+    if (question.type === 'multi') {
+      return duelSelectedMultiKeys.includes(norm) ? 'opt-item selected' : 'opt-item';
+    }
+    return 'opt-item';
+  }
+
   function getReviewOptionClass(
     question: PkReviewQuestion,
     optKey: string,
     record: PkAnswerRecord | undefined
   ): string {
-    const norm = optKey.trim().toUpperCase();
+    const norm = normKey(optKey);
     const expectedList = (
       Array.isArray(question.correctAnswer) ? question.correctAnswer : [question.correctAnswer]
-    ).map((k) => String(k).trim().toUpperCase());
+    ).map((k) => normKey(String(k)));
     const isCorrect = expectedList.includes(norm);
-    const isSelected = record?.choice.includes(norm) ?? false;
+    const isSelected = record?.choice.map(normKey).includes(norm) ?? false;
 
     if (question.type === 'multi') {
       if (isCorrect && isSelected) return 'opt-item is-readonly opt-correct';
@@ -480,7 +913,7 @@
     terminalClose = false;
     connError = null;
     reconnectAttempt = 0;
-    // Trigger effect re-run via brief state reset isn't needed; reload cleanly preserves localStorage playerId.
+    // Reload cleanly preserves localStorage playerId and session token.
     if (typeof window !== 'undefined') window.location.reload();
   }
 </script>
@@ -502,12 +935,26 @@
       </button>
     </div>
 
-    <div class="pk-topbar-status" aria-live="polite">
-      <span
-        class={`pk-conn-dot is-${connStatus}`}
-        aria-hidden="true"
-      ></span>
-      <span class="pk-conn-text">{connLabel}</span>
+    <div class="pk-topbar-right">
+      {#if featureStore.flags.pk_sfx}
+        <button
+          type="button"
+          class="pk-mute-pill"
+          aria-pressed={sfxMuted}
+          aria-label={sfxMuted ? '开启音效' : '静音'}
+          title={sfxMuted ? '开启音效' : '静音'}
+          onclick={toggleMute}
+        >
+          {sfxMuted ? '静音中' : '音效开'}
+        </button>
+      {/if}
+      <div class="pk-topbar-status" aria-live="polite">
+        <span
+          class={`pk-conn-dot is-${connStatus}`}
+          aria-hidden="true"
+        ></span>
+        <span class="pk-conn-text">{connLabel}</span>
+      </div>
     </div>
   </div>
 </header>
@@ -556,9 +1003,9 @@
     </section>
   {:else if roomState.status === 'lobby'}
     <!-- ==================== 大厅 ==================== -->
-    <section class="pk-lobby">
+    <section class="pk-lobby" class:is-duel-lobby={isDuel}>
       <div class="pk-lobby-hero">
-        <span class="pk-eyebrow">联机 PK 大厅</span>
+        <span class="pk-eyebrow">{isDuel ? '1v1 同步决斗大厅' : '联机 PK 大厅'}</span>
         <div class="pk-big-code-row">
           <h1 class="pk-big-code pk-mono">{roomState.roomCode}</h1>
         </div>
@@ -584,10 +1031,37 @@
         </div>
       </div>
 
+      {#if arenaPhase === 'lobby' && arenaSides.left}
+        <PkArena
+          left={arenaSides.left}
+          right={arenaSides.right}
+          maxHp={duelMaxHp}
+          phase="lobby"
+          phaseEndsAt={null}
+          serverNow={Date.now()}
+          roundIndex={0}
+          questionCount={roomState.questionCount}
+          lastResult={null}
+          winnerId={null}
+          ko={false}
+          youId={roomState.youId}
+          muted={sfxMuted}
+          onToggleMute={toggleMute}
+        />
+      {/if}
+
       <section class="settings-group pk-player-panel" aria-label="房间成员">
         <div class="pk-panel-head">
           <h2 class="pk-panel-title">已加入（{roomState.players.length}/12）</h2>
-          <span class="pk-panel-hint">答对 100 分 + 最高 50 速度分</span>
+          <span class="pk-panel-hint">
+            {#if isDuel}
+              {roomState.players.length > 2
+                ? '超过 2 人，开局自动转为多人竞速'
+                : `同步回合决斗 · 满血 ${duelMaxHp}`}
+            {:else}
+              答对 100 分 + 最高 50 速度分
+            {/if}
+          </span>
         </div>
         <ul class="pk-player-list">
           {#each roomState.players as p (p.id)}
@@ -615,18 +1089,188 @@
           <button
             type="button"
             class="btn btn-primary pk-btn-cta"
-            disabled={connStatus !== 'connected' || roomState.players.filter((p) => p.connected).length < 2}
+            disabled={connStatus !== 'connected' || connectedCount < 2}
             onclick={handleStart}
           >
-            {roomState.players.filter((p) => p.connected).length < 2 ? '等待对手加入' : '开始对战'}
+            {#if connectedCount < 2}
+              等待对手加入
+            {:else if isDuel && connectedCount === 2}
+              开始决斗
+            {:else}
+              开始对战
+            {/if}
           </button>
         {:else}
           <p class="pk-waiting-note" role="status">等待房主开始对战…</p>
         {/if}
       </div>
     </section>
+  {:else if isDuel && (roomState.status === 'countdown' || roomState.status === 'round' || roomState.status === 'reveal')}
+    <!-- ==================== 同步决斗阶段 ==================== -->
+    <div class="pk-duel-wrap">
+      {#if arenaPhase && arenaSides.left}
+        <PkArena
+          left={arenaSides.left}
+          right={arenaSides.right}
+          maxHp={duelMaxHp}
+          phase={arenaPhase}
+          phaseEndsAt={duelState?.phaseEndsAt ?? null}
+          serverNow={duelState?.serverNow ?? Date.now()}
+          roundIndex={duelState?.roundIndex ?? 0}
+          questionCount={roomState.questionCount}
+          lastResult={duelLastResult}
+          winnerId={duelState?.winnerId ?? null}
+          ko={Boolean(duelState?.ko)}
+          youId={roomState.youId}
+          muted={sfxMuted}
+          onToggleMute={toggleMute}
+        />
+      {/if}
+
+      {#if roomState.status === 'countdown'}
+        <section class="pk-wait-card" role="status" aria-live="polite">
+          <h1 class="pk-wait-title">决斗即将开始</h1>
+          <p class="pk-hero-sub">
+            {roomState.bankTitle} · 共 {totalQuestions} 回合
+          </p>
+          <p class="pk-waiting-note">
+            双方同题作答，答对出招、连对触发连招伤害加成
+          </p>
+        </section>
+      {:else if duelQuestion}
+        <article class="pk-question-card">
+          <div class="pk-q-head">
+            <div class="pk-q-meta">
+              <span class="quiz-type-chip">{PK_TYPE_LABELS[duelQuestion.type]}</span>
+              <span class="pk-q-index">
+                第 {(duelState?.roundIndex ?? duelQuestion.index) + 1} / {totalQuestions} 回合
+              </span>
+            </div>
+
+            <div class="pk-duel-q-status">
+              {#if roomState.status === 'round'}
+                {#if opponentDuelState}
+                  <span
+                    class="pk-opp-pill"
+                    class:is-ready={opponentDuelState.answeredThisRound}
+                  >
+                    {opponentDuelState.answeredThisRound ? '对手已作答' : '对手思考中'}
+                  </span>
+                {/if}
+                <span
+                  class="pk-timer-pill pk-mono"
+                  class:is-urgent={duelRemainingSec <= 3}
+                  aria-live="off"
+                >
+                  {duelRemainingSec}s
+                </span>
+              {:else}
+                <span class="pk-timer-pill is-reveal">
+                  {duelLastResult?.ko ? 'K.O.' : '本回合揭晓'}
+                </span>
+              {/if}
+            </div>
+          </div>
+
+          <RichText text={duelQuestion.stem} class="drill-stem" />
+
+          {#if duelQuestion.type === 'single' || duelQuestion.type === 'judge'}
+            <div
+              class="opt-list"
+              class:tf-grid={duelQuestion.type === 'judge' && duelQuestion.options.length === 2}
+            >
+              {#each duelQuestion.options as opt (opt.key)}
+                <button
+                  type="button"
+                  class={getDuelOptionClass(duelQuestion, opt.key)}
+                  disabled={roomState.status !== 'round' ||
+                    myDuelAnswered ||
+                    submittingQuestion === duelQuestion.index}
+                  onclick={() => handleDuelSelectSingleOrJudge(opt.key)}
+                >
+                  <span class="opt-key">{opt.key}</span>
+                  <span class="opt-text"><AiMathText text={opt.text} /></span>
+                </button>
+              {/each}
+            </div>
+          {:else}
+            <div class="opt-list is-multi">
+              {#each duelQuestion.options as opt (opt.key)}
+                <button
+                  type="button"
+                  class={getDuelOptionClass(duelQuestion, opt.key)}
+                  disabled={roomState.status !== 'round' ||
+                    myDuelAnswered ||
+                    submittingQuestion === duelQuestion.index}
+                  onclick={() => handleDuelToggleMulti(opt.key)}
+                >
+                  <span class="opt-key">{opt.key}</span>
+                  <span class="opt-text"><AiMathText text={opt.text} /></span>
+                </button>
+              {/each}
+            </div>
+
+            {#if roomState.status === 'round' && !myDuelAnswered}
+              <div class="pk-multi-submit-row">
+                <button
+                  type="button"
+                  class="btn btn-primary"
+                  disabled={duelSelectedMultiKeys.length === 0 ||
+                    submittingQuestion === duelQuestion.index}
+                  onclick={handleDuelSubmitMulti}
+                >
+                  {submittingQuestion === duelQuestion.index
+                    ? '锁定中…'
+                    : `锁定多选 (${duelSelectedMultiKeys.length})`}
+                </button>
+              </div>
+            {/if}
+          {/if}
+
+          {#if roomState.status === 'round' && (myDuelAnswered || submittingQuestion === duelQuestion.index)}
+            <div class="pk-duel-lock-bar" role="status" aria-live="polite">
+              <span>已锁定答案，蓄势待发</span>
+              <span class="pk-duel-lock-sub">
+                {opponentDuelState?.answeredThisRound ? '双方已交卷，正在结算…' : '等待对手作答…'}
+              </span>
+            </div>
+          {:else if roomState.status === 'reveal' && duelLastResult}
+            <div
+              class="pk-feedback-bar"
+              class:is-correct={myDuelRoundResult?.correct === true}
+              class:is-wrong={myDuelRoundResult?.correct !== true}
+              role="status"
+              aria-live="polite"
+            >
+              <span>
+                {#if myDuelRoundResult?.correct}
+                  命中 · 造成 {myDuelRoundResult.damage} 伤害{#if myDuelRoundResult.streakAfter >= 3} · {myDuelRoundResult.streakAfter} 连招{/if}
+                {:else if myDuelRoundResult?.timedOut}
+                  超时未答 · 正确：{formatPkAnswerLabel(duelQuestion.type, duelLastResult.correctAnswer)}
+                {:else}
+                  答错 · 正确：{formatPkAnswerLabel(duelQuestion.type, duelLastResult.correctAnswer)}
+                {/if}
+              </span>
+              <span class="pk-reveal-opp">
+                {#if duelLastResult.ko}
+                  K.O.!
+                {:else if oppDuelRoundResult?.correct}
+                  对手命中 -{oppDuelRoundResult.damage} HP
+                {:else if !myDuelRoundResult?.correct && oppDuelRoundResult && !oppDuelRoundResult.correct}
+                  双双落空
+                {:else if oppDuelRoundResult?.timedOut}
+                  对手超时
+                {:else if oppDuelRoundResult}
+                  对手答错
+                {/if}
+              </span>
+            </div>
+          {/if}
+        </article>
+      {/if}
+    </div>
   {:else if roomState.status === 'playing'}
-    <!-- ==================== 答题阶段 ==================== -->
+    <!-- ==================== 多人竞速阶段 ==================== -->
     <div class="pk-battle-layout">
       <!-- 移动端顶部精简实时排行条 -->
       <section class="pk-mobile-board" aria-label="实时排行榜">
@@ -661,6 +1305,60 @@
 
       <!-- 主答题区 -->
       <div class="pk-battle-main">
+        <!-- 气势条：自己进度 vs 第一名（若自己领跑则对比第二名） -->
+        {#if myPlayer && raceLeader}
+          <section class="pk-momentum" aria-label="竞速气势条">
+            <div class="pk-momentum-head">
+              <span class="pk-momentum-title">
+                {#if raceLeader.id === roomState.youId}
+                  当前领跑 · 第 1 名
+                {:else}
+                  第 {myRank} 名 · 追赶 {raceLeader.name}
+                {/if}
+              </span>
+              <span class="pk-momentum-gap pk-mono">
+                {#if raceLeader.id === roomState.youId}
+                  {#if raceRival}
+                    {myPlayer.score > raceRival.score
+                      ? `领先第 2 名 ${myPlayer.score - raceRival.score} 分`
+                      : '与第 2 名同分'}
+                  {:else}
+                    {myPlayer.score} 分
+                  {/if}
+                {:else}
+                  落后 {Math.max(0, raceLeader.score - myPlayer.score)} 分
+                {/if}
+              </span>
+            </div>
+
+            <div class="pk-momentum-rows">
+              <div class="pk-momentum-row">
+                <span class="pk-momentum-name truncate">我</span>
+                <div class="pk-momentum-track" aria-hidden="true">
+                  <div class="pk-momentum-fill is-me" style:inline-size={`${raceMyPct}%`}></div>
+                </div>
+                <span class="pk-momentum-stat pk-mono">
+                  {myPlayer.answered}/{totalQuestions} · {myPlayer.score}
+                </span>
+              </div>
+
+              {#if raceRival}
+                <div class="pk-momentum-row">
+                  <span class="pk-momentum-name truncate">
+                    {raceLeader.id === roomState.youId ? `第 2 · ${raceRival.name}` : `第 1 · ${raceRival.name}`}
+                  </span>
+                  <div class="pk-momentum-track" aria-hidden="true">
+                    <div class="pk-momentum-fill is-rival" style:inline-size={`${raceRivalPct}%`}></div>
+                  </div>
+                  <span class="pk-momentum-stat pk-mono">
+                    {raceRival.answered}/{totalQuestions} · {raceRival.score}
+                  </span>
+                </div>
+              {/if}
+            </div>
+          </section>
+        {/if}
+
         <div class="pk-step-strip" role="navigation" aria-label="题目进度">
           {#each roomState.questions as q (q.index)}
             {@const rec = myAnswersByIndex[q.index]}
@@ -813,40 +1511,118 @@
   {:else}
     <!-- ==================== 结算阶段 ==================== -->
     <div class="pk-finish-wrap">
+      {#if arenaPhase === 'finished' && arenaSides.left}
+        <PkArena
+          left={arenaSides.left}
+          right={arenaSides.right}
+          maxHp={duelMaxHp}
+          phase="finished"
+          phaseEndsAt={null}
+          serverNow={duelState?.serverNow ?? Date.now()}
+          roundIndex={duelState?.roundIndex ?? 0}
+          questionCount={roomState.questionCount}
+          lastResult={duelLastResult}
+          winnerId={duelState?.winnerId ?? null}
+          ko={Boolean(duelState?.ko)}
+          youId={roomState.youId}
+          muted={sfxMuted}
+          onToggleMute={toggleMute}
+        />
+      {/if}
+
+      {#if hasIncomingRematch}
+        <section class="pk-rematch-banner" role="status" aria-live="polite">
+          <div class="pk-rematch-copy">
+            <strong>{rematchRequester?.name ?? '对手'} 邀请再来一局</strong>
+            <span>
+              {isDuel ? '同房间重新抽题，双方左右换边开打' : '同房间重新抽题开始新一局'}
+            </span>
+          </div>
+          <div class="pk-rematch-btns">
+            <button type="button" class="btn btn-sm" onclick={handleRematchDecline}>
+              拒绝
+            </button>
+            <button
+              type="button"
+              class="btn btn-primary btn-sm"
+              disabled={connStatus !== 'connected'}
+              onclick={handleRematchAccept}
+            >
+              接受重赛
+            </button>
+          </div>
+        </section>
+      {/if}
+
       <section class="pk-finish-hero">
-        <span class="pk-eyebrow">对战结算</span>
+        <span class="pk-eyebrow">
+          {#if isDuel}
+            {duelState?.ko ? 'K.O. 决胜' : '决斗结算'}
+          {:else}
+            对战结算
+          {/if}
+        </span>
         <h1 class="pk-hero-title">
-          {#if roomState.players[0]}
+          {#if isDuel}
+            {#if duelWinnerPlayer}
+              {duelWinnerPlayer.id === roomState.youId
+                ? `你赢了 · ${duelWinnerPlayer.name}`
+                : `胜者：${duelWinnerPlayer.name}`}
+            {:else}
+              势均力敌 · 平局
+            {/if}
+          {:else if roomState.players[0]}
             冠军：{roomState.players[0].name}
           {:else}
             本局已结束
           {/if}
         </h1>
         <p class="pk-hero-sub">
-          {roomState.bankTitle} · {roomState.questionCount} 题
+          {roomState.bankTitle} · {roomState.questionCount} 题{#if isDuel && duelState?.ko} · 第 {(duelLastResult?.questionIndex ?? duelState.roundIndex) + 1} 回合 K.O.{/if}
         </p>
 
         <div class="pk-finish-actions">
           <button type="button" class="btn" onclick={onExit}>{pkLobbyStore.connected ? '返回大厅' : '返回书架'}</button>
+          {#if isMyRematchRequest}
+            <button type="button" class="btn btn-primary" disabled>
+              已发起重赛，等待确认…
+            </button>
+          {:else if !hasIncomingRematch}
+            <button
+              type="button"
+              class="btn btn-primary"
+              disabled={connStatus !== 'connected'}
+              onclick={handleRematchRequest}
+            >
+              再来一局
+            </button>
+          {/if}
           <button
             type="button"
-            class="btn btn-primary"
+            class="btn btn-ghost"
             onclick={() => onCreateAgain(roomState!.bankId)}
           >
-            再来一局
+            换题重开
           </button>
         </div>
       </section>
 
       <section class="settings-group pk-player-panel" aria-label="最终排行榜">
         <div class="pk-panel-head">
-          <h2 class="pk-panel-title">最终排名</h2>
-          <span class="pk-panel-hint">同分按正确数与用时排序</span>
+          <h2 class="pk-panel-title">{isDuel ? '本局战报' : '最终排名'}</h2>
+          <span class="pk-panel-hint">
+            {isDuel ? '按剩余血量、正确数与用时判胜' : '同分按正确数与用时排序'}
+          </span>
         </div>
         <ul class="pk-leader-list">
           {#each roomState.players as p, idx (p.id)}
             <li class="pk-leader-row is-final" class:is-me={p.id === roomState.youId}>
-              <span class="pk-leader-rank" class:is-top={idx === 0}>{idx + 1}</span>
+              <span
+                class="pk-leader-rank"
+                class:is-top={isDuel ? p.id === duelState?.winnerId : idx === 0}
+              >
+                {idx + 1}
+              </span>
               <span class="pk-leader-name truncate">
                 {p.name}
                 {#if p.id === roomState.youId}
@@ -854,9 +1630,13 @@
                 {/if}
               </span>
               <span class="pk-leader-prog">
-                对 {p.correct}/{totalQuestions} · {formatElapsedMs(p.totalTimeMs)}
+                {#if isDuel}
+                  HP {p.hp}/{duelMaxHp} · 对 {p.correct}/{totalQuestions} · {formatElapsedMs(p.totalTimeMs)}
+                {:else}
+                  对 {p.correct}/{totalQuestions} · {formatElapsedMs(p.totalTimeMs)}
+                {/if}
               </span>
-              <strong class="pk-leader-score">{p.score} 分</strong>
+              <strong class="pk-leader-score">{p.score} {isDuel ? '伤' : '分'}</strong>
             </li>
           {/each}
         </ul>
@@ -916,3 +1696,261 @@
     </div>
   {/if}
 </main>
+
+<style>
+  .pk-topbar-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .pk-mute-pill {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: 30px;
+    padding: 0 10px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text-2);
+    font-size: 12px;
+    font-weight: 600;
+    transition: transform var(--dur-tap) var(--ease-out), border-color var(--dur-tap) var(--ease-out);
+  }
+
+  .pk-mute-pill:active {
+    transform: scale(0.965);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .pk-mute-pill:hover {
+      border-color: var(--border-strong);
+      color: var(--text);
+    }
+  }
+
+  .pk-lobby.is-duel-lobby {
+    max-inline-size: 740px;
+  }
+
+  .pk-duel-wrap {
+    max-inline-size: 740px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .pk-duel-q-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .pk-opp-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 9px;
+    border-radius: var(--radius-pill);
+    font-size: 12px;
+    font-weight: 600;
+    background: var(--surface-2);
+    color: var(--text-3);
+    white-space: nowrap;
+  }
+
+  .pk-opp-pill.is-ready {
+    background: var(--amber-soft);
+    color: var(--amber);
+  }
+
+  .pk-timer-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-inline-size: 42px;
+    padding: 2px 9px;
+    border-radius: var(--radius-pill);
+    font-size: 12.5px;
+    font-weight: 700;
+    background: var(--surface-2);
+    color: var(--text);
+    white-space: nowrap;
+  }
+
+  .pk-timer-pill.is-urgent {
+    background: var(--red-soft);
+    color: var(--red);
+  }
+
+  .pk-timer-pill.is-reveal {
+    background: var(--primary-surface);
+    color: var(--primary);
+  }
+
+  .pk-duel-lock-bar {
+    margin-top: 14px;
+    padding: 10px 14px;
+    border-radius: 13px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  .pk-duel-lock-sub {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--text-2);
+  }
+
+  .pk-reveal-opp {
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  /* 竞速气势条：单层实心面，不嵌套卡片 */
+  .pk-momentum {
+    border-radius: 17px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    padding: 12px 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .pk-momentum-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .pk-momentum-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text);
+  }
+
+  .pk-momentum-gap {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+
+  .pk-momentum-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .pk-momentum-row {
+    display: grid;
+    grid-template-columns: minmax(52px, 92px) minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .pk-momentum-name {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+
+  .pk-momentum-track {
+    block-size: 7px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    overflow: hidden;
+  }
+
+  .pk-momentum-fill {
+    block-size: 100%;
+    border-radius: 999px;
+    transition: inline-size 220ms var(--ease-out);
+  }
+
+  .pk-momentum-fill.is-me {
+    background: var(--primary);
+  }
+
+  .pk-momentum-fill.is-rival {
+    background: var(--accent);
+  }
+
+  .pk-momentum-stat {
+    font-size: 12px;
+    color: var(--text-3);
+    white-space: nowrap;
+  }
+
+  /* 房内重赛邀请横幅 */
+  .pk-rematch-banner {
+    border-radius: 17px;
+    border: 1px solid var(--primary);
+    background: var(--primary-surface);
+    padding: 14px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .pk-rematch-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-inline-size: 0;
+  }
+
+  .pk-rematch-copy strong {
+    font-size: 14.5px;
+    color: var(--text);
+  }
+
+  .pk-rematch-copy span {
+    font-size: 12.5px;
+    color: var(--text-2);
+  }
+
+  .pk-rematch-btns {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pk-momentum-fill,
+    .pk-mute-pill {
+      transition: none;
+    }
+  }
+
+  :global(html[data-eink="on"]) .pk-momentum,
+  :global(html[data-eink="on"]) .pk-rematch-banner,
+  :global(html[data-eink="on"]) .pk-duel-lock-bar,
+  :global(html[data-eink="on"]) .pk-mute-pill {
+    background: #fff;
+    color: #000;
+    border: 1px solid #000;
+    border-radius: 4px;
+    box-shadow: none;
+    transition: none;
+  }
+
+  :global(html[data-eink="on"]) .pk-momentum-fill {
+    background: #000;
+    transition: none;
+  }
+</style>

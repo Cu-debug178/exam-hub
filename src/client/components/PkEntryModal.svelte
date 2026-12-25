@@ -1,6 +1,7 @@
 <script lang="ts">
-  import type { PkQuestionCount } from '../../shared/types';
+  import type { PkMode, PkQuestionCount } from '../../shared/types';
   import type { BankCatalog } from '../lib/banks';
+  import { featureStore } from '../lib/features.svelte';
   import { closeDialog, openDialog, wireDialog, wireSegmentControl } from '../lib/modern-ui';
   import {
     createPkRoom,
@@ -37,16 +38,21 @@
 
   let dialogEl = $state<HTMLDialogElement | null>(null);
   let tabTrackEl = $state<HTMLDivElement | null>(null);
+  let modeTrackEl = $state<HTMLDivElement | null>(null);
 
   let activeTab = $state<'create' | 'join'>('create');
   let playerName = $state('');
   let selectedBankId = $state('');
   let selectedCount = $state<PkQuestionCount>(10);
+  // 未手动切换时跟随 pk_duel 开关默认（开=决斗、关=竞速）；开关关闭时强制回落竞速，避免异步拉取 flags 留下无效模式
+  let pickedMode = $state<PkMode | null>(null);
   let joinCode = $state('');
 
   let submitting = $state(false);
   let errorMsg = $state<string | null>(null);
 
+  let duelEnabled = $derived(featureStore.flags.pk_duel);
+  let selectedMode = $derived<PkMode>(duelEnabled ? (pickedMode ?? 'duel') : 'race');
   let bankOptions = $derived(listPkBankOptions(catalog));
   let selectedBank = $derived(
     bankOptions.find((b) => b.id === selectedBankId) ?? bankOptions[0] ?? null
@@ -59,6 +65,7 @@
     wireDialog(dlg);
     if (open && !dlg.open) {
       activeTab = initialTab;
+      pickedMode = null;
       errorMsg = null;
       submitting = false;
       const savedName = getSavedPkName();
@@ -76,12 +83,24 @@
     }
   });
 
-  // Wire sliding segmented control inside dialog.
+  // Wire sliding segmented controls inside dialog.
   $effect(() => {
     const el = tabTrackEl;
     if (!el || !open) return;
     return wireSegmentControl(el);
   });
+
+  $effect(() => {
+    const el = modeTrackEl;
+    if (!el || !open || activeTab !== 'create') return;
+    return wireSegmentControl(el);
+  });
+
+  function selectMode(next: PkMode) {
+    if (next === 'duel' && !duelEnabled) return;
+    pickedMode = next;
+    errorMsg = null;
+  }
 
   function switchTab(next: 'create' | 'join') {
     activeTab = next;
@@ -122,6 +141,7 @@
         count: selectedCount,
         name: cleanName,
         playerId,
+        mode: selectedMode,
       });
       playerName = cleanName;
       requestClose();
@@ -234,6 +254,39 @@
             placeholder="例如：阿泽（免登录可玩）"
             bind:value={playerName}
           />
+        </div>
+
+        <div class="pk-field">
+          <span class="pk-label">对战模式</span>
+          <div
+            bind:this={modeTrackEl}
+            class="eh-auth-tabs eh-seg-sliding my-0"
+            role="radiogroup"
+            aria-label="对战模式"
+          >
+            <span class="eh-seg-thumb" aria-hidden="true"></span>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={selectedMode === 'duel'}
+              class="eh-auth-tab eh-seg-item disabled:opacity-45"
+              class:active={selectedMode === 'duel'}
+              disabled={!duelEnabled}
+              onclick={() => selectMode('duel')}
+            >
+              {duelEnabled ? '决斗 1v1' : '决斗 1v1（未开启）'}
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={selectedMode === 'race'}
+              class="eh-auth-tab eh-seg-item"
+              class:active={selectedMode === 'race'}
+              onclick={() => selectMode('race')}
+            >
+              多人竞速
+            </button>
+          </div>
         </div>
 
         <div class="pk-field">

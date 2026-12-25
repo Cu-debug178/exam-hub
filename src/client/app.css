@@ -12189,3 +12189,540 @@
 }
 
 .home-admin-hint{font-size:12px;opacity:.65;margin:0 0 8px}
+
+/* ==========================================================================
+   PK 决斗擂台 (.pk-arena*)
+   单层实心表面、零蓝紫渐变、零玻璃叠层、仅 transform/opacity 合成层动画。
+   ========================================================================== */
+@layer components {
+  .pk-arena {
+    position: relative;
+    inline-size: 100%;
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+    overflow: hidden;
+  }
+
+  .pk-arena-hud {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px 6px;
+  }
+
+  .pk-arena-fighter {
+    min-inline-size: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .pk-arena-fighter.is-offline {
+    opacity: 0.62;
+  }
+
+  .pk-arena-name-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-inline-size: 0;
+  }
+
+  .pk-arena-fighter.is-right .pk-arena-name-row {
+    justify-content: flex-end;
+  }
+
+  /* 用极细竖条呼应画布小人墨色/暖橙色，尺寸 ≤ 6px 避开圆形 squircle 变形。 */
+  .pk-arena-side-mark {
+    inline-size: 3px;
+    block-size: 12px;
+    border-radius: 2px;
+    flex-shrink: 0;
+    background: var(--accent);
+  }
+
+  .pk-arena-fighter.is-me .pk-arena-side-mark {
+    background: var(--text);
+  }
+
+  .pk-arena-name {
+    font-size: 12.5px;
+    font-weight: 700;
+    line-height: 1.2;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .pk-arena-name.is-waiting {
+    font-weight: 500;
+    color: var(--text-3);
+  }
+
+  .pk-arena-badge {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    padding: 2px 5px;
+    border-radius: var(--radius-pill);
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1.1;
+    white-space: nowrap;
+  }
+
+  .pk-arena-badge.is-me {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+
+  .pk-arena-badge.is-streak {
+    background: var(--amber-soft);
+    color: var(--amber);
+  }
+
+  .pk-arena-badge.is-streak.is-hot {
+    background: var(--red-soft);
+    color: var(--red);
+  }
+
+  .pk-arena-badge.is-answered {
+    background: var(--green-soft);
+    color: var(--green);
+  }
+
+  .pk-arena-badge.is-offline {
+    background: var(--surface-2);
+    color: var(--text-3);
+  }
+
+  .pk-arena-hp-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .pk-arena-hp-track {
+    position: relative;
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    block-size: 7px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-2);
+    overflow: hidden;
+  }
+
+  .pk-arena-hp-ghost,
+  .pk-arena-hp-fill {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    will-change: transform;
+  }
+
+  .pk-arena-fighter.is-left .pk-arena-hp-ghost,
+  .pk-arena-fighter.is-left .pk-arena-hp-fill {
+    transform-origin: left center;
+  }
+
+  .pk-arena-fighter.is-right .pk-arena-hp-ghost,
+  .pk-arena-fighter.is-right .pk-arena-hp-fill {
+    transform-origin: right center;
+  }
+
+  /* 伤害延迟残影条：仅动 transform，强化击中掉血反馈而不触发布局重排。 */
+  .pk-arena-hp-ghost {
+    background: var(--border-strong);
+    opacity: 0.45;
+    transition: transform 420ms var(--ease-out) 160ms;
+  }
+
+  .pk-arena-hp-fill {
+    transition: transform 190ms var(--ease-out);
+  }
+
+  .pk-arena-hp-fill[data-tone="high"] {
+    background: var(--green);
+  }
+
+  .pk-arena-hp-fill[data-tone="mid"] {
+    background: var(--amber);
+  }
+
+  .pk-arena-hp-fill[data-tone="low"] {
+    background: var(--red);
+  }
+
+  .pk-arena-hp-num {
+    flex-shrink: 0;
+    min-inline-size: 28px;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-2);
+  }
+
+  .pk-arena-fighter.is-left .pk-arena-hp-num {
+    text-align: end;
+  }
+
+  .pk-arena-fighter.is-right .pk-arena-hp-num {
+    text-align: start;
+  }
+
+  .pk-arena-center {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .pk-arena-round-label {
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+
+  /* 圆角矩形而非正圆，使通用 squircle 生效而不需额外 round 豁免。 */
+  .pk-arena-mute {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: 30px;
+    block-size: 30px;
+    padding: 0;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text-2);
+    transition: transform var(--dur-tap) var(--ease-out), border-color var(--dur-tap) var(--ease-out);
+  }
+
+  .pk-arena-mute svg {
+    inline-size: 15px;
+    block-size: 15px;
+  }
+
+  .pk-arena-mute:active {
+    transform: scale(0.965);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .pk-arena-mute:hover {
+      border-color: var(--border-strong);
+      color: var(--text);
+    }
+  }
+
+  @media (pointer: coarse) {
+    .pk-arena-mute {
+      inline-size: 34px;
+      block-size: 34px;
+    }
+  }
+
+  .pk-arena-timer-track {
+    position: relative;
+    inline-size: 100%;
+    block-size: 4px;
+    background: var(--surface-2);
+    overflow: hidden;
+  }
+
+  .pk-arena-timer-fill {
+    position: absolute;
+    inset: 0;
+    background: var(--primary);
+    transform-origin: left center;
+    opacity: 0;
+    will-change: transform, opacity;
+    transition: opacity 140ms var(--ease-out);
+  }
+
+  .pk-arena-timer-fill.is-active {
+    opacity: 1;
+  }
+
+  .pk-arena-timer-fill.is-urgent {
+    background: var(--red);
+    animation: pk-arena-urgent-breathe 720ms var(--ease-out) infinite alternate;
+  }
+
+  /* 手机整体约 160px（HUD ~46 + 计时条 4 + 画布 110），桌面约 220px（~52 + 4 + 164）。 */
+  .pk-arena-stage {
+    position: relative;
+    inline-size: 100%;
+    block-size: 110px;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .pk-arena-canvas {
+    display: block;
+    inline-size: 100%;
+    block-size: 100%;
+  }
+
+  .pk-arena-countdown {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    pointer-events: none;
+    padding-inline: 16px;
+  }
+
+  .pk-arena-vs-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: 8px;
+    max-inline-size: 100%;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--text-2);
+  }
+
+  .pk-arena-vs-name {
+    max-inline-size: 120px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text);
+  }
+
+  .pk-arena-vs-mark {
+    font-family: var(--font-serif);
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    color: var(--accent);
+  }
+
+  .pk-arena-cd-num {
+    font-family: var(--font-serif);
+    font-size: 36px;
+    font-weight: 900;
+    line-height: 1.05;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+    animation: pk-arena-cd-pop 280ms var(--ease-out) both;
+  }
+
+  /* 终局印章：宋/衬线大字配双线朱印边框，纯 --red 实色无渐变。 */
+  .pk-arena-stamp {
+    position: absolute;
+    inset-block-start: 14%;
+    inset-inline-start: 50%;
+    padding: 3px 14px;
+    border-radius: 8px;
+    border: 2.5px solid var(--red);
+    outline: 1px solid var(--red);
+    outline-offset: 2px;
+    background: var(--surface);
+    color: var(--red);
+    pointer-events: none;
+    transform: translateX(-50%) rotate(-5deg);
+    animation: pk-arena-stamp-slam 320ms var(--ease-out) both;
+  }
+
+  .pk-arena-stamp.is-settled {
+    animation: none;
+  }
+
+  .pk-arena-stamp-text {
+    display: block;
+    font-family: var(--font-serif);
+    font-size: 24px;
+    font-weight: 900;
+    line-height: 1.15;
+    letter-spacing: 0.1em;
+    white-space: nowrap;
+  }
+
+  .pk-arena-skip-btn {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+  }
+
+  @media (min-width: 640px) {
+    .pk-arena-hud {
+      gap: 14px;
+      padding: 10px 14px 8px;
+    }
+
+    .pk-arena-name {
+      font-size: 13.5px;
+    }
+
+    .pk-arena-hp-track {
+      block-size: 8px;
+    }
+
+    .pk-arena-hp-num {
+      font-size: 12px;
+      min-inline-size: 34px;
+    }
+
+    .pk-arena-stage {
+      block-size: 164px;
+    }
+
+    .pk-arena-vs-row {
+      font-size: 14px;
+    }
+
+    .pk-arena-vs-name {
+      max-inline-size: 180px;
+    }
+
+    .pk-arena-cd-num {
+      font-size: 48px;
+    }
+
+    .pk-arena-stamp-text {
+      font-size: 32px;
+    }
+  }
+
+  @keyframes pk-arena-urgent-breathe {
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0.38;
+    }
+  }
+
+  @keyframes pk-arena-cd-pop {
+    from {
+      opacity: 0;
+      transform: scale(1.36);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+
+  @keyframes pk-arena-stamp-slam {
+    from {
+      opacity: 0;
+      transform: translateX(-50%) rotate(-10deg) scale(1.68);
+    }
+    to {
+      opacity: 1;
+      transform: translateX(-50%) rotate(-5deg) scale(1);
+    }
+  }
+}
+
+@layer overrides {
+  @media (prefers-reduced-motion: reduce) {
+    .pk-arena-hp-ghost,
+    .pk-arena-hp-fill,
+    .pk-arena-mute,
+    .pk-arena-timer-fill {
+      transition: none;
+    }
+
+    .pk-arena-timer-fill.is-urgent,
+    .pk-arena-cd-num,
+    .pk-arena-stamp {
+      animation: none;
+    }
+
+    .pk-arena-mute:active {
+      transform: none;
+    }
+  }
+
+  html[data-eink="on"] .pk-arena {
+    background: #fff !important;
+    color: #000 !important;
+    border: 1.5px solid #000 !important;
+    border-radius: 4px !important;
+    box-shadow: none !important;
+  }
+
+  html[data-eink="on"] .pk-arena-side-mark {
+    background: #000 !important;
+  }
+
+  html[data-eink="on"] .pk-arena-name,
+  html[data-eink="on"] .pk-arena-hp-num,
+  html[data-eink="on"] .pk-arena-round-label,
+  html[data-eink="on"] .pk-arena-vs-row,
+  html[data-eink="on"] .pk-arena-vs-name,
+  html[data-eink="on"] .pk-arena-vs-mark,
+  html[data-eink="on"] .pk-arena-cd-num {
+    color: #000 !important;
+  }
+
+  html[data-eink="on"] .pk-arena-badge,
+  html[data-eink="on"] .pk-arena-mute,
+  html[data-eink="on"] .pk-arena-stamp {
+    background: #fff !important;
+    color: #000 !important;
+    border: 1.5px solid #000 !important;
+    outline-color: #000 !important;
+    border-radius: 4px !important;
+    box-shadow: none !important;
+    transition: none !important;
+    animation: none !important;
+  }
+
+  html[data-eink="on"] .pk-arena-hp-track,
+  html[data-eink="on"] .pk-arena-timer-track {
+    background: #fff !important;
+    border: 1px solid #000 !important;
+    border-radius: 2px !important;
+  }
+
+  html[data-eink="on"] .pk-arena-hp-ghost {
+    display: none !important;
+  }
+
+  html[data-eink="on"] .pk-arena-hp-fill,
+  html[data-eink="on"] .pk-arena-timer-fill {
+    background: #000 !important;
+    transition: none !important;
+    animation: none !important;
+  }
+
+  html[data-eink="on"] .pk-arena-mute:active {
+    transform: none !important;
+  }
+
+  @media (forced-colors: active) {
+    .pk-arena,
+    .pk-arena-mute,
+    .pk-arena-hp-track,
+    .pk-arena-stamp {
+      border: 1px solid CanvasText;
+    }
+
+    .pk-arena-hp-fill,
+    .pk-arena-timer-fill {
+      background: Highlight;
+    }
+  }
+}

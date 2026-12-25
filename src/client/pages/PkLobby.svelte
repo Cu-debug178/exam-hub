@@ -3,10 +3,12 @@
   import type {
     PkLobbyEntry,
     PkLobbyRoomInfo,
+    PkMode,
     PkQuestionCount,
     PkQuestionType,
   } from '../../shared/types';
   import type { BankCatalog } from '../lib/banks';
+  import { featureStore } from '../lib/features.svelte';
   import { pkLobbyStore } from '../lib/pk-lobby.svelte';
   import {
     countPkQuestions,
@@ -25,7 +27,7 @@
     savePkName,
     type PkBankOption,
   } from '../lib/pk';
-  import { showToast } from '../lib/modern-ui';
+  import { showToast, wireSegmentControl } from '../lib/modern-ui';
   import { syncStore } from '../stores/sync.svelte';
   import AppleSwitch from '../components/AppleSwitch.svelte';
 
@@ -44,12 +46,16 @@
   let selectedBankId = $state('');
   let selectedTypes = $state<PkQuestionType[]>([...PK_TYPE_ORDER]);
   let selectedCount = $state<PkQuestionCount>(10);
+  // 未手动切换时跟随 pk_duel 开关默认（开=决斗、关=竞速）；开关关闭时强制回落竞速，避免提交无效模式
+  let pickedMode = $state<PkMode | null>(null);
   let joinCode = $state('');
   let submitting = $state(false);
   let errorMsg = $state<string | null>(null);
   let showIdle = $state(false);
   let now = $state(Date.now());
 
+  let duelEnabled = $derived(featureStore.flags.pk_duel);
+  let selectedMode = $derived<PkMode>(duelEnabled ? (pickedMode ?? 'duel') : 'race');
   let bankOptions = $derived(listPkBankOptions(catalog));
   let selectedBank = $derived(
     bankOptions.find((b) => b.id === selectedBankId) ?? bankOptions[0] ?? null
@@ -113,6 +119,19 @@
   });
 
   let createPanel = $state<HTMLElement | null>(null);
+  let modeTrackEl = $state<HTMLDivElement | null>(null);
+
+  $effect(() => {
+    const el = modeTrackEl;
+    if (!el || myWaiting) return;
+    return wireSegmentControl(el);
+  });
+
+  function selectMode(next: PkMode) {
+    if (next === 'duel' && !duelEnabled) return;
+    pickedMode = next;
+    errorMsg = null;
+  }
 
   // 窄屏下建房面板在屏幕下方，空态按钮把视线直接带过去
   function scrollToCreate() {
@@ -166,6 +185,7 @@
         name: playerName,
         playerId: getOrCreatePkPlayerId(),
         types: requestTypes ?? undefined,
+        mode: selectedMode,
       });
       // 加锁科目只用房间码邀请，不在公共看台发布科目或题库名。
       if (bank.requiresActivation) {
@@ -397,6 +417,38 @@
           </div>
         {:else}
           <h2 class="pk-hall-section-title">开房间</h2>
+          <div class="pk-field">
+            <span class="pk-label">模式</span>
+            <div
+              bind:this={modeTrackEl}
+              class="eh-auth-tabs eh-seg-sliding my-0"
+              role="radiogroup"
+              aria-label="对战模式"
+            >
+              <span class="eh-seg-thumb" aria-hidden="true"></span>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={selectedMode === 'duel'}
+                class="eh-auth-tab eh-seg-item disabled:opacity-45"
+                class:active={selectedMode === 'duel'}
+                disabled={!duelEnabled}
+                onclick={() => selectMode('duel')}
+              >
+                {duelEnabled ? '决斗 1v1' : '决斗 1v1（未开启）'}
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={selectedMode === 'race'}
+                class="eh-auth-tab eh-seg-item"
+                class:active={selectedMode === 'race'}
+                onclick={() => selectMode('race')}
+              >
+                多人竞速
+              </button>
+            </div>
+          </div>
           <div class="pk-field">
             <span class="pk-label">科目</span>
             {#if bankOptions.length === 0}

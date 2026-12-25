@@ -10,6 +10,7 @@ import { nicknameBlockError, sanitizeNickname } from '../../shared/nickname';
 
 const PLAYER_ID_KEY = 'examhub_pk_player_id';
 const PLAYER_NAME_KEY = 'examhub_pk_name';
+const SESSION_TOKEN_PREFIX = 'examhub_pk_token_';
 
 export const PK_ROOM_CODE_RE = /^[A-Z0-9]{6}$/;
 export const PK_COUNT_OPTIONS = [5, 10, 20] as const;
@@ -99,6 +100,29 @@ export function normalizeRoomCode(raw: string): string {
     .slice(0, 6);
 }
 
+/** 按房间码隔离会话凭证，避免同浏览器多房间切换互相覆盖重连 token。 */
+export function savePkSessionToken(roomCode: string, token: string): void {
+  const code = normalizeRoomCode(roomCode);
+  const cleaned = token.trim();
+  if (typeof window === 'undefined' || !code || !cleaned) return;
+  try {
+    window.localStorage.setItem(`${SESSION_TOKEN_PREFIX}${code}`, cleaned);
+  } catch {
+    // Ignore storage quota / privacy mode errors.
+  }
+}
+
+export function getPkSessionToken(roomCode: string): string | null {
+  const code = normalizeRoomCode(roomCode);
+  if (typeof window === 'undefined' || !code) return null;
+  try {
+    const token = window.localStorage.getItem(`${SESSION_TOKEN_PREFIX}${code}`)?.trim() ?? '';
+    return token || null;
+  } catch {
+    return null;
+  }
+}
+
 export function getObjectiveCountForBank(bank: CatalogBankEntry): number {
   const tc = bank.typeCounts;
   if (!tc) return 0;
@@ -156,6 +180,9 @@ export async function createPkRoom(
   if (!res.ok || !data.roomCode) {
     throw new Error(data.error || `创建房间失败（${res.status}）`);
   }
+  if (typeof data.sessionToken === 'string' && data.sessionToken.trim()) {
+    savePkSessionToken(data.roomCode, data.sessionToken);
+  }
   return data as PkCreateRoomResponse;
 }
 
@@ -175,12 +202,21 @@ export async function fetchPkRoomMeta(roomCode: string, connect = false): Promis
   return data as PkRoomMetaResponse;
 }
 
-export function buildPkWsUrl(roomCode: string, name: string, playerId: string): string {
+export function buildPkWsUrl(
+  roomCode: string,
+  name: string,
+  playerId: string,
+  token?: string | null
+): string {
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   const params = new URLSearchParams({
     name: sanitizeNickname(name.trim()).slice(0, 20) || '同学',
     playerId,
   });
+  const trimmedToken = token?.trim();
+  if (trimmedToken) {
+    params.set('token', trimmedToken);
+  }
   return `${proto}//${window.location.host}/api/pk/${encodeURIComponent(
     normalizeRoomCode(roomCode)
   )}/ws?${params.toString()}`;

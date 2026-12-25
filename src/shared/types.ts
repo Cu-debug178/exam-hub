@@ -575,7 +575,13 @@ export interface AdminAiOverview {
 // 客户端启动拉 /api/features，服务端在对应接口再校验（关了就真关）。
 // ---------------------------------------------------------------------------
 
-export type FeatureFlagKey = 'pk_enabled' | 'pk_lobby' | 'pk_sfx' | 'pk_bgm' | 'feedback_enabled';
+export type FeatureFlagKey =
+  | 'pk_enabled'
+  | 'pk_lobby'
+  | 'pk_duel'
+  | 'pk_sfx'
+  | 'pk_bgm'
+  | 'feedback_enabled';
 
 export type FeatureFlags = Record<FeatureFlagKey, boolean>;
 
@@ -609,11 +615,17 @@ export const FEATURE_FLAG_DEFS: readonly FeatureFlagDef[] = [
     defaultEnabled: true,
   },
   {
+    // 新引擎默认关：验收后在后台打开；关闭时旧竞速房间不受影响，可随时回滚。
+    key: 'pk_duel',
+    label: 'PK 同步决斗',
+    description: '2 人同步回合决斗（火柴小人擂台）；关闭后只能建竞速房',
+    defaultEnabled: false,
+  },
+  {
     key: 'pk_sfx',
     label: 'PK 音效',
     description: '答对 / 答错 / 倒计时 / 结算音效（WebAudio 合成）',
     defaultEnabled: false,
-    pendingNote: '三期接入后生效',
   },
   {
     key: 'pk_bgm',
@@ -707,19 +719,82 @@ export interface FeedbackPage<T = FeedbackItem> {
 // Realtime PK Battle Rooms (Cloudflare Durable Object + WebSocket)
 // ---------------------------------------------------------------------------
 
-export type PkStatus = 'lobby' | 'playing' | 'finished';
+/** duel = 2 人同步回合决斗；race = 多人自由竞速（旧引擎，旧房间缺省按 race 兜底） */
+export type PkMode = 'duel' | 'race';
+/**
+ * lobby → (duel) countdown → round → reveal → round … → finished
+ * lobby → (race) playing → finished
+ */
+export type PkStatus = 'lobby' | 'countdown' | 'round' | 'reveal' | 'playing' | 'finished';
 export type PkQuestionType = 'single' | 'multi' | 'judge';
 export type PkQuestionCount = 5 | 10 | 20;
 
 export interface PkPlayer {
   id: string;
   name: string;
+  /** 竞速 = 累计得分；决斗 = 累计对对方造成的伤害 */
   score: number;
   answered: number;
   correct: number;
   connected: boolean;
-  /** 本场累计答题用时（ms），用于同分排名（越短越靠前） */
+  /** 本场累计答题用时（ms），用于同分排名（越短越靠前）；决斗超时按整题时限计 */
   totalTimeMs: number;
+  /** 决斗当前血量（竞速恒为 0） */
+  hp: number;
+  /** 决斗当前连对数（竞速恒为 0） */
+  streak: number;
+}
+
+export interface PkDuelPlayerState {
+  id: string;
+  hp: number;
+  streak: number;
+  /** 只暴露「已作答」不暴露对错：同步回合的紧张感与防抄来源 */
+  answeredThisRound: boolean;
+  /** 连续超时回合数；断线且 ≥2 判负 */
+  missedRounds: number;
+}
+
+export interface PkRoundPlayerResult {
+  playerId: string;
+  correct: boolean;
+  timedOut: boolean;
+  /** 选项 key，口径同 PkRoomStatePayload 的 key 规则（见下） */
+  choice: string[];
+  /** 本回合对对方造成的伤害 */
+  damage: number;
+  hpAfter: number;
+  streakAfter: number;
+  elapsedMs: number;
+}
+
+export interface PkRoundResult {
+  questionIndex: number;
+  correctAnswer: string[];
+  /** 顺序与 PkDuelState.players 一致（左、右） */
+  results: PkRoundPlayerResult[];
+  ko: boolean;
+  /** 本回合已定胜负时为胜者；未定或平局为 null（以 status/duel.winnerId 为准） */
+  winnerId: string | null;
+}
+
+export interface PkDuelState {
+  roundIndex: number;
+  /** 当前阶段截止时刻（服务端时钟）；客户端用 serverNow 校正本地时差 */
+  phaseEndsAt: number;
+  serverNow: number;
+  /** 当前回合时限（判断 12s / 单选 20s / 多选 30s） */
+  limitMs: number;
+  maxHp: number;
+  /** countdown / finished 为 null；round / reveal 为当前题（已按本玩家洗牌） */
+  currentQuestion: PkPublicQuestion | null;
+  /** 顺序即擂台左右站位；再来一局时互换 */
+  players: PkDuelPlayerState[];
+  lastResult: PkRoundResult | null;
+  /** 结算定胜负时即写入（reveal 阶段就可读，finished 后为最终结果）；平局为 null */
+  winnerId: string | null;
+  ko: boolean;
+  rematchRequestedBy: string | null;
 }
 
 /** 比赛进行中下发给客户端的脱敏题目（严禁含正确答案与解析） */
@@ -747,25 +822,37 @@ export interface PkAnswerRecord {
   answeredAt: number;
 }
 
+/**
+ * 选项 key 口径（洗牌后防抄字母）：服务端存储一律原始 key；下发时所有 key
+ * （questions/currentQuestion 的 options、myAnswers.choice、result.choice、
+ * lastResult.correctAnswer/choice）都与「该玩家此刻看到的题面」一致——
+ * 比赛进行中 = 本玩家洗牌后的展示 key；finished = 原始 key（对应原始顺序的
+ * reviewQuestions）。客户端因此可直接用 key 比对高亮，无需持有映射表。
+ */
 export interface PkRoomStatePayload {
   roomCode: string;
   hostId: string;
   bankId: string;
   bankTitle: string;
   questionCount: number;
+  mode: PkMode;
   status: PkStatus;
   createdAt: number;
   startedAt: number | null;
   finishedAt: number | null;
   players: PkPlayer[];
-  /** 当前连接玩家自己的作答记录（防刷新丢进度，不泄露他人选择） */
+  /** 当前连接玩家自己的作答记录（防刷新丢进度，不泄露他人选择）；决斗回合内不含本回合记录（未揭晓前不露对错） */
   myAnswers: PkAnswerRecord[];
-  /** lobby 为空；playing/finished 下发脱敏题目 */
+  /** lobby 与决斗进行中为空（决斗逐题走 duel.currentQuestion）；竞速 playing / finished 下发脱敏题目 */
   questions: PkPublicQuestion[];
-  /** 仅 finished 阶段下发，包含标准答案与解析 */
+  /** 仅 finished 阶段下发，包含标准答案与解析（原始顺序，含决斗未打完的题） */
   reviewQuestions?: PkReviewQuestion[];
   /** 本连接对应的玩家 ID */
   youId: string;
+  /** 决斗模式且已开局时有值；竞速 / lobby 为 null */
+  duel: PkDuelState | null;
+  /** finished 后发起「再来一局」的玩家 */
+  rematchRequestedBy: string | null;
 }
 
 export interface PkCreateRoomRequest {
@@ -775,6 +862,8 @@ export interface PkCreateRoomRequest {
   playerId?: string;
   /** 只抽这些题型（不传 = 题库全部客观题）；至少一种 */
   types?: PkQuestionType[];
+  /** 缺省 race；duel 需管理员开启 pk_duel */
+  mode?: PkMode;
 }
 
 export interface PkCreateRoomResponse {
@@ -783,6 +872,9 @@ export interface PkCreateRoomResponse {
   bankTitle: string;
   questionCount: number;
   playerId: string;
+  mode: PkMode;
+  /** 房主会话凭证明文（服务端只存哈希）；重连 WS 须带 ?token= */
+  sessionToken: string;
 }
 
 export interface PkRoomMetaResponse {
@@ -790,6 +882,7 @@ export interface PkRoomMetaResponse {
   bankId: string;
   bankTitle: string;
   questionCount: number;
+  mode: PkMode;
   status: PkStatus;
   playerCount: number;
 }
@@ -797,7 +890,10 @@ export interface PkRoomMetaResponse {
 export type PkClientMessage =
   | { type: 'start' }
   | { type: 'finish' }
-  | { type: 'answer'; questionIndex: number; choice: string | string[] };
+  | { type: 'answer'; questionIndex: number; choice: string | string[] }
+  | { type: 'rematch_request' }
+  | { type: 'rematch_accept' }
+  | { type: 'rematch_decline' };
 
 export type PkServerMessage =
   | { type: 'state'; state: PkRoomStatePayload }
@@ -809,6 +905,10 @@ export type PkServerMessage =
       points: number;
       totalScore: number;
     }
+  /** 首次进房（非房主）服务端签发的会话凭证明文，客户端存 localStorage 供重连 */
+  | { type: 'session'; token: string }
+  /** 决斗提交回执：只确认收到，不回对错（揭晓统一在 reveal） */
+  | { type: 'answer_ack'; questionIndex: number }
   | { type: 'error'; message: string };
 
 

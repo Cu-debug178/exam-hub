@@ -2,13 +2,16 @@ import { Hono } from 'hono';
 import type {
   PkCreateRoomRequest,
   PkCreateRoomResponse,
+  PkMode,
   PkQuestionCount,
   PkQuestionType,
   Question,
 } from '../../shared/types';
 import { resolvePublicBank } from '../lib/bank-store';
 import { isFeatureEnabled } from '../lib/feature-flags';
-import type { PkStoredQuestion } from '../pk-room';
+import { randomHex } from '../lib/crypto';
+import { sha256 } from '../lib/key-store';
+import type { PkInitPayload, PkStoredQuestion } from '../pk-room';
 import type { WorkerAppEnv } from '../types';
 
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -47,6 +50,13 @@ function isObjectiveQuestion(q: Question): q is Question & {
     Array.isArray(q.options) &&
     q.options.length >= 2
   );
+}
+
+/** 缺省 race 保持旧客户端行为；非法值显式报错，避免静默建错模式的房间。 */
+function parseMode(raw: unknown): PkMode | 'invalid' {
+  if (raw === undefined || raw === null || raw === 'race') return 'race';
+  if (raw === 'duel') return 'duel';
+  return 'invalid';
 }
 
 /** 解析题型白名单：undefined = 全部客观题；返回 'invalid' 表示参数不合法 */
@@ -153,6 +163,14 @@ export const pkRoutes = new Hono<WorkerAppEnv>()
     if (types === 'invalid') {
       return c.json({ error: '题型参数无效' }, 400);
     }
+    const mode = parseMode(body.mode);
+    if (mode === 'invalid') {
+      return c.json({ error: '模式参数无效' }, 400);
+    }
+    // 入口隐藏不算关闭：服务端也拒绝，开关关掉就真的建不了决斗房。
+    if (mode === 'duel' && !(await isFeatureEnabled(c.env, 'pk_duel'))) {
+      return c.json({ error: '决斗模式未开启' }, 403);
+    }
 
     const bank = await resolvePublicBank(c.req.raw, c.env, bankId);
     if (!bank) {
@@ -169,21 +187,28 @@ export const pkRoutes = new Hono<WorkerAppEnv>()
       );
     }
 
+    // 房主凭证：明文只回给建房者一次，DO 里只存哈希——拿到房间码 + playerId 也冒充不了重连。
+    const sessionToken = randomHex(32);
+    const hostTokenHash = await sha256(sessionToken);
+
     for (let attempt = 0; attempt < MAX_CODE_ATTEMPTS; attempt++) {
       const roomCode = generateRoomCode();
       const stub = c.env.PK_ROOM.get(c.env.PK_ROOM.idFromName(roomCode));
+      const init: PkInitPayload = {
+        roomCode,
+        bankId: bank.id,
+        subjectId: bank.subjectId,
+        bankTitle: bank.title,
+        hostId: playerId,
+        hostName: name,
+        questions: sampled,
+        mode,
+        hostTokenHash,
+      };
       const initRes = await stub.fetch('http://pk-room/init', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          roomCode,
-          bankId: bank.id,
-          subjectId: bank.subjectId,
-          bankTitle: bank.title,
-          hostId: playerId,
-          hostName: name,
-          questions: sampled,
-        }),
+        body: JSON.stringify(init),
       });
 
       if (initRes.status === 409) {
@@ -199,6 +224,8 @@ export const pkRoutes = new Hono<WorkerAppEnv>()
         bankTitle: bank.title,
         questionCount: sampled.length,
         playerId,
+        mode,
+        sessionToken,
       };
       return c.json(payload, 201);
     }
