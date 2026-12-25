@@ -9,6 +9,7 @@ import type {
 import { adminAnnouncements } from '../db/schema';
 import type { WorkerBindings } from '../types';
 import { isPlainObject } from './bank-store';
+import { budgetCacheTtlMs } from './d1-budget';
 
 const VALID_KINDS = new Set<string>(['banner', 'modal']);
 const VALID_LEVELS = new Set<string>(['info', 'success', 'warning', 'urgent']);
@@ -32,8 +33,7 @@ export interface AnnouncementInput {
 
 const ensuredAnnouncementDbs = new WeakSet<object>();
 
-const PUBLIC_ANNOUNCEMENTS_CACHE_TTL_MS = 60_000;
-// 管理员改配置后其它 isolate 最多延迟 60s 生效；本 isolate 写操作主动失效。
+// 管理员改配置后其它 isolate 最多延迟 60s（按 D1 额度等级动态拉长）生效；本 isolate 写操作主动失效。
 let publicAnnouncementsCache: { at: number; value: AnnouncementRecord[] } | null = null;
 
 export async function ensureAnnouncementsTable(env: WorkerBindings): Promise<void> {
@@ -239,7 +239,7 @@ export async function listActivePublicAnnouncements(
   if (!env.DB) return [];
   if (
     publicAnnouncementsCache &&
-    Date.now() - publicAnnouncementsCache.at < PUBLIC_ANNOUNCEMENTS_CACHE_TTL_MS
+    Date.now() - publicAnnouncementsCache.at < budgetCacheTtlMs(60_000)
   ) {
     return publicAnnouncementsCache.value
       .filter((item) => isAnnouncementLiveAt(item, now))

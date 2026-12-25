@@ -20,6 +20,7 @@ import type {
 } from '../../shared/types';
 import { adminBankHistory, adminBanks, adminConfig } from '../db/schema';
 import type { WorkerBindings } from '../types';
+import { budgetCacheTtlMs, getD1BudgetState, type D1BudgetLevel } from './d1-budget';
 import { listSubjectKeys, resolveSubjectActivations, resolveUnlockedSubjects } from './subject-keys';
 
 export const AUTHORITATIVE_MOCK_ID = 'llm-mock-01';
@@ -1061,13 +1062,12 @@ export function validateExamBankPayload(
 // `0002_admin_tables.sql` 时保存蓝图 / 纠错 / 全局配置直接 500 的问题。
 const ensuredAdminDbs = new WeakSet<object>();
 
-const D1_CACHE_TTL_MS = 60_000;
-// 管理员改配置后其它 isolate 最多延迟 60s 生效；本 isolate 写操作主动失效。
+// 管理员改配置后其它 isolate 最多延迟 60s（按 D1 额度等级动态拉长）生效；本 isolate 写操作主动失效。
 let adminConfigCache: {
   at: number;
   value: { config: AdminGlobalConfig; updatedAt: number };
 } | null = null;
-// 管理员改配置后其它 isolate 最多延迟 60s 生效；本 isolate 写操作主动失效。
+// 管理员改配置后其它 isolate 最多延迟 60s（按 D1 额度等级动态拉长）生效；本 isolate 写操作主动失效。
 let adminBanksCache: {
   at: number;
   value: Map<string, AdminBankOverrideRecord>;
@@ -1085,8 +1085,9 @@ function isMissingTableError(err: unknown): boolean {
 export async function buildDegradedPublicCatalog(
   request: Request,
   env: WorkerBindings,
-  preloadedStatic?: BankCatalog
-): Promise<BankCatalog & { degraded: true }> {
+  preloadedStatic?: BankCatalog,
+  degradedLevel?: D1BudgetLevel
+): Promise<BankCatalog & { degraded: true; degradedLevel?: D1BudgetLevel }> {
   const staticCatalog = preloadedStatic ?? (await fetchStaticCatalog(request, env));
   const subjects: CatalogSubject[] = staticCatalog.subjects
     .filter((s) => DEGRADED_PUBLIC_SUBJECT_IDS.has(s.id))
@@ -1105,6 +1106,7 @@ export async function buildDegradedPublicCatalog(
     version: staticCatalog.version,
     subjects,
     degraded: true,
+    ...(degradedLevel !== undefined ? { degradedLevel } : {}),
   };
 }
 
@@ -1165,7 +1167,7 @@ export async function loadAdminConfigWithMetaFromD1(
   env: WorkerBindings
 ): Promise<{ config: AdminGlobalConfig; updatedAt: number; readFailed?: boolean }> {
   if (!env.DB) return { config: emptyAdminConfig(), updatedAt: 0 };
-  if (adminConfigCache && Date.now() - adminConfigCache.at < D1_CACHE_TTL_MS) {
+  if (adminConfigCache && Date.now() - adminConfigCache.at < budgetCacheTtlMs(60_000)) {
     return {
       config: cloneAdminConfig(adminConfigCache.value.config),
       updatedAt: adminConfigCache.value.updatedAt,
@@ -1244,7 +1246,7 @@ async function loadAllAdminBanksWithMetaFromD1(
   env: WorkerBindings
 ): Promise<{ banks: Map<string, AdminBankOverrideRecord>; readFailed: boolean }> {
   if (!env.DB) return { banks: new Map<string, AdminBankOverrideRecord>(), readFailed: false };
-  if (adminBanksCache && Date.now() - adminBanksCache.at < D1_CACHE_TTL_MS) {
+  if (adminBanksCache && Date.now() - adminBanksCache.at < budgetCacheTtlMs(60_000)) {
     return { banks: new Map(adminBanksCache.value), readFailed: false };
   }
   const out = new Map<string, AdminBankOverrideRecord>();
@@ -1575,8 +1577,14 @@ export async function resolvePublicCatalog(
     renewedActivations?: SubjectActivation[];
     activeSubjectIds?: string[];
     degraded?: boolean;
+    degradedLevel?: D1BudgetLevel;
   }
 > {
+  const budget = await getD1BudgetState(env);
+  if (budget.level >= 2) {
+    return buildDegradedPublicCatalog(request, env, undefined, budget.level);
+  }
+
   let staticCatalog: BankCatalog | undefined;
   try {
     const [fetchedStatic, configMeta, allBanksMeta, subjectKeyRecs] = await Promise.all([
@@ -1768,6 +1776,7 @@ export async function resolvePublicCatalog(
       // 临时「全局隐藏」并不撤销有效凭证，客户端不能仅按目录中是否显示来清理。
       ...(request.headers.has('x-subject-activations') ? { activeSubjectIds: [...unlockedSubjects] } : {}),
       ...(preloadBankId ? { preloadBankId } : {}),
+      degradedLevel: budget.level,
     };
   } catch (err) {
     console.error(

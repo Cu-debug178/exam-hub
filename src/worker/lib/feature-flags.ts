@@ -7,6 +7,7 @@ import {
 } from '../../shared/types';
 import { featureFlags } from '../db/schema';
 import type { WorkerBindings } from '../types';
+import { budgetCacheTtlMs } from './d1-budget';
 
 /**
  * 管理员功能开关。注册表在 shared/types.ts FEATURE_FLAG_DEFS：
@@ -17,8 +18,7 @@ import type { WorkerBindings } from '../types';
 
 const ensuredDbs = new WeakSet<object>();
 
-const FEATURE_FLAGS_CACHE_TTL_MS = 60_000;
-// 管理员改配置后其它 isolate 最多延迟 60s 生效；本 isolate 写操作主动失效。
+// 管理员改配置后其它 isolate 最多延迟 60s（按 D1 额度等级动态拉长）生效；本 isolate 写操作主动失效。
 let featureFlagsCache: {
   at: number;
   value: { flags: FeatureFlags; updatedAt: Partial<Record<FeatureFlagKey, number>> };
@@ -46,7 +46,7 @@ export async function getFeatureFlags(
   const flags = defaultFeatureFlags();
   const updatedAt: Partial<Record<FeatureFlagKey, number>> = {};
   if (!env.DB) return { flags, updatedAt };
-  if (featureFlagsCache && Date.now() - featureFlagsCache.at < FEATURE_FLAGS_CACHE_TTL_MS) {
+  if (featureFlagsCache && Date.now() - featureFlagsCache.at < budgetCacheTtlMs(60_000)) {
     return {
       flags: { ...featureFlagsCache.value.flags },
       updatedAt: { ...featureFlagsCache.value.updatedAt },

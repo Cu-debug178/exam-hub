@@ -24,6 +24,7 @@
     findSubjectById,
     findSubjectForBank,
     getCachedExamBank,
+    getCatalogBudgetLevel,
     getSubjectPrimaryBankId,
     invalidateBankCache,
     isCatalogDegraded,
@@ -92,6 +93,7 @@
     }
   }
   let catalogDegraded = $state(false);
+  let catalogBudgetLevel = $state(0);
   let degradedBannerDismissed = $state(readDegradedBannerDismissed());
 
   function dismissDegradedBanner() {
@@ -159,6 +161,7 @@
     try {
       catalog = await loadCatalog(undefined, { forceRefresh });
       catalogDegraded = isCatalogDegraded();
+      catalogBudgetLevel = getCatalogBudgetLevel();
       if (!catalogDegraded && degradedBannerDismissed) {
         degradedBannerDismissed = false;
         try {
@@ -1136,21 +1139,29 @@
 
 {#snippet resumeBanner()}
   {#if catalogDegraded && !degradedBannerDismissed}
+    {@const isTightBudget = catalogBudgetLevel === 2}
     <aside
-      class="eh-ann-banner is-level-urgent"
-      role="alert"
-      aria-live="assertive"
+      class={`eh-ann-banner ${isTightBudget ? 'is-level-warning' : 'is-level-urgent'}`}
+      role={isTightBudget ? 'status' : 'alert'}
+      aria-live={isTightBudget ? 'polite' : 'assertive'}
     >
       <div class="eh-ann-banner-inner" style="align-items: flex-start;">
         <div
           class="eh-ann-banner-copy"
           style="align-items: flex-start; min-width: 0; flex: 1; overflow: visible;"
         >
-          <span class="eh-ann-level-tag is-level-urgent" style="flex-shrink: 0; margin-top: 2px;">
-            紧急
+          <span
+            class={`eh-ann-level-tag ${isTightBudget ? 'is-level-warning' : 'is-level-urgent'}`}
+            style="flex-shrink: 0; margin-top: 2px;"
+          >
+            {isTightBudget ? '额度紧张' : '紧急'}
           </span>
           <span style="white-space: normal; line-height: 1.55; word-break: break-word;">
-            紧急通知：网站用的免费数据库今日额度已用完，云端同步/登录暂时不可用，正在抢修。刷题已切换本地模式，进度保存在本机，请勿清除浏览器缓存、不要重复注册账号；预计明天（12月26日）早上8点恢复，恢复后进度自动同步。
+            {#if isTightBudget}
+              今日数据库额度紧张，已切换静态题库模式，进度保存在本机，恢复后自动同步。
+            {:else}
+              紧急通知：网站用的免费数据库今日额度已用完，云端同步/登录暂时不可用，正在抢修。刷题已切换本地模式，进度保存在本机，请勿清除浏览器缓存、不要重复注册账号；预计明天（12月26日）早上8点恢复，恢复后进度自动同步。
+            {/if}
           </span>
         </div>
         <div class="eh-ann-banner-actions" style="flex-shrink: 0;">

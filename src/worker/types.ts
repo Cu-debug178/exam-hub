@@ -20,6 +20,8 @@ export interface WorkerBindings extends Env {
   PK_ROOM: DurableObjectNamespace;
   /** Durable Object namespace for the global PK lobby (`PkLobby`, singleton). */
   PK_LOBBY: DurableObjectNamespace;
+  /** Cloudflare KV namespace (`exam-hub-ops`) for ops switches such as `d1_budget_level` (D1 daily read budget tiering). */
+  OPS_KV?: KVNamespace;
   /** Cloudflare Workers secret for `/admin` portal authentication (`wrangler secret put ADMIN_SECRET`). */
   ADMIN_SECRET?: string;
   /** WorkBuddy gateway base URL (OpenAI-compatible), e.g. https://ai.zhoushoutong.us.ci/wb/v1 */

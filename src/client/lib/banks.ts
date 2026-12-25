@@ -245,10 +245,15 @@ const DEGRADED_CATALOG_TTL_MS = 60_000;
 
 let cachedCatalog: BankCatalog | null = null;
 let catalogDegraded = false;
+let catalogBudgetLevel = 0;
 let catalogDegradedAt = 0;
 
 export function isCatalogDegraded(): boolean {
   return catalogDegraded;
+}
+
+export function getCatalogBudgetLevel(): number {
+  return catalogBudgetLevel;
 }
 const cachedBanks = new Map<string, MemoryBankEntry>();
 const inFlightLoads = new Map<string, InFlightLoad>();
@@ -530,14 +535,20 @@ export async function loadCatalog(
     activeSubjectIds?: string[];
     renewedActivations?: SubjectActivation[];
     degraded?: boolean;
+    degradedLevel?: number;
   };
   let raw = actHeaders
     ? await fetchJsonSafe<CatalogResponse>('/api/catalog', signal, actHeaders)
     : await fetchJsonRelayFirst<CatalogResponse>('/api/catalog', signal);
 
   let degraded = false;
+  let budgetLevel = 0;
   if (raw && Array.isArray(raw.subjects)) {
-    degraded = raw.degraded === true;
+    budgetLevel =
+      typeof raw.degradedLevel === 'number' && Number.isFinite(raw.degradedLevel)
+        ? Math.max(0, Math.min(3, Math.floor(raw.degradedLevel)))
+        : 0;
+    degraded = raw.degraded === true || budgetLevel >= 2;
     if (!degraded && actHeaders && Array.isArray(raw.activeSubjectIds)) {
       applyRenewedActivations(sent, raw.activeSubjectIds, raw.renewedActivations ?? []);
     }
@@ -548,12 +559,14 @@ export async function loadCatalog(
       if (cachedCatalog && cachedCatalog.subjects.length > staticRaw.subjects.length) return cachedCatalog;
       raw = staticRaw;
       degraded = false;
+      budgetLevel = 0;
     } else {
       raw = {
         version: staticRaw.version,
         subjects: staticRaw.subjects.filter((s) => DEGRADED_PUBLIC_SUBJECT_IDS.has(s.id)),
       };
       degraded = true;
+      budgetLevel = 0;
     }
   }
 
@@ -573,6 +586,7 @@ export async function loadCatalog(
   }));
 
   catalogDegraded = degraded;
+  catalogBudgetLevel = budgetLevel;
   catalogDegradedAt = degraded ? Date.now() : 0;
 
   cachedCatalog = {

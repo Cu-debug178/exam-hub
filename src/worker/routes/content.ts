@@ -1,17 +1,27 @@
 import { Hono } from 'hono';
 import { listActivePublicAnnouncements } from '../lib/announcements';
 import { resolvePublicBank, resolvePublicCatalog } from '../lib/bank-store';
+import { getD1BudgetState } from '../lib/d1-budget';
 import { getFeatureFlags } from '../lib/feature-flags';
 import { activateSubjectByKey, ACTIVATIONS_HEADER } from '../lib/subject-keys';
 import type { WorkerAppEnv } from '../types';
 
 /**
  * Public content routes with D1 override priority and automatic static asset fallback:
+ * - `GET /api/health` (route path `/health`, actual URL depends on where `contentRoutes` is mounted, e.g. `/api/health`):
+ *   returns D1 budget tier from KV cache without querying D1
  * - `GET /api/catalog`: returns merged catalog after applying `admin_config` visibility switches
  * - `GET /api/banks/:id`: returns D1 override (filtered by hidden topics) or static `/banks/:id.json`
  * - `GET /api/announcements`: returns active published site announcements & notices
  */
 export const contentRoutes = new Hono<WorkerAppEnv>()
+  .get('/health', async (c) => {
+    // 相对路径为 `/health`；实际暴露路径取决于 contentRoutes 的挂载前缀（如挂载在 `/api` 下则为 `GET /api/health`）。
+    // 仅读 KV（模块级 60s 缓存）的 D1 额度等级，不触发任何 D1 查询。
+    const d1Budget = await getD1BudgetState(c.env);
+    c.header('Cache-Control', 'no-store');
+    return c.json({ ok: true, d1Budget }, 200);
+  })
   .get('/catalog', async (c) => {
     const catalog = await resolvePublicCatalog(c.req.raw, c.env);
     c.header('Cache-Control', c.req.header(ACTIVATIONS_HEADER) ? 'private, no-store' : 'no-cache');

@@ -2,6 +2,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { aiQuota, aiSettings, aiUsage } from '../db/schema';
 import type { WorkerBindings } from '../types';
+import { budgetCacheTtlMs } from './d1-budget';
 
 /**
  * AI daily quotas. Effective limit per user = per-user override (ai_quota,
@@ -30,8 +31,7 @@ const SETTING_KEYS: Record<AiKind, string> = {
   explain: 'quota_explain_default',
 };
 
-const AI_DEFAULTS_CACHE_TTL_MS = 60_000;
-// 管理员改配置后其它 isolate 最多延迟 60s 生效；本 isolate 写操作主动失效。
+// 管理员改配置后其它 isolate 最多延迟 60s（按 D1 额度等级动态拉长）生效；本 isolate 写操作主动失效。
 let aiDefaultsCache: { at: number; value: AiLimits } | null = null;
 
 export function todayUtc8(): string {
@@ -45,7 +45,7 @@ function clampLimit(value: unknown, fallback: number): number {
 }
 
 export async function getAiDefaults(env: WorkerBindings): Promise<AiLimits> {
-  if (aiDefaultsCache && Date.now() - aiDefaultsCache.at < AI_DEFAULTS_CACHE_TTL_MS) {
+  if (aiDefaultsCache && Date.now() - aiDefaultsCache.at < budgetCacheTtlMs(60_000)) {
     return { ...aiDefaultsCache.value };
   }
   const db = drizzle(env.DB);
