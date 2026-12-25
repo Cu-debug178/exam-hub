@@ -4,6 +4,7 @@ import { KeyRateLimitError, SubjectKeyStoreUnavailableError } from './lib/key-st
 import { adminRoutes } from './routes/admin';
 import { aiRoutes } from './routes/ai';
 import { authRoutes } from './routes/auth';
+import { getD1BudgetState } from './lib/d1-budget';
 import { contentRoutes } from './routes/content';
 import { feedbackRoutes } from './routes/feedback';
 import { pkRoutes } from './routes/pk';
@@ -53,14 +54,19 @@ const api = app
     await next();
   })
   .get('/health', async (c) => {
-    let dbStatus: 'ok' | 'unavailable' = 'unavailable';
-    try {
-      if (c.env.DB) {
-        await c.env.DB.prepare('SELECT 1').first();
-        dbStatus = 'ok';
-      }
-    } catch {
+    // D1 额度分级状态只读 KV（模块缓存 60s），不打 D1；等级>=2 时跳过 DB 探活省行读取。
+    const d1Budget = await getD1BudgetState(c.env);
+    let dbStatus: 'ok' | 'unavailable' | 'skipped' = 'skipped';
+    if (d1Budget.level < 2) {
       dbStatus = 'unavailable';
+      try {
+        if (c.env.DB) {
+          await c.env.DB.prepare('SELECT 1').first();
+          dbStatus = 'ok';
+        }
+      } catch {
+        dbStatus = 'unavailable';
+      }
     }
 
     return c.json({
@@ -68,6 +74,7 @@ const api = app
       service: 'exam-hub',
       version: 2,
       db: dbStatus,
+      d1Budget,
       serverTime: Date.now(),
     });
   })
