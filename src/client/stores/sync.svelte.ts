@@ -74,7 +74,7 @@ export interface SyncStoreOptions {
   windowTarget?: Pick<Window, 'addEventListener' | 'removeEventListener'> | null;
   /** Debounce window in ms before pushing local mutations (default 8000ms; throttled to reduce D1 row reads without affecting immediate pagehide/visibilitychange flush). */
   debounceMs?: number;
-  /** Minimum gap in ms to coalesce back-to-back visibilitychange/pageshow pulls (default 250ms). */
+  /** Minimum gap in ms to coalesce back-to-back visibilitychange/pageshow pulls (default 30_000ms; 切回前台拉取合并窗口，省 D1 行读取). */
   foregroundCoalesceMs?: number;
   /** Clock provider for deterministic unit tests. */
   now?: () => number;
@@ -86,7 +86,12 @@ const STORAGE_KEY = 'exam_hub_v2_sync_store';
 const STORAGE_VERSION = 2;
 // 为降低 D1 行读取而降频至 8s；pagehide/visibilitychange 即时 flush 不受影响。
 const DEFAULT_DEBOUNCE_MS = 8000;
-const DEFAULT_FOREGROUND_COALESCE_MS = 250;
+// 切回前台（visibilitychange/pageshow）拉取合并窗口，设为 30s 以减少切屏触发的 D1 行读取。
+const DEFAULT_FOREGROUND_COALESCE_MS = 30_000;
+// 同步失败指数退避参数（30s → 60s → 120s → 240s → 上限 300s），避免 D1 宕机时重试风暴刷额度。
+const SYNC_BACKOFF_BASE_MS = 30_000;
+const SYNC_BACKOFF_MAX_MS = 300_000;
+const AUTO_SYNC_TRIGGERS = new Set<SyncTrigger>(['debounce', 'visibility', 'pageshow', 'init']);
 // Keep `keepalive` payloads safely below the 64 KiB browser quota when flushing on tab hide.
 const KEEPALIVE_MAX_BYTES = 56 * 1024;
 const STATE_KEY_SEPARATOR = '\u001f';
@@ -441,6 +446,9 @@ export class SyncStore {
   #inFlightSync: Promise<boolean> | null = null;
   #queuedResync = false;
   #lastForegroundSyncAt = 0;
+  // 连续同步失败计数与下次允许自动同步时间，用于 D1 宕机时指数退避，避免重试风暴刷额度。
+  #consecutiveSyncFailures = 0;
+  #nextAutoSyncAllowedAt = 0;
   #listenersAttached = false;
   #resumeListeners = new Set<(anchor: RemoteResumeAnchor) => void>();
 
@@ -753,9 +761,14 @@ export class SyncStore {
     try {
       const res = await this.#api.api.auth.me.$get();
       if (!res.ok) {
-        this.user = null;
+        const status = res.status as number;
+        // 仅在明确未认证/无权限（401/403）时清除登录态；
+        // D1 宕机导致的 503/5xx 或其它临时错误保留现有 user（降级到本地模式继续刷题），避免把已登录用户踢出。
+        if (status === 401 || status === 403) {
+          this.user = null;
+        }
         this.authReady = true;
-        return null;
+        return this.user;
       }
       const data = await res.json();
       const authUser = data.user ?? null;
@@ -872,6 +885,12 @@ export class SyncStore {
    */
   async syncNow(trigger: SyncTrigger = 'manual'): Promise<boolean> {
     if (!this.user) {
+      return false;
+    }
+
+    // 为避免 D1 宕机时重试风暴刷额度，自动触发（debounce/visibility/pageshow/init）在退避期内直接返回 false 不发请求；
+    // manual / login / register / pagehide 不受退避限制（pagehide 是页面退出前最后一次 flush 机会）。
+    if (AUTO_SYNC_TRIGGERS.has(trigger) && this.#now() < this.#nextAutoSyncAllowedAt) {
       return false;
     }
 
@@ -992,6 +1011,21 @@ export class SyncStore {
     this.#persistToStorage();
   }
 
+  #recordSyncFailure(): void {
+    this.#consecutiveSyncFailures += 1;
+    // 指数退避 30s → 60s → 120s → 240s → 上限 300s，避免 D1 宕机时重试风暴刷额度。
+    const backoffMs = Math.min(
+      SYNC_BACKOFF_BASE_MS * 2 ** Math.min(this.#consecutiveSyncFailures - 1, 10),
+      SYNC_BACKOFF_MAX_MS
+    );
+    this.#nextAutoSyncAllowedAt = this.#now() + backoffMs;
+  }
+
+  #resetSyncBackoff(): void {
+    this.#consecutiveSyncFailures = 0;
+    this.#nextAutoSyncAllowedAt = 0;
+  }
+
   async #performSync(useKeepalive: boolean): Promise<boolean> {
     const sentChanges: Array<[string, QuestionStateRecord]> = Array.from(
       this.#pendingChanges.entries(),
@@ -1034,12 +1068,14 @@ export class SyncStore {
       }
 
       if (!res.ok) {
+        this.#recordSyncFailure();
         this.syncStatus = 'error';
         this.lastError = await extractErrorMessage(res, '同步失败');
         return false;
       }
 
       const data = (await res.json()) as IncrementalSyncResponse;
+      this.#resetSyncBackoff();
 
       // Clear only the exact queued records that were not superseded during the flight.
       for (const [key, sentRecord] of sentChanges) {
@@ -1076,6 +1112,7 @@ export class SyncStore {
 
       return true;
     } catch {
+      this.#recordSyncFailure();
       this.syncStatus = 'error';
       this.lastError = '网络异常，稍后重试';
       return false;
