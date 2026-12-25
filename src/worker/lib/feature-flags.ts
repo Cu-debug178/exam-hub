@@ -17,6 +17,13 @@ import type { WorkerBindings } from '../types';
 
 const ensuredDbs = new WeakSet<object>();
 
+const FEATURE_FLAGS_CACHE_TTL_MS = 60_000;
+// 管理员改配置后其它 isolate 最多延迟 60s 生效；本 isolate 写操作主动失效。
+let featureFlagsCache: {
+  at: number;
+  value: { flags: FeatureFlags; updatedAt: Partial<Record<FeatureFlagKey, number>> };
+} | null = null;
+
 export async function ensureFeatureFlagsTable(env: WorkerBindings): Promise<void> {
   if (!env.DB || ensuredDbs.has(env.DB)) return;
   await env.DB.prepare(
@@ -39,6 +46,12 @@ export async function getFeatureFlags(
   const flags = defaultFeatureFlags();
   const updatedAt: Partial<Record<FeatureFlagKey, number>> = {};
   if (!env.DB) return { flags, updatedAt };
+  if (featureFlagsCache && Date.now() - featureFlagsCache.at < FEATURE_FLAGS_CACHE_TTL_MS) {
+    return {
+      flags: { ...featureFlagsCache.value.flags },
+      updatedAt: { ...featureFlagsCache.value.updatedAt },
+    };
+  }
   try {
     await ensureFeatureFlagsTable(env);
     const db = drizzle(env.DB);
@@ -49,8 +62,12 @@ export async function getFeatureFlags(
         updatedAt[row.key] = row.updatedAt;
       }
     }
+    featureFlagsCache = {
+      at: Date.now(),
+      value: { flags: { ...flags }, updatedAt: { ...updatedAt } },
+    };
   } catch (err) {
-    // 缺行仍按默认值开启。读库故障时暂停反馈，避免后台已关闭却仍能提交。
+    // 缺行仍按默认值开启。读库故障时暂停反馈，避免后台已关闭却仍能提交（降级结果不缓存）。
     flags.feedback_enabled = false;
     console.error('getFeatureFlags failed, using defaults', err);
   }
@@ -80,4 +97,5 @@ export async function setFeatureFlag(
       target: featureFlags.key,
       set: { enabled: values.enabled, updatedAt: values.updatedAt },
     });
+  featureFlagsCache = null;
 }

@@ -32,6 +32,10 @@ export interface AnnouncementInput {
 
 const ensuredAnnouncementDbs = new WeakSet<object>();
 
+const PUBLIC_ANNOUNCEMENTS_CACHE_TTL_MS = 60_000;
+// 管理员改配置后其它 isolate 最多延迟 60s 生效；本 isolate 写操作主动失效。
+let publicAnnouncementsCache: { at: number; value: AnnouncementRecord[] } | null = null;
+
 export async function ensureAnnouncementsTable(env: WorkerBindings): Promise<void> {
   if (!env.DB || ensuredAnnouncementDbs.has(env.DB)) return;
   await env.DB.batch([
@@ -233,6 +237,15 @@ export async function listActivePublicAnnouncements(
   now = Date.now()
 ): Promise<AnnouncementRecord[]> {
   if (!env.DB) return [];
+  if (
+    publicAnnouncementsCache &&
+    Date.now() - publicAnnouncementsCache.at < PUBLIC_ANNOUNCEMENTS_CACHE_TTL_MS
+  ) {
+    return publicAnnouncementsCache.value
+      .filter((item) => isAnnouncementLiveAt(item, now))
+      .slice(0, 20)
+      .map((item) => ({ ...item }));
+  }
   try {
     const db = drizzle(env.DB);
     const rows = await db
@@ -246,10 +259,12 @@ export async function listActivePublicAnnouncements(
       )
       .limit(40)
       .all();
-    return rows
-      .map(mapRow)
+    const mapped = rows.map(mapRow);
+    publicAnnouncementsCache = { at: Date.now(), value: mapped };
+    return mapped
       .filter((item) => isAnnouncementLiveAt(item, now))
-      .slice(0, 20);
+      .slice(0, 20)
+      .map((item) => ({ ...item }));
   } catch {
     return [];
   }
@@ -285,6 +300,7 @@ export async function createAnnouncement(
     })
     .returning()
     .get();
+  publicAnnouncementsCache = null;
   return mapRow(inserted);
 }
 
@@ -326,6 +342,7 @@ export async function updateAnnouncement(
     .where(eq(adminAnnouncements.id, id))
     .returning()
     .get();
+  if (updated) publicAnnouncementsCache = null;
   return updated ? mapRow(updated) : null;
 }
 
@@ -352,6 +369,7 @@ export async function repushAnnouncement(
     .where(eq(adminAnnouncements.id, id))
     .returning()
     .get();
+  if (updated) publicAnnouncementsCache = null;
   return updated ? mapRow(updated) : null;
 }
 
@@ -363,5 +381,6 @@ export async function deleteAnnouncement(env: WorkerBindings, id: number): Promi
     .where(eq(adminAnnouncements.id, id))
     .returning({ id: adminAnnouncements.id })
     .all();
+  if (removed.length > 0) publicAnnouncementsCache = null;
   return removed.length > 0;
 }

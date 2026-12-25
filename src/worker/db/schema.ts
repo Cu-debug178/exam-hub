@@ -53,6 +53,8 @@ export const questionStates = sqliteTable(
   (table) => [
     primaryKey({ columns: [table.userId, table.examId, table.qid] }),
     index('idx_qstates_user_exam_updated').on(table.userId, table.examId, table.updatedAt),
+    // 增量同步查询 (user_id, updated_at > since) 需要该联合索引，避免扫该用户全部题目状态
+    index('idx_qstates_user_updated').on(table.userId, table.updatedAt),
   ]
 );
 

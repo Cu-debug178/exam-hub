@@ -30,6 +30,10 @@ const SETTING_KEYS: Record<AiKind, string> = {
   explain: 'quota_explain_default',
 };
 
+const AI_DEFAULTS_CACHE_TTL_MS = 60_000;
+// 管理员改配置后其它 isolate 最多延迟 60s 生效；本 isolate 写操作主动失效。
+let aiDefaultsCache: { at: number; value: AiLimits } | null = null;
+
 export function todayUtc8(): string {
   return new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
 }
@@ -41,14 +45,19 @@ function clampLimit(value: unknown, fallback: number): number {
 }
 
 export async function getAiDefaults(env: WorkerBindings): Promise<AiLimits> {
+  if (aiDefaultsCache && Date.now() - aiDefaultsCache.at < AI_DEFAULTS_CACHE_TTL_MS) {
+    return { ...aiDefaultsCache.value };
+  }
   const db = drizzle(env.DB);
   const rows = await db.select().from(aiSettings).all();
   const byKey = new Map(rows.map((r) => [r.key, r.value]));
-  return {
+  const result: AiLimits = {
     ask: clampLimit(byKey.get(SETTING_KEYS.ask), AI_BUILTIN_DEFAULTS.ask),
     grade: clampLimit(byKey.get(SETTING_KEYS.grade), AI_BUILTIN_DEFAULTS.grade),
     explain: clampLimit(byKey.get(SETTING_KEYS.explain), AI_BUILTIN_DEFAULTS.explain),
   };
+  aiDefaultsCache = { at: Date.now(), value: { ...result } };
+  return result;
 }
 
 export async function setAiDefaults(env: WorkerBindings, limits: AiLimits): Promise<void> {
@@ -62,6 +71,7 @@ export async function setAiDefaults(env: WorkerBindings, limits: AiLimits): Prom
         set: { value: String(clampLimit(limits[kind], 0)) },
       });
   }
+  aiDefaultsCache = null;
 }
 
 export async function getAiLimits(env: WorkerBindings, userId: number): Promise<AiLimits> {

@@ -72,7 +72,7 @@ export interface SyncStoreOptions {
   documentTarget?: Pick<Document, 'addEventListener' | 'removeEventListener' | 'visibilityState'> | null;
   /** Custom window target for `pageshow` testing. */
   windowTarget?: Pick<Window, 'addEventListener' | 'removeEventListener'> | null;
-  /** Debounce window in ms before pushing local mutations (default 1500ms). */
+  /** Debounce window in ms before pushing local mutations (default 8000ms; throttled to reduce D1 row reads without affecting immediate pagehide/visibilitychange flush). */
   debounceMs?: number;
   /** Minimum gap in ms to coalesce back-to-back visibilitychange/pageshow pulls (default 250ms). */
   foregroundCoalesceMs?: number;
@@ -84,7 +84,8 @@ export interface SyncStoreOptions {
 
 const STORAGE_KEY = 'exam_hub_v2_sync_store';
 const STORAGE_VERSION = 2;
-const DEFAULT_DEBOUNCE_MS = 1500;
+// 为降低 D1 行读取而降频至 8s；pagehide/visibilitychange 即时 flush 不受影响。
+const DEFAULT_DEBOUNCE_MS = 8000;
 const DEFAULT_FOREGROUND_COALESCE_MS = 250;
 // Keep `keepalive` payloads safely below the 64 KiB browser quota when flushing on tab hide.
 const KEEPALIVE_MAX_BYTES = 56 * 1024;
@@ -381,7 +382,8 @@ async function extractErrorMessage(response: Response, fallback: string): Promis
  * Design invariants:
  * - Every local edit mutates reactive memory and `localStorage` immediately so clicks
  *   remain zero-latency offline and on e-ink devices.
- * - Cloud writes batch into a 1.5s debounced `POST /api/sync` via Hono RPC (`hc<AppType>`);
+ * - Cloud writes batch into an 8s debounced `POST /api/sync` via Hono RPC (`hc<AppType>`)
+ *   (throttled to reduce D1 row reads; immediate `pagehide`/`visibilitychange` flush is unaffected);
  *   when unauthenticated, the store stays 100% local without errors or network chatter.
  * - Local timestamps are strictly monotonic (`max(now, prev + 1)`) because the worker's
  *   LWW upsert uses strict `excluded.updated_at > existing.updated_at`.
@@ -535,7 +537,8 @@ export class SyncStore {
 
   /**
    * Optimistically writes a minimal per-question progress record to memory + localStorage
-   * and schedules a 1.5s debounced incremental sync when signed in.
+   * and schedules an 8s debounced incremental sync when signed in
+   * (throttled to reduce D1 row reads; immediate pagehide/visibilitychange flush is unaffected).
    */
   updateQuestionState(
     examId: string,

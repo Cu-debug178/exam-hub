@@ -26,6 +26,7 @@
     getCachedExamBank,
     getSubjectPrimaryBankId,
     invalidateBankCache,
+    isCatalogDegraded,
     loadCatalog,
     loadExamBankById,
     loadExamBankWithMeta,
@@ -81,6 +82,26 @@
   let catalog = $state<BankCatalog | null>(null);
   let catalogLoading = $state(false);
   let catalogError = $state<string | null>(null);
+  const DEGRADED_BANNER_DISMISSED_KEY = 'exam_hub_degraded_banner_dismissed';
+  function readDegradedBannerDismissed(): boolean {
+    if (typeof sessionStorage === 'undefined') return false;
+    try {
+      return sessionStorage.getItem(DEGRADED_BANNER_DISMISSED_KEY) === '1';
+    } catch {
+      return false;
+    }
+  }
+  let catalogDegraded = $state(false);
+  let degradedBannerDismissed = $state(readDegradedBannerDismissed());
+
+  function dismissDegradedBanner() {
+    degradedBannerDismissed = true;
+    try {
+      sessionStorage.setItem(DEGRADED_BANNER_DISMISSED_KEY, '1');
+    } catch {
+      // Ignore sessionStorage errors in restricted/private browsing contexts.
+    }
+  }
 
   let bankLoading = $state(false);
   let bankLoadError = $state<string | null>(null);
@@ -137,6 +158,15 @@
     catalogError = null;
     try {
       catalog = await loadCatalog(undefined, { forceRefresh });
+      catalogDegraded = isCatalogDegraded();
+      if (!catalogDegraded && degradedBannerDismissed) {
+        degradedBannerDismissed = false;
+        try {
+          sessionStorage.removeItem(DEGRADED_BANNER_DISMISSED_KEY);
+        } catch {
+          // Ignore sessionStorage errors.
+        }
+      }
       if (forceRefresh && ((view === 'quiz' && activeExamId && !findSubjectForBank(activeExamId, catalog)) ||
         (view === 'subject' && activeSubjectId && !findSubjectById(activeSubjectId, catalog)))) {
         await backToHome({ pushHistory: false, animate: false });
@@ -1105,6 +1135,37 @@
 </script>
 
 {#snippet resumeBanner()}
+  {#if catalogDegraded && !degradedBannerDismissed}
+    <aside
+      class="eh-ann-banner is-level-urgent"
+      role="alert"
+      aria-live="assertive"
+    >
+      <div class="eh-ann-banner-inner" style="align-items: flex-start;">
+        <div
+          class="eh-ann-banner-copy"
+          style="align-items: flex-start; min-width: 0; flex: 1; overflow: visible;"
+        >
+          <span class="eh-ann-level-tag is-level-urgent" style="flex-shrink: 0; margin-top: 2px;">
+            紧急
+          </span>
+          <span style="white-space: normal; line-height: 1.55; word-break: break-word;">
+            紧急通知：网站用的免费数据库今日额度已用完，云端同步/登录暂时不可用，正在抢修。刷题已切换本地模式，进度保存在本机，请勿清除浏览器缓存、不要重复注册账号；预计明天（12月26日）早上8点恢复，恢复后进度自动同步。
+          </span>
+        </div>
+        <div class="eh-ann-banner-actions" style="flex-shrink: 0;">
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm eh-ann-dismiss-btn"
+            aria-label="关闭此通知"
+            onclick={dismissDegradedBanner}
+          >
+            ×
+          </button>
+        </div>
+      </div>
+    </aside>
+  {/if}
   {#if visibleBannerAnnouncement}
     {@const ann = visibleBannerAnnouncement}
     <aside
@@ -1311,7 +1372,7 @@
     {catalog}
     {catalogLoading}
     {catalogError}
-    onRetryCatalog={() => void fetchCatalog()}
+    onRetryCatalog={() => void fetchCatalog(true)}
     onOpenSubject={(subjectId) => void openSubject(subjectId)}
     onOpenContextMenu={(req) => (contextMenuReq = req)}
   />

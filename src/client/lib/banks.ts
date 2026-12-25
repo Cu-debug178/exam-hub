@@ -233,8 +233,23 @@ interface InFlightLoad {
 
 const SYNC_STORE_STORAGE_KEY = 'exam_hub_v2_sync_store';
 const HOVER_PREFETCH_DEBOUNCE_MS = 80;
+/** D1 宕机降级时允许公开显示的静态科目白名单（与 Worker 端保持一致，绝不暴露 dip）。 */
+const DEGRADED_PUBLIC_SUBJECT_IDS: ReadonlySet<string> = new Set([
+  'sqt',
+  'coa',
+  'javaee',
+  'maogai',
+  'cloud',
+]);
+const DEGRADED_CATALOG_TTL_MS = 60_000;
 
 let cachedCatalog: BankCatalog | null = null;
+let catalogDegraded = false;
+let catalogDegradedAt = 0;
+
+export function isCatalogDegraded(): boolean {
+  return catalogDegraded;
+}
 const cachedBanks = new Map<string, MemoryBankEntry>();
 const inFlightLoads = new Map<string, InFlightLoad>();
 /** Tracks bank IDs warmed by background preload before the user explicitly opened them. */
@@ -502,44 +517,69 @@ export async function loadCatalog(
   signal?: AbortSignal,
   options: { forceRefresh?: boolean } = {}
 ): Promise<BankCatalog> {
-  if (cachedCatalog && !options.forceRefresh) return cachedCatalog;
+  if (cachedCatalog && !options.forceRefresh) {
+    if (!catalogDegraded || Date.now() - catalogDegradedAt < DEGRADED_CATALOG_TTL_MS) {
+      return cachedCatalog;
+    }
+  }
 
   // 有密钥激活时目录是个性化的，必须直连源站带凭证头，不能走中继共享缓存。
   const sent = readSubjectActivations();
   const actHeaders = activationHeaders(sent);
-  type CatalogResponse = BankCatalog & { activeSubjectIds?: string[]; renewedActivations?: SubjectActivation[] };
+  type CatalogResponse = BankCatalog & {
+    activeSubjectIds?: string[];
+    renewedActivations?: SubjectActivation[];
+    degraded?: boolean;
+  };
   let raw = actHeaders
     ? await fetchJsonSafe<CatalogResponse>('/api/catalog', signal, actHeaders)
     : await fetchJsonRelayFirst<CatalogResponse>('/api/catalog', signal);
+
+  let degraded = false;
   if (raw && Array.isArray(raw.subjects)) {
-    if (actHeaders && Array.isArray(raw.activeSubjectIds)) {
+    degraded = raw.degraded === true;
+    if (!degraded && actHeaders && Array.isArray(raw.activeSubjectIds)) {
       applyRenewedActivations(sent, raw.activeSubjectIds, raw.renewedActivations ?? []);
     }
   } else {
-    // 只有纯前端开发预览可以退回未经过权限过滤的原始静态目录。
-    if (!import.meta.env.DEV) throw new Error('暂时无法验证科目权限，请稍后重试');
-    raw = await fetchJsonSafe<BankCatalog>('/banks/catalog.json', signal);
-    if (!raw || !Array.isArray(raw.subjects)) throw new Error('加载题库目录失败');
-    if (cachedCatalog && cachedCatalog.subjects.length > raw.subjects.length) return cachedCatalog;
+    const staticRaw = await fetchJsonRelayFirst<BankCatalog>('/banks/catalog.json', signal);
+    if (!staticRaw || !Array.isArray(staticRaw.subjects)) throw new Error('加载题库目录失败');
+    if (import.meta.env.DEV) {
+      if (cachedCatalog && cachedCatalog.subjects.length > staticRaw.subjects.length) return cachedCatalog;
+      raw = staticRaw;
+      degraded = false;
+    } else {
+      raw = {
+        version: staticRaw.version,
+        subjects: staticRaw.subjects.filter((s) => DEGRADED_PUBLIC_SUBJECT_IDS.has(s.id)),
+      };
+      degraded = true;
+    }
   }
 
   const version = raw?.version ?? 2;
-  const subjects: CatalogSubject[] = (raw?.subjects ?? []).map((subj) => ({
+  const rawSubjects = degraded
+    ? (raw?.subjects ?? []).filter((s) => DEGRADED_PUBLIC_SUBJECT_IDS.has(s.id))
+    : (raw?.subjects ?? []);
+  const subjects: CatalogSubject[] = rawSubjects.map((subj) => ({
     ...subj,
     banks: sortCatalogBanks(
       (subj.banks ?? []).map((b) => ({
         ...b,
-        loadMode: b.loadMode === 'api' ? 'api' : 'static',
+        loadMode: degraded ? 'static' : b.loadMode === 'api' ? 'api' : 'static',
         contentVersion: typeof b.contentVersion === 'string' ? b.contentVersion : '',
       }))
     ),
   }));
 
+  catalogDegraded = degraded;
+  catalogDegradedAt = degraded ? Date.now() : 0;
+
   cachedCatalog = {
     version,
     subjects,
-    ...(raw?.defaultMockSources ? { defaultMockSources: raw.defaultMockSources } : {}),
-    ...(raw?.preloadBankId ? { preloadBankId: raw.preloadBankId } : {}),
+    ...(!degraded && raw?.defaultMockSources ? { defaultMockSources: raw.defaultMockSources } : {}),
+    ...(!degraded && raw?.preloadBankId ? { preloadBankId: raw.preloadBankId } : {}),
   };
   return cachedCatalog;
 }

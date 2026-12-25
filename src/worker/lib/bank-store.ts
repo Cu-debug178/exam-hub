@@ -25,6 +25,14 @@ import { listSubjectKeys, resolveSubjectActivations, resolveUnlockedSubjects } f
 export const AUTHORITATIVE_MOCK_ID = 'llm-mock-01';
 export const GLOBAL_CONFIG_KEY = 'global';
 export const MAX_HISTORY_PER_BANK = 3;
+/** D1 宕机降级时允许公开下发的静态科目白名单（绝不包含密钥隐藏科目 dip）。 */
+export const DEGRADED_PUBLIC_SUBJECT_IDS: ReadonlySet<string> = new Set([
+  'sqt',
+  'coa',
+  'javaee',
+  'maogai',
+  'cloud',
+]);
 
 const VALID_QUESTION_TYPES = new Set<string>([
   'single',
@@ -1053,6 +1061,65 @@ export function validateExamBankPayload(
 // `0002_admin_tables.sql` 时保存蓝图 / 纠错 / 全局配置直接 500 的问题。
 const ensuredAdminDbs = new WeakSet<object>();
 
+const D1_CACHE_TTL_MS = 60_000;
+// 管理员改配置后其它 isolate 最多延迟 60s 生效；本 isolate 写操作主动失效。
+let adminConfigCache: {
+  at: number;
+  value: { config: AdminGlobalConfig; updatedAt: number };
+} | null = null;
+// 管理员改配置后其它 isolate 最多延迟 60s 生效；本 isolate 写操作主动失效。
+let adminBanksCache: {
+  at: number;
+  value: Map<string, AdminBankOverrideRecord>;
+} | null = null;
+
+function cloneAdminConfig(config: AdminGlobalConfig): AdminGlobalConfig {
+  return structuredClone(config);
+}
+
+function isMissingTableError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return /no such table/i.test(msg);
+}
+
+export async function buildDegradedPublicCatalog(
+  request: Request,
+  env: WorkerBindings,
+  preloadedStatic?: BankCatalog
+): Promise<BankCatalog & { degraded: true }> {
+  const staticCatalog = preloadedStatic ?? (await fetchStaticCatalog(request, env));
+  const subjects: CatalogSubject[] = staticCatalog.subjects
+    .filter((s) => DEGRADED_PUBLIC_SUBJECT_IDS.has(s.id))
+    .map((s) => ({
+      ...s,
+      banks: sortCatalogBanks(
+        s.banks.map((b) => ({
+          ...b,
+          loadMode: 'static' as const,
+          contentVersion: STATIC_BANK_HASHES[b.id] ?? '',
+        }))
+      ),
+    }))
+    .filter((s) => s.banks.length > 0);
+  return {
+    version: staticCatalog.version,
+    subjects,
+    degraded: true,
+  };
+}
+
+async function buildDegradedPublicBank(
+  request: Request,
+  env: WorkerBindings,
+  bankId: string
+): Promise<ExamBank | null> {
+  const staticBank = await fetchStaticBank(request, env, bankId);
+  if (!staticBank || !DEGRADED_PUBLIC_SUBJECT_IDS.has(staticBank.subjectId)) {
+    return null;
+  }
+  return normalizeObjectiveQuestions(staticBank);
+}
+
 export async function ensureAdminTables(env: WorkerBindings): Promise<void> {
   if (!env.DB || ensuredAdminDbs.has(env.DB)) return;
   await env.DB.batch([
@@ -1096,8 +1163,14 @@ export async function ensureAdminTables(env: WorkerBindings): Promise<void> {
 
 export async function loadAdminConfigWithMetaFromD1(
   env: WorkerBindings
-): Promise<{ config: AdminGlobalConfig; updatedAt: number }> {
+): Promise<{ config: AdminGlobalConfig; updatedAt: number; readFailed?: boolean }> {
   if (!env.DB) return { config: emptyAdminConfig(), updatedAt: 0 };
+  if (adminConfigCache && Date.now() - adminConfigCache.at < D1_CACHE_TTL_MS) {
+    return {
+      config: cloneAdminConfig(adminConfigCache.value.config),
+      updatedAt: adminConfigCache.value.updatedAt,
+    };
+  }
   try {
     const db = drizzle(env.DB);
     const row = await db
@@ -1105,14 +1178,34 @@ export async function loadAdminConfigWithMetaFromD1(
       .from(adminConfig)
       .where(eq(adminConfig.key, GLOBAL_CONFIG_KEY))
       .get();
-    if (!row?.valueJson) return { config: emptyAdminConfig(), updatedAt: 0 };
-    return {
-      config: sanitizeAdminConfig(JSON.parse(row.valueJson)),
-      updatedAt: Number(row.updatedAt || 0),
+    let result: { config: AdminGlobalConfig; updatedAt: number };
+    if (row?.valueJson) {
+      try {
+        result = {
+          config: sanitizeAdminConfig(JSON.parse(row.valueJson)),
+          updatedAt: Number(row.updatedAt || 0),
+        };
+      } catch {
+        result = { config: emptyAdminConfig(), updatedAt: 0 };
+      }
+    } else {
+      result = { config: emptyAdminConfig(), updatedAt: 0 };
+    }
+    adminConfigCache = {
+      at: Date.now(),
+      value: {
+        config: cloneAdminConfig(result.config),
+        updatedAt: result.updatedAt,
+      },
     };
-  } catch {
-    // Gracefully fall back if D1 admin tables have not been migrated yet.
-    return { config: emptyAdminConfig(), updatedAt: 0 };
+    return result;
+  } catch (err) {
+    if (isMissingTableError(err)) {
+      // Gracefully fall back if D1 admin tables have not been migrated yet.
+      return { config: emptyAdminConfig(), updatedAt: 0 };
+    }
+    console.error('[bank-store] loadAdminConfigWithMetaFromD1 D1 error:', err);
+    return { config: emptyAdminConfig(), updatedAt: 0, readFailed: true };
   }
 }
 
@@ -1143,14 +1236,18 @@ export async function saveAdminConfigToD1(
         updatedAt: now,
       },
     });
+  adminConfigCache = null;
   return clean;
 }
 
-export async function loadAllAdminBanksFromD1(
+async function loadAllAdminBanksWithMetaFromD1(
   env: WorkerBindings
-): Promise<Map<string, AdminBankOverrideRecord>> {
+): Promise<{ banks: Map<string, AdminBankOverrideRecord>; readFailed: boolean }> {
+  if (!env.DB) return { banks: new Map<string, AdminBankOverrideRecord>(), readFailed: false };
+  if (adminBanksCache && Date.now() - adminBanksCache.at < D1_CACHE_TTL_MS) {
+    return { banks: new Map(adminBanksCache.value), readFailed: false };
+  }
   const out = new Map<string, AdminBankOverrideRecord>();
-  if (!env.DB) return out;
   try {
     const db = drizzle(env.DB);
     const rows = await db.select().from(adminBanks).all();
@@ -1172,17 +1269,30 @@ export async function loadAllAdminBanksFromD1(
         // Skip malformed override row rather than breaking the whole catalog.
       }
     }
-  } catch {
-    // Table may not exist before running 0002_admin_tables.sql.
+    adminBanksCache = { at: Date.now(), value: new Map(out) };
+    return { banks: out, readFailed: false };
+  } catch (err) {
+    if (isMissingTableError(err)) {
+      // Table may not exist before running 0002_admin_tables.sql.
+      return { banks: out, readFailed: false };
+    }
+    console.error('[bank-store] loadAllAdminBanksFromD1 D1 error:', err);
+    return { banks: out, readFailed: true };
   }
-  return out;
 }
 
-export async function loadAdminBankFromD1(
+export async function loadAllAdminBanksFromD1(
+  env: WorkerBindings
+): Promise<Map<string, AdminBankOverrideRecord>> {
+  const { banks } = await loadAllAdminBanksWithMetaFromD1(env);
+  return banks;
+}
+
+async function loadAdminBankWithMetaFromD1(
   env: WorkerBindings,
   bankId: string
-): Promise<AdminBankOverrideRecord | null> {
-  if (!env.DB || !SAFE_ID_RE.test(bankId)) return null;
+): Promise<{ record: AdminBankOverrideRecord | null; readFailed: boolean }> {
+  if (!env.DB || !SAFE_ID_RE.test(bankId)) return { record: null, readFailed: false };
   try {
     const db = drizzle(env.DB);
     const row = await db
@@ -1190,22 +1300,40 @@ export async function loadAdminBankFromD1(
       .from(adminBanks)
       .where(eq(adminBanks.bankId, bankId))
       .get();
-    if (!row) return null;
-    const parsed = JSON.parse(row.bankJson) as ExamBank;
-    if (!parsed || !Array.isArray(parsed.questions)) return null;
+    if (!row) return { record: null, readFailed: false };
+    let parsed: ExamBank;
+    try {
+      parsed = JSON.parse(row.bankJson) as ExamBank;
+    } catch {
+      return { record: null, readFailed: false };
+    }
+    if (!parsed || !Array.isArray(parsed.questions)) return { record: null, readFailed: false };
     return {
-      bankId: row.bankId,
-      subjectId: row.subjectId,
-      title: row.title,
-      bank: parsed,
-      questionCount: row.questionCount,
-      version: row.version,
-      updatedAt: row.updatedAt,
-      updatedBy: row.updatedBy,
+      record: {
+        bankId: row.bankId,
+        subjectId: row.subjectId,
+        title: row.title,
+        bank: parsed,
+        questionCount: row.questionCount,
+        version: row.version,
+        updatedAt: row.updatedAt,
+        updatedBy: row.updatedBy,
+      },
+      readFailed: false,
     };
-  } catch {
-    return null;
+  } catch (err) {
+    if (isMissingTableError(err)) return { record: null, readFailed: false };
+    console.error('[bank-store] loadAdminBankFromD1 D1 error:', err);
+    return { record: null, readFailed: true };
   }
+}
+
+export async function loadAdminBankFromD1(
+  env: WorkerBindings,
+  bankId: string
+): Promise<AdminBankOverrideRecord | null> {
+  const { record } = await loadAdminBankWithMetaFromD1(env, bankId);
+  return record;
 }
 
 export async function listBankHistoryFromD1(
@@ -1333,6 +1461,7 @@ export async function saveBankOverrideWithHistory(
   } else {
     await db.insert(adminBanks).values({ bankId: bank.id, ...row });
   }
+  adminBanksCache = null;
 
   const history = await listBankHistoryFromD1(env, bank.id);
   return { version: nextVersion, updatedAt: now, history };
@@ -1441,79 +1570,82 @@ function resolveBankChannelMeta(params: {
 export async function resolvePublicCatalog(
   request: Request,
   env: WorkerBindings
-): Promise<BankCatalog & { renewedActivations?: SubjectActivation[]; activeSubjectIds?: string[] }> {
-  const [staticCatalog, configMeta, overrides, subjectKeyRecs] = await Promise.all([
-    fetchStaticCatalog(request, env),
-    loadAdminConfigWithMetaFromD1(env),
-    loadAllAdminBanksFromD1(env),
-    listSubjectKeys(env),
-  ]);
-  const { config, updatedAt: configUpdatedAt } = configMeta;
-
-  const hiddenSubjects = new Set(config.hiddenSubjects);
-  const hiddenBanks = new Set(config.hiddenBanks);
-  // 密钥隐藏：设了密钥且本机未激活（凭证校验不过）的科目，目录里直接不下发。
-  const keyLockedSubjects = new Set(subjectKeyRecs.map((r) => r.subjectId));
-  const { unlocked: unlockedSubjects, renewed, activationIds } = await resolveSubjectActivations(request, env, subjectKeyRecs, true);
-  const isKeyHidden = (id: string) => keyLockedSubjects.has(id) && !unlockedSubjects.has(id);
-
-  const subjectMap = new Map<string, CatalogSubject>();
-  const subjectOrder: string[] = [];
-
-  for (const subj of staticCatalog.subjects) {
-    if (hiddenSubjects.has(subj.id) || isKeyHidden(subj.id)) continue;
-    subjectOrder.push(subj.id);
-    subjectMap.set(subj.id, {
-      ...subj,
-      // 管理员 Shift+点击改的显示名覆盖 catalog 原名，全站统一。
-      name: config.subjectNames?.[subj.id] || subj.name,
-      banks: [],
-    });
+): Promise<
+  BankCatalog & {
+    renewedActivations?: SubjectActivation[];
+    activeSubjectIds?: string[];
+    degraded?: boolean;
   }
+> {
+  let staticCatalog: BankCatalog | undefined;
+  try {
+    const [fetchedStatic, configMeta, allBanksMeta, subjectKeyRecs] = await Promise.all([
+      fetchStaticCatalog(request, env),
+      loadAdminConfigWithMetaFromD1(env),
+      loadAllAdminBanksWithMetaFromD1(env),
+      listSubjectKeys(env),
+    ]);
+    staticCatalog = fetchedStatic;
 
-  const seenBankIds = new Set<string>();
+    if (configMeta.readFailed || allBanksMeta.readFailed) {
+      console.error(
+        '[bank-store] resolvePublicCatalog D1 read failed, falling back to degraded catalog',
+        { configFailed: Boolean(configMeta.readFailed), banksFailed: allBanksMeta.readFailed }
+      );
+      return buildDegradedPublicCatalog(request, env, staticCatalog);
+    }
 
-  for (const staticSubj of staticCatalog.subjects) {
-    if (hiddenSubjects.has(staticSubj.id) || isKeyHidden(staticSubj.id)) continue;
-    const targetSubj = subjectMap.get(staticSubj.id)!;
+    const { config, updatedAt: configUpdatedAt } = configMeta;
+    const overrides = allBanksMeta.banks;
 
-    for (const staticEntry of staticSubj.banks) {
-      if (hiddenBanks.has(staticEntry.id)) continue;
-      seenBankIds.add(staticEntry.id);
+    const hiddenSubjects = new Set(config.hiddenSubjects);
+    const hiddenBanks = new Set(config.hiddenBanks);
+    // 密钥隐藏：设了密钥且本机未激活（凭证校验不过）的科目，目录里直接不下发。
+    const keyLockedSubjects = new Set(subjectKeyRecs.map((r) => r.subjectId));
+    const { unlocked: unlockedSubjects, renewed, activationIds } = await resolveSubjectActivations(request, env, subjectKeyRecs, true);
+    const isKeyHidden = (id: string) => keyLockedSubjects.has(id) && !unlockedSubjects.has(id);
 
-      const override = overrides.get(staticEntry.id) ?? null;
-      const hiddenTopics = getHiddenTopicSetForBank(config, staticEntry.id);
-      const channel = resolveBankChannelMeta({
-        bankId: staticEntry.id,
-        staticFile: staticEntry.file,
-        override,
-        hasHiddenTopics: hiddenTopics.size > 0,
-        configUpdatedAt,
-        fallbackVersion: staticCatalog.version,
-        forceApi: keyLockedSubjects.has(staticSubj.id),
+    const subjectMap = new Map<string, CatalogSubject>();
+    const subjectOrder: string[] = [];
+
+    for (const subj of staticCatalog.subjects) {
+      if (hiddenSubjects.has(subj.id) || isKeyHidden(subj.id)) continue;
+      subjectOrder.push(subj.id);
+      subjectMap.set(subj.id, {
+        ...subj,
+        // 管理员 Shift+点击改的显示名覆盖 catalog 原名，全站统一。
+        name: config.subjectNames?.[subj.id] || subj.name,
+        banks: [],
       });
+    }
 
-      if (override) {
-        const visibleBank = filterBankByHiddenTopics(override.bank, hiddenTopics);
-        targetSubj.banks.push({
-          ...staticEntry,
-          title: override.bank.title,
-          file: channel.file,
-          loadMode: channel.loadMode,
-          contentVersion: channel.contentVersion,
-          questionCount: visibleBank.questions.length,
-          typeCounts: computeTypeCounts(visibleBank.questions),
-          hasExamBlueprint: Boolean(
-            visibleBank.examBlueprint && visibleBank.examBlueprint.sections.length > 0
-          ),
+    const seenBankIds = new Set<string>();
+
+    for (const staticSubj of staticCatalog.subjects) {
+      if (hiddenSubjects.has(staticSubj.id) || isKeyHidden(staticSubj.id)) continue;
+      const targetSubj = subjectMap.get(staticSubj.id)!;
+
+      for (const staticEntry of staticSubj.banks) {
+        if (hiddenBanks.has(staticEntry.id)) continue;
+        seenBankIds.add(staticEntry.id);
+
+        const override = overrides.get(staticEntry.id) ?? null;
+        const hiddenTopics = getHiddenTopicSetForBank(config, staticEntry.id);
+        const channel = resolveBankChannelMeta({
+          bankId: staticEntry.id,
+          staticFile: staticEntry.file,
+          override,
+          hasHiddenTopics: hiddenTopics.size > 0,
+          configUpdatedAt,
+          fallbackVersion: staticCatalog.version,
+          forceApi: keyLockedSubjects.has(staticSubj.id),
         });
-      } else if (hiddenTopics.size > 0) {
-        // When static bank has hidden topics configured, compute exact visible counts.
-        const staticBank = await fetchStaticBank(request, env, staticEntry.id, staticEntry.file);
-        if (staticBank) {
-          const visibleBank = filterBankByHiddenTopics(staticBank, hiddenTopics);
+
+        if (override) {
+          const visibleBank = filterBankByHiddenTopics(override.bank, hiddenTopics);
           targetSubj.banks.push({
             ...staticEntry,
+            title: override.bank.title,
             file: channel.file,
             loadMode: channel.loadMode,
             contentVersion: channel.contentVersion,
@@ -1523,6 +1655,30 @@ export async function resolvePublicCatalog(
               visibleBank.examBlueprint && visibleBank.examBlueprint.sections.length > 0
             ),
           });
+        } else if (hiddenTopics.size > 0) {
+          // When static bank has hidden topics configured, compute exact visible counts.
+          const staticBank = await fetchStaticBank(request, env, staticEntry.id, staticEntry.file);
+          if (staticBank) {
+            const visibleBank = filterBankByHiddenTopics(staticBank, hiddenTopics);
+            targetSubj.banks.push({
+              ...staticEntry,
+              file: channel.file,
+              loadMode: channel.loadMode,
+              contentVersion: channel.contentVersion,
+              questionCount: visibleBank.questions.length,
+              typeCounts: computeTypeCounts(visibleBank.questions),
+              hasExamBlueprint: Boolean(
+                visibleBank.examBlueprint && visibleBank.examBlueprint.sections.length > 0
+              ),
+            });
+          } else {
+            targetSubj.banks.push({
+              ...staticEntry,
+              file: channel.file,
+              loadMode: channel.loadMode,
+              contentVersion: channel.contentVersion,
+            });
+          }
         } else {
           targetSubj.banks.push({
             ...staticEntry,
@@ -1531,96 +1687,95 @@ export async function resolvePublicCatalog(
             contentVersion: channel.contentVersion,
           });
         }
-      } else {
-        targetSubj.banks.push({
-          ...staticEntry,
-          file: channel.file,
-          loadMode: channel.loadMode,
-          contentVersion: channel.contentVersion,
-        });
       }
     }
-  }
 
-  // Append newly uploaded D1-only banks not present in static catalog.json.
-  for (const override of overrides.values()) {
-    if (seenBankIds.has(override.bankId)) continue;
-    if (hiddenBanks.has(override.bankId) || hiddenSubjects.has(override.subjectId) || isKeyHidden(override.subjectId)) continue;
+    // Append newly uploaded D1-only banks not present in static catalog.json.
+    for (const override of overrides.values()) {
+      if (seenBankIds.has(override.bankId)) continue;
+      if (hiddenBanks.has(override.bankId) || hiddenSubjects.has(override.subjectId) || isKeyHidden(override.subjectId)) continue;
 
-    let subj = subjectMap.get(override.subjectId);
-    if (!subj) {
-      subj = {
-        id: override.subjectId,
-        name: config.subjectNames?.[override.subjectId] || override.subjectId.toUpperCase(),
-        shortName: override.subjectId.slice(0, 6),
-        description: `${override.bank.title}`,
-        banks: [],
-      };
-      subjectOrder.push(subj.id);
-      subjectMap.set(subj.id, subj);
+      let subj = subjectMap.get(override.subjectId);
+      if (!subj) {
+        subj = {
+          id: override.subjectId,
+          name: config.subjectNames?.[override.subjectId] || override.subjectId.toUpperCase(),
+          shortName: override.subjectId.slice(0, 6),
+          description: `${override.bank.title}`,
+          banks: [],
+        };
+        subjectOrder.push(subj.id);
+        subjectMap.set(subj.id, subj);
+      }
+
+      const hiddenTopics = getHiddenTopicSetForBank(config, override.bankId);
+      const visibleBank = filterBankByHiddenTopics(override.bank, hiddenTopics);
+      const channel = resolveBankChannelMeta({
+        bankId: override.bankId,
+        staticFile: null,
+        override,
+        hasHiddenTopics: hiddenTopics.size > 0,
+        configUpdatedAt,
+        fallbackVersion: staticCatalog.version,
+        forceApi: keyLockedSubjects.has(override.subjectId),
+      });
+      subj.banks.push({
+        id: override.bankId,
+        title: override.bank.title,
+        file: channel.file,
+        loadMode: channel.loadMode,
+        contentVersion: channel.contentVersion,
+        questionCount: visibleBank.questions.length,
+        typeCounts: computeTypeCounts(visibleBank.questions),
+        hasExamBlueprint: Boolean(
+          visibleBank.examBlueprint && visibleBank.examBlueprint.sections.length > 0
+        ),
+      });
     }
 
-    const hiddenTopics = getHiddenTopicSetForBank(config, override.bankId);
-    const visibleBank = filterBankByHiddenTopics(override.bank, hiddenTopics);
-    const channel = resolveBankChannelMeta({
-      bankId: override.bankId,
-      staticFile: null,
-      override,
-      hasHiddenTopics: hiddenTopics.size > 0,
-      configUpdatedAt,
-      fallbackVersion: staticCatalog.version,
-      forceApi: keyLockedSubjects.has(override.subjectId),
-    });
-    subj.banks.push({
-      id: override.bankId,
-      title: override.bank.title,
-      file: channel.file,
-      loadMode: channel.loadMode,
-      contentVersion: channel.contentVersion,
-      questionCount: visibleBank.questions.length,
-      typeCounts: computeTypeCounts(visibleBank.questions),
-      hasExamBlueprint: Boolean(
-        visibleBank.examBlueprint && visibleBank.examBlueprint.sections.length > 0
-      ),
-    });
-  }
+    const subjects = subjectOrder
+      .map((id) => subjectMap.get(id)!)
+      .filter((s) => s.banks.length > 0)
+      .map((s) => ({
+        ...s,
+        ...(activationIds.has(s.id) ? { activationId: activationIds.get(s.id) } : {}),
+        banks: sortCatalogBanks(s.banks),
+      }));
 
-  const subjects = subjectOrder
-    .map((id) => subjectMap.get(id)!)
-    .filter((s) => s.banks.length > 0)
-    .map((s) => ({
-      ...s,
-      ...(activationIds.has(s.id) ? { activationId: activationIds.get(s.id) } : {}),
-      banks: sortCatalogBanks(s.banks),
-    }));
-
-  const visibleBankIds = new Set<string>();
-  for (const s of subjects) {
-    for (const b of s.banks) visibleBankIds.add(b.id);
-  }
-  const preloadBankId =
-    config.preloadBankId && visibleBankIds.has(config.preloadBankId)
-      ? config.preloadBankId
-      : null;
-
-  for (const rec of subjectKeyRecs) {
-    for (const bank of subjectMap.get(rec.subjectId)?.banks ?? []) {
-      bank.contentVersion += '-locked-' + rec.updatedAt + '-' + rec.revokedAt;
-      bank.requiresActivation = true;
+    const visibleBankIds = new Set<string>();
+    for (const s of subjects) {
+      for (const b of s.banks) visibleBankIds.add(b.id);
     }
+    const preloadBankId =
+      config.preloadBankId && visibleBankIds.has(config.preloadBankId)
+        ? config.preloadBankId
+        : null;
+
+    for (const rec of subjectKeyRecs) {
+      for (const bank of subjectMap.get(rec.subjectId)?.banks ?? []) {
+        bank.contentVersion += '-locked-' + rec.updatedAt + '-' + rec.revokedAt;
+        bank.requiresActivation = true;
+      }
+    }
+    const defaultMockSources = Object.fromEntries(Object.entries(config.defaultMockSources)
+      .filter(([id]) => !isKeyHidden(id)));
+    const hasDefaultMock = Object.keys(defaultMockSources).length > 0;
+    return {
+      version: staticCatalog.version,
+      subjects,
+      ...(hasDefaultMock ? { defaultMockSources } : {}),
+      ...(renewed.length ? { renewedActivations: renewed } : {}),
+      // 临时「全局隐藏」并不撤销有效凭证，客户端不能仅按目录中是否显示来清理。
+      ...(request.headers.has('x-subject-activations') ? { activeSubjectIds: [...unlockedSubjects] } : {}),
+      ...(preloadBankId ? { preloadBankId } : {}),
+    };
+  } catch (err) {
+    console.error(
+      '[bank-store] resolvePublicCatalog D1 error, falling back to degraded catalog:',
+      err
+    );
+    return buildDegradedPublicCatalog(request, env, staticCatalog);
   }
-  const defaultMockSources = Object.fromEntries(Object.entries(config.defaultMockSources)
-    .filter(([id]) => !isKeyHidden(id)));
-  const hasDefaultMock = Object.keys(defaultMockSources).length > 0;
-  return {
-    version: staticCatalog.version,
-    subjects,
-    ...(hasDefaultMock ? { defaultMockSources } : {}),
-    ...(renewed.length ? { renewedActivations: renewed } : {}),
-    // 临时「全局隐藏」并不撤销有效凭证，客户端不能仅按目录中是否显示来清理。
-    ...(request.headers.has('x-subject-activations') ? { activeSubjectIds: [...unlockedSubjects] } : {}),
-    ...(preloadBankId ? { preloadBankId } : {}),
-  };
 }
 
 /**
@@ -1636,34 +1791,53 @@ export async function resolvePublicBank(
 ): Promise<ExamBank | null> {
   if (!SAFE_ID_RE.test(bankId)) return null;
 
-  const [config, override] = await Promise.all([
-    loadAdminConfigFromD1(env),
-    loadAdminBankFromD1(env, bankId),
-  ]);
+  try {
+    const [configMeta, overrideMeta] = await Promise.all([
+      loadAdminConfigWithMetaFromD1(env),
+      loadAdminBankWithMetaFromD1(env, bankId),
+    ]);
 
-  if (config.hiddenBanks.includes(bankId)) {
-    return null;
+    if (configMeta.readFailed || overrideMeta.readFailed) {
+      console.error(
+        '[bank-store] resolvePublicBank D1 read failed, falling back to static whitelist',
+        { bankId, configFailed: Boolean(configMeta.readFailed), bankFailed: overrideMeta.readFailed }
+      );
+      return buildDegradedPublicBank(request, env, bankId);
+    }
+
+    const { config } = configMeta;
+    const override = overrideMeta.record;
+
+    if (config.hiddenBanks.includes(bankId)) {
+      return null;
+    }
+
+    let bank: ExamBank | null = override?.bank ?? null;
+    if (!bank) {
+      bank = await fetchStaticBank(request, env, bankId);
+    }
+    if (!bank) return null;
+
+    if (config.hiddenSubjects.includes(bank.subjectId)) {
+      return null;
+    }
+
+    // 密钥隐藏科目：没有有效激活凭证不下发题库（与目录过滤同一口径）。
+    const subjectKeyRecs = await listSubjectKeys(env);
+    if (subjectKeyRecs.some((r) => r.subjectId === bank.subjectId)) {
+      const unlocked = await resolveUnlockedSubjects(request, env, subjectKeyRecs);
+      if (!unlocked.has(bank.subjectId)) return null;
+    }
+
+    const hiddenTopics = getHiddenTopicSetForBank(config, bankId);
+    return normalizeObjectiveQuestions(filterBankByHiddenTopics(bank, hiddenTopics));
+  } catch (err) {
+    console.error(
+      '[bank-store] resolvePublicBank D1 error, falling back to static whitelist:',
+      err
+    );
+    return buildDegradedPublicBank(request, env, bankId);
   }
-
-  let bank: ExamBank | null = override?.bank ?? null;
-  if (!bank) {
-    bank = await fetchStaticBank(request, env, bankId);
-  }
-  if (!bank) return null;
-
-  if (config.hiddenSubjects.includes(bank.subjectId)) {
-    return null;
-  }
-
-  // 密钥隐藏科目：没有有效激活凭证不下发题库（与目录过滤同一口径）。
-  const subjectKeyRecs = await listSubjectKeys(env);
-  if (subjectKeyRecs.some((r) => r.subjectId === bank.subjectId)) {
-    const unlocked = await resolveUnlockedSubjects(request, env, subjectKeyRecs);
-    if (!unlocked.has(bank.subjectId)) return null;
-  }
-
-  const hiddenTopics = getHiddenTopicSetForBank(config, bankId);
-  return normalizeObjectiveQuestions(filterBankByHiddenTopics(bank, hiddenTopics));
 }
 
 /**
