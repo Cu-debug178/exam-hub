@@ -1964,7 +1964,265 @@ async function runTests() {
       console.log('✓ Test 20 passed: resume restores set order + answered records, not just position');
     }
 
-    console.log('\nAll 20 store verification suites passed (Svelte 5 client signal mode)!');
+    // -------------------------------------------------------------------------
+    // Test 21: 题库逻辑审查回归（组卷重叠节/判分归一化/周期回滚/恢复清洗/同步分片/统计封顶）
+    // -------------------------------------------------------------------------
+    {
+      const { normalizeObjectiveQuestions } = await server.ssrLoadModule('/src/shared/judge.ts');
+      const banksMod = await server.ssrLoadModule('/src/client/lib/banks.ts');
+      const opt = (key, text) => ({ key, text });
+      const baseQ = {
+        topic: 't',
+        stem: 's',
+        answerFormats: { points: [], brief: '', detail: '' },
+      };
+      const norm = normalizeObjectiveQuestions({
+        questions: [
+          { ...baseQ, id: 'j1', type: 'judge', correctAnswer: '是', options: [opt('A', '正确。'), opt('B', '错误')] },
+          { ...baseQ, id: 'j2', type: 'judge', correctAnswer: '否', options: [opt('A', '正确'), opt('B', '错误')] },
+          { ...baseQ, id: 'j3', type: 'judge', correctAnswer: 'A', options: [opt('A', '错误。'), opt('B', '正确')] },
+          { ...baseQ, id: 'm1', type: 'multi', correctAnswer: 'abd', options: [opt('A', '1'), opt('B', '2'), opt('C', '3'), opt('D', '4')] },
+          { ...baseQ, id: 'm2', type: 'multi', correctAnswer: 'A,B,D', options: [opt('A', '1'), opt('B', '2'), opt('C', '3'), opt('D', '4')] },
+          { ...baseQ, id: 'm3', type: 'multi', correctAnswer: ['AB', 'D'], options: [opt('A', '1'), opt('B', '2'), opt('C', '3'), opt('D', '4')] },
+          { ...baseQ, id: 'm4', type: 'multi', correctAnswer: 'ABC', options: [opt('A', '1'), opt('B', '2'), opt('C', '3'), opt('ABC', '组合')] },
+        ],
+      });
+      assert.equal(norm.questions[0].correctAnswer, 'T');
+      assert.equal(norm.questions[1].correctAnswer, 'F');
+      assert.equal(norm.questions[2].correctAnswer, 'F');
+      assert.deepEqual(norm.questions[3].correctAnswer, ['A', 'B', 'D']);
+      assert.deepEqual(norm.questions[4].correctAnswer, ['A', 'B', 'D']);
+      assert.deepEqual(norm.questions[5].correctAnswer, ['A', 'B', 'D']);
+      assert.equal(norm.questions[6].correctAnswer, 'ABC', 'Custom multi-char key must not split');
+      assert.equal(
+        banksMod.formatCorrectAnswerText({ ...baseQ, id: 's1', type: 'single', correctAnswer: 'b' }),
+        'B'
+      );
+
+      // 统计封顶：孤儿状态记录不能让 correct/mistakes/mastered 超过题数
+      const capped = banksMod.computeSubjectStats(
+        { banks: [{ id: 'b1', questionCount: 10 }] },
+        () => ({ answered: 15, correct: 12, mistakes: 11, mastered: 13 })
+      );
+      assert.deepEqual(capped, { total: 10, answered: 10, correct: 10, mistakes: 10, mastered: 10, pct: 100 });
+
+      // 模拟卷重叠节：空 examTag 节与 tagged 节共享池，评价与抽题都不能抽不满/误判可生成
+      const mkSingle = (id, examTag) => ({
+        ...baseQ,
+        id,
+        type: 'single',
+        examTag,
+        options: [opt('A', '1'), opt('B', '2')],
+        correctAnswer: 'A',
+      });
+      const overlapBank = {
+        id: 'overlap-bank',
+        subjectId: 'demo',
+        title: '重叠节测试库',
+        version: 2,
+        examBlueprint: {
+          title: '卷',
+          totalScore: 10,
+          durationMinutes: 60,
+          sections: [
+            { id: 'sec-any', title: '任意单选', type: 'single', examTag: '', count: 3, scorePerQuestion: 1, totalScore: 3 },
+            { id: 'sec-x', title: 'X单选', type: 'single', examTag: 'X', count: 2, scorePerQuestion: 1, totalScore: 2 },
+          ],
+        },
+        questions: [
+          mkSingle('x1', 'X'),
+          mkSingle('x2', 'X'),
+          mkSingle('y1', ''),
+          mkSingle('y2', ''),
+          mkSingle('y3', ''),
+        ],
+      };
+      const overlapPool = evaluateMockPool(overlapBank.examBlueprint, [overlapBank]);
+      assert.equal(overlapPool.canGenerate, true);
+      assert.equal(overlapPool.sections[0].effectiveAvailable, 3, 'Whole-type section must reserve tagged pool first');
+      const infeasible = evaluateMockPool(
+        {
+          ...overlapBank.examBlueprint,
+          sections: [
+            { ...overlapBank.examBlueprint.sections[0], count: 4 },
+            overlapBank.examBlueprint.sections[1],
+          ],
+        },
+        [overlapBank]
+      );
+      assert.equal(infeasible.canGenerate, false, 'Total required 6 > pool 5 must not pass evaluation');
+
+      {
+        const sync = createSyncStore({ storage: new MemoryStorage(), documentTarget: null, windowTarget: null, autoAttachListeners: false });
+        const quiz = createQuizStore({ sync, storage: new MemoryStorage(), rng: () => 0.999 });
+        quiz.loadBank(overlapBank, { mode: 'mock' });
+        assert.equal(quiz.mockPaper.length, 5);
+        assert.deepEqual(
+          quiz.mockPaper.filter((i) => i.sectionId === 'sec-x').map((i) => i.qid).sort(),
+          ['x1', 'x2']
+        );
+        assert.deepEqual(
+          quiz.mockPaper.filter((i) => i.sectionId === 'sec-any').map((i) => i.qid).sort(),
+          ['y1', 'y2', 'y3']
+        );
+        // 模拟卷内不许自评落账绕过统一判分
+        assert.equal(quiz.selfGradeShort(true).ok, false);
+        assert.equal(sync.getQuestionState('overlap-bank', quiz.currentQuestion.id), undefined);
+        sync.destroy();
+      }
+
+      // topic trim + wrong 模式改批量/筛选回滚未答题
+      {
+        const sync = createSyncStore({ storage: new MemoryStorage(), documentTarget: null, windowTarget: null, autoAttachListeners: false });
+        const quiz = createQuizStore({ sync, storage: new MemoryStorage() });
+        const topicBank = {
+          id: 'topic-bank',
+          subjectId: 'demo',
+          title: 'topic',
+          version: 2,
+          questions: ['q1', 'q2', 'q3', 'q4'].map((id) => ({
+            ...mkSingle(id, ''),
+            topic: ' 章节一 ',
+          })),
+        };
+        quiz.loadBank(topicBank, { mode: 'practice', ordered: true });
+        assert.deepEqual(quiz.availableTopics, ['章节一']);
+        quiz.toggleTopic('章节一');
+        assert.equal(quiz.eligibleQuestions.length, 4, 'Trimmed topic filter must match spaced topic');
+        quiz.clearTopics();
+        for (const q of topicBank.questions) {
+          sync.updateQuestionState('topic-bank', q.id, { result: 'other', isMistake: true });
+        }
+        quiz.loadBank(topicBank, { mode: 'wrong', batchSize: 2 });
+        assert.equal(quiz.seenInCycle.size, 2);
+        quiz.setBatchSize(3);
+        assert.equal(quiz.seenInCycle.size, 0, 'Wrong-mode batch change must roll back unanswered');
+        assert.equal(quiz.nextSet().drawn.length, 3);
+        quiz.toggleIncludeType('single');
+        assert.equal(quiz.seenInCycle.size, 0, 'Wrong-mode filter change must roll back unanswered');
+        sync.destroy();
+      }
+
+      // 填空全角输入 + multi 空标准答案空选不判对
+      {
+        const sync = createSyncStore({ storage: new MemoryStorage(), documentTarget: null, windowTarget: null, autoAttachListeners: false });
+        const quiz = createQuizStore({ sync, storage: new MemoryStorage() });
+        const gradeBank = {
+          id: 'grade-bank',
+          subjectId: 'demo',
+          title: 'grade',
+          version: 2,
+          questions: [
+            { ...baseQ, id: 'b1', type: 'blank', correctAnswer: ['TCP', '--network'] },
+            { ...baseQ, id: 'm-empty', type: 'multi', correctAnswer: '', options: [opt('A', '1'), opt('B', '2')] },
+          ],
+        };
+        quiz.loadBank(gradeBank, { mode: 'practice', ordered: true });
+        assert.equal(quiz.submitBlankAnswer(['ＴＣＰ', '－－network']).ok, true);
+        assert.equal(quiz.nextQuestion(), true);
+        assert.equal(quiz.submitMultiAnswer([]).ok, false);
+        assert.equal(sync.getQuestionState('grade-bank', 'm-empty')?.result, 'other');
+        sync.destroy();
+      }
+
+      // 继续上次恢复：去重 + isNextLocked 残留清洗
+      {
+        const storage = new MemoryStorage();
+        const draft = {
+          isAnswerVisible: true,
+          hasPeeked: false,
+          hasAnswered: true,
+          lastSubmissionCorrect: false,
+          selectedOptions: ['b', 'B', 'Z'],
+          blankInputs: [],
+          wrongBlankIndices: [0],
+          shortDraft: '',
+          isNextLocked: true,
+          blankFailedOnce: true,
+          markedMasteredOnVisit: false,
+          streakBase: -2,
+          setOutcome: 'other',
+        };
+        storage.setItem(
+          'exam_hub_v2_quiz_session',
+          JSON.stringify({
+            v: 1,
+            bankId: 'mock-sample',
+            mode: 'practice',
+            currentSetIds: ['demo-1', 'demo-1', 'demo-3'],
+            currentIndex: 0,
+            drafts: { 'demo-1': draft },
+            optionOrders: {},
+            seenInCycleIds: ['demo-1', 'demo-1'],
+            cycleCount: 1,
+            updatedAt: 1,
+          })
+        );
+        const sync = createSyncStore({ storage, documentTarget: null, windowTarget: null, autoAttachListeners: false });
+        const quiz = createQuizStore({ sync, storage });
+        quiz.loadBank(mockBank, { mode: 'practice', startQid: 'demo-1' });
+        assert.deepEqual(quiz.currentSetIds, ['demo-1', 'demo-3']);
+        assert.deepEqual(quiz.selectedOptions, ['B']);
+        assert.equal(quiz.isNextLocked, false, 'Stale blank lock must not deadlock a single-choice question');
+        assert.equal(quiz.nextQuestion(), true);
+        sync.destroy();
+      }
+
+      // 同步分片：pending > 2000 分两轮推完且时间戳跨片严格递增；新编辑越过增量游标
+      {
+        const bodies = [];
+        let remoteChanges = null;
+        const mockFetch = async (input, init) => {
+          const url = typeof input === 'string' ? input : input.url;
+          if (url.endsWith('/api/auth/login')) {
+            return jsonResponse({ user: { id: 9, username: 'bulk', displayName: 'Bulk', role: 'user' } });
+          }
+          if (url.endsWith('/api/sync')) {
+            const body = JSON.parse(String(init.body));
+            bodies.push(body);
+            return jsonResponse({
+              serverTime: Date.now(),
+              settings: null,
+              changes: remoteChanges ?? body.changes ?? [],
+            });
+          }
+          return jsonResponse({ ok: true });
+        };
+        const sync = createSyncStore({
+          storage: null,
+          documentTarget: null,
+          windowTarget: null,
+          autoAttachListeners: false,
+          fetch: mockFetch,
+        });
+        await sync.login('bulk', 'pw');
+        bodies.length = 0;
+        for (let i = 0; i < 2005; i++) {
+          sync.updateQuestionState('bulk-bank', `q${i}`, { result: 'other', isMistake: true });
+        }
+        assert.equal(sync.pendingChangeCount, 2005);
+        await sync.syncNow('manual');
+        await sleep(30);
+        assert.deepEqual(bodies.map((b) => b.changes.length), [2000, 5]);
+        assert.equal(sync.pendingChangeCount, 0);
+        assert.ok(
+          bodies[0].changes.at(-1).updatedAt < bodies[1].changes[0].updatedAt,
+          'Chunk timestamps must strictly increase so cursors cannot skip the tail chunk'
+        );
+
+        remoteChanges = [
+          { examId: 'bulk-bank', qid: 'remote', result: 'correct', isMistake: false, isMastered: true, updatedAt: 9999999999 },
+        ];
+        await sync.syncNow('manual');
+        const local = sync.updateQuestionState('bulk-bank', 'after-remote', { result: 'other', isMistake: true });
+        assert.ok(local.updatedAt > 9999999999, 'Local edit must jump past the pulled cursor');
+        sync.destroy();
+      }
+
+      console.log('✓ Test 21 passed: bank-logic audit regressions (mock overlap, grading, cycle, resume, sync chunking, stats)');
+    }
+
+    console.log('\nAll 21 store verification suites passed (Svelte 5 client signal mode)!');
   } finally {
     await server.close();
   }

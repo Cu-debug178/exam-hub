@@ -255,9 +255,10 @@
     return {
       total: entry.questionCount,
       answered,
-      correct: s.correct,
-      mistakes: s.mistakes,
-      mastered: s.mastered,
+      // 与 computeSubjectStats 同口径封顶，孤儿状态记录不让计数超总数。
+      correct: Math.min(answered, s.correct),
+      mistakes: Math.min(entry.questionCount, s.mistakes),
+      mastered: Math.min(entry.questionCount, s.mastered),
       pct: Math.min(100, Math.round((answered / total) * 100)),
     };
   });

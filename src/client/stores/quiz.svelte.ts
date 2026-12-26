@@ -258,10 +258,11 @@ export function getExpectedBlanks(question: Question): string[] {
 }
 
 function normalizeBlankText(value: string): string {
-  // Grading cleanup: drop all whitespace, commas (half/full width) and
-  // underscores so grouped input like "1111 1110" or "1,024" matches the
-  // stored answer; case-insensitive for hex/letter answers.
-  return value.replace(/[\s,，_]/g, '').toLowerCase();
+  // Grading cleanup: NFKC first so full-width IME input ("ＴＣＰ" / "－－network")
+  // matches the stored half-width answer, then drop all whitespace, commas
+  // (half/full width) and underscores so grouped input like "1111 1110" or
+  // "1,024" matches; case-insensitive for hex/letter answers.
+  return value.normalize('NFKC').replace(/[\s,，_]/g, '').toLowerCase();
 }
 
 function normalizeOptionKey(key: string): string {
@@ -735,7 +736,8 @@ export class QuizStore {
       if (examTagSet && !questionFilterTags(q).some((t) => examTagSet.has(t))) {
         return false;
       }
-      if (topicSet && !topicSet.has(q.topic)) {
+      // availableTopics 已 trim，筛选比对也必须 trim，否则 topic 带空格的题选了筛空。
+      if (topicSet && !topicSet.has((q.topic ?? '').trim())) {
         return false;
       }
       if (skipMastered && this.#sync.isMastered(bankId, q.id)) {
@@ -1410,7 +1412,11 @@ export class QuizStore {
     const prevBatch = this.batchSize;
     this.#explicitBatchSize = null;
     this.#sync.updateFilter({ batchSize: normalized });
-    if (prevBatch !== normalized && this.mode === 'practice' && this.currentSetIds.length > 0) {
+    if (
+      prevBatch !== normalized &&
+      (this.mode === 'practice' || this.mode === 'wrong') &&
+      this.currentSetIds.length > 0
+    ) {
       this.#saveCurrentDraftToSet();
       this.#rollbackUnansweredFromCycle();
       this.#savedPracticeSession = null;
@@ -1539,7 +1545,20 @@ export class QuizStore {
     const usedIds = new Set<string>();
     const items: MockPaperItem[] = [];
 
-    for (const sec of blueprint.sections) {
+    // Select constrained (tagged) sections before whole-type sections: drawing
+    // in blueprint order let an empty-examTag section eat the tagged pool a
+    // later section depends on, producing a short section despite a feasible
+    // blueprint. Selection order differs; paper order stays blueprint order.
+    const chosenBySection = new Map<number, typeof evaluation.mergedEntries>();
+    const selectionOrder = blueprint.sections
+      .map((sec, index) => ({ sec, index }))
+      .sort((a, b) => {
+        const aTagged = (a.sec.examTag ?? '').trim() ? 0 : 1;
+        const bTagged = (b.sec.examTag ?? '').trim() ? 0 : 1;
+        return aTagged - bTagged || a.index - b.index;
+      });
+
+    for (const { sec, index } of selectionOrder) {
       let pool = evaluation.mergedEntries.filter(
         (entry) => !usedIds.has(entry.question.id) && matchesBlueprintSection(entry.question, sec)
       );
@@ -1559,11 +1578,15 @@ export class QuizStore {
       const chosen = sec.keepOrder
         ? pool.slice(0, sec.count)
         : shuffleItems(pool, this.#rng).slice(0, sec.count);
+      for (const entry of chosen) usedIds.add(entry.question.id);
+      chosenBySection.set(index, chosen);
+    }
 
+    blueprint.sections.forEach((sec, index) => {
+      const chosen = chosenBySection.get(index) ?? [];
       for (let i = 0; i < chosen.length; i++) {
         const entry = chosen[i];
         const q = entry.question;
-        usedIds.add(q.id);
         items.push({
           qid: q.id,
           sectionId: sec.id,
@@ -1577,7 +1600,7 @@ export class QuizStore {
           sourceBankId: entry.bankId,
         });
       }
-    }
+    });
 
     if (items.length === 0) {
       this.mockPaper = [];
@@ -2018,7 +2041,13 @@ export class QuizStore {
 
     if (prevKey !== nextKey) {
       this.#savedPracticeSession = null;
-      if (this.bank && this.mode === 'practice' && this.currentSetIds.length > 0) {
+      // 错题模式与刷题共用 cycle 池：改筛选后未答题同样要回滚，
+      // 否则新筛选下 nextSet 会被 seen 挡住、误报本轮刷完。
+      if (
+        this.bank &&
+        (this.mode === 'practice' || this.mode === 'wrong') &&
+        this.currentSetIds.length > 0
+      ) {
         this.#saveCurrentDraftToSet();
         this.#rollbackUnansweredFromCycle();
       }
@@ -2289,7 +2318,9 @@ export class QuizStore {
     const expectedSet = new Set(expectedList.filter(Boolean));
     const chosenSet = new Set(this.selectedOptions.map(normalizeOptionKey).filter(Boolean));
 
+    // 标准答案为空（数据缺失）时空选不能判对，否则白送 streak/掌握。
     const isCorrect =
+      expectedSet.size > 0 &&
       expectedSet.size === chosenSet.size &&
       Array.from(expectedSet).every((key) => chosenSet.has(key));
 
@@ -2411,7 +2442,11 @@ export class QuizStore {
   selfGradeShort(isCorrect: boolean): ObjectiveSubmitResult {
     const bank = this.bank;
     const question = this.currentQuestion;
-    if (!bank || !question) return { ok: false };
+    // 与 gradeCurrentResult/submitBlankAnswer 一致：模拟卷交卷前、背题模式不许自评落账，
+    // 否则会绕过 mock 的统一判分直接写错题/掌握状态。
+    if (!bank || !question || this.mode === 'mock' || this.mode === 'recite') {
+      return { ok: false };
+    }
 
     this.hasAnswered = true;
     this.lastSubmissionCorrect = isCorrect;
@@ -3074,20 +3109,67 @@ export class QuizStore {
     const saved = this.#readPersistedQuizSession();
     if (!saved || !this.bank) return false;
     if (saved.bankId !== this.bank.id || saved.mode !== this.mode) return false;
-    const validIds = saved.currentSetIds.filter((id) => this.#questionMap.has(id));
+    // 去重：旧会话/手改 localStorage 里的重复 qid 会让同一题在一组里出现两次、
+    // 草稿互相覆盖，恢复时只保留首次出现。
+    const validIds = Array.from(
+      new Set(saved.currentSetIds.filter((id) => this.#questionMap.has(id)))
+    );
     if (validIds.length === 0 || !validIds.includes(startQid)) return false;
     this.currentSetIds = validIds;
     const anchorIdx = validIds.indexOf(startQid);
     this.currentIndex = anchorIdx >= 0 ? anchorIdx : Math.max(0, Math.min(saved.currentIndex, validIds.length - 1));
     const validSet = new Set(validIds);
+    // 草稿按当前题库的题型清洗：题型/空数在两次访问间被改过时，残留的
+    // isNextLocked 会把非填空题的前进永久锁死，blankInputs 长度也会与空数错位。
     this.#setDrafts = Object.fromEntries(
-      Object.entries(saved.drafts).filter(([qid]) => validSet.has(qid))
+      Object.entries(saved.drafts)
+        .filter(([qid]) => validSet.has(qid))
+        .map(([qid, draft]) => {
+          const q = this.#questionMap.get(qid);
+          const qType = q ? normalizeQuestionType(q.type) : 'short';
+          const expectedBlanks = q && qType === 'blank' ? getExpectedBlanks(q).length : 0;
+          const validOptionKeys = q?.options?.length
+            ? new Map(q.options.map((o) => [normalizeOptionKey(o.key), o.key]))
+            : null;
+          const selectedOptions = Array.from(
+            new Set(
+              draft.selectedOptions
+                .map((key) =>
+                  validOptionKeys ? validOptionKeys.get(normalizeOptionKey(key)) : key
+                )
+                .filter((key): key is string => typeof key === 'string')
+            )
+          );
+          return [
+            qid,
+            {
+              ...draft,
+              selectedOptions,
+              blankInputs:
+                qType === 'blank'
+                  ? Array.from({ length: expectedBlanks }, (_, i) => draft.blankInputs[i] ?? '')
+                  : [],
+              wrongBlankIndices:
+                qType === 'blank'
+                  ? draft.wrongBlankIndices.filter(
+                      (i) => Number.isInteger(i) && i >= 0 && i < expectedBlanks
+                    )
+                  : [],
+              isNextLocked: qType === 'blank' ? draft.isNextLocked : false,
+              blankFailedOnce: qType === 'blank' ? draft.blankFailedOnce : false,
+              streakBase:
+                draft.streakBase !== null ? Math.max(0, Math.floor(draft.streakBase)) : null,
+            },
+          ];
+        })
     );
     this.#optionOrders = Object.fromEntries(
       Object.entries(saved.optionOrders).filter(([qid]) => validSet.has(qid))
     );
     if (this.shuffleOptions) this.#rebuildOptionOrdersForIds(validIds, true);
-    this.#seenInCycleIds = saved.seenInCycleIds.filter((id) => this.#questionMap.has(id));
+    this.#seenInCycleIds = Array.from(
+      new Set(saved.seenInCycleIds.filter((id) => this.#questionMap.has(id)))
+    );
     this.cycleCount = saved.cycleCount;
     this.#restoreOrInitDraftForCurrent();
     return true;

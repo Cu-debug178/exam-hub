@@ -3,17 +3,23 @@
   import {
     attackActionForStreak,
     createEffectsState,
+    hashSeed,
+    hitActionFor,
     lerpPose,
     readArenaPalette,
     renderArenaFrame,
     resetEffects,
     samplePose,
+    spawnBlockSparks,
     spawnConfetti,
     spawnDust,
     spawnFloatingText,
+    spawnShockwave,
     spawnSparks,
+    spawnSpeedLines,
     stepEffects,
     triggerShake,
+    winActionFor,
     type ArenaPalette,
     type FighterRenderInput,
     type StickmanAction,
@@ -77,6 +83,9 @@
     leftRes: PkRoundPlayerResult | null;
     rightRes: PkRoundPlayerResult | null;
     koFlag: boolean;
+    /** 题序+玩家 id 的确定性种子：招式/受击轮换两端一致 */
+    leftSeed: number;
+    rightSeed: number;
   }
 
   interface FinishPlan {
@@ -137,6 +146,12 @@
 
   let revealPlan: RevealPlan | null = null;
   let finishPlan: FinishPlan | null = null;
+
+  // 入场动画计时（simClockSec 时刻）：首次出现与每局倒计时开始时自场外滑入
+  let leftEnterStartSec = 0;
+  let rightEnterStartSec = -10;
+  let seenRightId = '';
+  let seenCountdownKey = '';
 
   function clamp(v: number, min: number, max: number): number {
     return v < min ? min : v > max ? max : v;
@@ -206,11 +221,14 @@
 
   function pickWinnerFinishPose(): StickmanAction {
     if (!winnerId || !right) return 'bow';
-    if (ko) return 'win';
-    // 非 K.O. 胜局：大比分优势举拳欢呼，势均力敌的微弱胜出则行抱拳礼致意。
+    // K.O. 跳跃/转圈庆祝、大比分举拳或跳跃、险胜抱拳致意，按胜者种子确定性轮换。
     const winHp = winnerId === left.id ? left.hp : right.hp;
     const loseHp = winnerId === left.id ? right.hp : left.hp;
-    return winHp - loseHp >= maxHp * 0.35 ? 'win' : 'bow';
+    return winActionFor({
+      ko,
+      marginRatio: (winHp - loseHp) / Math.max(1, maxHp),
+      seed: hashSeed(winnerId),
+    });
   }
 
   function getLayoutMetrics(): {
@@ -279,11 +297,24 @@
     let rightX = rightHomeX;
     let leftInstant = false;
     let rightInstant = false;
+    let leftFlash = 0;
+    let rightFlash = 0;
     let freezeFocusX: number | null = null;
 
     if (phase === 'lobby' || phase === 'countdown') {
-      leftAction = 'idle';
-      rightAction = 'idle';
+      // 入场滑步：自场外疾跑冲入站定（静态模式直接站定，不滑入）
+      const leftEnterT = simClockSec - leftEnterStartSec;
+      if (!staticMode && leftEnterT >= 0 && leftEnterT < 0.92) {
+        leftAction = 'enter';
+        leftActionTime = leftEnterT;
+        leftX = leftHomeX - span * 0.24 * (1 - clamp(leftEnterT / 0.52, 0, 1)) ** 2;
+      }
+      const rightEnterT = simClockSec - rightEnterStartSec;
+      if (right && !staticMode && rightEnterT >= 0 && rightEnterT < 0.92) {
+        rightAction = 'enter';
+        rightActionTime = rightEnterT;
+        rightX = rightHomeX + span * 0.24 * (1 - clamp(rightEnterT / 0.52, 0, 1)) ** 2;
+      }
     } else if (phase === 'round') {
       leftAction = left.answered ? 'charge' : 'idle';
       rightAction = right?.answered ? 'charge' : 'idle';
@@ -306,7 +337,10 @@
         const hitY = groundY - scale * 0.62;
         if (lHit && rHit) {
           if (!staticMode && !palette.isEink) {
-            spawnSparks(effects, midX, hitY, palette.amber, 14);
+            // 对拼格挡：双向锥形火花 + 中场冲击波，读出「互相挡住」
+            spawnBlockSparks(effects, midX - scale * 0.10, hitY, palette.amber, -1, 9);
+            spawnBlockSparks(effects, midX + scale * 0.10, hitY, palette.amber, 1, 9);
+            spawnShockwave(effects, midX, hitY, palette.amber);
             triggerShake(effects, 4.2);
           }
           if (lr && lr.damage > 0) {
@@ -320,14 +354,20 @@
           if (!staticMode && !palette.isEink) {
             spawnSparks(effects, rightHomeX - scale * 0.12, hitY, leftColor, heavy ? 16 : 10);
             spawnDust(effects, leftHomeX + span * 0.2, groundY, palette.text3, 5, -1);
+            if (heavy) spawnShockwave(effects, rightHomeX - scale * 0.12, hitY, leftColor, plan.koFlag);
+            if (lr.streakAfter >= 2) spawnSpeedLines(effects, leftHomeX + span * 0.3, hitY, 1, leftColor, lr.streakAfter);
+            if (heavy) spawnDust(effects, rightHomeX, groundY, palette.text3, 6, 1);
             triggerShake(effects, plan.koFlag ? 6 : heavy ? 4.5 : 3);
+          }
+          if (lr.streakAfter >= 3) {
+            spawnFloatingText(effects, leftHomeX + span * 0.18, groundY - scale * 1.12, `${lr.streakAfter}连击`, palette.amber, true);
           }
           if (lr.damage > 0) {
             spawnFloatingText(
               effects,
               rightHomeX,
               groundY - scale * 1.06,
-              lr.streakAfter >= 3 ? `-${lr.damage} · ${lr.streakAfter}连` : `-${lr.damage}`,
+              lr.streakAfter >= 2 ? `-${lr.damage} · ${lr.streakAfter}连` : `-${lr.damage}`,
               palette.red,
               heavy
             );
@@ -337,14 +377,20 @@
           if (!staticMode && !palette.isEink) {
             spawnSparks(effects, leftHomeX + scale * 0.12, hitY, rightColor, heavy ? 16 : 10);
             spawnDust(effects, rightHomeX - span * 0.2, groundY, palette.text3, 5, 1);
+            if (heavy) spawnShockwave(effects, leftHomeX + scale * 0.12, hitY, rightColor, plan.koFlag);
+            if (rr.streakAfter >= 2) spawnSpeedLines(effects, rightHomeX - span * 0.3, hitY, -1, rightColor, rr.streakAfter);
+            if (heavy) spawnDust(effects, leftHomeX, groundY, palette.text3, 6, -1);
             triggerShake(effects, plan.koFlag ? 6 : heavy ? 4.5 : 3);
+          }
+          if (rr.streakAfter >= 3) {
+            spawnFloatingText(effects, rightHomeX - span * 0.18, groundY - scale * 1.12, `${rr.streakAfter}连击`, palette.amber, true);
           }
           if (rr.damage > 0) {
             spawnFloatingText(
               effects,
               leftHomeX,
               groundY - scale * 1.06,
-              rr.streakAfter >= 3 ? `-${rr.damage} · ${rr.streakAfter}连` : `-${rr.damage}`,
+              rr.streakAfter >= 2 ? `-${rr.damage} · ${rr.streakAfter}连` : `-${rr.damage}`,
               palette.red,
               heavy
             );
@@ -362,8 +408,8 @@
           leftAction = plan.koFlag && lr && lr.hpAfter <= 0 ? 'ko' : 'block';
           rightAction = plan.koFlag && rr && rr.hpAfter <= 0 ? 'ko' : 'block';
         } else if (t < 0.42) {
-          leftAction = attackActionForStreak(lr?.streakAfter ?? 1);
-          rightAction = attackActionForStreak(rr?.streakAfter ?? 1);
+          leftAction = attackActionForStreak(lr?.streakAfter ?? 1, plan.leftSeed);
+          rightAction = attackActionForStreak(rr?.streakAfter ?? 1, plan.rightSeed);
           leftActionTime = t;
           rightActionTime = t;
         } else {
@@ -375,7 +421,7 @@
       } else if (lHit) {
         const approach = t < 0.54 ? clamp(t / 0.18, 0, 1) : clamp(1 - (t - 0.54) / 0.28, 0, 1);
         leftX = leftHomeX + span * 0.36 * approach;
-        leftAction = attackActionForStreak(lr?.streakAfter ?? 1);
+        leftAction = attackActionForStreak(lr?.streakAfter ?? 1, plan.leftSeed);
         leftActionTime = t;
 
         if (plan.koFlag && rr && rr.hpAfter <= 0) {
@@ -388,9 +434,10 @@
         } else if (!staticMode && t < 0.20) {
           rightAction = 'idle';
         } else if (staticMode || t < 0.62) {
-          rightAction = 'hit';
+          rightAction = hitActionFor(plan.leftSeed, (lr?.streakAfter ?? 1) >= 3);
           rightActionTime = Math.max(0, t - 0.20);
           rightInstant = true;
+          if (!staticMode && rightActionTime < 0.32) rightFlash = 1;
         } else {
           rightAction = 'stagger';
           rightActionTime = t - 0.62;
@@ -398,7 +445,7 @@
       } else if (rHit) {
         const approach = t < 0.54 ? clamp(t / 0.18, 0, 1) : clamp(1 - (t - 0.54) / 0.28, 0, 1);
         rightX = rightHomeX - span * 0.36 * approach;
-        rightAction = attackActionForStreak(rr?.streakAfter ?? 1);
+        rightAction = attackActionForStreak(rr?.streakAfter ?? 1, plan.rightSeed);
         rightActionTime = t;
 
         if (plan.koFlag && lr && lr.hpAfter <= 0) {
@@ -411,9 +458,10 @@
         } else if (!staticMode && t < 0.20) {
           leftAction = 'idle';
         } else if (staticMode || t < 0.62) {
-          leftAction = 'hit';
+          leftAction = hitActionFor(plan.rightSeed, (rr?.streakAfter ?? 1) >= 3);
           leftActionTime = Math.max(0, t - 0.20);
           leftInstant = true;
+          if (!staticMode && leftActionTime < 0.32) leftFlash = 1;
         } else {
           leftAction = 'stagger';
           leftActionTime = t - 0.62;
@@ -462,7 +510,7 @@
 
       if (leftWon || rightWon) {
         const winnerIsLeft = leftWon;
-        const strikePose: StickmanAction = ko ? 'uppercut' : 'jab';
+        const strikePose: StickmanAction = attackActionForStreak(ko ? 4 : 1, hashSeed(winnerId));
         const loserHomeX = winnerIsLeft ? rightHomeX : leftHomeX;
 
         if (ms < FINISH_FREEZE_MS) {
@@ -472,13 +520,13 @@
             leftX = leftHomeX + span * 0.24;
             leftAction = strikePose;
             leftActionTime = 0.30;
-            rightAction = 'hit';
+            rightAction = hitActionFor(hashSeed(winnerId), ko);
             rightActionTime = 0.05;
           } else {
             rightX = rightHomeX - span * 0.24;
             rightAction = strikePose;
             rightActionTime = 0.30;
-            leftAction = 'hit';
+            leftAction = hitActionFor(hashSeed(winnerId), ko);
             leftActionTime = 0.05;
           }
           leftInstant = true;
@@ -555,6 +603,8 @@
       color: leftColor,
       isMe: isLeftMe,
       connected: left.connected,
+      streak: left.streak,
+      flash: leftFlash,
     };
 
     const rightInput: FighterRenderInput | null = right
@@ -567,6 +617,8 @@
           color: rightColor,
           isMe: isRightMe,
           connected: right.connected,
+          streak: right.streak,
+          flash: rightFlash,
         }
       : null;
 
@@ -678,6 +730,8 @@
           leftRes: lr,
           rightRes: rr,
           koFlag: res.ko,
+          leftSeed: hashSeed(`${res.questionIndex}:${leftId}`),
+          rightSeed: hashSeed(`${res.questionIndex}:${rightId}`),
         };
       }
       finishPlan = null;
@@ -711,6 +765,23 @@
     }
 
     drawCurrentFrame(0);
+  });
+
+  // 入场触发：对手首次出现、或新一局倒计时开始时，双方自场外滑入
+  $effect(() => {
+    const rid = right?.id ?? '';
+    if (rid && rid !== seenRightId) {
+      seenRightId = rid;
+      rightEnterStartSec = simClockSec;
+    }
+    if (phase === 'countdown' && phaseEndsAt !== null) {
+      const key = `${roundIndex}:${phaseEndsAt}`;
+      if (key !== seenCountdownKey) {
+        seenCountdownKey = key;
+        leftEnterStartSec = simClockSec;
+        if (rid) rightEnterStartSec = simClockSec;
+      }
+    }
   });
 
   // 响应 answered / connected / hp / staticMode 变化时立即重绘（确保静态模式也同步更新）

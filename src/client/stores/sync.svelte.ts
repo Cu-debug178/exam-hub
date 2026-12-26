@@ -94,6 +94,9 @@ const SYNC_BACKOFF_MAX_MS = 300_000;
 const AUTO_SYNC_TRIGGERS = new Set<SyncTrigger>(['debounce', 'visibility', 'pageshow', 'init']);
 // Keep `keepalive` payloads safely below the 64 KiB browser quota when flushing on tab hide.
 const KEEPALIVE_MAX_BYTES = 56 * 1024;
+// 与服务端 validateSyncRequest 的 MAX_CHANGES_PER_SYNC 一致：单次最多推 2000 条，
+// 超出部分留待下一轮。匿名刷了 >2000 题再登录时整包发送会被 413 永久拒绝。
+const MAX_CHANGES_PER_SYNC = 2000;
 const STATE_KEY_SEPARATOR = '\u001f';
 const ADMIN_USERNAME = 'zhoushoutong';
 
@@ -436,6 +439,9 @@ export class SyncStore {
 
   #syncedUserId: number | null = null;
   #lastSyncSince = 0;
+  // 本机已发出的最大题目 updatedAt：同毫秒连改多题也要严格递增，
+  // 否则分片同步时后一片与前一片同时间戳，其它设备游标推进后会漏拉后一片。
+  #lastIssuedQuestionUpdatedAt = 0;
   #dismissedResumeUpdatedAt = 0;
   #settingsDirty = false;
   #pendingChanges = new Map<string, QuestionStateRecord>();
@@ -555,7 +561,15 @@ export class SyncStore {
   ): QuestionStateRecord {
     const key = makeQuestionStateKey(examId, qid);
     const existing = this.questionStates[key];
-    const updatedAt = Math.max(Math.floor(this.#now()), (existing?.updatedAt ?? 0) + 1);
+    // 还要越过已拉取的增量游标：本机时钟偏慢时，新编辑若 <= 其它设备已推进的
+    // since 游标，对方按 updated_at > since 永远拉不到这条（LWW 也应让最新动作胜）。
+    const updatedAt = Math.max(
+      Math.floor(this.#now()),
+      (existing?.updatedAt ?? 0) + 1,
+      this.#lastSyncSince + 1,
+      this.#lastIssuedQuestionUpdatedAt + 1
+    );
+    this.#lastIssuedQuestionUpdatedAt = updatedAt;
 
     const record: QuestionStateRecord = {
       examId,
@@ -1027,10 +1041,11 @@ export class SyncStore {
   }
 
   async #performSync(useKeepalive: boolean): Promise<boolean> {
+    const capped = this.#pendingChanges.size > MAX_CHANGES_PER_SYNC;
     const sentChanges: Array<[string, QuestionStateRecord]> = Array.from(
       this.#pendingChanges.entries(),
-      ([key, record]) => [key, { ...record }]
-    );
+      ([key, record]): [string, QuestionStateRecord] => [key, { ...record }]
+    ).slice(0, MAX_CHANGES_PER_SYNC);
     const sentSettingsSnapshot = this.#settingsDirty ? cloneSettings(this.settings) : null;
 
     const payload: IncrementalSyncRequest = {
@@ -1105,8 +1120,11 @@ export class SyncStore {
       this.syncStatus = 'synced';
       this.#persistToStorage();
 
-      // If new local edits landed while the previous request was in flight, schedule another push.
-      if (this.hasPendingSync && this.user) {
+      // 分片截断时剩余变更立即续推（不等 8s 防抖），syncNow 的 finally 会接力下一轮。
+      if (capped && this.#pendingChanges.size > 0 && this.user) {
+        this.#queuedResync = true;
+      } else if (this.hasPendingSync && this.user) {
+        // If new local edits landed while the previous request was in flight, schedule another push.
         this.#scheduleDebouncedSync();
       }
 
@@ -1247,6 +1265,10 @@ export class SyncStore {
         }
       }
       this.questionStates = loadedStates;
+      this.#lastIssuedQuestionUpdatedAt = Math.max(
+        this.#lastSyncSince,
+        ...Object.values(loadedStates).map((s) => s.updatedAt)
+      );
 
       this.#pendingChanges.clear();
       if (isPlainObject(parsed.pendingChanges)) {

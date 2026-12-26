@@ -55,6 +55,7 @@
     runDirectionalViewTransition,
     showToast,
   } from './lib/modern-ui';
+  import Guide from './pages/Guide.svelte';
   import Home from './pages/Home.svelte';
   import PkLobby from './pages/PkLobby.svelte';
   import PkRoom from './pages/PkRoom.svelte';
@@ -66,11 +67,12 @@
   import { quizStore, type FilterPreset } from './stores/quiz.svelte';
   import { syncStore, type RemoteResumeAnchor } from './stores/sync.svelte';
 
-  type ActiveView = 'home' | 'subject' | 'quiz' | 'pk' | 'pk-lobby' | 'admin';
+  type ActiveView = 'home' | 'subject' | 'quiz' | 'pk' | 'pk-lobby' | 'admin' | 'guide';
 
   let view = $state<ActiveView>(
-    typeof window !== 'undefined' && window.location.pathname.startsWith('/admin') ? 'admin' : 'home'
+    isAdminPathname() ? 'admin' : isGuidePathname() ? 'guide' : 'home'
   );
+  let guideTopbarHeight = $state(0);
   let activeSubjectId = $state<string | null>(null);
   let activeExamId = $state<string | null>(null);
   let activePkRoom = $state<string | null>(null);
@@ -241,6 +243,10 @@
     return /^\/admin(\/|$)/.test(window.location.pathname);
   }
 
+  function isGuidePathname(): boolean {
+    return typeof window !== 'undefined' && /^\/guide\/?$/.test(window.location.pathname);
+  }
+
   function syncUrl(
     params: {
       subject?: string | null;
@@ -259,7 +265,7 @@
       const url = new URL(window.location.href);
       if (params.pathname !== undefined && params.pathname !== null) {
         url.pathname = params.pathname;
-      } else if (isAdminPathname()) {
+      } else if (isAdminPathname() || isGuidePathname()) {
         url.pathname = '/';
       }
       const setOrDel = (k: string, v: string | null | undefined) => {
@@ -829,6 +835,15 @@
     showToast('已跳转到最新进度');
   }
 
+  function openGuide(pushHistory = true) {
+    view = 'guide';
+    activeSubjectId = null;
+    activeExamId = null;
+    activePkRoom = null;
+    syncUrl({ pathname: '/guide' }, pushHistory);
+    window.scrollTo({ top: 0 });
+  }
+
   function openAdminPortal() {
     settingsOpen = false;
     view = 'admin';
@@ -854,6 +869,10 @@
       view = 'admin';
       activeSubjectId = null;
       activeExamId = null;
+      return;
+    }
+    if (isGuidePathname()) {
+      openGuide(false);
       return;
     }
     const params = new URLSearchParams(window.location.search);
@@ -1019,8 +1038,8 @@
       }
     });
 
-    // First-visit onboarding dialog (remembered via localStorage once closed; never interrupt /admin).
-    if (!isAdminPathname() && shouldAutoShowGuide()) {
+    // 直达指南时不再用首次使用引导遮住正文，也不写入「不再提示」。
+    if (!isAdminPathname() && !isGuidePathname() && shouldAutoShowGuide()) {
       guideOpen = true;
     }
 
@@ -1080,7 +1099,7 @@
 
   // Scope-matched active announcements for current page view.
   let scopedAnnouncements = $derived(
-    announcements.filter((a) => matchesAnnouncementScope(a, view, activeSubjectId))
+    announcements.filter((a) => view !== 'guide' && matchesAnnouncementScope(a, view, activeSubjectId))
   );
   let visibleBannerAnnouncement = $derived(
     scopedAnnouncements.find(
@@ -1118,8 +1137,10 @@
     return 0;
   });
 
+  // 指南没有当前题库，命令面板和导出沿用书架范围。
+  let studyView = $derived<ExportContext['view']>(view === 'subject' || view === 'quiz' ? view : 'home');
   let exportContext = $derived.by<ExportContext>(() => ({
-    view: view === 'admin' || view === 'pk' || view === 'pk-lobby' ? 'home' : view,
+    view: studyView,
     catalog,
     subject: activeSubject,
     bank: view === 'quiz' ? quizStore.bank : null,
@@ -1271,6 +1292,14 @@
 
 {#snippet topbarRightNav()}
   <nav class="nav-actions" aria-label="主导航">
+    <button
+      type="button"
+      class="btn btn-sm"
+      aria-current={view === 'guide' ? 'page' : undefined}
+      onclick={() => openGuide()}
+    >
+      指南
+    </button>
     {#if announcements.length > 0}
       <button
         type="button"
@@ -1386,6 +1415,25 @@
     onRetryCatalog={() => void fetchCatalog(true)}
     onOpenSubject={(subjectId) => void openSubject(subjectId)}
     onOpenContextMenu={(req) => (contextMenuReq = req)}
+  />
+{:else if view === 'guide'}
+  <header class="topbar" bind:offsetHeight={guideTopbarHeight}>
+    <div class="topbar-inner">
+      <div class="brand-group">
+        <button type="button" class="btn btn-sm" onclick={() => void backToHome()}>← 书架</button>
+        <h1 class="topbar-crumb">使用指南</h1>
+      </div>
+      {@render topbarRightNav()}
+    </div>
+  </header>
+
+  <Guide
+    topbarHeight={guideTopbarHeight}
+    {announcements}
+    seenMap={seenAnnouncements}
+    onOpenPk={featureStore.flags.pk_enabled ? () => openPkEntry(null) : undefined}
+    onOpenFeedback={featureStore.flags.feedback_enabled ? () => openSettings('feedback') : undefined}
+    onOpenSettings={openSettings}
   />
 {:else if view === 'subject'}
   <header class="topbar">
@@ -1550,7 +1598,7 @@
 {#if view !== 'admin' && view !== 'pk' && view !== 'pk-lobby'}
   <CommandPaletteModal
     open={cmdPaletteOpen}
-    view={view}
+    view={studyView}
     bank={view === 'quiz' ? quizStore.bank : null}
     subjectName={activeSubject?.name ?? ''}
     themeLabel={THEME_LABEL_MAP[syncStore.settings.theme]}
@@ -1596,3 +1644,22 @@
 <div class="eh-toast-region" role="region" aria-label="状态提示">
   <div class="eh-toast" id="ehToast" popover="manual"></div>
 </div>
+
+<style>
+  @layer pages {
+    .nav-actions [aria-current="page"] {
+      color: var(--primary-hover);
+      border-color: var(--primary-border);
+      background: var(--primary-surface);
+    }
+
+    /* 公告、PK 和长昵称同时出现时，让昵称先截断，保留窄屏上的所有入口。 */
+    @media (max-width: 520px) {
+      .brand-group { gap: 5px; }
+      .brand-group .btn, .nav-actions .btn { padding-inline: 7px; }
+      .nav-actions { flex: 1 0 auto; max-width: 100%; gap: 4px; }
+      .nav-actions .btn { flex-grow: 1; }
+      .nav-account-btn { min-width: 0; }
+    }
+  }
+</style>

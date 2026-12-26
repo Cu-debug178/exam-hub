@@ -10,17 +10,26 @@
 
 export type StickmanAction =
   | 'idle'
+  | 'enter'
   | 'charge'
   | 'jab'
+  | 'cross'
   | 'hook'
+  | 'elbow'
   | 'kick'
+  | 'spinKick'
   | 'uppercut'
+  | 'hammer'
   | 'block'
   | 'hit'
+  | 'hitGut'
+  | 'knockback'
   | 'stagger'
   | 'petrify'
   | 'ko'
   | 'win'
+  | 'winJump'
+  | 'winSpin'
   | 'bow'
   | 'sit';
 
@@ -70,7 +79,7 @@ export interface ArenaPalette {
   isDark: boolean;
 }
 
-export type ParticleKind = 'spark' | 'dust' | 'confetti';
+export type ParticleKind = 'spark' | 'dust' | 'confetti' | 'ring' | 'line';
 
 export interface ArenaParticle {
   kind: ParticleKind;
@@ -112,6 +121,10 @@ export interface FighterRenderInput {
   color: string;
   isMe: boolean;
   connected: boolean;
+  /** 当前连对数：驱动蓄力气浪圈数与连击残影强度（可选，旧调用方不传即 0） */
+  streak?: number;
+  /** 受击闪烁强度 0–1：>0 时墨色在原色与红色间高频切换（可选） */
+  flash?: number;
 }
 
 export interface ArenaFrameInput {
@@ -155,12 +168,57 @@ function easeOutQuad(t: number): number {
   return 1 - (1 - c) * (1 - c);
 }
 
-/** 按连对数映射出招：1 直拳 / 2 摆拳 / 3 飞踢 / ≥4 升龙拳。 */
-export function attackActionForStreak(streak: number): StickmanAction {
-  if (streak >= 4) return 'uppercut';
-  if (streak === 3) return 'kick';
-  if (streak === 2) return 'hook';
-  return 'jab';
+/**
+ * 确定性种子哈希（FNV-1a）：同一回合双方客户端用「题序 + 玩家 id」算出
+ * 完全相同的招式轮换，不依赖 Math.random，避免两端动画不一致。
+ */
+export function hashSeed(text: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return h >>> 0;
+}
+
+/**
+ * 按连对数分档、档内按种子轮换出招：
+ * 1 直拳/交叉拳，2 摆拳/肘击，3 飞踢/旋风腿，≥4 升龙拳/蓄力重锤/旋风腿。
+ * seed 缺省 0 时与旧版映射一致（jab/hook/kick/uppercut），保持向后兼容。
+ */
+export function attackActionForStreak(streak: number, seed = 0): StickmanAction {
+  const pool: readonly StickmanAction[] =
+    streak >= 4
+      ? ['uppercut', 'hammer', 'spinKick']
+      : streak === 3
+        ? ['kick', 'spinKick']
+        : streak === 2
+          ? ['hook', 'elbow']
+          : ['jab', 'cross'];
+  return pool[Math.abs(Math.trunc(seed)) % pool.length];
+}
+
+/**
+ * 受击反馈分档：重击（连击≥3 或终结）击退滑步，轻击在后仰/捂腹间按种子轮换。
+ */
+export function hitActionFor(seed: number, heavy: boolean): StickmanAction {
+  if (heavy) return 'knockback';
+  return Math.abs(Math.trunc(seed)) % 2 === 0 ? 'hit' : 'hitGut';
+}
+
+/**
+ * 胜方终局动作：K.O. 在跳跃欢呼/转圈庆祝间轮换；大比分胜举拳或跳跃；
+ * 险胜行抱拳礼致意；平局抱拳。seed 保证两端一致。
+ */
+export function winActionFor(opts: {
+  ko: boolean;
+  marginRatio: number;
+  seed: number;
+}): StickmanAction {
+  const pick = Math.abs(Math.trunc(opts.seed)) % 2;
+  if (opts.ko) return pick === 0 ? 'winJump' : 'winSpin';
+  if (opts.marginRatio >= 0.35) return pick === 0 ? 'win' : 'winJump';
+  return 'bow';
 }
 
 /** 从挂载容器读取实时 CSS 变量，自动适配浅色、暗色与墨水屏。 */
@@ -291,6 +349,49 @@ export function samplePose(
       return p;
     }
 
+    case 'enter': {
+      // 入场滑步：自场外疾跑冲入 → 急停下蹲稳住 → 起身架势（x 位移由渲染层同步滑入）
+      const guard = baseGuardPose();
+      if (staticMode) return guard;
+      const run: StickmanPose = {
+        head: { x: 0.20, y: 0.84 },
+        neck: { x: 0.16, y: 0.72 },
+        hip: { x: 0.02, y: 0.46 },
+        lShoulder: { x: 0.08, y: 0.70 },
+        lElbow: { x: -0.10, y: 0.60 },
+        lHand: { x: 0.06, y: 0.52 },
+        rShoulder: { x: 0.22, y: 0.70 },
+        rElbow: { x: 0.34, y: 0.58 },
+        rHand: { x: 0.24, y: 0.72 },
+        lKnee: { x: -0.20, y: 0.28 },
+        lFoot: { x: -0.38, y: 0.14 },
+        rKnee: { x: 0.26, y: 0.30 },
+        rFoot: { x: 0.30, y: 0.04 },
+        offsetX: 0,
+        offsetY: 0.05,
+        tilt: 0.08,
+      };
+      const land: StickmanPose = {
+        ...baseGuardPose(),
+        head: { x: 0.10, y: 0.76 },
+        neck: { x: 0.07, y: 0.64 },
+        hip: { x: -0.04, y: 0.35 },
+        lKnee: { x: -0.18, y: 0.19 },
+        rKnee: { x: 0.18, y: 0.19 },
+        offsetX: 0.03,
+      };
+      if (t < 0.52) {
+        const stride = Math.sin(t * 22) * 0.05;
+        const pose = lerpPose(run, land, easeOutQuad(clamp((t - 0.34) / 0.18, 0, 1)));
+        pose.lFoot.x += stride;
+        pose.rFoot.x -= stride;
+        pose.offsetY += Math.abs(Math.sin(t * 22)) * 0.03;
+        return pose;
+      }
+      if (t < 0.68) return land;
+      return lerpPose(land, guard, easeOutCubic((t - 0.68) / 0.24));
+    }
+
     case 'charge': {
       // 蓄势下蹲：压低重心、双拳收腰、轻微蓄力震颤
       const vib = staticMode ? 0 : Math.sin(t * 34) * 0.009;
@@ -349,6 +450,73 @@ export function samplePose(
       if (t < 0.24) return lerpPose(windup, peak, easeOutCubic((t - 0.11) / 0.13));
       if (t < 0.44) return peak;
       return lerpPose(peak, guard, easeOutCubic((t - 0.44) / 0.26));
+    }
+
+    case 'cross': {
+      // 连对 1 变体：后手交叉拳（拧腰送肩、后脚蹬地，拳程比直拳更长）
+      const guard = baseGuardPose();
+      const coil: StickmanPose = {
+        ...baseGuardPose(),
+        head: { x: -0.04, y: 0.88 },
+        neck: { x: -0.05, y: 0.76 },
+        lShoulder: { x: 0.06, y: 0.74 },
+        lHand: { x: 0.24, y: 0.70 },
+        rShoulder: { x: -0.12, y: 0.74 },
+        rElbow: { x: -0.20, y: 0.60 },
+        rHand: { x: -0.08, y: 0.70 },
+        offsetX: -0.05,
+      };
+      const peak: StickmanPose = {
+        head: { x: 0.14, y: 0.87 },
+        neck: { x: 0.12, y: 0.75 },
+        hip: { x: 0.04, y: 0.45 },
+        lShoulder: { x: -0.02, y: 0.73 },
+        lElbow: { x: -0.16, y: 0.62 },
+        lHand: { x: -0.06, y: 0.74 },
+        rShoulder: { x: 0.22, y: 0.75 },
+        rElbow: { x: 0.52, y: 0.76 },
+        rHand: { x: 0.83, y: 0.77 },
+        lKnee: { x: -0.12, y: 0.24 },
+        lFoot: { x: -0.24, y: 0.05 },
+        rKnee: { x: 0.24, y: 0.23 },
+        rFoot: { x: 0.30, y: 0.0 },
+        offsetX: 0.18,
+        offsetY: 0,
+        tilt: 0.04,
+      };
+      if (staticMode) return peak;
+      if (t < 0.14) return lerpPose(guard, coil, easeOutQuad(t / 0.14));
+      if (t < 0.28) return lerpPose(coil, peak, easeOutCubic((t - 0.14) / 0.14));
+      if (t < 0.48) return peak;
+      return lerpPose(peak, guard, easeOutCubic((t - 0.48) / 0.28));
+    }
+
+    case 'elbow': {
+      // 连对 2 变体：上步肘击（贴身短打，肘尖前顶、另一手护脸、提膝助势）
+      const guard = baseGuardPose();
+      const peak: StickmanPose = {
+        head: { x: 0.16, y: 0.86 },
+        neck: { x: 0.13, y: 0.74 },
+        hip: { x: 0.05, y: 0.44 },
+        lShoulder: { x: 0.05, y: 0.72 },
+        lElbow: { x: 0.10, y: 0.58 },
+        lHand: { x: 0.22, y: 0.80 },
+        rShoulder: { x: 0.20, y: 0.74 },
+        rElbow: { x: 0.58, y: 0.72 },
+        rHand: { x: 0.40, y: 0.58 },
+        lKnee: { x: -0.14, y: 0.22 },
+        lFoot: { x: -0.26, y: 0.0 },
+        rKnee: { x: 0.30, y: 0.34 },
+        rFoot: { x: 0.24, y: 0.12 },
+        offsetX: 0.26,
+        offsetY: 0.02,
+        tilt: 0.06,
+      };
+      if (staticMode) return peak;
+      if (t < 0.16) return lerpPose(guard, { ...guard, offsetX: -0.04 }, easeOutQuad(t / 0.16));
+      if (t < 0.30) return lerpPose(guard, peak, easeOutCubic((t - 0.16) / 0.14));
+      if (t < 0.50) return peak;
+      return lerpPose(peak, guard, easeOutCubic((t - 0.50) / 0.28));
     }
 
     case 'hook': {
@@ -481,6 +649,97 @@ export function samplePose(
       return lerpPose(rise, guard, easeOutCubic((t - 0.56) / 0.30));
     }
 
+    case 'spinKick': {
+      // 连对 3/≥4 变体：旋风腿（腾空拧身、横腿扫出一整圈，靠 tilt + 腿弧读出旋转）
+      const guard = baseGuardPose();
+      const crouch: StickmanPose = {
+        ...baseGuardPose(),
+        head: { x: -0.02, y: 0.76 },
+        neck: { x: -0.03, y: 0.64 },
+        hip: { x: -0.05, y: 0.34 },
+        rElbow: { x: -0.16, y: 0.54 },
+        rHand: { x: -0.28, y: 0.66 },
+        lKnee: { x: -0.18, y: 0.18 },
+        rKnee: { x: 0.16, y: 0.18 },
+        offsetX: -0.04,
+      };
+      const sweep: StickmanPose = {
+        head: { x: -0.20, y: 0.84 },
+        neck: { x: -0.16, y: 0.72 },
+        hip: { x: 0.0, y: 0.47 },
+        lShoulder: { x: -0.22, y: 0.70 },
+        lElbow: { x: -0.38, y: 0.60 },
+        lHand: { x: -0.30, y: 0.46 },
+        rShoulder: { x: -0.09, y: 0.71 },
+        rElbow: { x: 0.10, y: 0.66 },
+        rHand: { x: 0.24, y: 0.78 },
+        lKnee: { x: -0.10, y: 0.24 },
+        lFoot: { x: -0.06, y: 0.06 },
+        rKnee: { x: 0.44, y: 0.56 },
+        rFoot: { x: 0.86, y: 0.60 },
+        offsetX: 0.22,
+        offsetY: 0.30,
+        tilt: -0.10,
+      };
+      if (staticMode) return sweep;
+      if (t < 0.15) return lerpPose(guard, crouch, easeOutQuad(t / 0.15));
+      if (t < 0.34) {
+        const pose = lerpPose(crouch, sweep, easeOutCubic((t - 0.15) / 0.19));
+        // 旋转中段身体再多拧一截，落地前回正
+        pose.tilt -= Math.sin(((t - 0.15) / 0.19) * Math.PI) * 0.16;
+        return pose;
+      }
+      if (t < 0.54) return sweep;
+      return lerpPose(sweep, guard, easeOutCubic((t - 0.54) / 0.30));
+    }
+
+    case 'hammer': {
+      // 连对 ≥4 变体：蓄力重锤（双手抱拳举过头顶腾空下砸，落地深蹲卸力）
+      const guard = baseGuardPose();
+      const raised: StickmanPose = {
+        head: { x: 0.02, y: 0.90 },
+        neck: { x: 0.01, y: 0.78 },
+        hip: { x: -0.01, y: 0.47 },
+        lShoulder: { x: -0.05, y: 0.76 },
+        lElbow: { x: 0.02, y: 1.02 },
+        lHand: { x: 0.14, y: 1.26 },
+        rShoulder: { x: 0.09, y: 0.76 },
+        rElbow: { x: 0.14, y: 1.03 },
+        rHand: { x: 0.18, y: 1.27 },
+        lKnee: { x: -0.12, y: 0.26 },
+        lFoot: { x: -0.16, y: 0.06 },
+        rKnee: { x: 0.18, y: 0.28 },
+        rFoot: { x: 0.20, y: 0.08 },
+        offsetX: 0.10,
+        offsetY: 0.30,
+        tilt: -0.06,
+      };
+      const slam: StickmanPose = {
+        head: { x: 0.20, y: 0.72 },
+        neck: { x: 0.16, y: 0.61 },
+        hip: { x: -0.02, y: 0.34 },
+        lShoulder: { x: 0.10, y: 0.59 },
+        lElbow: { x: 0.30, y: 0.42 },
+        lHand: { x: 0.52, y: 0.26 },
+        rShoulder: { x: 0.18, y: 0.58 },
+        rElbow: { x: 0.36, y: 0.40 },
+        rHand: { x: 0.56, y: 0.24 },
+        lKnee: { x: -0.20, y: 0.18 },
+        lFoot: { x: -0.28, y: 0.0 },
+        rKnee: { x: 0.22, y: 0.18 },
+        rFoot: { x: 0.28, y: 0.0 },
+        offsetX: 0.24,
+        offsetY: 0,
+        tilt: 0.10,
+      };
+      if (staticMode) return slam;
+      if (t < 0.18) return lerpPose(guard, { ...guard, offsetX: 0.02, offsetY: -0.02 }, easeOutQuad(t / 0.18));
+      if (t < 0.38) return lerpPose(guard, raised, easeOutCubic((t - 0.18) / 0.20));
+      if (t < 0.50) return lerpPose(raised, slam, easeOutCubic((t - 0.38) / 0.12));
+      if (t < 0.68) return slam;
+      return lerpPose(slam, guard, easeOutCubic((t - 0.68) / 0.30));
+    }
+
     case 'block': {
       // 双方都对互伤格挡：双小臂交叉护头、扎马步顶住冲击
       const recoil = staticMode ? 0 : Math.exp(-t * 8) * -0.09;
@@ -525,6 +784,53 @@ export function samplePose(
         offsetX: push,
         offsetY: 0,
         tilt: 0,
+      };
+    }
+
+    case 'hitGut': {
+      // 受击变体（轻击轮换）：捂腹弯腰，头颈前探、双手护住腹部、膝盖发软
+      const shudder = staticMode ? 0 : Math.sin(t * 26) * Math.exp(-t * 6) * 0.02;
+      return {
+        head: { x: 0.24 + shudder, y: 0.70 },
+        neck: { x: 0.18, y: 0.59 },
+        hip: { x: -0.04, y: 0.40 },
+        lShoulder: { x: 0.12, y: 0.57 },
+        lElbow: { x: 0.02, y: 0.44 },
+        lHand: { x: 0.16, y: 0.42 },
+        rShoulder: { x: 0.20, y: 0.56 },
+        rElbow: { x: 0.10, y: 0.42 },
+        rHand: { x: 0.20, y: 0.40 },
+        lKnee: { x: -0.14, y: 0.20 },
+        lFoot: { x: -0.22, y: 0.0 },
+        rKnee: { x: 0.16, y: 0.20 },
+        rFoot: { x: 0.20, y: 0.0 },
+        offsetX: -0.12,
+        offsetY: 0,
+        tilt: 0.05,
+      };
+    }
+
+    case 'knockback': {
+      // 受击变体（重击）：整个人被顶得后仰滑退，双脚拖地、双臂乱摆找平衡
+      const slide = staticMode ? 1 : easeOutCubic(clamp(t / 0.30, 0, 1));
+      const flail = staticMode ? 0 : Math.sin(t * 16) * Math.exp(-t * 3.5) * 0.07;
+      return {
+        head: { x: -0.28, y: 0.82 },
+        neck: { x: -0.19, y: 0.70 },
+        hip: { x: -0.04, y: 0.42 },
+        lShoulder: { x: -0.23, y: 0.68 },
+        lElbow: { x: -0.40, y: 0.80 + flail },
+        lHand: { x: -0.52, y: 0.68 + flail },
+        rShoulder: { x: -0.12, y: 0.71 },
+        rElbow: { x: 0.06, y: 0.84 - flail },
+        rHand: { x: 0.20, y: 0.72 - flail },
+        lKnee: { x: -0.10, y: 0.20 },
+        lFoot: { x: -0.06, y: 0.02 },
+        rKnee: { x: 0.16, y: 0.24 },
+        rFoot: { x: 0.30, y: 0.0 },
+        offsetX: -0.40 * slide,
+        offsetY: 0.03 * slide,
+        tilt: -0.14 * slide,
       };
     }
 
@@ -657,6 +963,56 @@ export function samplePose(
       };
     }
 
+    case 'winJump': {
+      // 胜利变体：双手高举 V 字连跳，落地分腿缓冲、腾空收腿
+      const cycle = staticMode ? 0.5 : (t * 1.5) % 1;
+      const air = Math.sin(cycle * Math.PI);
+      return {
+        head: { x: 0.01, y: 0.92 },
+        neck: { x: 0.0, y: 0.79 },
+        hip: { x: 0.0, y: 0.47 },
+        lShoulder: { x: -0.06, y: 0.77 },
+        lElbow: { x: -0.20, y: 0.99 },
+        lHand: { x: -0.30, y: 1.20 },
+        rShoulder: { x: 0.08, y: 0.77 },
+        rElbow: { x: 0.22, y: 0.99 },
+        rHand: { x: 0.32, y: 1.20 },
+        lKnee: { x: -0.16 + air * 0.06, y: 0.24 + air * 0.08 },
+        lFoot: { x: -0.22 + air * 0.10, y: air * 0.14 },
+        rKnee: { x: 0.16 - air * 0.04, y: 0.24 + air * 0.10 },
+        rFoot: { x: 0.22 - air * 0.06, y: air * 0.18 },
+        offsetX: 0,
+        offsetY: air * 0.30,
+        tilt: 0,
+      };
+    }
+
+    case 'winSpin': {
+      // 胜利变体：张臂转圈——双手水平张开，靠手脚 x 坐标余弦收放读出旋转，
+      // 配合小跳与头带飘动；定格帧取张臂正面。
+      const angle = staticMode ? 0 : t * (Math.PI * 2 / 1.15);
+      const c = Math.cos(angle);
+      const hop = staticMode ? 0.06 : Math.abs(Math.sin(angle)) * 0.10;
+      return {
+        head: { x: c * 0.03, y: 0.91 },
+        neck: { x: c * 0.02, y: 0.78 },
+        hip: { x: 0.0, y: 0.46 },
+        lShoulder: { x: -0.06 * Math.abs(c) - 0.01, y: 0.76 },
+        lElbow: { x: -0.28 * c, y: 0.78 },
+        lHand: { x: -0.48 * c, y: 0.82 },
+        rShoulder: { x: 0.06 * Math.abs(c) + 0.01, y: 0.76 },
+        rElbow: { x: 0.28 * c, y: 0.78 },
+        rHand: { x: 0.48 * c, y: 0.82 },
+        lKnee: { x: -0.10 * c, y: 0.23 },
+        lFoot: { x: -0.16 * c, y: 0.02 },
+        rKnee: { x: 0.12 * c, y: 0.23 },
+        rFoot: { x: 0.18 * c, y: 0.0 },
+        offsetX: 0,
+        offsetY: hop,
+        tilt: 0,
+      };
+    }
+
     case 'bow': {
       // 抱拳礼：微鞠躬、右拳抵左掌于胸前，致敬对手
       const nod = staticMode ? 1 : clamp(Math.sin(Math.min(t, 1.4) * 1.6), 0.55, 1);
@@ -782,6 +1138,91 @@ export function spawnDust(
   }
 }
 
+/**
+ * 格挡火花：沿格挡面法线向外锥形喷溅（dirX 为喷溅方向，-1 向左 / 1 向右），
+ * 与命中火花的全向放射区分，一眼读出「挡住了」。
+ */
+export function spawnBlockSparks(
+  fx: ArenaEffectsState,
+  x: number,
+  y: number,
+  color: string,
+  dirX: 1 | -1,
+  count = 10
+): void {
+  const n = Math.min(count, 14);
+  for (let i = 0; i < n; i++) {
+    const spread = (i / Math.max(1, n - 1) - 0.5) * 1.7;
+    const angle = (dirX === 1 ? 0 : Math.PI) + spread + (Math.random() - 0.5) * 0.2;
+    const speed = 90 + Math.random() * 130;
+    pushParticle(fx, {
+      kind: 'spark',
+      x,
+      y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      size: 3.5 + Math.random() * 4,
+      color,
+      life: 0,
+      maxLife: 0.22 + Math.random() * 0.16,
+      angle,
+      spin: 0,
+    });
+  }
+}
+
+/** 冲击波圆环：重击/K.O. 命中瞬间扩散的一圈细环（单粒子，极便宜）。 */
+export function spawnShockwave(
+  fx: ArenaEffectsState,
+  x: number,
+  y: number,
+  color: string,
+  heavy = false
+): void {
+  pushParticle(fx, {
+    kind: 'ring',
+    x,
+    y,
+    vx: heavy ? 340 : 250,
+    vy: 0,
+    size: heavy ? 10 : 7,
+    color,
+    life: 0,
+    maxLife: heavy ? 0.42 : 0.32,
+    angle: 0,
+    spin: 0,
+  });
+}
+
+/**
+ * 连击速度线：攻击者身后向进攻方向掠过的短线，条数随连击数增加（上限 8）。
+ */
+export function spawnSpeedLines(
+  fx: ArenaEffectsState,
+  x: number,
+  y: number,
+  dirX: 1 | -1,
+  color: string,
+  streak: number
+): void {
+  const n = Math.min(3 + streak, 8);
+  for (let i = 0; i < n; i++) {
+    pushParticle(fx, {
+      kind: 'line',
+      x: x - dirX * (10 + Math.random() * 36),
+      y: y + (Math.random() - 0.5) * 52,
+      vx: dirX * (260 + Math.random() * 160),
+      vy: 0,
+      size: 16 + Math.random() * 22,
+      color,
+      life: 0,
+      maxLife: 0.20 + Math.random() * 0.12,
+      angle: dirX === 1 ? 0 : Math.PI,
+      spin: 0,
+    });
+  }
+}
+
 export function spawnConfetti(
   fx: ArenaEffectsState,
   width: number,
@@ -861,6 +1302,13 @@ export function stepEffects(fx: ArenaEffectsState, dtSec: number, groundY: numbe
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.size += dt * 4;
+    } else if (p.kind === 'ring') {
+      // 冲击波：半径匀速扩散后减速，靠渲染端 alpha 淡出
+      p.size += p.vx * dt;
+      p.vx *= 0.88;
+    } else if (p.kind === 'line') {
+      p.x += p.vx * dt;
+      p.vx *= 0.94;
     } else {
       // 暖纸色纸屑：空气阻力 + 轻缓飘摆落地
       p.vx *= 0.97;
@@ -942,10 +1390,15 @@ function drawActionAccents(
     ctx.lineWidth = strokeW;
     const cx = pts.hip.x;
     const cy = pts.neck.y + scale * 0.08;
-    const r = scale * (0.34 + (staticMode ? 0.02 : ((actionTime * 0.6) % 0.1)));
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, -Math.PI * 0.85, -Math.PI * 0.15);
-    ctx.stroke();
+    // 连对越高气浪圈数越多（1–3 圈），蓄力强度一眼可读
+    const rings = clamp(Math.trunc(fighter.streak ?? 0), 1, 3);
+    for (let i = 0; i < rings; i++) {
+      const r = scale * (0.32 + i * 0.11 + (staticMode ? 0.02 : ((actionTime * 0.6 + i * 0.04) % 0.1)));
+      ctx.globalAlpha = alpha * (1 - i * 0.28);
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, -Math.PI * 0.85, -Math.PI * 0.15);
+      ctx.stroke();
+    }
   } else if (action === 'jab' && (staticMode || (actionTime >= 0.14 && actionTime <= 0.42))) {
     // 直拳速度线
     ctx.strokeStyle = fighter.color;
@@ -1006,6 +1459,78 @@ function drawActionAccents(
       pts.rHand.y - scale * 0.04
     );
     ctx.stroke();
+  } else if (action === 'cross' && (staticMode || (actionTime >= 0.16 && actionTime <= 0.46))) {
+    // 交叉拳速度线（比直拳更长、带拧腰斜势）
+    ctx.strokeStyle = fighter.color;
+    ctx.globalAlpha = palette.isEink ? 0.9 : 0.5;
+    ctx.lineWidth = strokeW;
+    for (let i = -1; i <= 1; i++) {
+      const y = pts.rHand.y + i * scale * 0.07;
+      ctx.beginPath();
+      ctx.moveTo(pts.rHand.x - facing * scale * 0.16, y + i * scale * 0.02);
+      ctx.lineTo(pts.rHand.x - facing * scale * (0.52 + Math.abs(i) * 0.06), y - i * scale * 0.03);
+      ctx.stroke();
+    }
+  } else if (action === 'elbow' && (staticMode || (actionTime >= 0.18 && actionTime <= 0.48))) {
+    // 肘击尖端冲击星
+    ctx.fillStyle = palette.isEink ? '#000000' : palette.amber;
+    ctx.globalAlpha = palette.isEink ? 0.9 : 0.8;
+    drawFourPointStar(ctx, pts.rElbow.x + facing * scale * 0.07, pts.rElbow.y, scale * 0.075);
+  } else if (action === 'spinKick' && (staticMode || (actionTime >= 0.20 && actionTime <= 0.54))) {
+    // 旋风腿整圈扫弧（双层弧线读出旋转轨迹）
+    ctx.strokeStyle = fighter.color;
+    ctx.lineWidth = strokeW * 1.2;
+    for (let i = 0; i < 2; i++) {
+      ctx.globalAlpha = (palette.isEink ? 0.9 : 0.52) * (1 - i * 0.4);
+      ctx.beginPath();
+      const r = scale * (0.62 - i * 0.14);
+      if (facing === 1) ctx.arc(pts.hip.x, pts.hip.y, r, -0.55 - i * 0.3, 0.75 - i * 0.2);
+      else ctx.arc(pts.hip.x, pts.hip.y, r, Math.PI - 0.75 + i * 0.2, Math.PI + 0.55 + i * 0.3);
+      ctx.stroke();
+    }
+  } else if (action === 'hammer' && (staticMode || actionTime >= 0.40)) {
+    // 重锤砸地：落点两侧地面裂纹短线
+    ctx.strokeStyle = palette.isEink ? '#000000' : palette.text3;
+    ctx.globalAlpha = palette.isEink ? 0.9 : 0.75;
+    ctx.lineWidth = Math.max(1.2, strokeW * 0.9);
+    const gx = pts.rHand.x;
+    for (const dir of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(gx + dir * scale * 0.05, groundY - 1);
+      ctx.lineTo(gx + dir * scale * 0.20, groundY - scale * 0.045);
+      ctx.lineTo(gx + dir * scale * 0.30, groundY - 1);
+      ctx.stroke();
+    }
+  } else if (action === 'knockback' && !staticMode && actionTime <= 0.42) {
+    // 击退拖地滑痕
+    ctx.strokeStyle = palette.isEink ? '#000000' : palette.text3;
+    ctx.globalAlpha = 0.6;
+    ctx.lineWidth = Math.max(1.2, strokeW * 0.85);
+    for (let i = 0; i < 2; i++) {
+      const y = groundY - 2 - i * scale * 0.035;
+      ctx.beginPath();
+      ctx.moveTo(pts.rFoot.x + facing * scale * 0.06, y);
+      ctx.lineTo(pts.rFoot.x + facing * scale * (0.34 - i * 0.08), y);
+      ctx.stroke();
+    }
+  } else if ((action === 'winJump' || action === 'winSpin') && !palette.isEink) {
+    // 胜利小星点缀双手（纸屑之外的克制庆祝符号）
+    ctx.fillStyle = palette.amber;
+    ctx.globalAlpha = staticMode ? 0.85 : 0.55 + 0.35 * Math.sin(actionTime * 6);
+    drawFourPointStar(ctx, pts.lHand.x - facing * scale * 0.08, pts.lHand.y - scale * 0.10, scale * 0.05);
+    drawFourPointStar(ctx, pts.rHand.x + facing * scale * 0.08, pts.rHand.y - scale * 0.10, scale * 0.05);
+  } else if (action === 'enter' && !staticMode && actionTime < 0.52) {
+    // 入场疾跑身后速度线
+    ctx.strokeStyle = fighter.color;
+    ctx.globalAlpha = palette.isEink ? 0.9 : 0.42;
+    ctx.lineWidth = strokeW;
+    for (let i = 0; i < 3; i++) {
+      const y = pts.hip.y - scale * (0.05 + i * 0.16);
+      ctx.beginPath();
+      ctx.moveTo(pts.hip.x - facing * scale * 0.30, y);
+      ctx.lineTo(pts.hip.x - facing * scale * (0.58 + i * 0.07), y);
+      ctx.stroke();
+    }
   } else if (action === 'block') {
     // 格挡十字护盾闪光
     ctx.strokeStyle = palette.isEink ? '#000000' : palette.amber;
@@ -1018,6 +1543,12 @@ function drawActionAccents(
     ctx.moveTo(gx, gy - r);
     ctx.lineTo(gx + facing * r * 0.45, gy);
     ctx.lineTo(gx, gy + r);
+    ctx.stroke();
+    // 格挡护盾弧：罩住双小臂的半圆弧，与锥形火花一起读出「挡住」
+    ctx.globalAlpha = palette.isEink ? 0.9 : 0.45;
+    ctx.beginPath();
+    if (facing === 1) ctx.arc(gx - r * 0.4, gy, r * 1.9, -1.15, 1.15);
+    else ctx.arc(gx + r * 0.4, gy, r * 1.9, Math.PI - 1.15, Math.PI + 1.15);
     ctx.stroke();
   } else if (action === 'petrify') {
     // 超时石化：躯干上的石纹裂痕
@@ -1080,15 +1611,19 @@ function drawFourPointStar(ctx: CanvasRenderingContext2D, cx: number, cy: number
   ctx.fill();
 }
 
-function drawStickman(
+function drawStickmanFigure(
   ctx: CanvasRenderingContext2D,
   fighter: FighterRenderInput,
   groundY: number,
   scale: number,
   palette: ArenaPalette,
-  staticMode: boolean
+  staticMode: boolean,
+  ghostShiftPx = 0,
+  ghostAlpha = 0
 ): void {
-  const { pose, x, facing, action, isMe, connected } = fighter;
+  const { pose, facing, action, isMe, connected } = fighter;
+  const x = fighter.x + ghostShiftPx;
+  const isGhost = ghostAlpha > 0;
   const project = (p: Vec2) => projectPoint(p, pose, x, groundY, scale, facing);
 
   const pts = {
@@ -1108,7 +1643,7 @@ function drawStickman(
   };
 
   // 地面接触影：随角色离地高度缩放透明度与宽度，墨水屏关闭灰阶阴影。
-  if (!palette.isEink) {
+  if (!palette.isEink && !isGhost) {
     const airFactor = clamp(1 - pose.offsetY * 1.4, 0.35, 1);
     const shadowX = x + pose.offsetX * facing * scale;
     const shadowRx = scale * (action === 'ko' ? 0.44 : 0.24) * airFactor;
@@ -1122,8 +1657,17 @@ function drawStickman(
     ctx.restore();
   }
 
-  const inkColor =
-    action === 'petrify' && !palette.isEink ? palette.text3 : fighter.color;
+  // 受击闪烁：flash>0 时墨色在原色/红色间高频切换（墨水屏与残影不闪，避免残影污染）
+  const flashing =
+    !isGhost &&
+    !palette.isEink &&
+    (fighter.flash ?? 0) > 0 &&
+    Math.floor(fighter.actionTime * 18) % 2 === 0;
+  const inkColor = flashing
+    ? palette.red
+    : action === 'petrify' && !palette.isEink
+      ? palette.text3
+      : fighter.color;
   const lineW = Math.max(2.3, scale * 0.044);
 
   ctx.save();
@@ -1131,7 +1675,9 @@ function drawStickman(
   ctx.lineWidth = lineW;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  if (!connected && !palette.isEink) {
+  if (isGhost) {
+    ctx.globalAlpha = ghostAlpha;
+  } else if (!connected && !palette.isEink) {
     ctx.globalAlpha = 0.48;
   }
   if (action === 'petrify' && palette.isEink) {
@@ -1160,7 +1706,7 @@ function drawStickman(
   ctx.stroke();
 
   // 我方专属小飘带（极简双笔）：在暗色与黑白墨水屏下都能一眼区分我方与对手。
-  if (isMe) {
+  if (isMe && !isGhost) {
     const wave = staticMode ? 0 : Math.sin(fighter.actionTime * 7) * scale * 0.03;
     const bx = pts.head.x - facing * headR * 0.85;
     const by = pts.head.y - headR * 0.25;
@@ -1188,7 +1734,40 @@ function drawStickman(
 
   ctx.restore();
 
-  drawActionAccents(ctx, fighter, pts, groundY, scale, palette, staticMode);
+  if (!isGhost) {
+    drawActionAccents(ctx, fighter, pts, groundY, scale, palette, staticMode);
+  }
+}
+
+/** 突进型招式在发力窗口带两层残影（同姿势向身后偏移、逐层变淡），零额外状态。 */
+const GHOST_ACTIONS: ReadonlySet<StickmanAction> = new Set([
+  'cross',
+  'kick',
+  'spinKick',
+  'uppercut',
+  'hammer',
+  'enter',
+]);
+
+function drawStickman(
+  ctx: CanvasRenderingContext2D,
+  fighter: FighterRenderInput,
+  groundY: number,
+  scale: number,
+  palette: ArenaPalette,
+  staticMode: boolean
+): void {
+  if (
+    !staticMode &&
+    !palette.isEink &&
+    GHOST_ACTIONS.has(fighter.action) &&
+    fighter.actionTime >= 0.14 &&
+    fighter.actionTime <= 0.58
+  ) {
+    drawStickmanFigure(ctx, fighter, groundY, scale, palette, staticMode, -fighter.facing * scale * 0.26, 0.10);
+    drawStickmanFigure(ctx, fighter, groundY, scale, palette, staticMode, -fighter.facing * scale * 0.13, 0.18);
+  }
+  drawStickmanFigure(ctx, fighter, groundY, scale, palette, staticMode);
 }
 
 /** 渲染整帧擂台画布：地面线 → 定格速度线 → 双方小人 → 粒子 → 伤害飘字。 */
@@ -1274,6 +1853,22 @@ export function renderArenaFrame(ctx: CanvasRenderingContext2D, input: ArenaFram
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
         ctx.fill();
+      } else if (p.kind === 'ring') {
+        ctx.strokeStyle = p.color;
+        ctx.globalAlpha = clamp(ratio * 0.55, 0, 0.55);
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (p.kind === 'line') {
+        ctx.strokeStyle = p.color;
+        ctx.globalAlpha = clamp(ratio * 0.5, 0, 0.5);
+        ctx.lineWidth = 1.8;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x - Math.cos(p.angle) * p.size, p.y);
+        ctx.stroke();
       } else {
         // 暖纸色纸屑片（长方纸条翻转效果）
         ctx.save();

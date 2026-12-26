@@ -269,42 +269,73 @@ export function evaluateMockPool(
     };
   }
 
-  // Track consumed slots per `(type, examTag)` bucket so two sections targeting the same
-  // bucket cannot double-count the same underlying questions.
-  const bucketConsumed = new Map<string, number>();
-  const sections: MockSectionPoolStatus[] = [];
-  let totalRequired = 0;
+  // Sections overlap when one targets a whole type (empty examTag) and another
+  // targets a tag inside that type: exact-bucket accounting double-counts the
+  // tagged questions, so canGenerate passed while the draw starved a section.
+  // Allocate constrained (tagged) sections first, then whole-type sections draw
+  // from what remains of the type pool; tagged buckets are disjoint per type,
+  // so this greedy order is exact for the (type, examTag-or-any) section shape.
+  const remainingByType = new Map<QuestionType, number>();
+  const remainingByBucket = new Map<string, number>();
+  for (const entry of mergedEntries) {
+    const t = normalizeType(entry.question.type);
+    remainingByType.set(t, (remainingByType.get(t) ?? 0) + 1);
+    const bucketKey = `${t}\u001f${(entry.question.examTag ?? '').trim()}`;
+    remainingByBucket.set(bucketKey, (remainingByBucket.get(bucketKey) ?? 0) + 1);
+  }
 
-  for (const sec of blueprint.sections) {
+  const sectionMeta = blueprint.sections.map((sec, index) => {
     const secType = normalizeType(sec.type);
     const targetTag = (sec.examTag ?? '').trim();
-    const bucketKey = `${secType}\u001f${targetTag}`;
-
     let rawAvailable = 0;
     for (const entry of mergedEntries) {
       if (matchesBlueprintSection(entry.question, sec)) {
         rawAvailable += 1;
       }
     }
+    return {
+      index,
+      sec,
+      secType,
+      targetTag,
+      rawAvailable,
+      required: Math.max(0, Math.floor(sec.count)),
+    };
+  });
 
-    const alreadyUsed = bucketConsumed.get(bucketKey) ?? 0;
-    const effectiveAvailable = Math.max(0, rawAvailable - alreadyUsed);
-    const required = Math.max(0, Math.floor(sec.count));
-    const ok = required > 0 ? effectiveAvailable >= required : true;
+  const sections: MockSectionPoolStatus[] = new Array(sectionMeta.length);
+  let totalRequired = 0;
+  const allocationOrder = [...sectionMeta].sort((a, b) => {
+    const aTagged = a.targetTag ? 0 : 1;
+    const bTagged = b.targetTag ? 0 : 1;
+    return aTagged - bTagged || a.index - b.index;
+  });
 
-    bucketConsumed.set(bucketKey, alreadyUsed + Math.min(effectiveAvailable, required));
-    totalRequired += required;
+  for (const meta of allocationOrder) {
+    const bucketKey = `${meta.secType}\u001f${meta.targetTag}`;
+    const typeRemaining = remainingByType.get(meta.secType) ?? 0;
+    const effectiveAvailable = meta.targetTag
+      ? Math.min(remainingByBucket.get(bucketKey) ?? 0, typeRemaining)
+      : typeRemaining;
+    const ok = meta.required > 0 ? effectiveAvailable >= meta.required : true;
+    const allocated = Math.min(effectiveAvailable, meta.required);
 
-    sections.push({
-      sectionId: sec.id,
-      title: sec.title,
-      type: secType,
-      examTag: targetTag,
-      required,
-      available: rawAvailable,
+    remainingByType.set(meta.secType, typeRemaining - allocated);
+    if (meta.targetTag) {
+      remainingByBucket.set(bucketKey, (remainingByBucket.get(bucketKey) ?? 0) - allocated);
+    }
+    totalRequired += meta.required;
+
+    sections[meta.index] = {
+      sectionId: meta.sec.id,
+      title: meta.sec.title,
+      type: meta.secType,
+      examTag: meta.targetTag,
+      required: meta.required,
+      available: meta.rawAvailable,
       effectiveAvailable,
       ok,
-    });
+    };
   }
 
   const shortages = sections.filter((s) => !s.ok);

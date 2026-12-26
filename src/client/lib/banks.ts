@@ -114,10 +114,13 @@ export function computeSubjectStats(
   for (const bank of subject.banks) {
     total += bank.questionCount;
     const s = getExamStats(bank.id);
-    answered += Math.min(bank.questionCount, s.answered);
-    correct += s.correct;
-    mistakes += s.mistakes;
-    mastered += s.mastered;
+    // 题库删题/改 id 后 question_states 里会留孤儿记录，getExamStats 按 examId
+    // 全量计数；四项都按当前题数封顶，避免 correct/mistakes 超过总数。
+    const answeredCap = Math.min(bank.questionCount, Math.max(0, s.answered));
+    answered += answeredCap;
+    correct += Math.min(answeredCap, Math.max(0, s.correct));
+    mistakes += Math.min(bank.questionCount, Math.max(0, s.mistakes));
+    mastered += Math.min(bank.questionCount, Math.max(0, s.mastered));
   }
 
   const pct = total > 0 ? Math.min(100, Math.round((answered / total) * 100)) : 0;
@@ -1034,6 +1037,14 @@ export function formatCorrectAnswerText(question: Question): string {
       .map((k) => String(k).trim().toUpperCase())
       .filter(Boolean)
       .join('、');
+  }
+
+  if (qType === 'single') {
+    // 小写答案 'b' 判分按大写比对，展示也统一大写，
+    // 否则 resolveDisplayedCorrectAnswer 会误报选项被打乱重映射。
+    return String(Array.isArray(raw) ? (raw[0] ?? '') : (raw ?? ''))
+      .trim()
+      .toUpperCase();
   }
 
   if (qType === 'blank') {
