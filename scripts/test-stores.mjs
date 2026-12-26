@@ -2684,6 +2684,32 @@ async function runTests() {
         '故选C项，选项 A，E 选项，F项错误，答案：BD。');
       assert.equal(remapOptionRefs('选 A E F。A、C 两项，B 和 E 均正确。', view), '选 B F D。B、A 两项，C 和 F 均正确。');
       assert.equal(remapOptionRefs('【答案】a、e、f。\nC. 原因\nD：说明。', view), '【答案】B、F、D。\nA. 原因\nE：说明。');
+      // maogai-chapter-6-single-1：原 A 显示为 B，其余三项的解析也必须沿同一方向轮换。
+      const four = buildDisplayOptions({ type: 'single', options: six.slice(0, 4) }, [...'DABC']);
+      assert.equal(remapOptionRefs('B是“三个代表”重要思想回答的问题，C是科学发展观回答的问题，D是习近平新时代中国特色社会主义思想回答的问题，均不选。', four),
+        'C是“三个代表”重要思想回答的问题，D是科学发展观回答的问题，A是习近平新时代中国特色社会主义思想回答的问题，均不选。');
+      for (const [source, expected] of [
+        ['A对应邓小平理论，B对应科学发展观。', 'B对应邓小平理论，C对应科学发展观。'],
+        ['A、B、D属于一般要求，B、C、D描述正确，A、C不选。', 'B、C、A属于一般要求，C、D、A描述正确，B、D不选。'],
+        ['A、C分别对应两阶段，B、D均属于后者。', 'B、D分别对应两阶段，C、A均属于后者。'],
+        ['A为第一步，B描述的是第二步，C只描述了结果，D说明原因。', 'B为第一步，C描述的是第二步，D只描述了结果，A说明原因。'],
+        ['A表述错误，B表述不准，C说法错误，D说反了。', 'B表述错误，C表述不准，D说法错误，A说反了。'],
+        ['D顺序颠倒，A、B均不符合，C、D均不选。', 'A顺序颠倒，B、C均不符合，D、A均不选。'],
+        ['故ABCD分别对应四个阶段。CD正确。AB不选。', '故BCDA分别对应四个阶段。DA正确。BC不选。'],
+        ['其中A为指令地址码，A为PC相对间址。', '其中A为指令地址码，B为PC相对间址。'],
+        ['A对应变量 B，C描述正确。', 'A对应变量 B，D描述正确。'],
+        ['A是1949年著作，B、C全部属于其他时期。', 'B是1949年著作，C、D全部属于其他时期。'],
+        ['A的错误在于顺序颠倒，D也混淆了二者。', 'B的错误在于顺序颠倒，A也混淆了二者。'],
+      ]) assert.equal(remapOptionRefs(source, four), expected);
+      assert.equal(remapOptionRefs('其余 A~E 均违反长度要求，故 A～E 均为无效等价类。', view),
+        '其余 B、C、A、E、F 均违反长度要求，故 B、C、A、E、F 均为无效等价类。');
+      assert.equal(remapOptionRefs('A~D均不选。', four.filter((o) => o.originKey !== 'C')), 'A~D均不选。');
+      const symbols = 'A对应变量B。A 对应变量 B。寄存器 A 是累加器，变量 B 为 1。A、B分别对应寄存器 C、D。' +
+        'A是地址，B为数值，C是8位寄存器，形式地址 A 为数组首址。若 a 为 1 则 b 必为 0。' +
+        'A为0，B是A的值。A + B 为两数之和。变量 A~D均为有效值。AC只是暂存部件，DB为32根，BCD是编码。' +
+        'C是一种编程语言。' +
+        'E是干扰项，A、Z均不选。C语言、`A为第一步`、$B是常量$、https://example.com/C是示例';
+      assert.equal(remapOptionRefs(symbols, four), symbols);
       const protectedText = 'CPU、API、寄存器 A 对应变量 B、C 语言、选项 A1、选项Z、`选A`、$A项$。\n' +
         '```eh-widget\n{"title":"选项A"}\n```\n```c\n// 选B\n```';
       assert.equal(remapOptionRefs(protectedText, view), protectedText);
