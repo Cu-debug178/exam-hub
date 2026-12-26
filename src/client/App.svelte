@@ -895,7 +895,7 @@
     const urlPaper = params.get('paper');
 
     const urlMode: StudyMode =
-      rawMode === 'recite' || rawMode === 'wrong' || rawMode === 'mock' || rawMode === 'practice'
+      rawMode === 'recite' || rawMode === 'wrong' || rawMode === 'undone' || rawMode === 'mock' || rawMode === 'practice'
         ? rawMode
         : 'practice';
     const typeParam =

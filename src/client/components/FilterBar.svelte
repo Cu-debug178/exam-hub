@@ -32,6 +32,7 @@
     if (!bank) return map;
     for (const q of bank.questions) {
       if (quizStore.mode === 'wrong' && !syncStore.isMistake(bank.id, q.id)) continue;
+      if (quizStore.mode === 'undone' && syncStore.hasQuestionRecord(bank.id, q.id)) continue;
       const t = q.topic.trim();
       if (t) map.set(t, (map.get(t) ?? 0) + 1);
     }

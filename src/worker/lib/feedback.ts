@@ -51,7 +51,7 @@ function parseContext(raw: unknown): FeedbackContext | null {
     context[key] = value;
   }
   const mode = raw.mode;
-  if (mode === 'practice' || mode === 'recite' || mode === 'mock' || mode === 'wrong') context.mode = mode;
+  if (mode === 'practice' || mode === 'recite' || mode === 'mock' || mode === 'wrong' || mode === 'undone') context.mode = mode;
   return context;
 }
 

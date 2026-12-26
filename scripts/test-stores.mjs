@@ -925,6 +925,25 @@ async function runTests() {
         ['demo-1', 'demo-2']
       );
 
+      // Undone mode: only questions with no answer record at all
+      const quizUndone = createQuizStore({ sync });
+      quizUndone.loadBank(mockBank, { mode: 'undone', ordered: true });
+      const undoneIds = quizUndone.eligibleQuestions.map((q) => q.id);
+      assert.ok(!undoneIds.includes('demo-1') && !undoneIds.includes('demo-2'),
+        'answered questions must not appear in undone pool');
+      assert.ok(undoneIds.length > 0, 'never-answered questions appear in undone pool');
+      // Answering one removes it from the undone pool; mistake book unaffected
+      const firstUndone = quizUndone.currentQuestion;
+      assert.ok(firstUndone);
+      sync.updateQuestionState('mock-sample', firstUndone.id, { result: 'correct' });
+      assert.ok(!quizUndone.eligibleQuestions.some((q) => q.id === firstUndone.id),
+        'answered question leaves undone pool');
+      assert.deepEqual(
+        quiz.eligibleQuestions.map((q) => q.id),
+        ['demo-1', 'demo-2'],
+        'mistake book unaffected by undone answering'
+      );
+
       // Multi-select answer evaluation
       quiz.goToQuestion('demo-2');
       quiz.selectOption('A');

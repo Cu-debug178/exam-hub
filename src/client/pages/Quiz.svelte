@@ -361,6 +361,7 @@
     { id: 'practice', label: '刷题' },
     { id: 'recite', label: '背题' },
     { id: 'wrong', label: '错题' },
+    { id: 'undone', label: '未做过' },
   ];
 
   let shortcuts = $derived(syncStore.shortcuts);
@@ -685,12 +686,12 @@
   }
 
   /**
-   * Schedules automatic forward advance strictly for Practice-mode objective questions
+   * Schedules automatic forward advance for drill modes (刷题/错题/未做过) objective questions
    * answered correctly on a non-final, non-completed item.
    */
   function scheduleAutoNext(expectedQid: string) {
     cancelAutoNext();
-    if (quizStore.mode !== 'practice' || autoAnswer) return;
+    if ((quizStore.mode !== 'practice' && quizStore.mode !== 'wrong' && quizStore.mode !== 'undone') || autoAnswer) return;
     if (!syncStore.autoNextOnCorrect) return;
     if (!quizStore.canGoNext) return;
     if (quizStore.setProgressSummary.completed) return;
@@ -705,7 +706,7 @@
       autoNextTimer = null;
       autoNextPending = false;
 
-      if (quizStore.mode !== 'practice' || autoAnswer) return;
+      if ((quizStore.mode !== 'practice' && quizStore.mode !== 'wrong' && quizStore.mode !== 'undone') || autoAnswer) return;
       if (!syncStore.autoNextOnCorrect) return;
       if (quizStore.bank?.id !== expectedBankId) return;
       if (quizStore.currentQuestion?.id !== expectedQid) return;
@@ -1007,7 +1008,7 @@
     notifyGradeOutcome(res);
     if (res && !res.ok) checkMistakeThresholdTip();
     // Auto-advance strictly in Practice mode when an unseen objective item is answered right.
-    if (!wasAnswered && !wasAnswerVisible && res?.ok && quizStore.mode === 'practice') {
+    if (!wasAnswered && !wasAnswerVisible && res?.ok && (quizStore.mode === 'practice' || quizStore.mode === 'wrong' || quizStore.mode === 'undone')) {
       scheduleAutoNext(q.id);
     }
   }
@@ -1020,7 +1021,7 @@
     const res = quizStore.submitMultiAnswer();
     notifyGradeOutcome(res);
     if (!res.ok) checkMistakeThresholdTip();
-    if (!wasAnswered && !wasAnswerVisible && res.ok && quizStore.mode === 'practice') {
+    if (!wasAnswered && !wasAnswerVisible && res.ok && (quizStore.mode === 'practice' || quizStore.mode === 'wrong' || quizStore.mode === 'undone')) {
       scheduleAutoNext(q.id);
     }
   }
@@ -1059,7 +1060,7 @@
       showToast('订正通过，已解锁下一题');
     } else {
       notifyGradeOutcome(res);
-      if (!wasCleanPass && !wasAnswerVisible && quizStore.mode === 'practice') {
+      if (!wasCleanPass && !wasAnswerVisible && (quizStore.mode === 'practice' || quizStore.mode === 'wrong' || quizStore.mode === 'undone')) {
         scheduleAutoNext(q.id);
       }
     }
@@ -2023,7 +2024,7 @@
         </button>
       </div>
 
-      {#if quizStore.mode === 'practice'}
+      {#if quizStore.mode === 'practice' || quizStore.mode === 'wrong' || quizStore.mode === 'undone'}
         <div class="more-sheet-row">
           <label class="more-sheet-switch-label" for="ehMoreAutoNext">
             <span>做对自动下一题</span>

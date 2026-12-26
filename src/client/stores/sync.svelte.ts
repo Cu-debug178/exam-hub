@@ -120,7 +120,7 @@ const VALID_QUESTION_TYPES = new Set<FilterQuestionType>([
 ]);
 const VALID_ANSWER_FORMATS = new Set<AnswerFormat>(['points', 'brief', 'detail']);
 const VALID_THEMES = new Set<UserSettingsRecord['theme']>(['light', 'dark', 'eink']);
-const VALID_STUDY_MODES = new Set<StudyMode>(['practice', 'recite', 'wrong', 'mock']);
+const VALID_STUDY_MODES = new Set<StudyMode>(['practice', 'recite', 'wrong', 'undone', 'mock']);
 const VALID_PRACTICE_ORDERS = new Set<PracticeOrder>(['by-type', 'by-type-topic', 'random']);
 const VALID_RESULTS = new Set<QuestionResult>(['correct', 'other']);
 const VALID_MASTERY_THRESHOLDS = new Set<MasteryThreshold>([0, 1, 2, 3]);
@@ -555,6 +555,11 @@ export class SyncStore {
 
   getQuestionState(examId: string, qid: string): QuestionStateRecord | undefined {
     return this.questionStates[makeQuestionStateKey(examId, qid)];
+  }
+
+  /** 是否有任何作答记录（做过一次即有记录）；未做过 = 无记录。 */
+  hasQuestionRecord(examId: string, qid: string): boolean {
+    return Boolean(this.getQuestionState(examId, qid));
   }
 
   isMistake(examId: string, qid: string): boolean {

@@ -13,7 +13,7 @@ import {
 
 const ANSWER_FORMATS = new Set<AnswerFormat>(['points', 'brief', 'detail']);
 const THEMES = new Set<UserSettingsRecord['theme']>(['light', 'dark', 'eink']);
-const MODES = new Set<StudyMode>(['practice', 'recite', 'wrong', 'mock']);
+const MODES = new Set<StudyMode>(['practice', 'recite', 'wrong', 'undone', 'mock']);
 
 function nullableId(value: unknown, field: string): ValidationResult<string | null> {
   if (value === null) return { ok: true, value: null };

@@ -387,16 +387,6 @@
     };
   });
 
-  // Pick a bank with mistakes for the hero button (prefer active bank, fall back to any bank with mistakes).
-  let mistakeShortcutBankId = $derived.by(() => {
-    if (activeBankEntry && syncStore.getExamStats(activeBankEntry.id).mistakes > 0) {
-      return activeBankEntry.id;
-    }
-    for (const b of subject.banks) {
-      if (syncStore.getExamStats(b.id).mistakes > 0) return b.id;
-    }
-    return activeBankEntry?.id ?? null;
-  });
 
   function formatShortTime(ts: number): string {
     if (!ts) return '';
@@ -544,20 +534,6 @@
             联机 PK
           </button>
         {/if}
-        {#if mistakeShortcutBankId && subjectStats.mistakes > 0}
-          <button
-            type="button"
-            class="btn btn-sm"
-            onpointerenter={(e) => {
-              if (e.pointerType === 'mouse') prefetchBankOnIntent(mistakeShortcutBankId, 'hover');
-            }}
-            onpointerleave={() => cancelBankIntentPrefetch(mistakeShortcutBankId)}
-            onpointerdown={() => prefetchBankOnIntent(mistakeShortcutBankId, 'press')}
-            onclick={() => onOpenFullBank(mistakeShortcutBankId, 'wrong')}
-          >
-            错题本 <span class="pill-badge">{subjectStats.mistakes}</span>
-          </button>
-        {/if}
       </div>
     </div>
 
@@ -578,7 +554,7 @@
   <section class="shelf-group" aria-labelledby="shelf-banks-heading">
     <div class="shelf-group-head">
       <h2 id="shelf-banks-heading" class="shelf-group-title">题库书架</h2>
-      <span class="shelf-sub">{1 + typeBooks.length + (authoritativeMockBank ? 1 : 0)} 本</span>
+      <span class="shelf-sub">{3 + typeBooks.length + (authoritativeMockBank ? 1 : 0)} 本</span>
     </div>
 
     {#if regularBanks.length > 1}
@@ -730,6 +706,76 @@
             </div>
           </div>
         {/each}
+
+        <!-- 未做过的题：一本书，只含一次也没有做过的题，做完自动减少 -->
+        {@const undoneCount = Math.max(0, activeBankEntry.questionCount - activeBankStats.answered)}
+        <div
+          class="book-slot book-stagger book-c-teal"
+          style={`--stagger-i: ${typeBooks.length + (authoritativeMockBank ? 2 : 1)};`}
+        >
+          <button
+            type="button"
+            class="book-cover"
+            onpointerenter={(e) => {
+              if (e.pointerType === 'mouse') prefetchBankOnIntent(activeBankEntry.id, 'hover');
+            }}
+            onpointerleave={() => cancelBankIntentPrefetch(activeBankEntry.id)}
+            onpointerdown={() => prefetchBankOnIntent(activeBankEntry.id, 'press')}
+            onclick={() => onOpenFullBank(activeBankEntry.id, 'undone')}
+          >
+            <span class="book-cover-rule" aria-hidden="true"></span>
+            <span class="book-cover-title">未做过的题</span>
+            <span class="book-cover-meta">{undoneCount} 题</span>
+          </button>
+          <div class="book-prog" title={`未做过 ${undoneCount}/${activeBankEntry.questionCount}`}>
+            <progress
+              class="eh-progress"
+              max="100"
+              value={activeBankStats.pct}
+              aria-label={`未做过的题剩余 ${undoneCount} 题`}
+            ></progress>
+            <span class="book-prog-pct">{undoneCount}</span>
+          </div>
+        </div>
+
+        <!-- 错题本：一本书，只含做过的所有错题（原顶部按钮已移除） -->
+        <div
+          class="book-slot book-stagger book-c-terracotta"
+          style={`--stagger-i: ${typeBooks.length + (authoritativeMockBank ? 3 : 2)};`}
+        >
+          <button
+            type="button"
+            class="book-cover"
+            onpointerenter={(e) => {
+              if (e.pointerType === 'mouse') prefetchBankOnIntent(activeBankEntry.id, 'hover');
+            }}
+            onpointerleave={() => cancelBankIntentPrefetch(activeBankEntry.id)}
+            onpointerdown={() => prefetchBankOnIntent(activeBankEntry.id, 'press')}
+            onclick={() => onOpenFullBank(activeBankEntry.id, 'wrong')}
+            oncontextmenu={(e) =>
+              openBookContextMenu(
+                e,
+                `${activeBankEntry.title} · 错题本`,
+                { initialBankId: activeBankEntry.id, initialScope: 'mistakes' },
+                activeBankStats.mistakes
+              )}
+          >
+            <span class="book-cover-rule" aria-hidden="true"></span>
+            <span class="book-cover-title">错题本</span>
+            <span class="book-cover-meta">{activeBankStats.mistakes} 题</span>
+          </button>
+          <div class="book-prog" title={`错题 ${activeBankStats.mistakes} 题`}>
+            <progress
+              class="eh-progress"
+              max="100"
+              value={activeBankEntry.questionCount > 0
+                ? Math.min(100, Math.round((activeBankStats.mistakes / activeBankEntry.questionCount) * 100))
+                : 0}
+              aria-label={`错题本 ${activeBankStats.mistakes} 题`}
+            ></progress>
+            <span class="book-prog-pct">{activeBankStats.mistakes}</span>
+          </div>
+        </div>
       {/if}
     </div>
   </section>

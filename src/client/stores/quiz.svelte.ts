@@ -642,6 +642,7 @@ export class QuizStore {
     if (!this.bank) return map;
     for (const q of this.bank.questions) {
       if (this.mode === 'wrong' && !this.#sync.isMistake(this.bank.id, q.id)) continue;
+      if (this.mode === 'undone' && this.#sync.hasQuestionRecord(this.bank.id, q.id)) continue;
       for (const tag of questionFilterTags(q)) map.set(tag, (map.get(tag) ?? 0) + 1);
     }
     return map;
@@ -678,6 +679,9 @@ export class QuizStore {
       if (this.mode === 'wrong' && !this.#sync.isMistake(this.bank.id, q.id)) {
         continue;
       }
+      if (this.mode === 'undone' && this.#sync.hasQuestionRecord(this.bank.id, q.id)) {
+        continue;
+      }
       counts[questionFilterType(q)] += 1;
     }
     return counts;
@@ -709,6 +713,10 @@ export class QuizStore {
 
     return this.bank.questions.filter((q) => {
       if (this.mode === 'wrong' && !this.#sync.isMistake(bankId, q.id)) {
+        return false;
+      }
+      // 未做过：一次也没有做过（无任何作答记录）；做完即有记录，自动离开本池。
+      if (this.mode === 'undone' && this.#sync.hasQuestionRecord(bankId, q.id)) {
         return false;
       }
 
@@ -1227,7 +1235,7 @@ export class QuizStore {
     if (
       options.startQid &&
       !options.filterPreset &&
-      (this.mode === 'practice' || this.mode === 'wrong') &&
+      (this.mode === 'practice' || this.mode === 'wrong' || this.mode === 'undone') &&
       this.#tryRestorePersistedSession(options.startQid)
     ) {
       this.#recordResume(options.startQid);
@@ -1274,7 +1282,7 @@ export class QuizStore {
     // Preserve active practice batch across temporary switches (e.g. `刷题 -> 背题 -> 刷题`)
     // and roll back unanswered IDs from `#seenInCycleIds` so switching modes never falsely completes a round.
     if (
-      (this.mode === 'practice' || this.mode === 'wrong') &&
+      (this.mode === 'practice' || this.mode === 'wrong' || this.mode === 'undone') &&
       nextMode !== this.mode &&
       this.bank &&
       this.currentSetIds.length > 0
@@ -1378,7 +1386,7 @@ export class QuizStore {
     this.#sync.updateFilter({ batchSize: normalized });
     if (
       prevBatch !== normalized &&
-      (this.mode === 'practice' || this.mode === 'wrong') &&
+      (this.mode === 'practice' || this.mode === 'wrong' || this.mode === 'undone') &&
       this.currentSetIds.length > 0
     ) {
       this.#saveCurrentDraftToSet();
@@ -1402,7 +1410,7 @@ export class QuizStore {
     this.#savedPracticeSession = null;
     if (
       !this.bank ||
-      (this.mode !== 'practice' && this.mode !== 'wrong') ||
+      (this.mode !== 'practice' && this.mode !== 'wrong' && this.mode !== 'undone') ||
       this.currentSetIds.length === 0
     ) {
       return;
@@ -2014,7 +2022,7 @@ export class QuizStore {
       // 否则新筛选下 nextSet 会被 seen 挡住、误报本轮刷完。
       if (
         this.bank &&
-        (this.mode === 'practice' || this.mode === 'wrong') &&
+        (this.mode === 'practice' || this.mode === 'wrong' || this.mode === 'undone') &&
         this.currentSetIds.length > 0
       ) {
         this.#saveCurrentDraftToSet();
@@ -2972,7 +2980,7 @@ export class QuizStore {
    */
   #persistQuizSession(debounced = false): void {
     if (!this.bank || this.assistedPractice) return;
-    if (this.mode !== 'practice' && this.mode !== 'wrong') return;
+    if (this.mode !== 'practice' && this.mode !== 'wrong' && this.mode !== 'undone') return;
     if (debounced) {
       this.#sessionPersistDirty = true;
       if (this.#sessionPersistTimer !== null) clearTimeout(this.#sessionPersistTimer);
@@ -3035,7 +3043,7 @@ export class QuizStore {
       if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
       const o = parsed as Record<string, unknown>;
       if (o.v !== 1 || typeof o.bankId !== 'string') return null;
-      if (o.mode !== 'practice' && o.mode !== 'wrong') return null;
+      if (o.mode !== 'practice' && o.mode !== 'wrong' && o.mode !== 'undone') return null;
       const ids = Array.isArray(o.currentSetIds)
         ? o.currentSetIds.filter((x): x is string => typeof x === 'string')
         : [];

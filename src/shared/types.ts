@@ -6,7 +6,7 @@ export type QuestionType = (typeof STANDARD_QUESTION_TYPES)[number];
 /** 筛选层虚拟题型：连线题数据上是 blank + 题干【连线匹配】，筛选/计数时单列「连线」且不计入普通填空，避免重复。 */
 export type FilterQuestionType = QuestionType | 'matching';
 export type AnswerFormat = 'points' | 'brief' | 'detail';
-export type StudyMode = 'practice' | 'recite' | 'wrong' | 'mock';
+export type StudyMode = 'practice' | 'recite' | 'wrong' | 'undone' | 'mock';
 export type PracticeOrder = 'by-type' | 'by-type-topic' | 'random';
 /** 首页科目书架排序：recent=最近刷题在前（默认），custom=手动自定义顺序，default=目录默认顺序 */
 export type ShelfSortMode = 'recent' | 'custom' | 'default';
