@@ -74,7 +74,7 @@ interface PkStoredRoom {
   createdAt: number;
   startedAt: number | null;
   finishedAt: number | null;
-  players: PkPlayer[];
+  players: (PkPlayer & { offlineSince?: number })[];
   questions: PkStoredQuestion[];
   duel: PkStoredDuel | null;
   /** 只标记本局已获取答案的席位，保留局内计分，不进入公开玩家对象。 */
@@ -110,6 +110,8 @@ const ROOM_STORAGE_KEY = 'room';
 const ANSWERS_KEY_PREFIX = 'ans:';
 const TOKEN_KEY_PREFIX = 'tok:';
 const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
+// 竞速给切网、后台挂起的玩家两分钟恢复，超过宽限仍未答完则按已有成绩结算。
+const RACE_OFFLINE_GRACE_MS = 120_000;
 const MAX_PLAYERS = 12;
 const SPEED_BONUS_WINDOW_MS = 20_000;
 const MAX_SPEED_BONUS = 50;
@@ -248,7 +250,7 @@ function rejectSocket(message: string, code: number, reason: string, canJoinAsNe
  * - race：旧自由竞速，一次下发全部题（洗牌后），finished 才给答案；
  * - duel：2 人同步回合，DO alarm 是 hibernation 下唯一可靠时钟，驱动
  *   countdown → round → reveal → … → finished；题目逐回合下发，reveal 才揭答案。
- * 同一个 alarm 同时承担 24h TTL，排程永远取「阶段截止」与「过期」中较早者。
+ * 同一个 alarm 取决斗阶段截止、竞速离线宽限和 24h TTL 中最近的时间。
  */
 export class PkRoom extends DurableObject<WorkerBindings> {
   async fetch(request: Request): Promise<Response> {
@@ -276,10 +278,6 @@ export class PkRoom extends DurableObject<WorkerBindings> {
   private async loadRoom(): Promise<PkStoredRoom | null> {
     const room = await this.ctx.storage.get<PkStoredRoom>(ROOM_STORAGE_KEY);
     if (!room) return null;
-    if (Date.now() - room.createdAt > ROOM_TTL_MS) {
-      await this.ctx.storage.deleteAll();
-      return null;
-    }
     // 升级前建的房间没有这些字段：协议只增不改，统一在读入口补默认值。
     room.mode ??= 'race';
     room.duel ??= null;
@@ -288,6 +286,13 @@ export class PkRoom extends DurableObject<WorkerBindings> {
       p.hp ??= 0;
       p.streak ??= 0;
     }
+    const now = Date.now();
+    if (now >= room.createdAt + ROOM_TTL_MS) {
+      // 普通请求也可能先于 alarm 读到过期房间。先发最终状态，复盘还需要 ans:*。
+      if (this.reconcileRace(room, now)) await this.broadcastState(room);
+      await this.ctx.storage.deleteAll();
+      return null;
+    }
     return room;
   }
 
@@ -295,14 +300,22 @@ export class PkRoom extends DurableObject<WorkerBindings> {
     await this.ctx.storage.put(ROOM_STORAGE_KEY, room);
   }
 
-  /** 唯一的 alarm 排程入口：阶段截止与 TTL 取较早者（setAlarm 会覆盖旧值）。 */
-  private async scheduleAlarm(room: PkStoredRoom): Promise<void> {
+  /** 只安排尚未检查过的截止时间，避免还有在线玩家答题时重复触发过期宽限。 */
+  private async scheduleAlarm(room: PkStoredRoom, now = Date.now()): Promise<void> {
     const ttlAt = room.createdAt + ROOM_TTL_MS;
     const phaseAt =
       room.mode === 'duel' && room.duel && isDuelLiveStatus(room.status)
         ? room.duel.phaseEndsAt
         : Number.POSITIVE_INFINITY;
-    await this.ctx.storage.setAlarm(Math.min(ttlAt, phaseAt));
+    let next = Math.min(ttlAt, phaseAt);
+    if (room.status === 'playing') {
+      for (const p of room.players) {
+        if (p.offlineSince === undefined || p.answered >= room.questions.length) continue;
+        const deadline = p.offlineSince + RACE_OFFLINE_GRACE_MS;
+        if (deadline > now) next = Math.min(next, deadline);
+      }
+    }
+    await this.ctx.storage.setAlarm(next);
   }
 
   private async loadPlayerAnswers(playerId: string): Promise<Record<string, PkAnswerRecord>> {
@@ -346,7 +359,7 @@ export class PkRoom extends DurableObject<WorkerBindings> {
     const connectedIds = this.getConnectedPlayerIds();
     const joinOrder = new Map<string, number>();
     room.players.forEach((p, idx) => joinOrder.set(p.id, idx));
-    const hydrated = room.players.map((p) => ({
+    const hydrated = room.players.map(({ offlineSince: _, ...p }) => ({
       ...p,
       connected: connectedIds.has(p.id),
     }));
@@ -689,6 +702,8 @@ export class PkRoom extends DurableObject<WorkerBindings> {
         // 升级前就在房内的玩家没有凭证记录：首次重连补发，之后同样强制校验。
         issueToken = true;
       }
+      // alarm 可能晚到，超时且其余人已完成时，重连直接进入复盘。
+      this.reconcileRace(room, Date.now());
       // 允许断线重连后保留分数进度，并更新最新昵称
       player.name = name;
       player.connected = true;
@@ -711,7 +726,8 @@ export class PkRoom extends DurableObject<WorkerBindings> {
     server.serializeAttachment({ playerId, pass } satisfies WsAttachment);
     this.ctx.acceptWebSocket(server, [playerId]);
 
-    await this.saveRoom(room);
+    if (room.mode === 'race') await this.saveMatch(room);
+    else await this.saveRoom(room);
     if (issueToken) {
       // 先发凭证再发状态：客户端拿到 state 前就已能持久化 token。
       this.sendMessage(server, { type: 'session', token: freshToken });
@@ -984,6 +1000,31 @@ export class PkRoom extends DurableObject<WorkerBindings> {
   // 竞速
   // ---------------------------------------------------------------------------
 
+  /** 离线时刻随席位持久化，重复 close 和 DO 休眠都不能延长宽限。返回是否刚结算。 */
+  private reconcileRace(room: PkStoredRoom, now: number): boolean {
+    if (room.mode !== 'race' || room.status !== 'playing') return false;
+    const connected = this.getConnectedPlayerIds();
+    let ready = room.players.length > 0;
+    for (const p of room.players) {
+      p.connected = connected.has(p.id);
+      if (p.connected) delete p.offlineSince;
+      else p.offlineSince ??= now;
+      if (p.answered < room.questions.length &&
+          (p.offlineSince === undefined || now < p.offlineSince + RACE_OFFLINE_GRACE_MS)) {
+        ready = false;
+      }
+    }
+    if (ready) this.finishMatch(room, now);
+    return ready;
+  }
+
+  private async saveMatch(room: PkStoredRoom): Promise<void> {
+    const now = Date.now();
+    this.reconcileRace(room, now);
+    await this.saveRoom(room);
+    await this.scheduleAlarm(room, now);
+  }
+
   private async handleRaceAnswer(
     ws: WebSocket,
     room: PkStoredRoom,
@@ -1064,15 +1105,7 @@ export class PkRoom extends DurableObject<WorkerBindings> {
     }
     player.totalTimeMs += elapsedMs;
 
-    // 所有房间内玩家均答完全部题目后自动进入结算阶段
-    if (
-      room.players.length > 0 &&
-      room.players.every((p) => p.answered >= room.questions.length)
-    ) {
-      this.finishMatch(room, now);
-    }
-
-    await this.saveRoom(room);
+    await this.saveMatch(room);
 
     this.sendMessage(ws, {
       type: 'result',
@@ -1107,6 +1140,8 @@ export class PkRoom extends DurableObject<WorkerBindings> {
       return false;
     }
     room.players = kept;
+    if (!kept.some((p) => p.id === room.hostId)) room.hostId = kept[0].id;
+    for (const p of kept) delete p.offlineSince;
     await this.forgetPlayers(removed);
     return true;
   }
@@ -1151,8 +1186,7 @@ export class PkRoom extends DurableObject<WorkerBindings> {
       }
       if (!await this.seatPresentPlayers(ws, room, '至少需要两名在线玩家才能开局')) return;
       this.launchMatch(room, Date.now());
-      await this.saveRoom(room);
-      await this.scheduleAlarm(room);
+      await this.saveMatch(room);
       await this.broadcastState(room);
     });
   }
@@ -1218,8 +1252,7 @@ export class PkRoom extends DurableObject<WorkerBindings> {
       }
       room.duel = null;
       this.launchMatch(room, Date.now());
-      await this.saveRoom(room);
-      await this.scheduleAlarm(room);
+      await this.saveMatch(room);
       await this.broadcastState(room);
     });
   }
@@ -1267,7 +1300,7 @@ export class PkRoom extends DurableObject<WorkerBindings> {
         // 只对竞速生效：决斗由回合引擎自己收尾，房主不能中途掐断对手。
         if (room.status !== 'playing') return;
         this.finishMatch(room, Date.now());
-        await this.saveRoom(room);
+        await this.saveMatch(room);
         await this.broadcastState(room);
         return;
       case 'answer':
@@ -1308,6 +1341,11 @@ export class PkRoom extends DurableObject<WorkerBindings> {
   private async reconcileConnections(): Promise<void> {
     const room = await this.loadRoom();
     if (!room) return;
+    if (room.status === 'playing') {
+      await this.saveMatch(room);
+      await this.broadcastState(room);
+      return;
+    }
     const connectedIds = this.getConnectedPlayerIds();
     let changed = false;
     if (room.status === 'lobby') {
@@ -1339,10 +1377,11 @@ export class PkRoom extends DurableObject<WorkerBindings> {
   }
 
   async alarm(): Promise<void> {
-    // loadRoom 自带 TTL 判定：过期即 deleteAll 并返回 null。
     const room = await this.loadRoom();
-    if (!room) {
-      await this.ctx.storage.deleteAll();
+    if (!room) return;
+    if (room.status === 'playing') {
+      await this.saveMatch(room);
+      await this.broadcastState(room);
       return;
     }
     if (

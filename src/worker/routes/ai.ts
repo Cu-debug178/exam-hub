@@ -5,7 +5,7 @@ import { questionContext } from '../lib/ai-context';
 import { aiCache } from '../db/schema';
 import { requireAuth } from '../lib/auth';
 import { resolvePublicBank } from '../lib/bank-store';
-import { AiUnavailableError, aiChat, aiChatStream, type AiChatMessage } from '../lib/ai-provider';
+import { AiUnavailableError, aiChat, aiChatStream, hasAiProvider, type AiChatMessage } from '../lib/ai-provider';
 import { consumeAiQuota, getAiLimits, getAiUsageToday } from '../lib/ai-quota';
 import type { WorkerAppEnv } from '../types';
 import type { AiGradeResult, AiQuotaInfo, Question } from '../../shared/types';
@@ -77,7 +77,8 @@ export const aiRoutes = new Hono<WorkerAppEnv>()
       answer?: string;
       maxScore?: number;
     } | null;
-    if (!body?.bankId || !body?.questionId || typeof body.answer !== 'string') {
+    if (typeof body?.bankId !== 'string' || !body.bankId ||
+        typeof body.questionId !== 'string' || !body.questionId || typeof body.answer !== 'string') {
       return c.json({ error: '请求格式错误' }, 400);
     }
     const answer = body.answer.trim();
@@ -92,10 +93,6 @@ export const aiRoutes = new Hono<WorkerAppEnv>()
     if (!question) return c.json({ error: '题目不存在' }, 404);
     if (question.type !== 'short' && question.type !== 'application') {
       return c.json({ error: '该题型不需要 AI 改卷' }, 400);
-    }
-
-    if (!(await consumeAiQuota(c.env, user.id, 'grade'))) {
-      return c.json({ error: '今日 AI 改卷次数已用完' }, 429);
     }
 
     const messages: AiChatMessage[] = [
@@ -113,6 +110,11 @@ export const aiRoutes = new Hono<WorkerAppEnv>()
           '输出格式：{"score": 数字, "deductions": [{"point": "未覆盖的要点或错误", "reason": "扣分原因"}], "comment": "一句话总评"}',
       },
     ];
+
+    if (!hasAiProvider(c.env)) return c.json({ error: 'AI 服务未配置' }, 503);
+    if (!(await consumeAiQuota(c.env, user.id, 'grade'))) {
+      return c.json({ error: '今日 AI 改卷次数已用完' }, 429);
+    }
 
     try {
       const { text, provider } = await aiChat(c.env, messages, { maxTokens: 500 });
@@ -132,7 +134,8 @@ export const aiRoutes = new Hono<WorkerAppEnv>()
       questionId?: string;
       optionOrder?: unknown;
     } | null;
-    if (!body?.bankId || !body?.questionId) {
+    if (typeof body?.bankId !== 'string' || !body.bankId ||
+        typeof body.questionId !== 'string' || !body.questionId) {
       return c.json({ error: '请求格式错误' }, 400);
     }
 
@@ -154,10 +157,6 @@ export const aiRoutes = new Hono<WorkerAppEnv>()
       return c.json({ text: cached.responseText, provider: cached.provider, cached: true });
     }
 
-    if (!(await consumeAiQuota(c.env, user.id, 'explain'))) {
-      return c.json({ error: '今日 AI 讲解次数已用完' }, 429);
-    }
-
     const messages: AiChatMessage[] = [
       {
         role: 'system',
@@ -168,6 +167,11 @@ export const aiRoutes = new Hono<WorkerAppEnv>()
       },
       { role: 'user', content: context },
     ];
+
+    if (!hasAiProvider(c.env)) return c.json({ error: 'AI 服务未配置' }, 503);
+    if (!(await consumeAiQuota(c.env, user.id, 'explain'))) {
+      return c.json({ error: '今日 AI 讲解次数已用完' }, 429);
+    }
 
     try {
       const { text, provider } = await aiChat(c.env, messages, { maxTokens: 900 });
@@ -196,7 +200,7 @@ export const aiRoutes = new Hono<WorkerAppEnv>()
     }
     const history: AiChatMessage[] = [];
     for (const m of body.messages.slice(-12)) {
-      if ((m.role !== 'user' && m.role !== 'assistant') || typeof m.content !== 'string') {
+      if (!m || (m.role !== 'user' && m.role !== 'assistant') || typeof m.content !== 'string') {
         return c.json({ error: '请求格式错误' }, 400);
       }
       const content = m.content.trim();
@@ -207,7 +211,12 @@ export const aiRoutes = new Hono<WorkerAppEnv>()
       return c.json({ error: '最后一条消息必须是用户提问' }, 400);
     }
 
-    const selection = typeof body.selection === 'string' ? body.selection.trim() : '';
+    if ((body.selection !== undefined && typeof body.selection !== 'string') ||
+        (body.bankId !== undefined && typeof body.bankId !== 'string') ||
+        (body.questionId !== undefined && typeof body.questionId !== 'string')) {
+      return c.json({ error: '请求格式错误' }, 400);
+    }
+    const selection = body.selection?.trim() ?? '';
     if (selection.length > 2000) return c.json({ error: '选中文本过长' }, 400);
 
     let system =
@@ -225,6 +234,7 @@ export const aiRoutes = new Hono<WorkerAppEnv>()
       }
     }
 
+    if (!hasAiProvider(c.env)) return c.json({ error: 'AI 服务未配置' }, 503);
     if (!(await consumeAiQuota(c.env, user.id, 'ask'))) {
       return c.json({ error: '今日 AI 提问次数已用完' }, 429);
     }

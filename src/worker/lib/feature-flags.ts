@@ -1,3 +1,4 @@
+import { logWorkerError } from './error-log';
 import { drizzle } from 'drizzle-orm/d1';
 import {
   defaultFeatureFlags,
@@ -69,7 +70,7 @@ export async function getFeatureFlags(
   } catch (err) {
     // 缺行仍按默认值开启。读库故障时暂停反馈，避免后台已关闭却仍能提交（降级结果不缓存）。
     flags.feedback_enabled = false;
-    console.error('getFeatureFlags failed, using defaults', err);
+    logWorkerError('feature-flags-read', err);
   }
   return { flags, updatedAt };
 }

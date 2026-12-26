@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull, sql } from 'drizzle-orm';
+import { and, eq, exists, gt, isNull, lt, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { Hono } from 'hono';
 import { validator } from 'hono/validator';
@@ -8,10 +8,11 @@ import {
   createSessionCookie,
   deleteSession,
   getAuthUser,
+  prepareSession,
   requireAuth,
   toPublicUser,
 } from '../lib/auth';
-import { hashPassword, verifyPassword } from '../lib/crypto';
+import { hashPassword, randomHex, verifyPassword } from '../lib/crypto';
 import { changeDisplayName, readDisplayName } from '../lib/display-name';
 import {
   ensurePasswordResetTable,
@@ -220,32 +221,47 @@ export const authRoutes = new Hono<WorkerAppEnv>()
         crypto.subtle.digest('SHA-256', encoder.encode(candidateHash)),
         crypto.subtle.digest('SHA-256', encoder.encode(active.codeHash)),
       ]);
+      const usableAt = (time: number) => and(
+        eq(passwordResetCodes.id, active.id),
+        eq(passwordResetCodes.userId, user.id),
+        eq(passwordResetCodes.codeHash, active.codeHash),
+        isNull(passwordResetCodes.usedAt),
+        gt(passwordResetCodes.expiresAt, time),
+        lt(passwordResetCodes.attempts, RESET_CODE_MAX_ATTEMPTS)
+      );
       if (!crypto.subtle.timingSafeEqual(a, b)) {
         await db
           .update(passwordResetCodes)
           .set({ attempts: sql`${passwordResetCodes.attempts} + 1` })
-          .where(eq(passwordResetCodes.id, active.id));
+          .where(usableAt(Date.now()));
         return invalid();
       }
 
-      // 原子地占用重置码：并发重复提交时只有一个请求能把 used_at 从 NULL 改掉
-      const claimed = await db
-        .update(passwordResetCodes)
-        .set({ usedAt: now })
-        .where(and(eq(passwordResetCodes.id, active.id), isNull(passwordResetCodes.usedAt)))
-        .returning({ id: passwordResetCodes.id })
-        .get();
-      if (!claimed) return invalid();
-
       const { saltHex, hashHex } = await hashPassword(newPassword);
-      await db
-        .update(users)
-        .set({ passwordHash: hashHex, passwordSalt: saltHex })
-        .where(eq(users.id, user.id));
-
-      // 密码变更后让该账号此前的所有登录会话失效，再为当前设备签发新会话
-      await db.delete(sessions).where(eq(sessions.userId, user.id));
-      c.header('Set-Cookie', await createSessionCookie(db, user.id, c.req.raw));
+      const { values, cookie } = prepareSession(user.id, c.req.raw);
+      // 已消费的摘要不再参与验证，原位换成本次操作标记。不能只比 used_at，同毫秒也可能并发。
+      const marker = 'used:' + randomHex(16);
+      const claimedAt = Date.now();
+      const mine = and(
+        eq(passwordResetCodes.id, active.id), eq(passwordResetCodes.userId, user.id),
+        eq(passwordResetCodes.usedAt, claimedAt), eq(passwordResetCodes.codeHash, marker)
+      );
+      const claimedHere = exists(db.select({ id: passwordResetCodes.id }).from(passwordResetCodes).where(mine));
+      const [claimed] = await db.batch([
+        db.update(passwordResetCodes).set({ usedAt: claimedAt, codeHash: marker })
+          .where(usableAt(claimedAt)).returning({ id: passwordResetCodes.id }),
+        db.update(users).set({ passwordHash: hashHex, passwordSalt: saltHex })
+          .where(and(eq(users.id, user.id), claimedHere)),
+        db.delete(sessions).where(and(eq(sessions.userId, user.id), claimedHere)),
+        db.insert(sessions).select(db.select({
+          token: sql<string>`${values.token}`.as('token'),
+          userId: passwordResetCodes.userId,
+          expiresAt: sql<number>`${values.expiresAt}`.as('expires_at'),
+          createdAt: sql<string>`${values.createdAt}`.as('created_at'),
+        }).from(passwordResetCodes).where(mine)),
+      ]);
+      if (!claimed.length) return invalid();
+      c.header('Set-Cookie', cookie);
       return c.json({ ok: true, user: toPublicUser(user) }, 200);
     }
   )

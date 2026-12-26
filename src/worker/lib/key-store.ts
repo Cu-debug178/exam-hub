@@ -1,3 +1,4 @@
+import { logWorkerError } from './error-log';
 import initial from '../../../drizzle/migrations/0009_subject_keys.sql';
 import upgrade from '../../../drizzle/migrations/0011_subject_key_v2.sql';
 import type { WorkerBindings } from '../types';
@@ -28,7 +29,7 @@ export async function withKeyStore<T>(env: WorkerBindings, run: (db: D1Database)
   } catch (err) {
     if (err instanceof KeyRateLimitError || err instanceof SubjectKeyStoreUnavailableError) throw err;
     // 不记录带绑定值的 D1 错误。状态未知时不能将锁定科目当作公开科目。
-    console.error('科目密钥存储操作失败');
+    logWorkerError('subject-key-store', err);
     throw new SubjectKeyStoreUnavailableError();
   }
 }

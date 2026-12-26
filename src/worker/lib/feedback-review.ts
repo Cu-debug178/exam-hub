@@ -87,7 +87,7 @@ async function checkWithAi(env: WorkerBindings, userId: number, input: FeedbackI
     const cached = JSON.parse(row.responseText);
     return cached.fingerprint === fingerprint ? parseReview(cached.result, input) : null;
   }
-  if (!(await consumeAiQuota(env, userId, 'ask')) || signal.aborted) return null;
+  if (signal.aborted || !(await consumeAiQuota(env, userId, 'ask', signal))) return null;
   const { text, provider } = await aiChat(env, [
     {
       role: 'system',

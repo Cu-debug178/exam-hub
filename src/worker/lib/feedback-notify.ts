@@ -1,3 +1,4 @@
+import { logWorkerError } from './error-log';
 import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import type { WorkerBindings } from '../types';
@@ -53,7 +54,7 @@ export async function readNotifyState(env: WorkerBindings): Promise<FeedbackNoti
       lastNotifyByUser: parsed.lastNotifyByUser ?? {},
     };
   } catch (err) {
-    console.error('[feedback-notify] read state failed', err);
+    logWorkerError('feedback-state-read', err);
     return emptyState();
   }
 }
@@ -62,7 +63,7 @@ async function writeNotifyState(env: WorkerBindings, state: FeedbackNotifyState)
   try {
     await env.OPS_KV?.put(STATE_KV_KEY, JSON.stringify(state));
   } catch (err) {
-    console.error('[feedback-notify] write state failed', err);
+    logWorkerError('feedback-state-write', err);
   }
 }
 
@@ -96,7 +97,7 @@ export async function isNotifyMuted(env: WorkerBindings, now = Date.now()): Prom
 
 async function sendMail(env: WorkerBindings, subject: string, text: string): Promise<boolean> {
   if (!env.FEEDBACK_MAIL) {
-    console.error('[feedback-notify] FEEDBACK_MAIL binding missing, mail skipped');
+    logWorkerError('feedback-mail-missing');
     return false;
   }
   try {
@@ -105,7 +106,7 @@ async function sendMail(env: WorkerBindings, subject: string, text: string): Pro
     return true;
   } catch (err) {
     // 常见原因：收件地址未在 Email Routing 已验证目标列表。只记日志，不影响提交。
-    console.error('[feedback-notify] mail send failed', err);
+    logWorkerError('feedback-mail', err);
     return false;
   }
 }
@@ -187,6 +188,6 @@ export async function notifyNewFeedback(env: WorkerBindings, notice: NewFeedback
       ].join('\n'),
     );
   } catch (err) {
-    console.error('[feedback-notify] notify failed', err);
+    logWorkerError('feedback-notify', err);
   }
 }

@@ -1,3 +1,5 @@
+import { routePath } from 'hono/route';
+import { logWorkerError } from '../lib/error-log';
 import { Hono } from 'hono';
 import { getAuthUser } from '../lib/auth';
 import { recordTelemetryBeacon, validateTelemetryBeacon } from '../lib/telemetry';
@@ -29,12 +31,7 @@ export const telemetryRoutes = new Hono<WorkerAppEnv>().post('/beacon', async (c
     const authUser = await getAuthUser(c.req.raw, c.env);
     await recordTelemetryBeacon(c.req.raw, c.env, payload, authUser?.id ?? null);
   } catch (err) {
-    console.error(
-      JSON.stringify({
-        message: 'telemetry beacon write failed',
-        error: err instanceof Error ? err.message : 'unknown',
-      })
-    );
+    logWorkerError('telemetry-write', err, routePath(c), 200);
   }
 
   return c.json({ ok: true }, 200);

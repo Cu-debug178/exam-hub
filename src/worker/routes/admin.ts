@@ -34,13 +34,13 @@ import {
 } from '../lib/announcements';
 import {
   ensureAdminTables,
+  isAdminConfigWrite,
   isPlainObject,
   listBankHistoryFromD1,
   normalizeQuestionType,
   resolveAdminFullCatalog,
   resolveRawBankForAdmin,
   rollbackBankOverride,
-  sanitizeAdminConfig,
   saveAdminConfigToD1,
   saveBankOverrideWithHistory,
   validateBankWidgetsMap,
@@ -357,8 +357,9 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     } catch {
       return c.json({ error: '请求体不是有效 JSON' }, 400);
     }
-    const sanitized = sanitizeAdminConfig(body);
-    const saved = await saveAdminConfigToD1(c.env, sanitized);
+    if (!isAdminConfigWrite(body)) return c.json({ error: '全局配置缺少必填字段或字段类型错误' }, 400);
+    const saved = await saveAdminConfigToD1(c.env, body);
+    if (!saved) return c.json({ error: '无法读取原有配置，未保存更改' }, 503);
     return c.json({ ok: true, config: saved }, 200);
   })
   .get('/banks/:id', async (c) => {
@@ -1264,23 +1265,19 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       return c.json({ error: '未找到指定用户' }, 404);
     }
 
-    const now = Date.now();
-    // 生成新码时作废该账号此前尚未使用的重置码，保证同一时间只有一个有效码
-    await db
-      .update(passwordResetCodes)
-      .set({ usedAt: now })
-      .where(and(eq(passwordResetCodes.userId, userId), isNull(passwordResetCodes.usedAt)));
-
     const code = generateResetCode();
+    const codeHash = await hashResetCode(userId, normalizeResetCode(code));
+    const now = Date.now();
     const expiresAt = now + RESET_CODE_TTL_MS;
     const principal = c.get('adminPrincipal');
-    await db.insert(passwordResetCodes).values({
-      userId,
-      codeHash: await hashResetCode(userId, normalizeResetCode(code)),
-      createdAt: now,
-      expiresAt,
-      createdBy: principal.label,
-    });
+    // 新码写入失败时，旧码仍应有效。
+    await db.batch([
+      db.update(passwordResetCodes).set({ usedAt: now })
+        .where(and(eq(passwordResetCodes.userId, userId), isNull(passwordResetCodes.usedAt))),
+      db.insert(passwordResetCodes).values({
+        userId, codeHash, createdAt: now, expiresAt, createdBy: principal.label,
+      }),
+    ]);
 
     return c.json(
       { ok: true, userId, username: target.username, code, expiresAt, createdAt: now },
