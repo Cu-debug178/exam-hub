@@ -26,7 +26,7 @@
         '想混合练习就选「全量题库」。想专攻一种题型，就翻开单选、填空等对应的书。',
         '书架下方是「期末模拟卷」。有预设卷时可以直接做，支持组卷的科目还可以生成新卷。',
       ],
-      video: '/videos/guide-intro.mp4', poster: '/videos/guide-intro.jpg',
+      video: 'guide-intro', parts: 8, poster: '/videos/guide-intro.jpg',
     },
     {
       id: 'practice', title: '刷题',
@@ -71,7 +71,7 @@
         '把 6 位房间码发给同学，对方在「房间码加入」里输入即可。也可以在看台等人申请加入。',
         '人到齐后，由房主开始对战。服务器统一判分，同分时再比较答对的题数和用时。',
       ],
-      video: '/videos/guide-pk.mp4', poster: '/videos/guide-pk.jpg',
+      video: 'guide-pk', parts: 6, poster: '/videos/guide-pk.jpg',
     },
     {
       id: 'friends', title: '好友与看台',
@@ -89,7 +89,7 @@
         '信息不足时，AI 会追问细节。你可以补充或跳过，系统会自动分类。',
         '打开反馈区后切到「我的反馈」，查看处理进度和回复。站长核实问题后安排修复，采纳的建议也会进入后续更新。',
       ],
-      video: '/videos/guide-feedback.mp4', poster: '/videos/guide-feedback.jpg',
+      video: 'guide-feedback', parts: 6, poster: '/videos/guide-feedback.jpg',
     },
     { id: 'announcements', title: '公告' },
     { id: 'changelog', title: '功能更新' },
@@ -120,6 +120,33 @@
   let toc: HTMLElement;
   const blocks: HTMLElement[] = [];
   let failedVideos = $state<Record<string, boolean>>({});
+  let videoUrls = $state<Record<string, string>>({});
+  let loadingVideos = $state<Record<string, boolean>>({});
+
+  // 视频以 base64 分片文本随仓库部署（连接器无法推送二进制），点击时拼装成 Blob 播放，
+  // 这样 Cloudflare 按 main 部署不会丢视频，也不用外部托管。
+  async function loadVideo(section: { id: string; video?: string; parts?: number }) {
+    if (!section.video || !section.parts || loadingVideos[section.id] || videoUrls[section.id]) return;
+    loadingVideos[section.id] = true;
+    try {
+      const chunks = await Promise.all(
+        Array.from({ length: section.parts }, (_, i) =>
+          fetch(`/videos/parts/${section.video}.${String(i).padStart(2, '0')}.txt`).then((r) => {
+            if (!r.ok) throw new Error(String(r.status));
+            return r.text();
+          })
+        )
+      );
+      const bin = atob(chunks.join(''));
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      videoUrls[section.id] = URL.createObjectURL(new Blob([bytes], { type: 'video/mp4' }));
+    } catch {
+      failedVideos[section.id] = true;
+    } finally {
+      loadingVideos[section.id] = false;
+    }
+  }
   let shortcuts = $derived(syncStore.shortcuts);
 
   function jumpToSection(index: number) {
@@ -234,13 +261,21 @@
         </div>
 
         {#if showVideo}
-          <!-- svelte-ignore a11y_media_has_caption (视频已内嵌中文字幕，正文也列出操作步骤。) -->
-          <video
-            controls playsinline preload="metadata"
-            src={section.video} poster={section.poster}
-            aria-label={section.title + '视频'}
-            onerror={() => (failedVideos[section.id] = true)}
-          ></video>
+          {#if videoUrls[section.id]}
+            <!-- svelte-ignore a11y_media_has_caption (视频已内嵌中文字幕，正文也列出操作步骤。) -->
+            <video
+              controls playsinline autoplay
+              src={videoUrls[section.id]} poster={section.poster}
+              aria-label={section.title + '视频'}
+              onerror={() => (failedVideos[section.id] = true)}
+            ></video>
+          {:else}
+            <button type="button" class="guide-video-cover" onclick={() => void loadVideo(section)}
+              aria-label={'播放' + section.title + '视频'}>
+              <img src={section.poster} alt="" />
+              <span>{loadingVideos[section.id] ? '加载中…' : '▶ 播放视频'}</span>
+            </button>
+          {/if}
         {/if}
       </section>
     {/each}
@@ -363,6 +398,21 @@
 
     .guide-actions { margin-top: 22px; }
 
+    .guide-video-cover {
+      position: relative; display: block; width: 100%; max-width: 360px; padding: 0;
+      border: 1px solid var(--border); border-radius: 17px; overflow: hidden;
+      background: var(--surface); cursor: pointer;
+    }
+    .guide-video-cover img { display: block; width: 100%; aspect-ratio: 9 / 16; object-fit: cover; }
+    .guide-video-cover span {
+      position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+      padding: 10px 22px; border-radius: 999px; background: var(--primary);
+      color: #fff; font-weight: 600;
+    }
+    .guide-video-cover:active { transform: scale(0.985); }
+    @media (hover: hover) and (pointer: fine) {
+      .guide-video-cover:hover span { filter: brightness(1.08); }
+    }
     video {
       display: block;
       width: 100%;
