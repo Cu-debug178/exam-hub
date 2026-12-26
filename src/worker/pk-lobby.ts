@@ -7,7 +7,7 @@ import type {
   PkLobbyStatus,
   PkQuestionType,
 } from '../shared/types';
-import { nicknameBlockError, sanitizeNickname } from '../shared/nickname';
+import { normalizePkName } from '../shared/nickname';
 
 interface LobbyAttachment {
   playerId: string;
@@ -50,13 +50,6 @@ function json(data: PkLobbyServerMessage, status = 200): Response {
   return Response.json(data, { status });
 }
 
-function cleanName(value: unknown): string {
-  if (typeof value !== 'string') return '同学';
-  const cleaned = sanitizeNickname(value.replace(/\s+/g, ' ').trim()).slice(0, 20);
-  if (!cleaned || nicknameBlockError(cleaned)) return '同学';
-  return cleaned;
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
@@ -91,9 +84,9 @@ export class PkLobby extends DurableObject<WorkerBindings> {
 
     const playerId = url.searchParams.get('playerId') ?? '';
     if (!PLAYER_ID_RE.test(playerId)) {
-      return json({ type: 'error', message: 'playerId 无效' }, 400);
+      return json({ type: 'error', message: '连接信息无效，请刷新后重试' }, 400);
     }
-    const name = cleanName(url.searchParams.get('name'));
+    const name = normalizePkName(url.searchParams.get('name'));
 
     // 同一身份只保留最新连接，避免旧页面继续接收大厅消息。
     for (const socket of this.ctx.getWebSockets(playerId)) {
@@ -301,7 +294,7 @@ export class PkLobby extends DurableObject<WorkerBindings> {
 
     socket.serializeAttachment({
       ...attachment,
-      name: cleanName(message.name),
+      name: normalizePkName(message.name),
       status: waiting ? 'waiting' : message.status,
       bankTitle:
         typeof message.bankTitle === 'string'

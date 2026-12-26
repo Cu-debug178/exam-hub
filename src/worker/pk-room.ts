@@ -18,12 +18,21 @@ import type {
   PkServerMessage,
   PkStatus,
 } from '../shared/types';
+import { correctOptionKeys, isCorrectChoice } from '../shared/judge';
+import {
+  buildDisplayOptions,
+  canShuffleOptions,
+  normalizeChoiceList,
+  toDisplayKeys,
+  toOriginKeys,
+} from '../shared/option-mapping';
+import { createSeededRng, shuffleItems } from '../shared/shuffle';
 import type { WorkerBindings } from './types';
 import { listSubjectKeys, resolveSubjectActivations, type SubjectKeyRecord } from './lib/subject-keys';
 import { resolveRawBankForAdmin } from './lib/bank-store';
 import { randomHex } from './lib/crypto';
 import { sha256, withKeyStore } from './lib/key-store';
-import { nicknameBlockError, sanitizeNickname } from '../shared/nickname';
+import { normalizePkName } from '../shared/nickname';
 
 export interface PkStoredQuestion {
   index: number;
@@ -97,13 +106,6 @@ interface WsAttachment {
   pass?: RoomPass;
 }
 
-/** 每个玩家看到的题面：洗牌后的选项 + 双向 key 映射 */
-interface OptionView {
-  options: { key: string; text: string }[];
-  toOriginal: Map<string, string>;
-  toDisplay: Map<string, string>;
-}
-
 const ROOM_STORAGE_KEY = 'room';
 const ANSWERS_KEY_PREFIX = 'ans:';
 const TOKEN_KEY_PREFIX = 'tok:';
@@ -128,117 +130,17 @@ const DUEL_SUBMIT_GRACE_MS = 300;
 /** alarm 偶有提前几十毫秒触发；容差内视为到点，避免空转一次再排程 */
 const ALARM_EARLY_TOLERANCE_MS = 50;
 const OPTION_LABELS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-/**
- * 「以上都对 / 上述均错」这类选项的语义依赖位置，洗牌会让题目变错；
- * 题目只要含这类选项就整题不洗，宁可少一点防抄也不能出错题。
- */
-const POSITION_DEPENDENT_OPTION_RE = /以上|上述|前述|前面|均(?:正确|错误|不正确|对|不对)|都(?:正确|错误|不正确|对|不对)|全部(?:正确|错误)|all of the above|none of the above/i;
-
 /** 终端关闭码：客户端收到后停止自动重连，避免无限重试 */
 export const PK_WS_CLOSE_REPLACED = 4001;
 export const PK_WS_CLOSE_NOT_FOUND = 4004;
 export const PK_WS_CLOSE_LOCKED = 4009;
 
-function normalizeKey(raw: string): string {
-  return raw.trim().toUpperCase();
-}
-
-function normalizeChoiceList(raw: unknown): string[] {
-  const arr = Array.isArray(raw) ? raw : typeof raw === 'string' ? [raw] : [];
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const item of arr) {
-    if (typeof item !== 'string') continue;
-    const norm = normalizeKey(item);
-    if (!norm || seen.has(norm)) continue;
-    seen.add(norm);
-    out.push(norm);
-  }
-  return out;
-}
-
-function evaluateAnswer(question: PkStoredQuestion, choice: string[]): boolean {
-  if (choice.length === 0) return false;
-
-  if (question.type === 'multi') {
-    const expected = normalizeChoiceList(question.correctAnswer);
-    if (expected.length === 0 || choice.length !== expected.length) return false;
-    const expectedSet = new Set(expected);
-    return choice.every((k) => expectedSet.has(k));
-  }
-
-  // single & judge: compare single normalized key
-  const expectedKey = Array.isArray(question.correctAnswer)
-    ? normalizeKey(String(question.correctAnswer[0] ?? ''))
-    : normalizeKey(String(question.correctAnswer ?? ''));
-  return Boolean(expectedKey) && choice.length === 1 && choice[0] === expectedKey;
-}
-
-/** FNV-1a → mulberry32：同一 (玩家, 题) 永远同一顺序，刷新/重连题面不跳。 */
-function seededPermutation(seed: string, n: number): number[] {
-  let h = 2166136261;
-  for (let i = 0; i < seed.length; i++) {
-    h ^= seed.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  let a = h >>> 0;
-  const rand = () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-  const order = Array.from({ length: n }, (_, i) => i);
-  for (let i = n - 1; i > 0; i--) {
-    const j = Math.floor(rand() * (i + 1));
-    [order[i], order[j]] = [order[j], order[i]];
-  }
-  return order;
-}
-
-/**
- * 选项按 (playerId + questionId) 洗牌并重标 A/B/C…，两人同题字母不同，抄字母无效。
- * judge 不洗（对/错两项洗了只会添乱）；位置相关选项整题不洗（见上方正则）。
- */
-function buildOptionView(q: PkStoredQuestion, playerId: string): OptionView {
-  const identity = (): OptionView => {
-    const toOriginal = new Map<string, string>();
-    for (const o of q.options) toOriginal.set(normalizeKey(o.key), normalizeKey(o.key));
-    return { options: q.options, toOriginal, toDisplay: new Map(toOriginal) };
-  };
-  if (
-    q.type === 'judge' ||
-    q.options.length > OPTION_LABELS.length ||
-    q.options.some((o) => POSITION_DEPENDENT_OPTION_RE.test(o.text))
-  ) {
-    return identity();
-  }
-  const order = seededPermutation(`${playerId}:${q.id}`, q.options.length);
-  const toOriginal = new Map<string, string>();
-  const toDisplay = new Map<string, string>();
-  const options = order.map((srcIdx, displayIdx) => {
-    const src = q.options[srcIdx];
-    const label = OPTION_LABELS[displayIdx];
-    toOriginal.set(label, normalizeKey(src.key));
-    toDisplay.set(normalizeKey(src.key), label);
-    return { key: label, text: src.text };
-  });
-  return { options, toOriginal, toDisplay };
-}
-
-/** 展示 key → 原始 key；含未知 key 时返回 null（拒收，而不是静默丢弃导致误判）。 */
-function mapChoiceToOriginal(view: OptionView, choice: string[]): string[] | null {
-  const out: string[] = [];
-  for (const k of choice) {
-    const orig = view.toOriginal.get(k);
-    if (!orig) return null;
-    out.push(orig);
-  }
-  return out;
-}
-
-function mapChoiceToDisplay(view: OptionView, choice: string[]): string[] {
-  return choice.map((k) => view.toDisplay.get(normalizeKey(k)) ?? k);
+/** 保持原有 (玩家, 题) 种子和洗牌算法，允许随机结果恰好为原序，重连时题面不跳。 */
+function buildOptionView(q: PkStoredQuestion, playerId: string) {
+  if (q.options.length > OPTION_LABELS.length || !canShuffleOptions(q)) return buildDisplayOptions(q);
+  const rng = createSeededRng(playerId + ':' + q.id);
+  const order = shuffleItems(q.options.map((o) => o.key), rng);
+  return buildDisplayOptions(q, order, OPTION_LABELS);
 }
 
 function toPublicQuestion(q: PkStoredQuestion): PkPublicQuestion {
@@ -253,21 +155,17 @@ function toPublicQuestion(q: PkStoredQuestion): PkPublicQuestion {
 }
 
 function toViewerQuestion(q: PkStoredQuestion, playerId: string): PkPublicQuestion {
-  return { ...toPublicQuestion(q), options: buildOptionView(q, playerId).options };
+  // 比赛中只发展示键和内容，不能把 originKey 或答案下发给浏览器。
+  const options = buildOptionView(q, playerId).map(({ displayKey, text }) => ({ key: displayKey, text }));
+  return { ...toPublicQuestion(q), options };
 }
 
 function toReviewQuestion(q: PkStoredQuestion): PkReviewQuestion {
   return {
     ...toPublicQuestion(q),
-    correctAnswer: q.correctAnswer,
+    correctAnswer: q.type === 'multi' ? correctOptionKeys(q) : q.correctAnswer,
     answerFormats: q.answerFormats,
   };
-}
-
-function sanitizeName(raw: string | null): string {
-  const cleaned = sanitizeNickname((raw ?? '').replace(/\s+/g, ' ').trim()).slice(0, 20);
-  if (!cleaned || nicknameBlockError(cleaned)) return '同学';
-  return cleaned;
 }
 
 function isValidPlayerId(raw: string | null): raw is string {
@@ -328,12 +226,12 @@ function cryptoShuffle<T>(input: readonly T[]): T[] {
   return arr;
 }
 
-function rejectSocket(message: string, code: number, reason: string): Response {
+function rejectSocket(message: string, code: number, reason: string, canJoinAsNew?: boolean): Response {
   const pair = new WebSocketPair();
   const [client, server] = Object.values(pair);
   server.accept();
   try {
-    server.send(JSON.stringify({ type: 'error', message } satisfies PkServerMessage));
+    server.send(JSON.stringify({ type: 'error', message, canJoinAsNew } satisfies PkServerMessage));
   } catch {
     // ignore
   }
@@ -463,8 +361,8 @@ export class PkRoom extends DurableObject<WorkerBindings> {
     const view = buildOptionView(q, youId);
     return {
       ...result,
-      correctAnswer: mapChoiceToDisplay(view, result.correctAnswer),
-      results: result.results.map((r) => ({ ...r, choice: mapChoiceToDisplay(view, r.choice) })),
+      correctAnswer: toDisplayKeys(view, result.correctAnswer),
+      results: result.results.map((r) => ({ ...r, choice: toDisplayKeys(view, r.choice) })),
     };
   }
 
@@ -503,7 +401,7 @@ export class PkRoom extends DurableObject<WorkerBindings> {
       .map((a) => {
         const q = room.questions[a.questionIndex];
         if (finished || !q) return a;
-        return { ...a, choice: mapChoiceToDisplay(buildOptionView(q, youId), a.choice) };
+        return { ...a, choice: toDisplayKeys(buildOptionView(q, youId), a.choice) };
       });
 
     let questions: PkPublicQuestion[] = [];
@@ -592,7 +490,7 @@ export class PkRoom extends DurableObject<WorkerBindings> {
       players: [
         {
           id: body.hostId,
-          name: sanitizeName(body.hostName),
+          name: normalizePkName(body.hostName),
           score: 0,
           answered: 0,
           correct: 0,
@@ -670,11 +568,10 @@ export class PkRoom extends DurableObject<WorkerBindings> {
     }
     const choices: PkAnswerKey['choices'] = {};
     for (const q of questions) {
-      const keys = normalizeChoiceList(q.correctAnswer);
       const view = buildOptionView(q, playerId);
-      const display = mapChoiceToDisplay(view, q.type === 'multi' ? keys : keys.slice(0, 1));
-      const original = mapChoiceToOriginal(view, display);
-      if (original && evaluateAnswer(q, original)) choices[q.index] = display;
+      const display = toDisplayKeys(view, correctOptionKeys(q));
+      const original = toOriginKeys(view, display);
+      if (original && isCorrectChoice(q, original)) choices[q.index] = display;
     }
     if (!room.assistedPlayers?.includes(playerId)) {
       (room.assistedPlayers ??= []).push(playerId);
@@ -721,9 +618,9 @@ export class PkRoom extends DurableObject<WorkerBindings> {
 
     const playerId = url.searchParams.get('playerId')?.trim() ?? '';
     if (!isValidPlayerId(playerId)) {
-      return jsonResponse({ error: '无效的玩家标识' }, 400);
+      return jsonResponse({ error: '连接信息无效，请刷新后重试' }, 400);
     }
-    const name = sanitizeName(url.searchParams.get('name'));
+    const name = normalizePkName(url.searchParams.get('name'));
 
     // 哈希计算是非存储 await，可能让其他事件插队；放在最终 loadRoom 之前，
     // 保证之后「读房间 → 改 → 存」之间只有存储操作（受 input gate 保护）。
@@ -782,7 +679,11 @@ export class PkRoom extends DurableObject<WorkerBindings> {
       const storedHash = await this.ctx.storage.get<string>(tokenKey);
       if (storedHash) {
         if (!presentedHash || presentedHash !== storedHash) {
-          return rejectSocket('身份校验失败，请在原设备重新进入房间', PK_WS_CLOSE_LOCKED, 'Session token mismatch');
+          // 拒绝接管原席位。只有还能接纳新玩家的房间，客户端才可另用新 ID 入座。
+          return rejectSocket(
+            '房间连接已失效，请重新进入或创建新房间', PK_WS_CLOSE_LOCKED, 'Session expired',
+            room.status === 'lobby' && room.players.length < MAX_PLAYERS
+          );
         }
       } else {
         // 升级前就在房内的玩家没有凭证记录：首次重连补发，之后同样强制校验。
@@ -966,7 +867,7 @@ export class PkRoom extends DurableObject<WorkerBindings> {
     }));
     duel.lastResult = {
       questionIndex: qIndex,
-      correctAnswer: question ? normalizeChoiceList(question.correctAnswer) : [],
+      correctAnswer: question ? correctOptionKeys(question) : [],
       results,
       ko,
       winnerId: decided ? winnerId : null,
@@ -1042,7 +943,7 @@ export class PkRoom extends DurableObject<WorkerBindings> {
       this.sendMessage(ws, { type: 'error', message: '请先选择答案' });
       return;
     }
-    const choice = mapChoiceToOriginal(buildOptionView(question, playerId), displayChoice);
+    const choice = toOriginKeys(buildOptionView(question, playerId), displayChoice);
     if (!choice) {
       this.sendMessage(ws, { type: 'error', message: '选项无效' });
       return;
@@ -1059,7 +960,7 @@ export class PkRoom extends DurableObject<WorkerBindings> {
     myAnswers[qKey] = {
       questionIndex,
       choice,
-      correct: evaluateAnswer(question, choice),
+      correct: isCorrectChoice(question, choice),
       points: 0,
       elapsedMs,
       answeredAt: now,
@@ -1116,7 +1017,7 @@ export class PkRoom extends DurableObject<WorkerBindings> {
       return;
     }
     const question = room.questions[questionIndex];
-    const choice = mapChoiceToOriginal(buildOptionView(question, playerId), displayChoice);
+    const choice = toOriginKeys(buildOptionView(question, playerId), displayChoice);
     if (!choice) {
       this.sendMessage(ws, { type: 'error', message: '选项无效' });
       return;
@@ -1135,7 +1036,7 @@ export class PkRoom extends DurableObject<WorkerBindings> {
       prevTimes.length > 0 ? Math.max(...prevTimes) : (room.startedAt ?? now);
     const elapsedMs = Math.max(0, now - lastTimestamp);
 
-    const correct = evaluateAnswer(question, choice);
+    const correct = isCorrectChoice(question, choice);
     const speedBonus = correct
       ? Math.max(
           0,

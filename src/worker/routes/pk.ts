@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { normalizePkName } from '../../shared/nickname';
 import type {
   PkCreateRoomRequest,
   PkCreateRoomResponse,
@@ -34,12 +35,6 @@ function generateRoomCode(): string {
 
 function generatePlayerId(): string {
   return `p_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
-}
-
-function sanitizePlayerName(raw: unknown): string {
-  if (typeof raw !== 'string') return '同学';
-  const cleaned = raw.replace(/\s+/g, ' ').trim().slice(0, 20);
-  return cleaned || '同学';
 }
 
 function isObjectiveQuestion(q: Question): q is Question & {
@@ -150,7 +145,7 @@ export const pkRoutes = new Hono<WorkerAppEnv>()
 
     const bankId = typeof body.bankId === 'string' ? body.bankId.trim() : '';
     const count = Number(body.count) as PkQuestionCount;
-    const name = sanitizePlayerName(body.name);
+    const name = normalizePkName(body.name);
     const rawPlayerId = typeof body.playerId === 'string' ? body.playerId.trim() : '';
     const playerId = VALID_PLAYER_ID_RE.test(rawPlayerId) ? rawPlayerId : generatePlayerId();
 

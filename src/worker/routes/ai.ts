@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { Hono } from 'hono';
+import { questionContext } from '../lib/ai-context';
 import { aiCache } from '../db/schema';
 import { requireAuth } from '../lib/auth';
 import { resolvePublicBank } from '../lib/bank-store';
@@ -29,20 +30,6 @@ async function loadQuestion(
   const bank = await resolvePublicBank(request, env, bankId);
   if (!bank) return null;
   return bank.questions.find((q) => q.id === questionId) ?? null;
-}
-
-function questionContext(q: Question): string {
-  const lines = [`题目：${q.stem}`];
-  if (q.options?.length) {
-    lines.push('选项：' + q.options.map((o) => `${o.key}. ${o.text}`).join('；'));
-  }
-  const answer = Array.isArray(q.correctAnswer) ? q.correctAnswer.join('、') : q.correctAnswer;
-  if (answer) lines.push(`标准答案：${answer}`);
-  if (q.answerFormats?.points?.length) {
-    lines.push('参考要点：\n' + q.answerFormats.points.map((p, i) => `${i + 1}. ${p}`).join('\n'));
-  }
-  if (q.answerFormats?.detail) lines.push(`参考解析：${q.answerFormats.detail}`);
-  return lines.join('\n');
 }
 
 async function sha256Short(text: string): Promise<string> {
@@ -143,6 +130,7 @@ export const aiRoutes = new Hono<WorkerAppEnv>()
     const body = (await c.req.json().catch(() => null)) as {
       bankId?: string;
       questionId?: string;
+      optionOrder?: unknown;
     } | null;
     if (!body?.bankId || !body?.questionId) {
       return c.json({ error: '请求格式错误' }, 400);
@@ -151,10 +139,11 @@ export const aiRoutes = new Hono<WorkerAppEnv>()
     const question = await loadQuestion(c.req.raw, c.env, body.bankId, body.questionId);
     if (!question) return c.json({ error: '题目不存在' }, 404);
 
+    const context = questionContext(question, body.optionOrder);
+    if (!context) return c.json({ error: '选项顺序已失效，请刷新题目' }, 400);
     const db = drizzle(c.env.DB);
-    const fingerprint = await sha256Short(
-      question.stem + (question.answerFormats?.points ?? []).join('|')
-    );
+    // 只复用选项、标准答案和参考解析完全相同的讲解。
+    const fingerprint = await sha256Short(context);
     const cacheKey = `explain:${body.bankId}:${body.questionId}:${fingerprint}`;
     const cached = await db
       .select()
@@ -177,7 +166,7 @@ export const aiRoutes = new Hono<WorkerAppEnv>()
           '1) 这道题考什么（一句话本质）；2) 逐步推理（拆开关键术语，一步步推到答案）；' +
           '3) 易错点。不要只报答案，要讲清为什么；不扩展无关内容。',
       },
-      { role: 'user', content: questionContext(question) },
+      { role: 'user', content: context },
     ];
 
     try {
@@ -197,6 +186,7 @@ export const aiRoutes = new Hono<WorkerAppEnv>()
     const body = (await c.req.json().catch(() => null)) as {
       bankId?: string;
       questionId?: string;
+      optionOrder?: unknown;
       /** Text the user selected on the page; the question is about this excerpt. */
       selection?: string;
       messages?: { role?: string; content?: string }[];
@@ -217,10 +207,6 @@ export const aiRoutes = new Hono<WorkerAppEnv>()
       return c.json({ error: '最后一条消息必须是用户提问' }, 400);
     }
 
-    if (!(await consumeAiQuota(c.env, user.id, 'ask'))) {
-      return c.json({ error: '今日 AI 提问次数已用完' }, 429);
-    }
-
     const selection = typeof body.selection === 'string' ? body.selection.trim() : '';
     if (selection.length > 2000) return c.json({ error: '选中文本过长' }, 400);
 
@@ -232,7 +218,15 @@ export const aiRoutes = new Hono<WorkerAppEnv>()
     }
     if (body.bankId && body.questionId) {
       const question = await loadQuestion(c.req.raw, c.env, body.bankId, body.questionId);
-      if (question) system += `\n\n当前题目上下文：\n${questionContext(question)}`;
+      if (question) {
+        const context = questionContext(question, body.optionOrder);
+        if (!context) return c.json({ error: '选项顺序已失效，请刷新题目' }, 400);
+        system += `\n\n当前题目上下文：\n${context}`;
+      }
+    }
+
+    if (!(await consumeAiQuota(c.env, user.id, 'ask'))) {
+      return c.json({ error: '今日 AI 提问次数已用完' }, 429);
     }
 
     try {

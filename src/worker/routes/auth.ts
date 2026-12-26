@@ -8,9 +8,11 @@ import {
   createSessionCookie,
   deleteSession,
   getAuthUser,
+  requireAuth,
   toPublicUser,
 } from '../lib/auth';
 import { hashPassword, verifyPassword } from '../lib/crypto';
+import { changeDisplayName, readDisplayName } from '../lib/display-name';
 import {
   ensurePasswordResetTable,
   hashResetCode,
@@ -18,7 +20,7 @@ import {
   RESET_CODE_MAX_ATTEMPTS,
 } from '../lib/password-reset';
 import type { WorkerAppEnv } from '../types';
-import { nicknameBlockError, sanitizeNickname } from '../../shared/nickname';
+import { nicknameBlockError, parseDisplayName, sanitizeNickname } from '../../shared/nickname';
 
 export interface RegisterRequestBody {
   username: string;
@@ -56,17 +58,15 @@ export const authRoutes = new Hono<WorkerAppEnv>()
         return c.json({ error: '密码长度需在 4–64 位之间' }, 400);
       }
 
+      const blockError = nicknameBlockError(username);
+      if (blockError) return c.json({ error: blockError }, 400);
       const rawDisplayName = typeof value.displayName === 'string' ? value.displayName.trim() : '';
-      const blockError = nicknameBlockError(username) ?? nicknameBlockError(rawDisplayName);
-      if (blockError) {
-        return c.json({ error: blockError }, 400);
-      }
-      const displayName = sanitizeNickname(rawDisplayName).slice(0, 24) || undefined;
-
+      const parsed = parseDisplayName(rawDisplayName || username);
+      if (!parsed.ok) return c.json({ error: parsed.error }, 400);
       const validated: RegisterRequestBody = {
         username: sanitizeNickname(username),
         password,
-        ...(displayName !== undefined ? { displayName } : {}),
+        displayName: parsed.value,
       };
       return validated;
     }),
@@ -75,8 +75,7 @@ export const authRoutes = new Hono<WorkerAppEnv>()
         return c.json({ error: '数据库未配置' }, 500);
       }
 
-      const { username, password, displayName: rawDisplayName } = c.req.valid('json');
-      const displayName = sanitizeNickname(rawDisplayName || username);
+      const { username, password, displayName = username } = c.req.valid('json');
       const db = drizzle(c.env.DB);
 
       const existing = await db
@@ -132,7 +131,7 @@ export const authRoutes = new Hono<WorkerAppEnv>()
       const { username, password } = c.req.valid('json');
       const db = drizzle(c.env.DB);
 
-      const user = await db
+      const findByUsername = (name: string) => db
         .select({
           id: users.id,
           username: users.username,
@@ -142,8 +141,13 @@ export const authRoutes = new Hono<WorkerAppEnv>()
           passwordSalt: users.passwordSalt,
         })
         .from(users)
-        .where(eq(users.username, username))
+        .where(eq(users.username, name))
         .get();
+
+      // 兼容旧账号的原始用户名。只有查无此人时才按注册规则查找，密码只验证一次。
+      const normalized = sanitizeNickname(username);
+      const user = (await findByUsername(username)) ??
+        (normalized !== username ? await findByUsername(normalized) : undefined);
 
       if (!user || !(await verifyPassword(password, user.passwordSalt, user.passwordHash))) {
         return c.json({ error: '用户名或密码错误' }, 401);
@@ -243,6 +247,30 @@ export const authRoutes = new Hono<WorkerAppEnv>()
       await db.delete(sessions).where(eq(sessions.userId, user.id));
       c.header('Set-Cookie', await createSessionCookie(db, user.id, c.req.raw));
       return c.json({ ok: true, user: toPublicUser(user) }, 200);
+    }
+  )
+  .get('/display-name', requireAuth, async (c) => {
+    return c.json(await readDisplayName(c.env.DB, c.get('authUser').id));
+  })
+  .post(
+    '/display-name',
+    requireAuth,
+    validator('json', (body: { displayName: string }, c) => {
+      const parsed = parseDisplayName(body?.displayName);
+      if (!parsed.ok) return c.json({ error: parsed.error }, 400);
+      return { displayName: parsed.value };
+    }),
+    async (c) => {
+      const user = c.get('authUser');
+      const { displayName } = c.req.valid('json');
+      if (displayName !== user.displayName) {
+        const updated = await changeDisplayName(c.env.DB, user.id, displayName);
+        if (updated) return c.json(updated, 200);
+      }
+      // 另一台设备可能刚改过，返回最新昵称和额度，避免前端仍显示可用。
+      const status = await readDisplayName(c.env.DB, user.id);
+      if (!status.remaining) return c.json({ ...status, error: '今天已改过，明天再来' }, 429);
+      return c.json({ error: '新昵称与当前昵称相同' }, 400);
     }
   )
   .post('/logout', async (c) => {
