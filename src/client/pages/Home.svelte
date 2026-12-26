@@ -68,14 +68,14 @@
   const shelfPinned = $derived(syncStore.settings.filter.shelfPinned ?? []);
   let editingOrder = $state(false);
   let dragSubjectId = $state<string | null>(null);
-  // 首次引导只出现一次（提示精简）：看过即记本机，不再常驻。
-  let showSortHint = $state(
+  // 管理员改名提示只在首次以管理员身份看到时出现一次，之后不再常驻。
+  let showAdminHint = $state(
     typeof localStorage !== 'undefined' &&
-      localStorage.getItem('eh-shelf-sort-hint-seen') !== '1'
+      localStorage.getItem('eh-admin-rename-hint-seen') !== '1'
   );
-  function dismissSortHint() {
-    showSortHint = false;
-    try { localStorage.setItem('eh-shelf-sort-hint-seen', '1'); } catch { /* 本机存储不可用时静默 */ }
+  function dismissAdminHint() {
+    showAdminHint = false;
+    try { localStorage.setItem('eh-admin-rename-hint-seen', '1'); } catch { /* 本机存储不可用时静默 */ }
   }
 
   // 最近刷题时间：由已同步的题目状态 updatedAt 推导（examId → 科目），不新增 D1 读写。
@@ -105,11 +105,6 @@
   );
   const visibleOrder = $derived(orderedSubjects.map((s) => s.id));
 
-  function setShelfMode(mode: ShelfSortMode) {
-    dismissSortHint();
-    if (mode !== 'custom') editingOrder = false;
-    syncStore.updateFilter({ shelfSortMode: mode });
-  }
   function applyCustomOrder(order: string[]) {
     // 手动排过即尊重手动顺序：切到 custom 并保存完整可见顺序。
     syncStore.updateFilter({ shelfSortMode: 'custom', shelfOrder: order });
@@ -180,24 +175,18 @@
     </div>
   {:else if catalog}
     <section class="home-shelf-section" aria-label="考试科目书架">
-      {#if syncStore.isAdmin}<p class="home-admin-hint">管理员：Shift+点击科目可改名；隐藏题库在后台「题库」页开关。</p>{/if}
-      <div class="shelf-sort-bar">
-        <div class="eh-seg-pill" role="group" aria-label="书架排序">
-          <button type="button" class="eh-seg-opt" aria-pressed={shelfMode === 'recent'} onclick={() => setShelfMode('recent')}>最近刷题</button>
-          <button type="button" class="eh-seg-opt" aria-pressed={shelfMode === 'custom'} onclick={() => setShelfMode('custom')}>自定义</button>
-          <button type="button" class="eh-seg-opt" aria-pressed={shelfMode === 'default'} onclick={() => setShelfMode('default')}>默认</button>
-        </div>
-        {#if shelfMode === 'custom'}
+      {#if syncStore.isAdmin && showAdminHint}
+        <p class="home-admin-hint">管理员：Shift+点击科目可改名；隐藏题库在后台「题库」页开关。
+          <button type="button" class="shelf-hint-close" onclick={dismissAdminHint}>知道了</button>
+        </p>
+      {/if}
+      {#if shelfMode === 'custom'}
+        <div class="shelf-sort-bar">
           <button type="button" class="shelf-edit-btn" aria-pressed={editingOrder} onclick={() => (editingOrder = !editingOrder)}>
             {editingOrder ? '完成' : '编辑顺序'}
           </button>
-        {/if}
-        {#if showSortHint}
-          <span class="shelf-sort-hint">书架会按最近刷题自动排序，可切换自定义
-            <button type="button" class="shelf-hint-close" aria-label="知道了" onclick={dismissSortHint}>知道了</button>
-          </span>
-        {/if}
-      </div>
+        </div>
+      {/if}
       <div class="bookshelf-grid home-shelf-grid">
         {#each orderedSubjects as subject, idx (subject.id)}
           {@const stats = computeSubjectStats(subject, (id) => syncStore.getExamStats(id))}

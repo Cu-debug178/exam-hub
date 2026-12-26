@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  export type SettingsSection = 'account' | 'practice' | 'feedback' | 'shortcuts' | 'appearance' | 'data';
+  export type SettingsSection = 'account' | 'practice' | 'shelf' | 'feedback' | 'shortcuts' | 'appearance' | 'data';
 </script>
 
 <script lang="ts">
@@ -103,6 +103,7 @@
   const allSections: Array<{ id: SettingsSection; label: string }> = [
     { id: 'account', label: '账号与同步' },
     { id: 'practice', label: '刷题与掌握' },
+    { id: 'shelf', label: '书架设置' },
     { id: 'feedback', label: '反馈' },
     { id: 'shortcuts', label: '快捷键' },
     { id: 'appearance', label: '外观与阅读' },
@@ -115,6 +116,26 @@
   let feedbackLatest = $state(0);
   let feedbackSeen = $state(0);
   let feedbackUnread = $derived(feedbackLatest > feedbackSeen);
+  // 书架设置：排序方式/自定义顺序/置顶统一在此管理，首页只按结果展示。
+  const shelfMode = $derived(syncStore.settings.filter.shelfSortMode ?? 'recent');
+  const shelfPinned = $derived(syncStore.settings.filter.shelfPinned ?? []);
+  const shelfOrderIds = $derived.by(() => {
+    const ids = subjects.map((x) => x.id);
+    const custom = (syncStore.settings.filter.shelfOrder ?? []).filter((id) => ids.includes(id));
+    return [...custom, ...ids.filter((id) => !custom.includes(id))];
+  });
+  function shelfSubject(id: string) { return subjects.find((x) => x.id === id); }
+  function moveShelfInSettings(id: string, delta: -1 | 1) {
+    const order = [...shelfOrderIds];
+    const i = order.indexOf(id); const j = i + delta;
+    if (i < 0 || j < 0 || j >= order.length) return;
+    [order[i], order[j]] = [order[j], order[i]];
+    syncStore.updateFilter({ shelfSortMode: 'custom', shelfOrder: order });
+  }
+  function toggleShelfPin(id: string) {
+    const next = shelfPinned.includes(id) ? shelfPinned.filter((x) => x !== id) : [...shelfPinned, id];
+    syncStore.updateFilter({ shelfPinned: next });
+  }
 
   $effect(() => {
     if (!feedbackEnabled && activeSection === 'feedback') activeSection = 'account';
@@ -981,6 +1002,36 @@
               />
             </div>
           </div>
+        {:else if activeSection === 'shelf'}
+          <div class="settings-group">
+            <div class="settings-row settings-row-wrap">
+              <span class="settings-label" id="ehShelfSortLabel">书架排序</span>
+              <div class="eh-seg-pill" role="group" aria-labelledby="ehShelfSortLabel">
+                <button type="button" class="eh-seg-opt" aria-pressed={shelfMode === 'recent'} onclick={() => syncStore.updateFilter({ shelfSortMode: 'recent' })}>最近刷题</button>
+                <button type="button" class="eh-seg-opt" aria-pressed={shelfMode === 'custom'} onclick={() => syncStore.updateFilter({ shelfSortMode: 'custom' })}>自定义</button>
+                <button type="button" class="eh-seg-opt" aria-pressed={shelfMode === 'default'} onclick={() => syncStore.updateFilter({ shelfSortMode: 'default' })}>默认</button>
+              </div>
+            </div>
+            <div class="settings-row">
+              <span class="settings-label">恢复默认书架</span>
+              <button type="button" class="btn btn-sm" onclick={() => syncStore.updateFilter({ shelfSortMode: 'recent', shelfOrder: [], shelfPinned: [] })}>重置</button>
+            </div>
+          </div>
+          <div class="settings-group">
+            {#each shelfOrderIds as id (id)}
+              {@const subj = shelfSubject(id)}
+              {#if subj}
+                <div class="settings-row">
+                  <span class="settings-label">{subj.name}{#if shelfPinned.includes(id)} · 置顶{/if}</span>
+                  <span class="flex items-center gap-1">
+                    <button type="button" class="btn btn-sm" aria-label={`上移${subj.name}`} onclick={() => moveShelfInSettings(id, -1)}>↑</button>
+                    <button type="button" class="btn btn-sm" aria-label={`下移${subj.name}`} onclick={() => moveShelfInSettings(id, 1)}>↓</button>
+                    <button type="button" class="btn btn-sm" aria-pressed={shelfPinned.includes(id)} onclick={() => toggleShelfPin(id)}>{shelfPinned.includes(id) ? '取消置顶' : '置顶'}</button>
+                  </span>
+                </div>
+              {/if}
+            {/each}
+          </div>
         {:else if activeSection === 'practice'}
           <div class="settings-group">
             <div class="settings-row settings-row-wrap">
@@ -1032,14 +1083,6 @@
               </div>
             </div>
 
-            <div class="settings-row settings-row-wrap">
-              <span class="settings-label" id="ehShelfSortLabel">书架排序</span>
-              <div class="eh-seg-pill" role="group" aria-labelledby="ehShelfSortLabel">
-                <button type="button" class="eh-seg-opt" aria-pressed={(syncStore.settings.filter.shelfSortMode ?? 'recent') === 'recent'} onclick={() => syncStore.updateFilter({ shelfSortMode: 'recent' })}>最近刷题</button>
-                <button type="button" class="eh-seg-opt" aria-pressed={syncStore.settings.filter.shelfSortMode === 'custom'} onclick={() => syncStore.updateFilter({ shelfSortMode: 'custom' })}>自定义</button>
-                <button type="button" class="eh-seg-opt" aria-pressed={syncStore.settings.filter.shelfSortMode === 'default'} onclick={() => syncStore.updateFilter({ shelfSortMode: 'default' })}>默认</button>
-              </div>
-            </div>
 
             <div class="settings-row">
               <label class="settings-label" for="ehSettingsSkipMastered">默认跳过已掌握</label>
