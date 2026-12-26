@@ -538,6 +538,7 @@
       subjectName,
       options,
       currentSetIds: context.bank?.id === activeBank.id ? context.currentSetIds : [],
+      currentOptionOrders: context.bank?.id === activeBank.id ? context.currentOptionOrders : undefined,
       savedMockPapers: context.savedMockPapers,
       getQuestionState: (examId: string, qid: string) =>
         syncStore.getQuestionState(examId, qid),

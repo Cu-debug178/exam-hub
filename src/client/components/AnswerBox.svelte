@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { AnswerFormat, Question, StudyMode } from '../../shared/types';
-  import { formatCorrectAnswerText, resolveDisplayedCorrectAnswer } from '../lib/banks';
+  import { displayAnswerFormats, objectiveAnalysisText, stripLeadingAnswer } from '../../shared/option-references';
+  import { resolveDisplayedCorrectAnswer } from '../lib/banks';
   import { showToast } from '../lib/modern-ui';
   import { formatShortcutKey } from '../lib/shortcuts';
   import { extractWidgetSpecs, stripWidgetBlocks } from '../lib/widgets';
@@ -42,31 +43,6 @@
     { value: 'detail', label: '完整' },
   ];
 
-  function stripLeadingAnswer(detail: string, answerText: string): string {
-    const cleanDetail = detail.trim();
-    const cleanAns = answerText.trim();
-    if (!cleanDetail) return '';
-    if (!cleanAns) return cleanDetail;
-    if (cleanDetail === cleanAns) return '';
-    if (cleanDetail.startsWith(cleanAns)) {
-      return cleanDetail.slice(cleanAns.length).replace(/^[\s:：。；;—–-]+/, '').trim();
-    }
-    return cleanDetail;
-  }
-
-
-  // 选项打乱后，解析里「选C/选项B/C项」等字母引用按显示顺序重映射，
-  // 避免解析说的字母和屏幕上对不上。只替换明确的选项引用，不动寄存器名等。
-  function remapOptionRefs(text: string): string {
-    if (!text || !displayOptions || displayOptions.length === 0) return text;
-    const map = new Map(displayOptions.map((o) => [o.originKey, o.displayKey]));
-    if ([...map].every(([k, v]) => k === v)) return text;
-    const swap = (letter: string) => map.get(letter) ?? letter;
-    return text
-      .replace(/(故选|应选|选|选项|答案为|答案是|答案)([A-D])(?![A-Za-z])/g, (_, pre, l) => pre + swap(l))
-      .replace(/(?<![A-Za-z])([A-D])项/g, (_, l) => swap(l) + '项');
-  }
-
   let qType = $derived(normalizeQuestionType(question.type));
   // Both short-answer and application questions share the 分点/速记/完整 toggle.
   let isSubjective = $derived(isSubjectiveType(qType));
@@ -76,21 +52,22 @@
 
   // Skip answer parsing, widget extraction, and overlap deduplication while the answer box is
   // collapsed (default in Recite mode & unanswered Practice mode) to eliminate mode-switch jank.
-  let originalRefKey = $derived(visible ? formatCorrectAnswerText(question).trim() : '');
   let resolvedAnswer = $derived(
     visible
       ? resolveDisplayedCorrectAnswer(question, displayOptions)
       : { displayText: '', originalText: '', isRemapped: false }
   );
   let refKey = $derived(resolvedAnswer.displayText);
+  let originalRefKey = $derived(resolvedAnswer.originalText);
+  let formats = $derived(visible ? displayAnswerFormats(question.answerFormats, displayOptions ?? []) : null);
 
   let pointsList = $derived(
-    visible ? (question.answerFormats?.points ?? []).map((p) => remapOptionRefs(p.trim())).filter(Boolean) : []
+    visible ? (formats?.points ?? []).map((p) => p.trim()).filter(Boolean) : []
   );
-  let rawDetail = $derived(visible ? (question.answerFormats?.detail?.trim() ?? '') : '');
+  let rawDetail = $derived(visible ? (formats?.detail?.trim() ?? '') : '');
   let briefText = $derived(
     visible
-      ? remapOptionRefs(question.answerFormats?.brief?.trim() ?? '') || pointsList[0] || rawDetail || originalRefKey
+      ? formats?.brief?.trim() || pointsList[0] || rawDetail || originalRefKey
       : ''
   );
   let effectiveWidgets = $derived(
@@ -109,19 +86,9 @@
     briefWidgetOpen = false;
   });
 
-  // Objective questions show standard answer + clean analysis without repeating the key.
-  // Strip against `originalRefKey` because bank explanations were authored with canonical letters.
-  let objectiveAnalysis = $derived.by(() => {
-    if (!visible || isSubjective) return '';
-    const fromDetail = stripLeadingAnswer(rawDetail, originalRefKey);
-    if (fromDetail) return remapOptionRefs(fromDetail);
-    if (pointsList.length > 0) {
-      const joined = pointsList.join('\n');
-      const stripped = stripLeadingAnswer(joined, originalRefKey);
-      if (stripped) return stripped;
-    }
-    return stripLeadingAnswer(remapOptionRefs(question.answerFormats?.brief ?? ''), originalRefKey);
-  });
+  let objectiveAnalysis = $derived(
+    formats && !isSubjective ? objectiveAnalysisText(formats, refKey) : ''
+  );
 
   function normalizeForOverlap(text: string): string {
     return text

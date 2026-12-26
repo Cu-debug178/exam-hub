@@ -50,6 +50,7 @@
   interface Props {
     bankId: string;
     question: Question;
+    optionOrder?: readonly string[];
     /** Optional question index badge (used in Recite list mode to identify active card). */
     questionLabel?: string;
     open: boolean;
@@ -70,6 +71,7 @@
   let {
     bankId,
     question,
+    optionOrder,
     questionLabel,
     open,
     loggedIn,
@@ -85,7 +87,8 @@
   }: Props = $props();
 
   let isLoggedIn = $derived(loggedIn ?? syncStore.isAuthenticated);
-  let questionKey = $derived(`${bankId}:${question.id}`);
+  // 同一题的不同排列下「为什么不选 A」指向不同内容，讲解和对话历史都要隔离。
+  let questionKey = $derived(JSON.stringify([bankId, question.id, optionOrder]));
   let activeSelection = $derived((selection ?? '').trim());
 
   let drawerEl = $state<HTMLElement | null>(null);
@@ -417,7 +420,7 @@
     explainController = controller;
 
     try {
-      const res = await explainQuestion(targetBankId, targetQid, controller.signal);
+      const res = await explainQuestion(targetBankId, targetQid, controller.signal, optionOrder);
       if (controller.signal.aborted || questionKey !== targetKey) return;
       setBounded(explainSessionCache, targetKey, res);
       messages = messages.map((m) =>
@@ -516,6 +519,7 @@
         {
           bankId: targetBankId,
           questionId: targetQid,
+          optionOrder,
           selection: attachedSelection,
           messages: requestMessages,
           signal: controller.signal,

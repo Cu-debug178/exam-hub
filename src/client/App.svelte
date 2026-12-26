@@ -1147,6 +1147,7 @@
     extraBanks: view === 'quiz' ? [...quizStore.mockExtraBanks] : [],
     studyMode: view === 'quiz' ? quizStore.mode : null,
     currentSetIds: view === 'quiz' ? [...quizStore.currentSetIds] : [],
+    currentOptionOrders: view === 'quiz' && exportOpen ? quizStore.getCurrentOptionOrders() : undefined,
     activeFilterTopics: view === 'quiz' ? [...syncStore.settings.filter.topics] : [],
     activeFilterExamTags: view === 'quiz' ? [...(syncStore.settings.filter.examTags ?? [])] : [],
     activeMockPaper:

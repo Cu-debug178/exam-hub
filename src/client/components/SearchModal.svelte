@@ -1,9 +1,10 @@
 <script lang="ts">
   import type { ExamBank, Question } from '../../shared/types';
-  import { QUESTION_TYPE_LABELS } from '../lib/banks';
+  import { displayAnswerFormats } from '../../shared/option-references';
+  import { QUESTION_TYPE_LABELS, resolveDisplayedCorrectAnswer } from '../lib/banks';
   import type { ExportOpenOverrides } from '../lib/export/discoverability';
   import { closeDialog, openDialog, wireDialog } from '../lib/modern-ui';
-  import { questionFilterType } from '../stores/quiz.svelte';
+  import { questionFilterType, quizStore } from '../stores/quiz.svelte';
   import { syncStore } from '../stores/sync.svelte';
 
   interface Props {
@@ -128,12 +129,16 @@
   let searchIndex = $derived.by<SearchIndexEntry[]>(() => {
     if (!bank || !indexActivated) return [];
     return bank.questions.map((q) => {
-      const optsText = (q.options ?? []).map((o) => `${o.key}. ${o.text}`).join(' / ');
-      const pointsText = (q.answerFormats?.points ?? []).join(' ');
+      const options = quizStore.getDisplayOptions(q);
+      const formats = displayAnswerFormats(q.answerFormats, options);
+      const optsText = options.map((o) => `${o.displayKey}. ${o.text}`).join(' / ');
+      const pointsText = (formats?.points ?? []).join(' ');
       const detailParts = [
-        q.answerFormats?.brief ?? '',
-        q.answerFormats?.detail ?? '',
-        Array.isArray(q.correctAnswer) ? q.correctAnswer.join(' ') : String(q.correctAnswer ?? ''),
+        formats?.brief ?? '',
+        formats?.detail ?? '',
+        q.type === 'single' || q.type === 'multi'
+          ? resolveDisplayedCorrectAnswer(q, options).displayText
+          : Array.isArray(q.correctAnswer) ? q.correctAnswer.join(' ') : String(q.correctAnswer ?? ''),
       ]
         .filter(Boolean)
         .join(' ');

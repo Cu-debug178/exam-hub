@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { correctOptionKeys } from '../../shared/judge';
+  import { normalizeOptionKey } from '../../shared/option-mapping';
   import type { AiGradeResult, Question } from '../../shared/types';
   import {
     AiClientError,
@@ -162,11 +164,8 @@
 
   function optionReviewClass(question: Question, optKey: string, selected: string[]): string {
     const qType = normalizeQuestionType(question.type);
-    const normKey = optKey.trim().toUpperCase();
-    const expectedList = Array.isArray(question.correctAnswer)
-      ? question.correctAnswer.map((k) => String(k).trim().toUpperCase())
-      : [String(question.correctAnswer ?? '').trim().toUpperCase()];
-    const isCorrectOpt = expectedList.includes(normKey);
+    const normKey = normalizeOptionKey(optKey);
+    const isCorrectOpt = correctOptionKeys(question).includes(normKey);
     const isSelected = selected.includes(normKey);
 
     if (qType === 'multi') {

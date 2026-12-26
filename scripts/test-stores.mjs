@@ -292,9 +292,20 @@ async function runTests() {
   const server = await createServer({
     configFile: false,
     logLevel: 'error',
-    server: { middlewareMode: true },
+    server: { middlewareMode: true, ws: false },
     appType: 'custom',
-    plugins: [svelte({ compilerOptions: { generate: 'client' } })],
+    plugins: [
+      svelte({ compilerOptions: { generate: 'client' } }),
+      // 只替换 Cloudflare 运行时基类，房间下发、提交、揭晓走实际 Worker 实现。
+      {
+        name: 'test-durable-object',
+        resolveId(id) { if (id === 'cloudflare:workers') return 'virtual:durable-object'; },
+        load(id) {
+          if (id === 'virtual:durable-object') return 'export class DurableObject { constructor(ctx) { this.ctx = ctx; } }';
+        },
+      },
+    ],
+    assetsInclude: ['**/*.sql'],
     resolve: { conditions: ['browser', 'module', 'import', 'default'] },
     ssr: { resolve: { conditions: ['browser', 'module', 'import', 'default'] } },
   });
@@ -2471,7 +2482,483 @@ async function runTests() {
       console.log('✓ Test 25 passed: auto answers and practice data isolation');
     }
 
-    console.log('\nAll 25 store verification suites passed (Svelte 5 client signal mode)!');
+    // Test 26: 注册和登录使用同一归一化规则，保留旧账号的精确匹配优先级。
+    {
+      const { authRoutes } = await server.ssrLoadModule('/src/worker/routes/auth.ts');
+      const { DatabaseSync } = await import('node:sqlite');
+      const { readFileSync } = await import('node:fs');
+      const { timingSafeEqual } = await import('node:crypto');
+      const sqlite = new DatabaseSync(':memory:');
+      // 只适配 D1 的传输接口和 Workers 的比较函数，实际执行 Drizzle SQL 和密码校验。
+      const DB = {
+        prepare(query) {
+          const stmt = sqlite.prepare(query);
+          stmt.setReturnArrays(true);
+          return { bind: (...args) => ({ raw: async () => stmt.all(...args), run: async () => stmt.run(...args) }) };
+        },
+      };
+      const post = (path, username, password) => authRoutes.request(path, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }),
+      }, { DB });
+      const originalCompare = crypto.subtle.timingSafeEqual;
+      crypto.subtle.timingSafeEqual ??= timingSafeEqual;
+      try {
+        sqlite.exec(readFileSync('drizzle/migrations/0000_legacy_tables.sql', 'utf8'));
+        const raw = '测试周-之_父';
+        const password = crypto.randomUUID();
+        const registered = await post('/register', raw, password);
+        assert.equal(registered.status, 201);
+        const { user } = await registered.json();
+        assert.equal(user.username, '测试周之子');
+        for (const name of [raw, ' 测试周之父 ', user.username]) {
+          const login = await post('/login', name, password);
+          assert.equal(login.status, 200);
+          assert.deepEqual((await login.json()).user, user);
+          assert.match(login.headers.get('Set-Cookie'), /^exam_sid=/);
+        }
+        const wrong = await post('/login', raw, crypto.randomUUID());
+        assert.equal(wrong.status, 401);
+        assert.deepEqual(await wrong.json(), { error: '用户名或密码错误' });
+
+        const otherPassword = crypto.randomUUID();
+        const legacy = (await (await post('/register', '旧账号', otherPassword)).json()).user;
+        sqlite.prepare('UPDATE users SET username = ? WHERE id = ?').run(raw, legacy.id);
+        assert.equal((await post('/login', raw, password)).status, 401, '不能错密后换账号重试');
+        const exact = await post('/login', raw, otherPassword);
+        assert.equal((await exact.json()).user.id, legacy.id);
+      } finally {
+        if (!originalCompare) delete crypto.subtle.timingSafeEqual;
+        sqlite.close();
+      }
+      console.log('✓ Test 26 passed: registration and login name resolution');
+    }
+
+    // Test 27: 昵称不参与席位校验，旧凭证兼容读取，失效只重置对应房间。
+    {
+      const pk = await server.ssrLoadModule('/src/client/lib/pk.ts');
+      const storage = new MemoryStorage();
+      const originalFetch = globalThis.fetch;
+      const token = () => crypto.randomUUID().replaceAll('-', '').repeat(2);
+      const legacy = { playerId: 'p_legacy', token: token() };
+      storage.setItem('examhub_pk_name', '  测试周 之-父 ');
+      storage.setItem('examhub_pk_player_id', legacy.playerId);
+      storage.setItem('examhub_pk_token_ABC123', legacy.token);
+      globalThis.window = { localStorage: storage, location: new URL('https://example.test/') };
+      try {
+        assert.equal(pk.getSavedPkName(), '测试周之子');
+        assert.equal(storage.getItem('examhub_pk_name'), '测试周之子');
+        assert.equal(pk.nicknameError('测试周之父'), null);
+        assert.ok(pk.nicknameError('管 理 员'));
+        pk.savePkName('自选昵称');
+        assert.deepEqual(pk.getPkRoomSession('abc123'), legacy);
+
+        const host = { playerId: 'p_server', token: token() };
+        globalThis.fetch = async () => jsonResponse({ roomCode: 'DEF456', playerId: host.playerId, sessionToken: host.token }, 201);
+        await pk.createPkRoom({ bankId: 'demo', count: 5, name: pk.getSavedPkName(), playerId: legacy.playerId });
+        assert.deepEqual(pk.getPkRoomSession('DEF456'), host);
+        pk.resetPkRoomSession('ABC123', legacy);
+        const fresh = pk.getPkRoomSession('ABC123');
+        assert.notEqual(fresh.playerId, legacy.playerId);
+        assert.equal(fresh.token, null);
+        const url = new URL(pk.buildPkWsUrl('ABC123', '测试周之父', fresh.playerId, fresh.token));
+        assert.equal(url.searchParams.get('name'), '测试周之子');
+        assert.equal(url.searchParams.has('token'), false);
+        assert.equal(pk.getOrCreatePkPlayerId(), legacy.playerId, '大厅 ID 不变');
+        assert.deepEqual(pk.getPkRoomSession('DEF456'), host);
+        const guest = { playerId: fresh.playerId, token: token() };
+        pk.savePkRoomSession('ABC123', guest);
+        pk.resetPkRoomSession('ABC123', fresh);
+        assert.deepEqual(pk.getPkRoomSession('ABC123'), guest, '迟到的拒绝不能清除新凭证');
+
+        storage.setItem('examhub_pk_player_id', '无效');
+        storage.setItem('examhub_pk_token_XYZ789', '{');
+        assert.equal(pk.getPkRoomSession('XYZ789').token, null);
+        assert.match(pk.getOrCreatePkPlayerId(), /^p_[a-z0-9]+$/);
+        assert.deepEqual(pk.getPkRoomSession('DEF456'), host);
+        Object.defineProperty(window, 'localStorage', { get() { throw new Error('storage disabled'); } });
+        const playerId = pk.getOrCreatePkPlayerId();
+        assert.equal(pk.getOrCreatePkPlayerId(), playerId);
+        pk.savePkRoomSession('DEF456', host);
+        assert.deepEqual(pk.getPkRoomSession('DEF456'), host);
+      } finally {
+        globalThis.fetch = originalFetch;
+        delete globalThis.window;
+      }
+      console.log('✓ Test 27 passed: PK names and room sessions');
+    }
+
+    {
+      const { renameQuota } = await server.ssrLoadModule('/src/worker/lib/rename-quota.ts');
+      const midnight = Date.parse('2028-02-29T16:00:00.000Z'); // 上海 3 月 1 日零点
+      const day = 86_400_000;
+      assert.deepEqual(renameQuota(null, midnight - 1), { remaining: 1, resetInMs: 1 });
+      assert.deepEqual(renameQuota(midnight - day, midnight - 1), { remaining: 0, resetInMs: 1 });
+      assert.deepEqual(renameQuota(midnight - 1, midnight), { remaining: 1, resetInMs: day });
+      assert.equal(renameQuota(midnight, midnight + day - 1).remaining, 0);
+      assert.equal(renameQuota(midnight + 1, midnight).remaining, 0);
+      console.log('✓ Test 28 passed: Shanghai midnight rename quota');
+    }
+
+    {
+      const storage = new MemoryStorage();
+      const playerId = 'local-player';
+      const token = crypto.randomUUID();
+      storage.setItem('examhub_pk_name', '自选昵称');
+      storage.setItem('examhub_pk_player_id', playerId);
+      storage.setItem('examhub_pk_token_ABC123', token);
+      let status = { userId: 7, displayName: '原名', remaining: 1, resetInMs: 1000 };
+      const store = createSyncStore({
+        storage, documentTarget: null, windowTarget: null,
+        fetch: async (url, init) => {
+          if (!url.endsWith('/api/auth/display-name')) return jsonResponse({}, 404);
+          if (init.method === 'GET') return jsonResponse(status);
+          const { displayName } = JSON.parse(init.body);
+          if (displayName === '管理员') return jsonResponse({ error: '昵称不可用' }, 400);
+          if (!status.remaining) return jsonResponse({ ...status, error: '今天已改过，明天再来' }, 429);
+          status = { ...status, displayName: '周之子', remaining: 0 };
+          return jsonResponse(status);
+        },
+      });
+      const user = { id: 7, username: 'reader', displayName: '原名', role: 'user' };
+      store.user = { ...user };
+      assert.deepEqual(await store.getDisplayNameStatus(new AbortController().signal), status);
+      assert.deepEqual(await store.renameDisplayName('管理员'), { ok: false, error: '昵称不可用' });
+      assert.deepEqual(store.user, user);
+      assert.equal(storage.getItem('examhub_pk_name'), '自选昵称');
+      const renamed = await store.renameDisplayName('周之父');
+      assert.equal(renamed.ok, true);
+      assert.equal(renamed.status.remaining, 0);
+      assert.deepEqual(store.user, { ...user, displayName: '周之子' });
+      assert.equal(storage.getItem('examhub_pk_name'), '周之子');
+      assert.equal(store.hasPendingSync, false);
+      status = { ...status, displayName: '另一台设备已改名' };
+      const limited = await store.renameDisplayName('再改');
+      assert.deepEqual([limited.ok, limited.error, limited.status.remaining], [false, '今天已改过，明天再来', 0]);
+      assert.equal(store.user.displayName, status.displayName);
+      assert.equal(storage.getItem('examhub_pk_name'), status.displayName);
+      assert.equal(storage.getItem('examhub_pk_player_id'), playerId);
+      assert.equal(storage.getItem('examhub_pk_token_ABC123'), token);
+      store.destroy();
+      console.log('✓ Test 29 passed: rename updates the user and saved PK name while preserving PK identity');
+    }
+
+    // 非对称置换能区分正向、逆向和二次映射；选项文本用来独立验证字母对应的内容。
+    const { buildDisplayOptions, canShuffleOptions, toOriginKeys, toDisplayKeys } =
+      await server.ssrLoadModule('/src/shared/option-mapping.ts');
+    const { remapOptionRefs, displayAnswerFormats, objectiveAnalysisText } =
+      await server.ssrLoadModule('/src/shared/option-references.ts');
+    const { resolveDisplayedCorrectAnswer } = await server.ssrLoadModule('/src/client/lib/banks.ts');
+    const { resolveOptionByShortcut, DEFAULT_SHORTCUTS } = await server.ssrLoadModule('/src/client/lib/shortcuts.ts');
+    const six = [...'ABCDEF'].map((key, i) => ({ key, text: '甲乙丙丁戊己'[i] }));
+    const order = [...'CABFDE'];
+    const multi = {
+      ...mockBank.questions[1], options: six, correctAnswer: ['aF', 'Ｅ'],
+      answerFormats: { detail: '选A项，F 选项和选项 E。', points: ['A项正确，排除 C。'], brief: '答案为 A、E、F。' },
+    };
+    const single = {
+      ...mockBank.questions[0], options: six.map((o) => ({ ...o, key: o.key.toLowerCase() })),
+      correctAnswer: ' Ｃ ', answerFormats: { detail: 'C项正确。', points: ['选 C。'], brief: 'C' },
+    };
+    const legacyJudge = {
+      ...mockBank.questions[2], options: [{ key: 'A', text: '错' }, { key: 'B', text: '对' }],
+      correctAnswer: 'A', answerFormats: { detail: '故选A。', points: [], brief: '错' },
+    };
+    const mappingBank = {
+      ...mockBank, questions: [single, multi, legacyJudge, ...mockBank.questions.slice(3)],
+      presetPapers: [{ id: 'fixed', title: '原卷', durationMinutes: 30, totalScore: 10, sections: [
+        { id: 'multi', title: '多选', questionIds: [multi.id], scorePerQuestion: 10 },
+      ] }],
+    };
+    const view = buildDisplayOptions(multi, order);
+    const origins = (options) => options.map((o) => o.originKey);
+    {
+      assert.deepEqual(view.map((o) => o.text), [...'丙甲乙己丁戊']);
+      assert.deepEqual(toOriginKeys(view, ['b', 'Ｄ', 'F']), ['A', 'F', 'E']);
+      assert.equal(toOriginKeys(view, ['A', 'X']), null);
+      assert.deepEqual(toDisplayKeys(view, ['ｅ', 'F', 'a']), ['B', 'D', 'F']);
+      assert.deepEqual(resolveDisplayedCorrectAnswer(multi, view), {
+        originalText: 'A、F、E', displayText: 'B、D、F', isRemapped: true,
+      });
+      assert.equal(resolveDisplayedCorrectAnswer(multi, buildDisplayOptions(multi)).isRemapped, false);
+      assert.equal(remapOptionRefs('故选B项，选项 C，D 选项，E项错误，答案：ＡＦ。', view),
+        '故选C项，选项 A，E 选项，F项错误，答案：BD。');
+      assert.equal(remapOptionRefs('选 A E F。A、C 两项，B 和 E 均正确。', view), '选 B F D。B、A 两项，C 和 F 均正确。');
+      assert.equal(remapOptionRefs('【答案】a、e、f。\nC. 原因\nD：说明。', view), '【答案】B、F、D。\nA. 原因\nE：说明。');
+      const protectedText = 'CPU、API、寄存器 A 对应变量 B、C 语言、选项 A1、选项Z、`选A`、$A项$。\n' +
+        '```eh-widget\n{"title":"选项A"}\n```\n```c\n// 选B\n```';
+      assert.equal(remapOptionRefs(protectedText, view), protectedText);
+      const mapped = displayAnswerFormats(multi.answerFormats, view);
+      assert.deepEqual(mapped, { detail: '选B项，D 选项和选项 F。', points: ['B项正确，排除 A。'], brief: '答案为 B、F、D。' });
+      assert.equal(objectiveAnalysisText({ ...mapped, detail: 'B。' }, 'B'), 'B项正确，排除 A。');
+      assert.equal(objectiveAnalysisText({ ...mapped, detail: '', points: [] }, 'B'), mapped.brief);
+      assert.equal(objectiveAnalysisText({ ...mapped, detail: 'API 与选项 B。' }, 'A'), 'API 与选项 B。');
+      assert.equal(multi.answerFormats.detail, '选A项，F 选项和选项 E。');
+      for (const text of ['以上都对', 'A 和 B', '前两项', 'None of the above']) {
+        const positional = { ...single, options: [...six.slice(0, 5), { key: 'F', text }] };
+        assert.equal(canShuffleOptions(positional), false);
+        assert.deepEqual(origins(buildDisplayOptions(positional, order)), [...'ABCDEF']);
+      }
+      for (const bad of [['B', 'B', 'C', 'D', 'E', 'F'], [...'ABCDEZ'], ['A'], [null, ...'BCDEF']]) {
+        assert.deepEqual(origins(buildDisplayOptions(multi, bad)), [...'ABCDEF']);
+      }
+      for (const type of ['blank', 'short', 'application', 'judge']) {
+        assert.deepEqual(origins(buildDisplayOptions({ ...multi, type }, order)), [...'ABCDEF']);
+      }
+      console.log('✓ Test 30 passed: non-involutive permutations, option references, fallback analysis & protected text');
+    }
+
+    {
+      const storage = new MemoryStorage();
+      const sync = createSyncStore({ storage, autoAttachListeners: false });
+      const mockPapers = createMockPaperStore({ storage });
+      const newQuiz = () => createQuizStore({ storage, sync, mockPapers, rng: () => 0 });
+      const quiz = newQuiz();
+      quiz.loadBank(mappingBank, { mode: 'practice', ordered: true });
+      const singleView = quiz.getDisplayOptions(quiz.currentQuestion);
+      assert.deepEqual(origins(singleView), [...'bcdefa']);
+      assert.equal(resolveOptionByShortcut(singleView, DEFAULT_SHORTCUTS, 's'), 'c');
+      assert.equal(resolveOptionByShortcut(singleView, DEFAULT_SHORTCUTS, '2'), 'c');
+      assert.equal(resolveOptionByShortcut(singleView, { ...DEFAULT_SHORTCUTS, next: '2' }, '2'), null);
+      assert.equal(resolveOptionByShortcut(singleView, { ...DEFAULT_SHORTCUTS, opt2: 'j' }, 'j'), 'c');
+      assert.equal(quiz.selectOption(singleView[1].originKey).ok, true);
+      assert.equal(resolveDisplayedCorrectAnswer(single, singleView).displayText, 'b');
+      quiz.goToQuestion(multi.id);
+      for (const key of ['h', '5', 'f']) {
+        quiz.selectOption(resolveOptionByShortcut(quiz.getDisplayOptions(multi), DEFAULT_SHORTCUTS, key));
+      }
+      assert.equal(quiz.submitMultiAnswer().ok, true);
+      assert.equal(quiz.getSetQuestionOutcome(multi.id), 'correct');
+      quiz.goToQuestion(legacyJudge.id);
+      assert.deepEqual(origins(quiz.getDisplayOptions(quiz.currentQuestion)), ['T', 'F']);
+      assert.equal(quiz.currentQuestion.answerFormats.detail, '故选F。');
+      assert.equal(quiz.selectOption('F').ok, true);
+      assert.equal(quiz.setProgressSummary.correct, 3);
+      const resumed = newQuiz();
+      resumed.loadBank(mappingBank, { mode: 'practice', startQid: single.id });
+      assert.deepEqual(resumed.selectedOptions, ['C']);
+      assert.deepEqual(resumed.getDisplayOptions(single), singleView);
+      // 辅助作答按原键判分，切回刷题时只恢复普通答题卡和当时的题面。
+      sync.user = admin;
+      sync.setAdminOption('autoAnswer', true);
+      resumed.goToQuestion(multi.id);
+      assert.equal(resumed.autoAnswerCurrent(), true);
+      assert.deepEqual(resumed.selectedOptions, ['A', 'F', 'E']);
+      assert.equal(resumed.lastSubmissionCorrect, true);
+      resumed.setMode('recite');
+      assert.deepEqual(origins(resumed.getDisplayOptions(single)), [...'abcdef']);
+      sync.setAdminOption('autoAnswer', false);
+      resumed.setMode('practice');
+      assert.equal(resumed.currentQuestion.id, single.id);
+      assert.deepEqual(resumed.selectedOptions, ['C']);
+      assert.deepEqual(resumed.getDisplayOptions(single), singleView);
+      resumed.setShuffleOptions(false);
+      assert.deepEqual(JSON.parse(storage.getItem('exam_hub_v2_quiz_session')).optionOrders, {});
+      resumed.setShuffleOptions(true);
+      assert.deepEqual(JSON.parse(storage.getItem('exam_hub_v2_quiz_session')).optionOrders[single.id], [...'bcdefa']);
+      sync.updateQuestionState(mappingBank.id, single.id, { result: 'other', isMistake: true });
+      resumed.loadBank(mappingBank, { mode: 'wrong', ordered: true });
+      assert.equal(resumed.selectOption(resumed.getDisplayOptions(single)[1].originKey).ok, true);
+      assert.equal(resumed.getSetQuestionOutcome(single.id), 'correct');
+      resumed.setShuffleOptions(false);
+      sync.updateFilter({ shuffleOptions: true });
+      const searchView = resumed.getDisplayOptions(multi);
+      resumed.goToQuestion(multi.id);
+      assert.deepEqual(resumed.getDisplayOptions(multi), searchView);
+      const restoredWrong = newQuiz();
+      restoredWrong.loadBank(mappingBank, { mode: 'wrong', startQid: multi.id });
+      assert.deepEqual(restoredWrong.getDisplayOptions(multi), searchView);
+      sync.destroy();
+      console.log('✓ Test 31 passed: shortcuts, grading, sheet, recite, wrong mode, search & restored choices');
+    }
+
+    {
+      const storage = new MemoryStorage();
+      const sync = createSyncStore({ storage, autoAttachListeners: false });
+      const mockPapers = createMockPaperStore({ storage });
+      const quiz = createQuizStore({ storage, sync, mockPapers });
+      quiz.loadBank(mappingBank, { mode: 'practice' });
+      const paper = quiz.createPresetMockPaper('fixed');
+      quiz.loadSavedMockPaper({ ...paper, optionOrders: { [multi.id]: order }, drafts: {
+        [multi.id]: { selectedOptions: ['ｅ', 'e', 'X'], blankInputs: [], shortDraft: '' },
+      } });
+      assert.deepEqual(quiz.selectedOptions, ['E']);
+      assert.deepEqual(quiz.getDisplayOptions(quiz.currentQuestion), view);
+      quiz.selectOption(view[3].originKey);
+      quiz.selectOption(view[1].originKey);
+      assert.equal(quiz.isAnswerVisible, false);
+      assert.equal(quiz.submitMockExam().summary.totalScore, 10);
+      const saved = mockPapers.getById(paper.id);
+      assert.deepEqual(saved.drafts[multi.id].selectedOptions, ['E', 'F', 'A']);
+      quiz.setShuffleOptions(false);
+      quiz.loadSavedMockPaper(saved);
+      assert.deepEqual(quiz.getDisplayOptions(multi), view, '交卷后的复盘沿用作答时顺序');
+      const { buildExportIR, buildPairedExportIRs, resolveDefaultExportOptions } =
+        await server.ssrLoadModule('/src/client/lib/export/ir-builder.ts');
+      const params = {
+        bank: mappingBank, savedMockPapers: [saved], getQuestionState: () => undefined,
+        options: resolveDefaultExportOptions({ view: 'quiz', studyMode: 'mock', activeMockPaper: saved }),
+      };
+      const ir = buildExportIR(params);
+      const [item] = ir.flatItems;
+      assert.deepEqual(item.displayOptions, view);
+      assert.equal(item.answerText, 'B、D、F');
+      assert.equal(item.userRecord.userAnswerText, item.answerText);
+      assert.equal(item.analysis, '选B项，D 选项和选项 F。');
+      assert.equal(item.brief, '答案为 B、F、D。');
+      assert.deepEqual(item.points, ['B项正确，排除 A。']);
+      const current = buildExportIR({ ...params, options: { ...params.options, scope: 'current-set' },
+        currentSetIds: [multi.id], currentOptionOrders: quiz.getCurrentOptionOrders() });
+      assert.deepEqual(current.flatItems[0].displayOptions, view);
+      const { blankIR, answerIR } = buildPairedExportIRs({ ...params,
+        options: { ...params.options, shuffleOptions: true, seed: 'MAP123' } });
+      const [reshuffled] = answerIR.flatItems;
+      assert.deepEqual(reshuffled.displayOptions, blankIR.flatItems[0].displayOptions);
+      assert.notDeepEqual(reshuffled.displayOptions, view);
+      assert.equal(reshuffled.userRecord.userAnswerText, reshuffled.answerText);
+      const label = (text) => reshuffled.displayOptions.find((o) => o.text === text).displayKey;
+      assert.equal(reshuffled.analysis, '选' + label('甲') + '项，' + label('己') + ' 选项和选项 ' + label('戊') + '。');
+      const { serializeMarkdown } = await server.ssrLoadModule('/src/client/lib/export/adapters/markdown.ts');
+      const { serializePlainText } = await server.ssrLoadModule('/src/client/lib/export/adapters/txt.ts');
+      const { buildAnkiExport } = await server.ssrLoadModule('/src/client/lib/export/adapters/anki-tsv.ts');
+      const { buildDocxBlob } = await server.ssrLoadModule('/src/client/lib/export/adapters/docx.ts');
+      const { default: JSZip } = await import('jszip');
+      const zip = await JSZip.loadAsync(await (await buildDocxBlob(ir)).arrayBuffer());
+      const word = await zip.file('word/document.xml').async('string');
+      for (const out of [serializeMarkdown(ir), serializePlainText(ir), buildAnkiExport(ir).rows[0].back, word]) {
+        assert.ok(out.includes(item.answerText));
+        assert.ok(out.includes(item.analysis));
+      }
+      assert.ok(!serializeMarkdown(blankIR).includes(reshuffled.analysis));
+      quiz.setShuffleOptions(true);
+      const unshuffled = quiz.createPresetMockPaper('fixed');
+      quiz.setShuffleOptions(false);
+      assert.equal(mockPapers.getById(unshuffled.id).optionOrders, undefined);
+      quiz.submitMockExam();
+      quiz.setShuffleOptions(true);
+      quiz.loadSavedMockPaper(mockPapers.getById(unshuffled.id));
+      assert.deepEqual(origins(quiz.getDisplayOptions(multi)), [...'ABCDEF']);
+      sync.destroy();
+      console.log('✓ Test 32 passed: saved mock layout, grading, current-set/paired exports, Anki, Markdown, TXT & DOCX');
+    }
+
+    {
+      const { questionContext } = await server.ssrLoadModule('/src/worker/lib/ai-context.ts');
+      const { askAiStream, explainQuestion } = await server.ssrLoadModule('/src/client/lib/ai-client.ts');
+      const context = questionContext(multi, order);
+      assert.ok(context.includes('选项：A. 丙；B. 甲；C. 乙；D. 己；E. 丁；F. 戊'));
+      assert.ok(context.includes('标准答案：B、D、F'));
+      assert.ok(context.includes('1. B项正确，排除 A。'));
+      assert.ok(context.includes('参考解析：选B项，D 选项和选项 F。'));
+      assert.notEqual(questionContext(multi), context, '讲解缓存按实际题面区分');
+      assert.equal(questionContext(multi, [...'AABCDE']), null);
+      assert.equal(questionContext(multi, ['A', 'B', 'C', 'D', 'E', '任意文本']), null);
+      assert.equal(questionContext(legacyJudge, ['B', 'A']), null);
+      assert.ok(questionContext(mockBank.questions[3]).includes('标准答案：错题集、下一题'));
+      const originalFetch = globalThis.fetch;
+      const requests = [];
+      try {
+        globalThis.fetch = async (url, init) => {
+          requests.push(JSON.parse(init.body));
+          return url.endsWith('/ask') ? new Response('data: [DONE]\n\n') : jsonResponse({ text: '选B项' });
+        };
+        await explainQuestion(mappingBank.id, multi.id, undefined, order);
+        await askAiStream({ bankId: mappingBank.id, questionId: multi.id, optionOrder: order,
+          selection: 'B. 甲', messages: [{ role: 'user', content: '为什么选B？' }] }, () => {});
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+      assert.deepEqual(requests.map((r) => r.optionOrder), [order, order]);
+      assert.equal(requests[1].selection, 'B. 甲');
+      assert.equal(requests[1].messages[0].content, '为什么选B？');
+      console.log('✓ Test 33 passed: AI explain/ask requests, server context & rejected invalid orders');
+    }
+
+    {
+      const { PkRoom } = await server.ssrLoadModule('/src/worker/pk-room.ts');
+      const storage = new Map();
+      storage.put = (key, value) => storage.set(key, structuredClone(value));
+      storage.setAlarm = () => {};
+      const messages = [];
+      const ws = { send: (data) => messages.push(JSON.parse(data)) };
+      const players = ['left', 'right'].map((id) => ({ id, score: 0, correct: 0, answered: 0, totalTimeMs: 0 }));
+      const sockets = players.map(({ id }) => ({
+        readyState: WebSocket.OPEN, deserializeAttachment: () => ({ playerId: id }), send() {},
+      }));
+      const pk = new PkRoom({ storage, getWebSockets: () => sockets });
+      const room = { mode: 'race', status: 'playing', players, startedAt: Date.now(), questions: [
+        { ...single, index: 0 }, { ...mockBank.questions[2], index: 1 },
+      ] };
+      // 管理员拿到的答案须对应当前席位的题面，兼容旧房间的连写多选。
+      const answerKeyFor = async (playerId) => {
+        const tokenHash = crypto.randomUUID();
+        storage.put('room', room);
+        storage.put('tok:' + playerId, tokenHash);
+        const response = await pk.fetch(new Request('https://pk-room/answer-key', {
+          method: 'POST', body: JSON.stringify({ playerId, tokenHash }),
+        }));
+        assert.equal(response.status, 200);
+        return (await response.json()).choices;
+      };
+      const state = (id) => pk.buildStatePayload(room, id, storage.get('ans:' + id) ?? {});
+      const labelsFor = (q, texts) => q.options.filter((o) => texts.includes(o.text)).map((o) => o.key);
+      const race = state('left').questions[0];
+      assert.deepEqual(Object.keys(race.options[0]).sort(), ['key', 'text']);
+      assert.ok(!('correctAnswer' in race) && !('answerFormats' in race));
+      assert.deepEqual(state('left').questions[1].options, mockBank.questions[2].options);
+      await pk.handleRaceAnswer(ws, room, 'left', 0, 'Z');
+      assert.equal(messages.at(-1).type, 'error');
+      const [choice] = labelsFor(race, '丙');
+      assert.deepEqual(await answerKeyFor('left'), { 0: [choice], 1: ['T'] });
+      await pk.handleRaceAnswer(ws, room, 'left', 0, choice);
+      assert.deepEqual(messages.at(-1).choice, [choice]);
+      assert.equal(messages.at(-1).correct, true);
+      assert.deepEqual(storage.get('ans:left')[0].choice, ['C']);
+      assert.deepEqual(state('left').myAnswers[0].choice, [choice]);
+      assert.deepEqual(state('left').questions[0], race);
+      room.status = 'finished';
+      assert.deepEqual(state('left').myAnswers[0].choice, ['C']);
+      assert.deepEqual(state('left').reviewQuestions[0].options, single.options);
+
+      storage.clear();
+      room.status = 'round';
+      room.mode = 'duel';
+      room.questions = [{ ...multi, index: 0, correctAnswer: 'aef' }];
+      room.duel = {
+        roundIndex: 0, roundStartedAt: Date.now(), limitMs: 30000, phaseEndsAt: Date.now() + 30000,
+        players: players.map(({ id }) => ({ id, hp: 1000, streak: 0, missedRounds: 0, answeredThisRound: false })),
+      };
+      const left = state('left').duel.currentQuestion;
+      const right = state('right').duel.currentQuestion;
+      assert.notDeepEqual(left.options, right.options);
+      assert.deepEqual(await answerKeyFor('left'), { 0: labelsFor(left, '甲戊己') });
+      assert.deepEqual(await answerKeyFor('right'), { 0: labelsFor(right, '甲戊己') });
+      await pk.handleDuelAnswer(ws, room, 'left', 0, labelsFor(left, '甲戊己').reverse());
+      assert.equal(messages.at(-1).type, 'answer_ack');
+      assert.deepEqual(state('left').myAnswers, []);
+      assert.equal(state('left').duel.lastResult, null);
+      assert.equal(state('right').reviewQuestions, undefined);
+      await pk.handleDuelAnswer(ws, room, 'right', 0, labelsFor(right, '丙'));
+      assert.equal(room.status, 'reveal');
+      for (const id of ['left', 'right']) {
+        const { duel, myAnswers } = state(id);
+        const displayed = duel.currentQuestion;
+        const reveal = duel.lastResult;
+        assert.deepEqual(reveal.correctAnswer, labelsFor(displayed, '甲戊己'));
+        assert.deepEqual(reveal.results[0].choice, reveal.correctAnswer);
+        assert.equal(reveal.results[0].correct, true);
+        assert.deepEqual(reveal.results[1].choice, labelsFor(displayed, '丙'));
+        assert.equal(reveal.results[1].correct, false);
+        assert.deepEqual(myAnswers[0].choice, reveal.results.find((r) => r.playerId === id).choice);
+      }
+      room.status = 'finished';
+      assert.deepEqual(state('right').duel.lastResult.correctAnswer, ['A', 'E', 'F']);
+      assert.deepEqual(state('right').myAnswers[0].choice, ['C']);
+      assert.deepEqual(state('right').reviewQuestions[0].correctAnswer, ['A', 'E', 'F']);
+      assert.deepEqual(state('right').reviewQuestions[0].answerFormats, multi.answerFormats);
+      console.log('✓ Test 34 passed: PK race, reconnect, per-viewer duel reveal & canonical finished review');
+    }
+
+    console.log('\nAll 34 store verification suites passed (Svelte 5 client signal mode)!');
   } finally {
     await server.close();
   }
