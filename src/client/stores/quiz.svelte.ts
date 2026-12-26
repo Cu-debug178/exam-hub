@@ -11,12 +11,13 @@ import type {
   QuestionType,
   StudyMode,
 } from '../../shared/types';
-import { questionFilterTags, STANDARD_QUESTION_TYPES } from '../../shared/types';
+import { questionFilterTags } from '../../shared/types';
 import {
   DEFAULT_BATCH_SIZE,
   MAX_BATCH_SIZE,
   makeQuestionStateKey,
   syncStore,
+  type QuestionStatePatch,
   type RemoteResumeAnchor,
   type SyncStore,
 } from './sync.svelte';
@@ -28,6 +29,15 @@ import {
   type SavedMockPaperDraft,
 } from './mock-papers.svelte';
 import { evaluateMockPool, matchesBlueprintSection } from '../lib/mock-sources';
+import {
+  FILTER_QUESTION_TYPES,
+  getExpectedBlanks,
+  isSubjectiveType,
+  normalizeBlankText,
+  normalizeQuestionType,
+  questionFilterType,
+  sortQuestionsByType,
+} from '../lib/question-types';
 
 import { correctOptionKeys, isCorrectChoice, normalizeObjectiveQuestions } from '../../shared/judge';
 import {
@@ -39,19 +49,10 @@ import {
 } from '../../shared/option-mapping';
 import { createSeededRng, shuffleItems, shuffleOptionKeys } from '../../shared/shuffle';
 
-export { STANDARD_QUESTION_TYPES };
+// 保留页面已有的 Store 导入路径。书架与导出可以直接使用纯函数，不初始化答题会话。
+export { STANDARD_QUESTION_TYPES } from '../../shared/types';
+export { FILTER_QUESTION_TYPES, getExpectedBlanks, isSubjectiveType, normalizeQuestionType, questionFilterType };
 export type { DisplayOption };
-
-/** 筛选栏题型规范顺序（含填空、连线）；实际显示哪些由 availableFilterTypes 按当前题库动态决定。 */
-export const FILTER_QUESTION_TYPES = [
-  'single',
-  'multi',
-  'judge',
-  'blank',
-  'matching',
-  'short',
-  'application',
-] as const satisfies readonly FilterQuestionType[];
 
 export const AUTO_CLEAR_MISTAKE_NOTICED_KEY = 'exam_hub_v2_auto_clear_mistake_noticed';
 
@@ -141,6 +142,14 @@ export interface ObjectiveSubmitResult {
   autoMastered?: boolean;
   autoClearedMistake?: boolean;
   notifyAutoClearedMistake?: boolean;
+}
+
+interface GradedAnswer {
+  examId: string;
+  qid: string;
+  isCorrect: boolean;
+  /** 普通练习允许改判，同组始终按首次作答前的连对次数计算。 */
+  streakBase?: number;
 }
 
 export interface MockPaperItem {
@@ -238,73 +247,6 @@ export interface QuizStoreOptions {
 
 const STREAK_STORAGE_KEY = 'exam_hub_v2_correct_streaks';
 const QUIZ_SESSION_STORAGE_KEY = 'exam_hub_v2_quiz_session';
-const VALID_TYPE_SET = new Set<string>(STANDARD_QUESTION_TYPES);
-const QUESTION_TYPE_RANK: Record<QuestionType, number> = {
-  single: 0,
-  multi: 1,
-  judge: 2,
-  blank: 3,
-  short: 4,
-  application: 5,
-};
-
-function sortQuestionsByType(
-  questions: readonly Question[],
-  bankIndexMap?: ReadonlyMap<string, number>
-): Question[] {
-  // Stable-sort in canonical question-type order (`单选 → 多选 → 判断 → 填空 → 简答 → 应用`).
-  // When `bankIndexMap` is provided (`by-type-topic`), break ties by original bank/recite index
-  // so even an already-shuffled batch restores exact chapter sequence within each type.
-  return [...questions].sort((a, b) => {
-    const typeDiff =
-      QUESTION_TYPE_RANK[normalizeQuestionType(a.type)] -
-      QUESTION_TYPE_RANK[normalizeQuestionType(b.type)];
-    if (typeDiff !== 0 || !bankIndexMap) return typeDiff;
-    return (
-      (bankIndexMap.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
-      (bankIndexMap.get(b.id) ?? Number.MAX_SAFE_INTEGER)
-    );
-  });
-}
-
-/**
- * Normalizes any legacy/task-scoped short-answer subtype into `'short'` while preserving
- * all 6 standard question types (`single`/`multi`/`judge`/`blank`/`short`/`application`).
- */
-export function normalizeQuestionType(rawType: string): QuestionType {
-  return VALID_TYPE_SET.has(rawType) ? (rawType as QuestionType) : 'short';
-}
-
-/**
- * 筛选层题型：连线题在题库里存为 blank + 题干【连线匹配】（每空填字母），
- * 筛选/计数时归为 'matching'，普通填空不再包含它，两栏不重复计数。
- * 判题、模拟卷组卷仍按 blank 处理，不受影响。
- */
-export function questionFilterType(question: Question): FilterQuestionType {
-  if (normalizeQuestionType(question.type) === 'blank' && question.stem.includes('【连线匹配】')) {
-    return 'matching';
-  }
-  return normalizeQuestionType(question.type);
-}
-
-export function isSubjectiveType(type: QuestionType): boolean {
-  return type === 'short' || type === 'application';
-}
-
-export function getExpectedBlanks(question: Question): string[] {
-  if (Array.isArray(question.correctAnswer)) {
-    return question.correctAnswer.map((item) => String(item));
-  }
-  return [String(question.correctAnswer ?? '')];
-}
-
-function normalizeBlankText(value: string): string {
-  // Grading cleanup: NFKC first so full-width IME input ("ＴＣＰ" / "－－network")
-  // matches the stored half-width answer, then drop all whitespace, commas
-  // (half/full width) and underscores so grouped input like "1111 1110" or
-  // "1,024" matches; case-insensitive for hex/letter answers.
-  return value.normalize('NFKC').replace(/[\s,，_]/g, '').toLowerCase();
-}
 
 function restoreSelectedOptions(q: Question, keys: readonly string[]): string[] {
   const valid = new Set(q.options?.map((o) => normalizeOptionKey(o.key)));
@@ -642,7 +584,6 @@ export class QuizStore {
     if (!this.bank) return map;
     for (const q of this.bank.questions) {
       if (this.mode === 'wrong' && !this.#sync.isMistake(this.bank.id, q.id)) continue;
-      if (this.mode === 'undone' && this.#sync.hasQuestionRecord(this.bank.id, q.id)) continue;
       for (const tag of questionFilterTags(q)) map.set(tag, (map.get(tag) ?? 0) + 1);
     }
     return map;
@@ -679,9 +620,6 @@ export class QuizStore {
       if (this.mode === 'wrong' && !this.#sync.isMistake(this.bank.id, q.id)) {
         continue;
       }
-      if (this.mode === 'undone' && this.#sync.hasQuestionRecord(this.bank.id, q.id)) {
-        continue;
-      }
       counts[questionFilterType(q)] += 1;
     }
     return counts;
@@ -713,10 +651,6 @@ export class QuizStore {
 
     return this.bank.questions.filter((q) => {
       if (this.mode === 'wrong' && !this.#sync.isMistake(bankId, q.id)) {
-        return false;
-      }
-      // 未做过：一次也没有做过（无任何作答记录）；做完即有记录，自动离开本池。
-      if (this.mode === 'undone' && this.#sync.hasQuestionRecord(bankId, q.id)) {
         return false;
       }
 
@@ -1235,7 +1169,7 @@ export class QuizStore {
     if (
       options.startQid &&
       !options.filterPreset &&
-      (this.mode === 'practice' || this.mode === 'wrong' || this.mode === 'undone') &&
+      (this.mode === 'practice' || this.mode === 'wrong') &&
       this.#tryRestorePersistedSession(options.startQid)
     ) {
       this.#recordResume(options.startQid);
@@ -1282,7 +1216,7 @@ export class QuizStore {
     // Preserve active practice batch across temporary switches (e.g. `刷题 -> 背题 -> 刷题`)
     // and roll back unanswered IDs from `#seenInCycleIds` so switching modes never falsely completes a round.
     if (
-      (this.mode === 'practice' || this.mode === 'wrong' || this.mode === 'undone') &&
+      (this.mode === 'practice' || this.mode === 'wrong') &&
       nextMode !== this.mode &&
       this.bank &&
       this.currentSetIds.length > 0
@@ -1386,7 +1320,7 @@ export class QuizStore {
     this.#sync.updateFilter({ batchSize: normalized });
     if (
       prevBatch !== normalized &&
-      (this.mode === 'practice' || this.mode === 'wrong' || this.mode === 'undone') &&
+      (this.mode === 'practice' || this.mode === 'wrong') &&
       this.currentSetIds.length > 0
     ) {
       this.#saveCurrentDraftToSet();
@@ -1410,7 +1344,7 @@ export class QuizStore {
     this.#savedPracticeSession = null;
     if (
       !this.bank ||
-      (this.mode !== 'practice' && this.mode !== 'wrong' && this.mode !== 'undone') ||
+      (this.mode !== 'practice' && this.mode !== 'wrong') ||
       this.currentSetIds.length === 0
     ) {
       return;
@@ -1435,7 +1369,7 @@ export class QuizStore {
 
     // Reorder the active set in-place so toggling mid-batch takes effect immediately
     // without discarding in-progress drafts or consuming extra questions from the cycle pool.
-    this.#saveCurrentDraftToSet();
+    this.#saveCurrentDraftToSet('navigation');
     const prevQid = this.currentQuestion?.id ?? null;
 
     const currentQuestions = this.currentSet;
@@ -1801,7 +1735,7 @@ export class QuizStore {
     const nextResults: Record<string, boolean> = {};
     const nextFractions: Record<string, number> = {};
     const nextDrafts: Record<string, QuestionDraft> = { ...this.#attempt.drafts };
-    let notifyAutoClearedMistake = false;
+    const grades: GradedAnswer[] = [];
 
     for (const item of this.mockPaper) {
       const q = this.#questionMap.get(item.qid);
@@ -1830,10 +1764,7 @@ export class QuizStore {
 
       if (evaluation.attempted) {
         const ownerBankId = item.sourceBankId || this.getOwnerBankId(q.id) || bank.id;
-        const graded = this.#applyGradedOutcomeForQid(ownerBankId, q.id, evaluation.isCorrect);
-        if (graded.notifyAutoClearedMistake) {
-          notifyAutoClearedMistake = true;
-        }
+        grades.push({ examId: ownerBankId, qid: q.id, isCorrect: evaluation.isCorrect });
       }
 
       nextDrafts[q.id] = {
@@ -1846,6 +1777,7 @@ export class QuizStore {
       };
     }
 
+    const { notifyAutoClearedMistake } = this.#applyGradedOutcomes(grades);
     this.#regular.drafts = nextDrafts;
     this.mockObjectiveResults = nextResults;
     this.mockObjectiveFractions = nextFractions;
@@ -2022,7 +1954,7 @@ export class QuizStore {
       // 否则新筛选下 nextSet 会被 seen 挡住、误报本轮刷完。
       if (
         this.bank &&
-        (this.mode === 'practice' || this.mode === 'wrong' || this.mode === 'undone') &&
+        (this.mode === 'practice' || this.mode === 'wrong') &&
         this.currentSetIds.length > 0
       ) {
         this.#saveCurrentDraftToSet();
@@ -2516,7 +2448,7 @@ export class QuizStore {
       if (isCurrent) {
         this.#draft.markedMasteredOnVisit = false;
       }
-      this.#setCorrectStreak(ownerBankId, targetQid, 0);
+      this.#resetCorrectStreak(ownerBankId, targetQid);
       this.#sync.updateQuestionState(ownerBankId, targetQid, { isMastered: false });
     }
 
@@ -2537,7 +2469,7 @@ export class QuizStore {
     if (nextMistake) {
       // Adding to mistakes resets consecutive-correct streak and clears mastered so the learner
       // must earn `masteryThreshold` fresh consecutive correct answers to auto-clear & re-master.
-      this.#setCorrectStreak(ownerBankId, targetQid, 0);
+      this.#resetCorrectStreak(ownerBankId, targetQid);
       this.#sync.updateQuestionState(ownerBankId, targetQid, {
         isMistake: true,
         isMastered: false,
@@ -2571,14 +2503,14 @@ export class QuizStore {
 
   /**
    * 知识点记忆自评落账：只在背题模式可用，走与刷题相同的统一判分守卫
-   * （#applyGradedOutcomeForQid：连对阈值自动掌握/移出错题、答错进错题本），
+   * （#applyGradedOutcomes：连对阈值自动掌握/移出错题、答错进错题本），
    * 不绕过 mock 统一判分。'fuzzy' 只记录本次复习、不改掌握/错题状态，
    * 卡片会因未掌握排在复习队列前面。
    */
   knowledgeSelfGrade(
     qids: string[],
     level: 'remember' | 'fuzzy' | 'forgot'
-  ): { ok: boolean; graded: number } {
+  ): { ok: boolean; graded: number; notifyAutoClearedMistake?: boolean } {
     const bank = this.bank;
     if (!bank || this.mode !== 'recite' || qids.length === 0) return { ok: false, graded: 0 };
     // 只落账当前题集内的题并去重：集外 qid 不能借当前 bank 落账，
@@ -2587,13 +2519,12 @@ export class QuizStore {
     const uniqueQids = [...new Set(qids)].filter((qid) => inSet.has(qid));
     if (uniqueQids.length === 0) return { ok: false, graded: 0 };
     if (level === 'fuzzy') return { ok: true, graded: 0 };
-    let graded = 0;
-    for (const qid of uniqueQids) {
-      const ownerBankId = this.getOwnerBankId(qid) || bank.id;
-      this.#applyGradedOutcomeForQid(ownerBankId, qid, level === 'remember');
-      graded += 1;
-    }
-    return { ok: true, graded };
+    const { notifyAutoClearedMistake } = this.#applyGradedOutcomes(uniqueQids.map((qid) => ({
+      examId: this.getOwnerBankId(qid) || bank.id,
+      qid,
+      isCorrect: level === 'remember',
+    })));
+    return { ok: true, graded: uniqueQids.length, notifyAutoClearedMistake };
   }
 
   // ---------------------------------------------------------------------------
@@ -2641,7 +2572,7 @@ export class QuizStore {
 
     if (!options.skipFinalize) {
       this.#finalizeCurrentQuestionBeforeLeave();
-      this.#saveCurrentDraftToSet();
+      this.#saveCurrentDraftToSet('navigation');
     }
 
     let idx = this.currentSetIds.indexOf(qid);
@@ -2731,59 +2662,41 @@ export class QuizStore {
     if (this.#draft.streakBase === null) {
       this.#draft.streakBase = this.getCorrectStreak(bankId, qid);
     }
-    return this.#applyGradedOutcomeWithBase(bankId, qid, isCorrect, this.#draft.streakBase);
+    return this.#applyGradedOutcomes([{ examId: bankId, qid, isCorrect, streakBase: this.#draft.streakBase }]);
   }
 
-  #applyGradedOutcomeForQid(
-    bankId: string,
-    qid: string,
-    isCorrect: boolean
-  ): {
-    autoMastered: boolean;
-    autoClearedMistake: boolean;
-    notifyAutoClearedMistake: boolean;
-  } {
-    const base = this.getCorrectStreak(bankId, qid);
-    return this.#applyGradedOutcomeWithBase(bankId, qid, isCorrect, base);
-  }
+  #applyGradedOutcomes(grades: GradedAnswer[]) {
+    const threshold = this.masteryThreshold;
+    let autoMastered = false;
+    let autoClearedMistake = false;
+    let streaksChanged = false;
+    const changes = grades.map(({ examId, qid, isCorrect, streakBase }) => {
+      const key = makeQuestionStateKey(examId, qid);
+      const current = this.#correctStreaks[key] ?? 0;
+      const next = isCorrect ? (streakBase ?? current) + 1 : 0;
+      // $state 的题级属性可直接更新。整张知识点卡或一次交卷只序列化一次连对表。
+      if (next !== current) {
+        if (next) this.#correctStreaks[key] = next;
+        else delete this.#correctStreaks[key];
+        streaksChanged = true;
+      }
 
-  #applyGradedOutcomeWithBase(
-    bankId: string,
-    qid: string,
-    isCorrect: boolean,
-    streakBase: number
-  ): {
-    autoMastered: boolean;
-    autoClearedMistake: boolean;
-    notifyAutoClearedMistake: boolean;
-  } {
-    if (isCorrect) {
-      const nextStreak = streakBase + 1;
-      this.#setCorrectStreak(bankId, qid, nextStreak);
-
-      const threshold = this.masteryThreshold;
-      const existing = this.#sync.getQuestionState(bankId, qid);
-      const meetsThreshold = threshold > 0 && nextStreak >= threshold;
-      const autoMastered = meetsThreshold && !Boolean(existing?.isMastered);
-      const autoClearedMistake = meetsThreshold && Boolean(existing?.isMistake);
-      const notifyAutoClearedMistake =
-        autoClearedMistake && this.#consumeFirstAutoClearMistakeNotice();
-
-      this.#sync.updateQuestionState(bankId, qid, {
-        result: 'correct',
-        ...(autoClearedMistake ? { isMistake: false } : {}),
-        ...(meetsThreshold ? { isMastered: true } : {}),
-      });
-      return { autoMastered, autoClearedMistake, notifyAutoClearedMistake };
-    }
-
-    this.#setCorrectStreak(bankId, qid, 0);
-    this.#sync.updateQuestionState(bankId, qid, {
-      result: 'other',
-      isMistake: true,
-      isMastered: false,
+      const patch: QuestionStatePatch = isCorrect
+        ? { result: 'correct' }
+        : { result: 'other', isMistake: true, isMastered: false };
+      if (threshold > 0 && next >= threshold) {
+        const existing = this.#sync.getQuestionState(examId, qid);
+        autoMastered ||= !existing?.isMastered;
+        autoClearedMistake ||= Boolean(existing?.isMistake);
+        patch.isMastered = true;
+        patch.isMistake = false;
+      }
+      return { examId, qid, patch };
     });
-    return { autoMastered: false, autoClearedMistake: false, notifyAutoClearedMistake: false };
+    if (streaksChanged) this.#persistStreaksToStorage();
+    this.#sync.updateQuestionStates(changes);
+    const notifyAutoClearedMistake = autoClearedMistake && this.#consumeFirstAutoClearMistakeNotice();
+    return { autoMastered, autoClearedMistake, notifyAutoClearedMistake };
   }
 
   /**
@@ -2807,20 +2720,10 @@ export class QuizStore {
     return true;
   }
 
-  #setCorrectStreak(examId: string, qid: string, value: number): void {
+  #resetCorrectStreak(examId: string, qid: string): void {
     const key = makeQuestionStateKey(examId, qid);
-    const normalized = Math.max(0, Math.floor(value));
-    if (normalized === 0) {
-      if (key in this.#correctStreaks) {
-        const next = { ...this.#correctStreaks };
-        delete next[key];
-        this.#correctStreaks = next;
-        this.#persistStreaksToStorage();
-      }
-      return;
-    }
-    if (this.#correctStreaks[key] === normalized) return;
-    this.#correctStreaks = { ...this.#correctStreaks, [key]: normalized };
+    if (!(key in this.#correctStreaks)) return;
+    delete this.#correctStreaks[key];
     this.#persistStreaksToStorage();
   }
 
@@ -2859,7 +2762,7 @@ export class QuizStore {
 
   #moveToIndex(targetIndex: number): boolean {
     this.#finalizeCurrentQuestionBeforeLeave();
-    this.#saveCurrentDraftToSet();
+    this.#saveCurrentDraftToSet('navigation');
 
     this.#attempt.index = targetIndex;
     this.#restoreOrInitDraftForCurrent();
@@ -2895,7 +2798,7 @@ export class QuizStore {
     this.#persistActiveMockPaper();
   }
 
-  #saveCurrentDraftToSet(persistMode: 'immediate' | 'debounced' = 'immediate'): void {
+  #saveCurrentDraftToSet(persistMode: 'immediate' | 'debounced' | 'navigation' = 'immediate'): void {
     const question = this.currentQuestion;
     if (!question || this.mode === 'recite') return;
 
@@ -2925,7 +2828,8 @@ export class QuizStore {
       } else {
         this.#persistActiveMockPaper();
       }
-    } else {
+    } else if (persistMode !== 'navigation') {
+      // 切题和重排只更新离题草稿，等目标索引和题序确定后统一保存整组。
       this.#persistQuizSession(persistMode === 'debounced');
     }
   }
@@ -2980,7 +2884,7 @@ export class QuizStore {
    */
   #persistQuizSession(debounced = false): void {
     if (!this.bank || this.assistedPractice) return;
-    if (this.mode !== 'practice' && this.mode !== 'wrong' && this.mode !== 'undone') return;
+    if (this.mode !== 'practice' && this.mode !== 'wrong') return;
     if (debounced) {
       this.#sessionPersistDirty = true;
       if (this.#sessionPersistTimer !== null) clearTimeout(this.#sessionPersistTimer);
@@ -3043,7 +2947,7 @@ export class QuizStore {
       if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
       const o = parsed as Record<string, unknown>;
       if (o.v !== 1 || typeof o.bankId !== 'string') return null;
-      if (o.mode !== 'practice' && o.mode !== 'wrong' && o.mode !== 'undone') return null;
+      if (o.mode !== 'practice' && o.mode !== 'wrong') return null;
       const ids = Array.isArray(o.currentSetIds)
         ? o.currentSetIds.filter((x): x is string => typeof x === 'string')
         : [];

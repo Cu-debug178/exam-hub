@@ -1,8 +1,8 @@
 import { eq, sql } from 'drizzle-orm';
 import type { DrizzleD1Database } from 'drizzle-orm/d1';
 import type { QuestionStateRecord } from '../../shared/types';
-import { questionStates } from '../db/schema';
-import { insertLegacyQuestions } from './questions';
+import { userSync } from '../db/schema';
+import { questionWrites } from './questions';
 import { isPlainObject, MAX_ID_LENGTH } from './validation';
 
 interface LegacyProgressRow {
@@ -24,7 +24,7 @@ function flaggedQuestionIds(flags: unknown): Set<string> {
 
 function timestamp(value: unknown): number {
   const number = Number(value);
-  return Number.isFinite(number) && number > 0 ? Math.floor(number) : 0;
+  return Number.isSafeInteger(Math.floor(number)) && number > 0 ? Math.floor(number) : 0;
 }
 
 function legacyQuestions(row: LegacyProgressRow): QuestionStateRecord[] {
@@ -52,8 +52,8 @@ function legacyQuestions(row: LegacyProgressRow): QuestionStateRecord[] {
 }
 
 export async function migrateLegacyProgressIfNeeded(db: DrizzleD1Database, userId: number): Promise<void> {
-  const existing = await db.select({ qid: questionStates.qid }).from(questionStates)
-    .where(eq(questionStates.userId, userId)).limit(1).get();
+  const existing = await db.select({ id: userSync.userId }).from(userSync)
+    .where(eq(userSync.userId, userId)).get();
   if (existing) return;
 
   let legacyRows: LegacyProgressRow[];
@@ -68,7 +68,11 @@ export async function migrateLegacyProgressIfNeeded(db: DrizzleD1Database, userI
       sql`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'user_progress'`
     );
     if (legacyTable) throw err;
-    return;
+    legacyRows = [];
   }
-  await insertLegacyQuestions(db, userId, legacyRows.flatMap(legacyQuestions));
+  // 空旧库也记完成。若读完旧表之后已清空，插入标记不会覆盖代次，代次 0 的所有写入均失效。
+  await db.batch([
+    db.insert(userSync).values({ userId }).onConflictDoNothing(),
+    ...questionWrites(db, userId, 0, legacyRows.flatMap(legacyQuestions), true),
+  ]);
 }

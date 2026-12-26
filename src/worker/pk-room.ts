@@ -10,6 +10,7 @@ import type {
   PkPlayer,
   PkPublicQuestion,
   PkQuestionType,
+  PkRaceDelta,
   PkReviewQuestion,
   PkRoomMetaResponse,
   PkRoomStatePayload,
@@ -104,6 +105,13 @@ interface RoomPass {
 interface WsAttachment {
   playerId: string;
   pass?: RoomPass;
+  delta?: boolean;
+}
+
+interface RaceSubmission {
+  player: PkPlayer;
+  answers: Record<string, PkAnswerRecord>;
+  displayAnswer: PkAnswerRecord;
 }
 
 const ROOM_STORAGE_KEY = 'room';
@@ -172,6 +180,12 @@ function toReviewQuestion(q: PkStoredQuestion): PkReviewQuestion {
 
 function isValidPlayerId(raw: string | null): raw is string {
   return typeof raw === 'string' && /^[a-zA-Z0-9_-]{4,64}$/.test(raw);
+}
+
+// 竞速开局后席位固定，重复题不计数。已答总数就是本局序号，休眠后仍可原样恢复。
+function raceSequence(room: PkStoredRoom): number | undefined {
+  if (room.mode !== 'race' || room.status !== 'playing' || room.startedAt == null) return undefined;
+  return room.players.reduce((sum, p) => sum + p.answered, 0);
 }
 
 function sortPlayersForLeaderboard(players: readonly PkPlayer[], joinOrder: Map<string, number>): PkPlayer[] {
@@ -301,7 +315,7 @@ export class PkRoom extends DurableObject<WorkerBindings> {
   }
 
   /** 只安排尚未检查过的截止时间，避免还有在线玩家答题时重复触发过期宽限。 */
-  private async scheduleAlarm(room: PkStoredRoom, now = Date.now()): Promise<void> {
+  private nextAlarmAt(room: PkStoredRoom, now: number): number {
     const ttlAt = room.createdAt + ROOM_TTL_MS;
     const phaseAt =
       room.mode === 'duel' && room.duel && isDuelLiveStatus(room.status)
@@ -315,7 +329,11 @@ export class PkRoom extends DurableObject<WorkerBindings> {
         if (deadline > now) next = Math.min(next, deadline);
       }
     }
-    await this.ctx.storage.setAlarm(next);
+    return next;
+  }
+
+  private async scheduleAlarm(room: PkStoredRoom): Promise<void> {
+    await this.ctx.storage.setAlarm(this.nextAlarmAt(room, Date.now()));
   }
 
   private async loadPlayerAnswers(playerId: string): Promise<Record<string, PkAnswerRecord>> {
@@ -342,12 +360,13 @@ export class PkRoom extends DurableObject<WorkerBindings> {
     }
   }
 
-  private getConnectedPlayerIds(): Set<string> {
-    const connected = new Set<string>();
+  private connections(): { ws: WebSocket; meta: WsAttachment }[] {
+    const connected: { ws: WebSocket; meta: WsAttachment }[] = [];
     for (const ws of this.ctx.getWebSockets()) {
+      if (ws.readyState !== WebSocket.OPEN) continue;
       try {
         const meta = ws.deserializeAttachment() as WsAttachment | null;
-        if (meta?.playerId && ws.readyState === WebSocket.OPEN) connected.add(meta.playerId);
+        if (meta?.playerId) connected.push({ ws, meta });
       } catch {
         // Ignore sockets without attachment metadata.
       }
@@ -355,8 +374,11 @@ export class PkRoom extends DurableObject<WorkerBindings> {
     return connected;
   }
 
-  private withLiveConnectionFlags(room: PkStoredRoom): PkPlayer[] {
-    const connectedIds = this.getConnectedPlayerIds();
+  private getConnectedPlayerIds(): Set<string> {
+    return new Set(this.connections().map(({ meta }) => meta.playerId));
+  }
+
+  private withLiveConnectionFlags(room: PkStoredRoom, connectedIds = this.getConnectedPlayerIds()): PkPlayer[] {
     const joinOrder = new Map<string, number>();
     room.players.forEach((p, idx) => joinOrder.set(p.id, idx));
     const hydrated = room.players.map(({ offlineSince: _, ...p }) => ({
@@ -402,7 +424,8 @@ export class PkRoom extends DurableObject<WorkerBindings> {
   private buildStatePayload(
     room: PkStoredRoom,
     youId: string,
-    myAnswersMap: Record<string, PkAnswerRecord>
+    myAnswersMap: Record<string, PkAnswerRecord>,
+    players = this.withLiveConnectionFlags(room)
   ): PkRoomStatePayload {
     const finished = room.status === 'finished';
     const duelLive = room.mode === 'duel' && isDuelLiveStatus(room.status);
@@ -436,7 +459,7 @@ export class PkRoom extends DurableObject<WorkerBindings> {
       createdAt: room.createdAt,
       startedAt: room.startedAt,
       finishedAt: room.finishedAt,
-      players: this.withLiveConnectionFlags(room),
+      players,
       myAnswers,
       questions,
       youId,
@@ -451,34 +474,52 @@ export class PkRoom extends DurableObject<WorkerBindings> {
     return payload;
   }
 
-  private sendMessage(ws: WebSocket, msg: PkServerMessage): void {
+  private sendMessage(ws: WebSocket, msg: PkServerMessage | string): void {
     try {
-      ws.send(JSON.stringify(msg));
+      ws.send(typeof msg === 'string' ? msg : JSON.stringify(msg));
     } catch {
       // Closed socket; hibernation close handler will reconcile state.
     }
   }
 
-  private async broadcastState(room: PkStoredRoom): Promise<void> {
-    const sockets = this.ctx.getWebSockets();
-    if (sockets.length === 0) return;
+  private async broadcastState(
+    room: PkStoredRoom,
+    { submission, only }: { submission?: RaceSubmission; only?: WebSocket } = {}
+  ): Promise<void> {
+    const connections = this.connections();
+    if (!connections.length) return;
+    const players = this.withLiveConnectionFlags(room, new Set(connections.map(({ meta }) => meta.playerId)));
+    const seq = raceSequence(room);
+    let snapshots = only ? connections.filter(({ ws }) => ws === only) : connections;
+    if (submission && seq !== undefined && room.startedAt !== null) {
+      const { id, answered, correct, score, totalTimeMs } = submission.player;
+      const delta: PkRaceDelta = {
+        type: 'race_delta', startedAt: room.startedAt, seq, playerId: id,
+        rank: players.findIndex((p) => p.id === id) + 1, answered, correct, score, totalTimeMs,
+      };
+      // 公共帧只编码一次。展示键与答题时间只随答题者自己的回执下发。
+      const publicFrame = JSON.stringify(delta);
+      for (const { ws, meta } of snapshots) {
+        if (meta.delta) this.sendMessage(ws, meta.playerId === id
+          ? { ...delta, myAnswer: submission.displayAnswer } : publicFrame);
+      }
+      snapshots = snapshots.filter(({ meta }) => !meta.delta);
+      if (!snapshots.length) return;
+    }
 
-    const answerCache = new Map<string, Record<string, PkAnswerRecord>>();
-    await Promise.all(
-      sockets.map(async (ws) => {
-        const meta = ws.deserializeAttachment() as WsAttachment | null;
-        if (!meta?.playerId) return;
-        let myMap = answerCache.get(meta.playerId);
-        if (!myMap) {
-          myMap = await this.loadPlayerAnswers(meta.playerId);
-          answerCache.set(meta.playerId, myMap);
-        }
-        this.sendMessage(ws, {
-          type: 'state',
-          state: this.buildStatePayload(room, meta.playerId, myMap),
-        });
-      })
-    );
+    // 旧客户端及结算仍需个人快照。同席位多连接共享尚未完成的读取，答题者复用刚写入的答案。
+    const answers = new Map<string, Promise<Record<string, PkAnswerRecord>>>();
+    if (submission) answers.set(submission.player.id, Promise.resolve(submission.answers));
+    await Promise.all(snapshots.map(async ({ ws, meta }) => {
+      let pending = answers.get(meta.playerId);
+      if (!pending) {
+        pending = this.loadPlayerAnswers(meta.playerId);
+        answers.set(meta.playerId, pending);
+      }
+      const state = this.buildStatePayload(room, meta.playerId, await pending, players);
+      if (meta.delta && seq !== undefined) state.seq = seq;
+      this.sendMessage(ws, { type: 'state', state });
+    }));
   }
 
   private async handleInit(request: Request): Promise<Response> {
@@ -723,7 +764,7 @@ export class PkRoom extends DurableObject<WorkerBindings> {
 
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
-    server.serializeAttachment({ playerId, pass } satisfies WsAttachment);
+    server.serializeAttachment({ playerId, pass, delta: url.searchParams.get('cap') === 'delta' } satisfies WsAttachment);
     this.ctx.acceptWebSocket(server, [playerId]);
 
     if (room.mode === 'race') await this.saveMatch(room);
@@ -1018,11 +1059,13 @@ export class PkRoom extends DurableObject<WorkerBindings> {
     return ready;
   }
 
-  private async saveMatch(room: PkStoredRoom): Promise<void> {
+  private async saveMatch(room: PkStoredRoom, previousAlarm?: number): Promise<void> {
     const now = Date.now();
     this.reconcileRace(room, now);
     await this.saveRoom(room);
-    await this.scheduleAlarm(room, now);
+    // 答题通常不改变离线宽限或 TTL。alarm 自身触发、开局、重连时仍无条件排程。
+    const next = this.nextAlarmAt(room, now);
+    if (previousAlarm !== next) await this.ctx.storage.setAlarm(next);
   }
 
   private async handleRaceAnswer(
@@ -1030,7 +1073,8 @@ export class PkRoom extends DurableObject<WorkerBindings> {
     room: PkStoredRoom,
     playerId: string,
     rawIndex: unknown,
-    rawChoice: unknown
+    rawChoice: unknown,
+    delta = false
   ): Promise<void> {
     if (room.status !== 'playing') {
       this.sendMessage(ws, { type: 'error', message: '当前不在答题阶段' });
@@ -1058,7 +1102,8 @@ export class PkRoom extends DurableObject<WorkerBindings> {
       return;
     }
     const question = room.questions[questionIndex];
-    const choice = toOriginKeys(buildOptionView(question, playerId), displayChoice);
+    const view = buildOptionView(question, playerId);
+    const choice = toOriginKeys(view, displayChoice);
     if (!choice) {
       this.sendMessage(ws, { type: 'error', message: '选项无效' });
       return;
@@ -1098,6 +1143,7 @@ export class PkRoom extends DurableObject<WorkerBindings> {
     };
     await this.savePlayerAnswers(playerId, myAnswers);
 
+    const previousAlarm = this.nextAlarmAt(room, now);
     player.answered = Object.keys(myAnswers).length;
     if (correct) {
       player.correct += 1;
@@ -1105,18 +1151,20 @@ export class PkRoom extends DurableObject<WorkerBindings> {
     }
     player.totalTimeMs += elapsedMs;
 
-    await this.saveMatch(room);
+    await this.saveMatch(room, previousAlarm);
 
-    this.sendMessage(ws, {
-      type: 'result',
-      questionIndex,
-      // 回显玩家自己题面上的 key（与 myAnswers 进行中的口径一致）
-      choice: displayChoice,
-      correct,
-      points,
-      totalScore: player.score,
+    // 最后一答可能已触发结算，仍按原顺序先回 result 再发含原始键的复盘。
+    if (!delta || raceSequence(room) === undefined) {
+      this.sendMessage(ws, {
+        type: 'result', questionIndex, choice: displayChoice, correct, points, totalScore: player.score,
+      });
+    }
+    await this.broadcastState(room, {
+      submission: {
+        player, answers: myAnswers,
+        displayAnswer: { ...myAnswers[qKey], choice: toDisplayKeys(view, choice) },
+      },
     });
-    await this.broadcastState(room);
   }
 
   // ---------------------------------------------------------------------------
@@ -1289,6 +1337,9 @@ export class PkRoom extends DurableObject<WorkerBindings> {
     }
 
     switch (parsed.type) {
+      case 'resync':
+        await this.broadcastState(room, { only: ws });
+        return;
       case 'start':
         await this.handleStart(ws, room, meta.playerId);
         return;
@@ -1307,7 +1358,7 @@ export class PkRoom extends DurableObject<WorkerBindings> {
         if (room.mode === 'duel') {
           await this.handleDuelAnswer(ws, room, meta.playerId, parsed.questionIndex, parsed.choice);
         } else {
-          await this.handleRaceAnswer(ws, room, meta.playerId, parsed.questionIndex, parsed.choice);
+          await this.handleRaceAnswer(ws, room, meta.playerId, parsed.questionIndex, parsed.choice, meta.delta);
         }
         return;
       case 'rematch_request':

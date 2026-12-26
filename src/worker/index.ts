@@ -1,3 +1,4 @@
+import { AdminStoreError } from './lib/bank-store';
 import { routePath } from 'hono/route';
 import { logWorkerError } from './lib/error-log';
 import { Hono } from 'hono';
@@ -24,6 +25,10 @@ import type { WorkerAppEnv } from './types';
 const app = new Hono<WorkerAppEnv>();
 
 app.onError((err, c) => {
+  if (err instanceof AdminStoreError) {
+    return c.json({ error: err.message, code: err.code }, err.code === 'admin_read_failed' ? 503 : 409,
+      { 'Cache-Control': 'no-store' });
+  }
   if (err instanceof KeyRateLimitError || err instanceof SubjectKeyStoreUnavailableError) {
     const limited = err instanceof KeyRateLimitError;
     return c.json({ error: limited ? err.message : '服务暂时不可用，请稍后重试' }, limited ? 429 : 503, {

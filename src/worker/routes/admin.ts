@@ -1,17 +1,19 @@
 import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { Hono } from 'hono';
-import type { ExamBank, Question } from '../../shared/types';
+import type { AdminBankBaseVersion, ExamBank, Question } from '../../shared/types';
 import {
-  adminBanks,
   aiQuota,
   aiUsage,
+  legacyProgress,
+  userSync,
   passwordResetCodes,
   questionStates,
   sessions,
   userSettings,
   users,
 } from '../db/schema';
+import { requireAuth, requireAdminRole } from '../lib/auth';
 import { getAiDefaults, setAiDefaults, todayUtc8 } from '../lib/ai-quota';
 import { getFeatureFlags, isFeatureFlagKey, setFeatureFlag } from '../lib/feature-flags';
 import {
@@ -33,16 +35,19 @@ import {
   validateAnnouncementPayload,
 } from '../lib/announcements';
 import {
-  ensureAdminTables,
   isAdminConfigWrite,
   isPlainObject,
   listBankHistoryFromD1,
+  loadAdminBankIndex,
   normalizeQuestionType,
+  readAdminBanks,
   resolveAdminFullCatalog,
+  resolveBankForWrite,
   resolveRawBankForAdmin,
   rollbackBankOverride,
   saveAdminConfigToD1,
   saveBankOverrideWithHistory,
+  searchAdminBanks,
   validateBankWidgetsMap,
   validateBlueprintPool,
   validateExamBankPayload,
@@ -81,6 +86,35 @@ interface AdminUserSummaryRow {
   active_sessions?: number | null;
 }
 
+// 概览与用户列表共用同一统计口径。先按用户汇总题目，再关联会话，避免两侧多行相乘。
+const userSummarySql = `SELECT u.id, u.username, u.display_name, u.role, u.created_at,
+       COUNT(DISTINCT qs.exam_id) AS synced_exams,
+       COUNT(qs.qid) AS question_states,
+       SUM(CASE WHEN qs.is_mistake = 1 THEN 1 ELSE 0 END) AS mistake_count,
+       SUM(CASE WHEN qs.is_mastered = 1 THEN 1 ELSE 0 END) AS mastered_count,
+       MAX(COALESCE(MAX(qs.updated_at), 0), COALESCE(MAX(us.updated_at), 0)) AS last_sync_at
+FROM users u
+LEFT JOIN user_settings us ON us.user_id = u.id
+LEFT JOIN question_states qs ON qs.user_id = u.id
+GROUP BY u.id
+ORDER BY u.id ASC`;
+
+function userSummary(row: AdminUserSummaryRow) {
+  const lastSyncAt = Number(row.last_sync_at || 0);
+  return {
+    id: row.id,
+    username: row.username,
+    displayName: row.display_name,
+    role: row.role || 'user',
+    createdAt: row.created_at,
+    syncedExams: Number(row.synced_exams || 0),
+    questionStates: Number(row.question_states || 0),
+    mistakeCount: Number(row.mistake_count || 0),
+    masteredCount: Number(row.mastered_count || 0),
+    lastSyncAt: lastSyncAt > 0 ? lastSyncAt : null,
+  };
+}
+
 interface TopMistakeRow {
   exam_id: string;
   qid: string;
@@ -101,33 +135,23 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     const now = Date.now();
 
     const [catalogData, dbStats, activeAnnouncements] = await Promise.all([
-      resolveAdminFullCatalog(c.req.raw, c.env),
+      loadAdminBankIndex(c.req.raw, c.env),
       db.batch([
         db.select({ count: sql<number>`count(*)` }).from(users),
         db
           .select({ count: sql<number>`count(*)` })
           .from(sessions)
           .where(gt(sessions.expiresAt, now)),
-        db.select({ count: sql<number>`count(*)` }).from(questionStates),
-        db
-          .select({ count: sql<number>`count(*)` })
-          .from(questionStates)
-          .where(eq(questionStates.isMistake, 1)),
-        db
-          .select({ count: sql<number>`count(*)` })
-          .from(questionStates)
-          .where(eq(questionStates.isMastered, 1)),
+        db.select({
+          total: sql<number>`count(*)`,
+          mistakes: sql<number>`coalesce(sum(${questionStates.isMistake} = 1), 0)`,
+          mastered: sql<number>`coalesce(sum(${questionStates.isMastered} = 1), 0)`,
+        }).from(questionStates),
       ]),
       listActivePublicAnnouncements(c.env, now),
     ]);
 
-    const [
-      totalUsersRes,
-      activeSessionsRes,
-      totalQuestionStatesRes,
-      totalMistakeMarksRes,
-      totalMasteredMarksRes,
-    ] = dbStats;
+    const [totalUsersRes, activeSessionsRes, [stateTotals]] = dbStats;
 
     let totalProgressRows = 0;
     try {
@@ -158,23 +182,7 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
          ORDER BY mistake_users DESC, last_updated DESC
          LIMIT 10`
       ).all<TopMistakeRow>(),
-      c.env.DB.prepare(
-        `SELECT u.id, u.username, u.display_name, u.role, u.created_at,
-                COUNT(DISTINCT qs.exam_id) AS synced_exams,
-                COUNT(qs.qid) AS question_states,
-                SUM(CASE WHEN qs.is_mistake = 1 THEN 1 ELSE 0 END) AS mistake_count,
-                SUM(CASE WHEN qs.is_mastered = 1 THEN 1 ELSE 0 END) AS mastered_count,
-                MAX(
-                  COALESCE(MAX(qs.updated_at), 0),
-                  COALESCE(MAX(us.updated_at), 0)
-                ) AS last_sync_at
-         FROM users u
-         LEFT JOIN question_states qs ON qs.user_id = u.id
-         LEFT JOIN user_settings us ON us.user_id = u.id
-         GROUP BY u.id
-         ORDER BY u.id ASC
-         LIMIT 200`
-      ).all<AdminUserSummaryRow>(),
+      c.env.DB.prepare(`${userSummarySql} LIMIT 200`).all<AdminUserSummaryRow>(),
       c.env.DB.prepare(
         `SELECT CAST((updated_at + ?1) / ?2 AS INTEGER) AS day_idx,
                 COUNT(*) AS records,
@@ -201,23 +209,25 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       return { dayStart: idx * DAY_MS - TZ_OFFSET_MS, records: hit?.records ?? 0, users: hit?.users ?? 0 };
     });
 
-    let totalBanks = 0;
     let totalQuestions = 0;
     let overriddenBanks = 0;
-    const bankTitleMap = new Map<string, string>();
-    const questionLookup = new Map<string, Question>();
-
-    for (const subj of catalogData.subjects) {
-      for (const b of subj.banks) {
-        totalBanks += 1;
-        totalQuestions += b.questionCount;
-        if (b.isOverridden) overriddenBanks += 1;
-        bankTitleMap.set(b.id, b.title);
-      }
+    for (const bank of catalogData.banks.values()) {
+      totalQuestions += bank.questionCount;
+      if (bank.override) overriddenBanks++;
     }
-    for (const [bankId, bank] of catalogData.allBanks.entries()) {
+
+    // 只加载榜单涉及且仍在目录中的题库。同库多题一次解析，保留最多十条题目引用。
+    const wanted = new Map<string, Set<string>>();
+    for (const { exam_id, qid } of topMistakeRows.results) {
+      if (!wanted.has(exam_id)) wanted.set(exam_id, new Set());
+      wanted.get(exam_id)!.add(qid);
+    }
+    const sources = [...catalogData.banks.values()].filter((bank) => wanted.has(bank.id));
+    const questionLookup = new Map<string, Question>();
+    for await (const { bankId, bank } of readAdminBanks(c.req.raw, c.env, sources)) {
+      const ids = wanted.get(bankId)!;
       for (const q of bank.questions) {
-        questionLookup.set(`${bankId}\u001f${q.id}`, q);
+        if (ids.has(q.id)) questionLookup.set(`${bankId}\u001f${q.id}`, q);
       }
     }
 
@@ -225,7 +235,7 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       const q = questionLookup.get(`${row.exam_id}\u001f${row.qid}`);
       return {
         bankId: row.exam_id,
-        bankTitle: bankTitleMap.get(row.exam_id) ?? row.exam_id,
+        bankTitle: catalogData.banks.get(row.exam_id)?.title ?? row.exam_id,
         qid: row.qid,
         type: q ? normalizeQuestionType(q.type) : 'short',
         topic: q?.topic ?? '未知章节',
@@ -241,35 +251,21 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
         admin: principal.user,
         authMode: principal.mode,
         stats: {
-          totalSubjects: catalogData.subjects.length,
-          totalBanks,
+          totalSubjects: catalogData.subjectCount,
+          totalBanks: catalogData.banks.size,
           totalQuestions,
           overriddenBanks,
           totalUsers: Number(totalUsersRes[0]?.count || 0),
           totalProgressRows,
-          totalQuestionStates: Number(totalQuestionStatesRes[0]?.count || 0),
-          totalMistakeMarks: Number(totalMistakeMarksRes[0]?.count || 0),
-          totalMasteredMarks: Number(totalMasteredMarksRes[0]?.count || 0),
+          totalQuestionStates: Number(stateTotals.total || 0),
+          totalMistakeMarks: Number(stateTotals.mistakes || 0),
+          totalMasteredMarks: Number(stateTotals.mastered || 0),
           activeSessions: Number(activeSessionsRes[0]?.count || 0),
           activeAnnouncements: activeAnnouncements.length,
         },
         topMistakes,
         activity,
-        users: (userRows.results || []).map((row) => {
-          const lastSyncAt = Number(row.last_sync_at || 0);
-          return {
-            id: row.id,
-            username: row.username,
-            displayName: row.display_name,
-            role: row.role || 'user',
-            createdAt: row.created_at,
-            syncedExams: Number(row.synced_exams || 0),
-            questionStates: Number(row.question_states || 0),
-            mistakeCount: Number(row.mistake_count || 0),
-            masteredCount: Number(row.mastered_count || 0),
-            lastSyncAt: lastSyncAt > 0 ? lastSyncAt : null,
-          };
-        }),
+        users: userRows.results.map(userSummary),
       },
       200
     );
@@ -283,6 +279,7 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       {
         subjects: data.subjects,
         config: data.config,
+        configVersion: data.configVersion,
       },
       200
     );
@@ -358,9 +355,8 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       return c.json({ error: '请求体不是有效 JSON' }, 400);
     }
     if (!isAdminConfigWrite(body)) return c.json({ error: '全局配置缺少必填字段或字段类型错误' }, 400);
-    const saved = await saveAdminConfigToD1(c.env, body);
-    if (!saved) return c.json({ error: '无法读取原有配置，未保存更改' }, 503);
-    return c.json({ ok: true, config: saved }, 200);
+    const saved = await saveAdminConfigToD1(c.env, body, 'baseVersion' in body ? body.baseVersion : undefined);
+    return c.json({ ok: true, ...saved }, 200);
   })
   .get('/banks/:id', async (c) => {
     const bankId = c.req.param('id').trim();
@@ -372,6 +368,7 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     return c.json(
       {
         bank: resolved.bank,
+        baseVersion: resolved.baseVersion,
         isOverridden: resolved.isOverridden,
         version: resolved.override?.version ?? resolved.bank.version,
         updatedAt: resolved.override?.updatedAt ?? null,
@@ -403,11 +400,10 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       return c.json({ error: validated.error }, 400);
     }
 
-    const existing = await resolveRawBankForAdmin(c.req.raw, c.env, bankId);
-    const saved = await saveBankOverrideWithHistory(c.env, validated.bank, {
+    const base = await resolveBankForWrite(c.req.raw, c.env, bankId, isPlainObject(body) ? body.baseVersion : undefined);
+    const saved = await saveBankOverrideWithHistory(c.env, base, validated.bank, {
       summary,
       updatedBy: principal.label,
-      previousStaticBank: existing?.isOverridden ? null : (existing?.staticBank ?? null),
     });
 
     return c.json(
@@ -435,7 +431,8 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       return c.json({ error: '请提供有效的历史版本 ID' }, 400);
     }
 
-    const res = await rollbackBankOverride(c.env, bankId, historyId, principal.label);
+    const base = await resolveBankForWrite(c.req.raw, c.env, bankId, isPlainObject(body) ? body.baseVersion : undefined);
+    const res = await rollbackBankOverride(c.env, base, historyId, principal.label);
     if (!res.ok) {
       return c.json({ error: res.error }, 404);
     }
@@ -452,17 +449,11 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
   })
   .delete('/banks/:id/override', async (c) => {
     const bankId = c.req.param('id').trim();
-    const resolved = await resolveRawBankForAdmin(c.req.raw, c.env, bankId);
-    if (!resolved) {
-      return c.json({ error: '未找到指定题库' }, 404);
-    }
-    if (!resolved.isOverridden) {
-      return c.json({ ok: true, restoredStatic: true, message: '该题库当前已处于静态默认状态' }, 200);
-    }
-
-    await ensureAdminTables(c.env);
-    const db = drizzle(c.env.DB);
-    await db.delete(adminBanks).where(eq(adminBanks.bankId, bankId));
+    const body: unknown = await c.req.json().catch(() => null);
+    const resolved = await resolveBankForWrite(c.req.raw, c.env, bankId, isPlainObject(body) ? body.baseVersion : undefined);
+    await saveBankOverrideWithHistory(c.env, resolved, null, {
+      summary: '删除覆盖前自动备份', updatedBy: c.get('adminPrincipal').label,
+    });
     return c.json(
       {
         ok: true,
@@ -483,16 +474,12 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     const keyword = (c.req.query('q') || '').trim().toLowerCase();
     const limit = Math.min(200, Math.max(10, Number(c.req.query('limit') || 60)));
     const offset = Math.max(0, Number(c.req.query('offset') || 0));
+    const start = Math.trunc(offset);
+    const end = Math.trunc(offset + limit);
 
-    const catalogData = await resolveAdminFullCatalog(c.req.raw, c.env);
-    const bankMetaMap = new Map<string, { title: string; subjectId: string }>();
-    for (const subj of catalogData.subjects) {
-      for (const b of subj.banks) {
-        bankMetaMap.set(b.id, { title: b.title, subjectId: subj.id });
-      }
-    }
-
+    let total = 0;
     const matches: Array<{
+      baseVersion: AdminBankBaseVersion;
       bankId: string;
       bankTitle: string;
       subjectId: string;
@@ -502,10 +489,7 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     const examTagSet = new Set<string>();
     const tagSet = new Set<string>();
 
-    for (const [bankId, bank] of catalogData.allBanks.entries()) {
-      if (bankIdFilter && bankId !== bankIdFilter) continue;
-      const meta = bankMetaMap.get(bankId) ?? { title: bank.title, subjectId: bank.subjectId };
-
+    for await (const { bankId, bank, subjectId, baseVersion } of searchAdminBanks(c.req.raw, c.env, bankIdFilter)) {
       for (const q of bank.questions) {
         if (q.topic) topicSet.add(q.topic);
         if (q.examTag?.trim()) examTagSet.add(q.examTag.trim());
@@ -536,19 +520,18 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
           if (!hay.includes(keyword)) continue;
         }
 
-        matches.push({
-          bankId,
-          bankTitle: meta.title,
-          subjectId: meta.subjectId,
-          question: q,
-        });
+        // 仍遍历全部命中计算总数和筛选项，仅保存当前页的正文。
+        if (total >= start && total < end) {
+          matches.push({ bankId, bankTitle: bank.title, subjectId, baseVersion, question: q });
+        }
+        total++;
       }
     }
 
     return c.json(
       {
-        total: matches.length,
-        items: matches.slice(offset, offset + limit),
+        total,
+        items: matches,
         facets: {
           topics: Array.from(topicSet),
           examTags: Array.from(examTagSet).sort(),
@@ -561,17 +544,12 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
   .post('/banks/:id/questions/bulk', async (c) => {
     const bankId = c.req.param('id').trim();
     const principal = c.get('adminPrincipal');
-    const resolved = await resolveRawBankForAdmin(c.req.raw, c.env, bankId);
-    if (!resolved) {
+    const body: unknown = await c.req.json().catch(() => null);
+    const resolved = await resolveBankForWrite(c.req.raw, c.env, bankId, isPlainObject(body) ? body.baseVersion : undefined);
+    if (!resolved.bank) {
       return c.json({ error: '未找到指定题库' }, 404);
     }
 
-    let body: unknown;
-    try {
-      body = await c.req.json();
-    } catch {
-      return c.json({ error: '请求格式错误' }, 400);
-    }
     if (!isPlainObject(body)) {
       return c.json({ error: '请求格式错误' }, 400);
     }
@@ -634,10 +612,9 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     }
 
     const updatedBank: ExamBank = { ...resolved.bank, questions: nextQuestions };
-    const saved = await saveBankOverrideWithHistory(c.env, updatedBank, {
+    const saved = await saveBankOverrideWithHistory(c.env, resolved, updatedBank, {
       summary,
       updatedBy: principal.label,
-      previousStaticBank: resolved.isOverridden ? null : resolved.staticBank,
     });
 
     return c.json(
@@ -652,17 +629,12 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
   .post('/banks/:id/questions', async (c) => {
     const bankId = c.req.param('id').trim();
     const principal = c.get('adminPrincipal');
-    const resolved = await resolveRawBankForAdmin(c.req.raw, c.env, bankId);
-    if (!resolved) {
+    const body: unknown = await c.req.json().catch(() => null);
+    const resolved = await resolveBankForWrite(c.req.raw, c.env, bankId, isPlainObject(body) ? body.baseVersion : undefined);
+    if (!resolved.bank) {
       return c.json({ error: '未找到指定题库' }, 404);
     }
 
-    let body: unknown;
-    try {
-      body = await c.req.json();
-    } catch {
-      return c.json({ error: '请求格式错误' }, 400);
-    }
     const qRes = validateSingleQuestion(body);
     if (!qRes.ok) {
       return c.json({ error: qRes.error }, 400);
@@ -681,10 +653,9 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       questions: [...resolved.bank.questions, qRes.question],
     };
 
-    const saved = await saveBankOverrideWithHistory(c.env, updatedBank, {
+    const saved = await saveBankOverrideWithHistory(c.env, resolved, updatedBank, {
       summary: `新增题目 ${qRes.question.id}`,
       updatedBy: principal.label,
-      previousStaticBank: resolved.isOverridden ? null : resolved.staticBank,
     });
 
     return c.json(
@@ -701,8 +672,9 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     const bankId = c.req.param('id').trim();
     const targetQid = c.req.param('qid').trim();
     const principal = c.get('adminPrincipal');
-    const resolved = await resolveRawBankForAdmin(c.req.raw, c.env, bankId);
-    if (!resolved) {
+    const body: unknown = await c.req.json().catch(() => null);
+    const resolved = await resolveBankForWrite(c.req.raw, c.env, bankId, isPlainObject(body) ? body.baseVersion : undefined);
+    if (!resolved.bank) {
       return c.json({ error: '未找到指定题库' }, 404);
     }
 
@@ -711,12 +683,6 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       return c.json({ error: `未找到题目 ${targetQid}` }, 404);
     }
 
-    let body: unknown;
-    try {
-      body = await c.req.json();
-    } catch {
-      return c.json({ error: '请求格式错误' }, 400);
-    }
     const qRes = validateSingleQuestion(body);
     if (!qRes.ok) {
       return c.json({ error: qRes.error }, 400);
@@ -737,10 +703,9 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     nextQuestions[existingIdx] = qRes.question;
     const updatedBank: ExamBank = { ...resolved.bank, questions: nextQuestions };
 
-    const saved = await saveBankOverrideWithHistory(c.env, updatedBank, {
+    const saved = await saveBankOverrideWithHistory(c.env, resolved, updatedBank, {
       summary: `编辑题目 ${qRes.question.id}`,
       updatedBy: principal.label,
-      previousStaticBank: resolved.isOverridden ? null : resolved.staticBank,
     });
 
     return c.json(
@@ -756,8 +721,9 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     const bankId = c.req.param('id').trim();
     const targetQid = c.req.param('qid').trim();
     const principal = c.get('adminPrincipal');
-    const resolved = await resolveRawBankForAdmin(c.req.raw, c.env, bankId);
-    if (!resolved) {
+    const body: unknown = await c.req.json().catch(() => null);
+    const resolved = await resolveBankForWrite(c.req.raw, c.env, bankId, isPlainObject(body) ? body.baseVersion : undefined);
+    if (!resolved.bank) {
       return c.json({ error: '未找到指定题库' }, 404);
     }
 
@@ -767,10 +733,9 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     }
 
     const updatedBank: ExamBank = { ...resolved.bank, questions: nextQuestions };
-    const saved = await saveBankOverrideWithHistory(c.env, updatedBank, {
+    const saved = await saveBankOverrideWithHistory(c.env, resolved, updatedBank, {
       summary: `删除题目 ${targetQid}`,
       updatedBy: principal.label,
-      previousStaticBank: resolved.isOverridden ? null : resolved.staticBank,
     });
 
     return c.json(
@@ -789,17 +754,12 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
   .put('/banks/:id/blueprint', async (c) => {
     const bankId = c.req.param('id').trim();
     const principal = c.get('adminPrincipal');
-    const resolved = await resolveRawBankForAdmin(c.req.raw, c.env, bankId);
-    if (!resolved) {
+    const body: unknown = await c.req.json().catch(() => null);
+    const resolved = await resolveBankForWrite(c.req.raw, c.env, bankId, isPlainObject(body) ? body.baseVersion : undefined);
+    if (!resolved.bank) {
       return c.json({ error: '未找到指定题库' }, 404);
     }
 
-    let body: unknown;
-    try {
-      body = await c.req.json();
-    } catch {
-      return c.json({ error: '请求格式错误' }, 400);
-    }
 
     const rawBlueprint = isPlainObject(body) && 'examBlueprint' in body ? body.examBlueprint : body;
     const allowUnderSupplied = isPlainObject(body) && Boolean(body.force);
@@ -807,10 +767,9 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     if (rawBlueprint === null) {
       const updatedBank: ExamBank = { ...resolved.bank };
       delete updatedBank.examBlueprint;
-      const saved = await saveBankOverrideWithHistory(c.env, updatedBank, {
+      const saved = await saveBankOverrideWithHistory(c.env, resolved, updatedBank, {
         summary: '清空模拟卷蓝图',
         updatedBy: principal.label,
-        previousStaticBank: resolved.isOverridden ? null : resolved.staticBank,
       });
       return c.json({ ok: true, examBlueprint: null, version: saved.version }, 200);
     }
@@ -840,10 +799,9 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       examBlueprint: bpRes.blueprint,
     };
 
-    const saved = await saveBankOverrideWithHistory(c.env, updatedBank, {
+    const saved = await saveBankOverrideWithHistory(c.env, resolved, updatedBank, {
       summary: '更新模拟卷蓝图',
       updatedBy: principal.label,
-      previousStaticBank: resolved.isOverridden ? null : resolved.staticBank,
     });
 
     return c.json(
@@ -859,17 +817,12 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
   .put('/banks/:id/widgets', async (c) => {
     const bankId = c.req.param('id').trim();
     const principal = c.get('adminPrincipal');
-    const resolved = await resolveRawBankForAdmin(c.req.raw, c.env, bankId);
-    if (!resolved) {
+    const body: unknown = await c.req.json().catch(() => null);
+    const resolved = await resolveBankForWrite(c.req.raw, c.env, bankId, isPlainObject(body) ? body.baseVersion : undefined);
+    if (!resolved.bank) {
       return c.json({ error: '未找到指定题库' }, 404);
     }
 
-    let body: unknown;
-    try {
-      body = await c.req.json();
-    } catch {
-      return c.json({ error: '请求体不是有效 JSON' }, 400);
-    }
     const rawWidgets = isPlainObject(body) && 'widgets' in body ? body.widgets : body;
     const widgetsRes = validateBankWidgetsMap(rawWidgets);
     if (!widgetsRes.ok) {
@@ -892,10 +845,9 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     }
 
     const count = widgetsRes.widgets ? Object.keys(widgetsRes.widgets).length : 0;
-    const saved = await saveBankOverrideWithHistory(c.env, updatedBank, {
+    const saved = await saveBankOverrideWithHistory(c.env, resolved, updatedBank, {
       summary: count > 0 ? `更新图解模板字典（${count} 项）` : '清空图解模板字典',
       updatedBy: principal.label,
-      previousStaticBank: resolved.isOverridden ? null : resolved.staticBank,
     });
 
     return c.json(
@@ -911,48 +863,18 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
   // 5. User & Learning Data Management (Summary + Reset)
   // -------------------------------------------------------------------------
   .get('/users', async (c) => {
+    // 只对本页用户按 (user_id, expires_at) 查询有效会话。零会话用户保留，COUNT 忽略 NULL。
     const rows = await c.env.DB.prepare(
-      `SELECT u.id, u.username, u.display_name, u.role, u.created_at,
-              (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id AND s.expires_at > ?1) AS active_sessions,
-              COUNT(DISTINCT qs.exam_id) AS synced_exams,
-              COUNT(qs.qid) AS question_states,
-              SUM(CASE WHEN qs.is_mistake = 1 THEN 1 ELSE 0 END) AS mistake_count,
-              SUM(CASE WHEN qs.is_mastered = 1 THEN 1 ELSE 0 END) AS mastered_count,
-              MAX(
-                COALESCE(MAX(qs.updated_at), 0),
-                COALESCE(MAX(us.updated_at), 0)
-              ) AS last_sync_at
-       FROM users u
-       LEFT JOIN question_states qs ON qs.user_id = u.id
-       LEFT JOIN user_settings us ON us.user_id = u.id
-       GROUP BY u.id
-       ORDER BY u.id ASC
-       LIMIT 500`
-    )
-      .bind(Date.now())
-      .all<AdminUserSummaryRow>();
-
-    return c.json(
-      {
-        users: (rows.results || []).map((row) => {
-          const lastSyncAt = Number(row.last_sync_at || 0);
-          return {
-            id: row.id,
-            username: row.username,
-            displayName: row.display_name,
-            role: row.role || 'user',
-            createdAt: row.created_at,
-            syncedExams: Number(row.synced_exams || 0),
-            questionStates: Number(row.question_states || 0),
-            mistakeCount: Number(row.mistake_count || 0),
-            masteredCount: Number(row.mastered_count || 0),
-            activeSessions: Number(row.active_sessions || 0),
-            lastSyncAt: lastSyncAt > 0 ? lastSyncAt : null,
-          };
-        }),
-      },
-      200
-    );
+      `WITH page AS (${userSummarySql} LIMIT 500)
+       SELECT p.*, COUNT(s.user_id) AS active_sessions
+       FROM page p
+       LEFT JOIN sessions s ON s.user_id = p.id AND s.expires_at > ?1
+       GROUP BY p.id
+       ORDER BY p.id ASC`
+    ).bind(Date.now()).all<AdminUserSummaryRow>();
+    return c.json({
+      users: rows.results.map((row) => ({ ...userSummary(row), activeSessions: Number(row.active_sessions || 0) })),
+    });
   })
   .get('/ai/overview', async (c) => {
     const db = drizzle(c.env.DB);
@@ -1133,14 +1055,13 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       )
         .bind(userId, now)
         .first<{ cnt: number }>(),
-      resolveAdminFullCatalog(c.req.raw, c.env),
+      loadAdminBankIndex(c.req.raw, c.env),
     ]);
 
-    const bankMeta = new Map<string, { title: string; questionCount: number }>();
-    for (const subj of catalogData.subjects) {
-      for (const b of subj.banks) {
-        bankMeta.set(b.id, { title: `${subj.shortName} · ${b.title}`, questionCount: b.questionCount });
-      }
+    const bankMeta = catalogData.banks;
+    function examTitle(id: string) {
+      const bank = bankMeta.get(id);
+      return bank ? `${bank.shortName} · ${bank.title}` : id;
     }
 
     return c.json(
@@ -1151,7 +1072,7 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
           ? {
               examId: settingsRow.lastExamId,
               examTitle: settingsRow.lastExamId
-                ? bankMeta.get(settingsRow.lastExamId)?.title ?? settingsRow.lastExamId
+                ? examTitle(settingsRow.lastExamId)
                 : null,
               mode: settingsRow.lastMode,
               qid: settingsRow.lastQid,
@@ -1160,7 +1081,7 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
           : null,
         exams: (examRows.results || []).map((row) => ({
           examId: row.exam_id,
-          examTitle: bankMeta.get(row.exam_id)?.title ?? row.exam_id,
+          examTitle: examTitle(row.exam_id),
           bankQuestionCount: bankMeta.get(row.exam_id)?.questionCount ?? null,
           total: Number(row.total || 0),
           correct: Number(row.correct || 0),
@@ -1198,7 +1119,8 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       .all();
     return c.json({ ok: true, userId, username: target.username, revoked: removed.length }, 200);
   })
-  .post('/users/:id/reset', async (c) => {
+  // 该操作会让离线设备丢弃待发进度，必须绑定指定管理员的账号会话。
+  .post('/users/:id/reset', requireAuth, requireAdminRole, async (c) => {
     const userId = Number(c.req.param('id'));
     if (!Number.isInteger(userId) || userId <= 0) {
       return c.json({ error: '无效的用户 ID' }, 400);
@@ -1215,35 +1137,32 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       return c.json({ error: '未找到指定用户' }, 404);
     }
 
-    const deletedStates = await db
-      .delete(questionStates)
-      .where(eq(questionStates.userId, userId))
-      .returning({ qid: questionStates.qid })
-      .all();
-
-    await db
-      .update(userSettings)
-      .set({
-        lastExamId: null,
-        lastMode: null,
-        lastQid: null,
-        updatedAt: Date.now(),
-      })
-      .where(eq(userSettings.userId, userId));
-
-    // Best-effort cleanup of legacy `user_progress` table if present.
-    try {
-      await c.env.DB.prepare('DELETE FROM user_progress WHERE user_id = ?').bind(userId).run();
-    } catch {
-      // Ignore if legacy table does not exist.
-    }
+    const legacy = await db.get(
+      sql`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'user_progress'`
+    );
+    const resetAt = Date.now();
+    // 只有明确缺表才略过旧库。任一句失败时整个清空（含代次）回滚。
+    const [deleted, [reset]] = await db.batch([
+      db.delete(questionStates).where(eq(questionStates.userId, userId)),
+      db.insert(userSync).values({ userId, resetGeneration: 1, resetAt }).onConflictDoUpdate({
+        target: userSync.userId,
+        set: { resetGeneration: sql`${userSync.resetGeneration} + 1`, resetAt },
+      }).returning({ resetGeneration: userSync.resetGeneration }),
+      db.update(userSettings).set({
+        lastExamId: null, lastMode: null, lastQid: null,
+        updatedAt: sql`MAX(${userSettings.updatedAt} + 1, ${resetAt})`,
+      }).where(eq(userSettings.userId, userId)),
+      ...(legacy ? [db.delete(legacyProgress).where(eq(legacyProgress.userId, userId))] : []),
+    ]);
 
     return c.json(
       {
         ok: true,
         userId: target.id,
         username: target.username,
-        clearedStates: deletedStates.length,
+        clearedStates: deleted.meta.changes,
+        resetGeneration: reset.resetGeneration,
+        resetAt,
       },
       200
     );

@@ -1,5 +1,5 @@
-import { sqliteTable, integer, text, primaryKey, index } from 'drizzle-orm/sqlite-core';
-import type { AdminFeedbackItem, FeedbackStatus, FeedbackType } from '../../shared/types';
+import { sqliteTable, integer, text, primaryKey, index, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import type { AdminFeedbackItem, BankCatalogSummary, FeedbackStatus, FeedbackType } from '../../shared/types';
 
 // 保留现有 users 表，确保旧账号密码哈希无缝兼容
 export const users = sqliteTable('users', {
@@ -44,7 +44,21 @@ export const userSettings = sqliteTable('user_settings', {
   updatedAt: integer('updated_at').notNull(),
 });
 
-// 新增：按单题粒度的极简进度表（解决多端整包覆盖，且只保留“正确/其他”和错题/掌握标记）
+// 行存在即已处理 v1 迁移。清空只递增代次，保留提交序号上界。
+export const userSync = sqliteTable('user_sync', {
+  userId: integer('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  version: integer('version').notNull().default(0),
+  resetGeneration: integer('reset_generation').notNull().default(0),
+  resetAt: integer('reset_at').notNull().default(0),
+});
+
+export const legacyProgress = sqliteTable('user_progress', {
+  userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  examId: text('exam_id').notNull(),
+  payload: text('payload').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+}, (table) => [primaryKey({ columns: [table.userId, table.examId] })]);
+
 export const questionStates = sqliteTable(
   'question_states',
   {
@@ -56,12 +70,14 @@ export const questionStates = sqliteTable(
     result: text('result').notNull().default('other'), // 'correct' | 'other'
     isMistake: integer('is_mistake').notNull().default(0), // 0 | 1
     isMastered: integer('is_mastered').notNull().default(0), // 0 | 1
-    updatedAt: integer('updated_at').notNull(), // 毫秒级时间戳，用于 LWW 增量合并
+    updatedAt: integer('updated_at').notNull(), // 设备编辑时间，只用于同题 LWW
+    version: integer('version').notNull().default(0),
   },
   (table) => [
     primaryKey({ columns: [table.userId, table.examId, table.qid] }),
     index('idx_qstates_user_exam_updated').on(table.userId, table.examId, table.updatedAt),
-    // 增量同步查询 (user_id, updated_at > since) 需要该联合索引，避免扫该用户全部题目状态
+    uniqueIndex('idx_qstates_user_version').on(table.userId, table.version),
+    // 兼容仅传 since 的老客户端。
     index('idx_qstates_user_updated').on(table.userId, table.updatedAt),
   ]
 );
@@ -76,6 +92,17 @@ export const adminBanks = sqliteTable('admin_banks', {
   version: integer('version').notNull().default(1),
   updatedAt: integer('updated_at').notNull(),
   updatedBy: text('updated_by').notNull().default('admin'),
+});
+
+// 0016 由 admin_banks 的写入触发器同步，目录无需读取 bank_json。
+export const adminBankCatalog = sqliteTable('admin_bank_catalog', {
+  bankId: text('bank_id').primaryKey().references(() => adminBanks.bankId, { onDelete: 'cascade' }),
+  summary: text('summary_json', { mode: 'json' }).notNull().$type<BankCatalogSummary & {
+    subjectId: string;
+    version: number;
+    updatedAt: number;
+    updatedBy: string;
+  }>(),
 });
 
 // 阶段 3：题库历史版本快照（每库自动裁剪保留最近 3 个版本支持一键回滚）
@@ -215,6 +242,7 @@ export const feedback = sqliteTable(
   },
   (table) => [
     index('idx_feedback_user_created').on(table.userId, table.createdAt),
+    index('idx_feedback_created').on(table.createdAt),
     index('idx_feedback_status_type').on(table.status, table.type),
     index('idx_feedback_match').on(table.matchKey),
   ]

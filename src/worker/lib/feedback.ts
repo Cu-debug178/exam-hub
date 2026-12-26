@@ -29,6 +29,7 @@ export async function ensureFeedbackTable(db: D1Database): Promise<void> {
       updated_at INTEGER NOT NULL
     )`),
     db.prepare(`CREATE INDEX IF NOT EXISTS idx_feedback_user_created ON feedback (user_id, created_at)`),
+    db.prepare(`CREATE INDEX IF NOT EXISTS idx_feedback_created ON feedback (created_at)`),
     db.prepare(`CREATE INDEX IF NOT EXISTS idx_feedback_status_type ON feedback (status, type)`),
     db.prepare(`CREATE INDEX IF NOT EXISTS idx_feedback_match ON feedback (match_key)`),
   ]);
@@ -51,7 +52,7 @@ function parseContext(raw: unknown): FeedbackContext | null {
     context[key] = value;
   }
   const mode = raw.mode;
-  if (mode === 'practice' || mode === 'recite' || mode === 'mock' || mode === 'wrong' || mode === 'undone') context.mode = mode;
+  if (mode === 'practice' || mode === 'recite' || mode === 'mock' || mode === 'wrong') context.mode = mode;
   return context;
 }
 

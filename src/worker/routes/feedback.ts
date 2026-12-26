@@ -10,7 +10,7 @@ import { requireAuth } from '../lib/auth';
 import { isFeatureEnabled } from '../lib/feature-flags';
 import { ensureFeedbackTable, isFeedbackStatus, parseFeedback } from '../lib/feedback';
 import {
-  countFeedbackLastHour, FEEDBACK_NOTIFY_HOURLY_LIMIT, isNotifyMuted, notifyNewFeedback, readNotifyState,
+  FEEDBACK_NOTIFY_HOURLY_LIMIT, notifyNewFeedback, readNotifyState, refreshNotifyState,
 } from '../lib/feedback-notify';
 import { isFeedbackType, reviewFeedback } from '../lib/feedback-review';
 import { isPlainObject } from '../sync/validation';
@@ -158,21 +158,20 @@ export const feedbackNotifyRoutes = new Hono<WorkerAppEnv>().get('/state', async
   }
   await ensureFeedbackTable(c.env.DB);
   const now = Date.now();
-  const [row, lastHour, muted, state] = await Promise.all([
-    drizzle(c.env.DB).get<{ latestId: number | null; pending: number }>(sql`
-      SELECT max(id) AS latestId,
-             (SELECT count(*) FROM feedback WHERE status = 'pending') AS pending
-      FROM feedback`),
-    countFeedbackLastHour(c.env, now),
-    isNotifyMuted(c.env, now),
+  const [row, snapshot] = await Promise.all([
+    drizzle(c.env.DB).get<{ latestId: number | null; pending: number; lastHour: number }>(sql`
+      SELECT (SELECT max(id) FROM feedback) AS latestId,
+             (SELECT count(*) FROM feedback WHERE status = 'pending') AS pending,
+             (SELECT count(*) FROM feedback WHERE created_at >= ${now - 60 * 60 * 1000}) AS lastHour`),
     readNotifyState(c.env),
   ]);
+  const state = await refreshNotifyState(c.env, snapshot, now, row.lastHour);
   return c.json({
-    latestId: row?.latestId ?? 0,
-    pendingCount: row?.pending ?? 0,
-    lastHourCount: lastHour,
+    latestId: row.latestId ?? 0,
+    pendingCount: row.pending,
+    lastHourCount: row.lastHour,
     hourlyLimit: FEEDBACK_NOTIFY_HOURLY_LIMIT,
-    muted,
+    muted: state.mutedUntil > now,
     mutedUntil: state.mutedUntil,
     lastMutedAt: state.lastMutedAt,
     serverTime: now,

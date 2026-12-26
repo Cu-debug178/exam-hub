@@ -9,6 +9,7 @@ import { AiUnavailableError, aiChat, aiChatStream, hasAiProvider, type AiChatMes
 import { consumeAiQuota, getAiLimits, getAiUsageToday } from '../lib/ai-quota';
 import type { WorkerAppEnv } from '../types';
 import type { AiGradeResult, AiQuotaInfo, Question } from '../../shared/types';
+import { AI_EXPLAIN_PROMPT_VERSION } from '../../shared/ai';
 
 /**
  * AI endpoints: subjective grading, cached question explanations, and
@@ -38,6 +39,15 @@ async function sha256Short(text: string): Promise<string> {
     .slice(0, 8)
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
+}
+
+async function buildExplainCacheKey(
+  bankId: string,
+  questionId: string,
+  context: string
+): Promise<string> {
+  const fingerprint = await sha256Short(context);
+  return `explain:${AI_EXPLAIN_PROMPT_VERSION}:${bankId}:${questionId}:${fingerprint}`;
 }
 
 function parseGradeJson(raw: string, maxScore: number): AiGradeResult | null {
@@ -145,9 +155,8 @@ export const aiRoutes = new Hono<WorkerAppEnv>()
     const context = questionContext(question, body.optionOrder);
     if (!context) return c.json({ error: '选项顺序已失效，请刷新题目' }, 400);
     const db = drizzle(c.env.DB);
-    // 只复用选项、标准答案和参考解析完全相同的讲解。
-    const fingerprint = await sha256Short(context);
-    const cacheKey = `explain:${body.bankId}:${body.questionId}:${fingerprint}`;
+    // 指纹与发给模型的题面共用 context（含展示顺序、标准答案和详细解析）。
+    const cacheKey = await buildExplainCacheKey(body.bankId, body.questionId, context);
     const cached = await db
       .select()
       .from(aiCache)

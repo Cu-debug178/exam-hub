@@ -1,63 +1,9 @@
 import { validator } from 'hono/validator';
-import type {
-  IncrementalSyncRequest,
-  QuestionResult,
-  QuestionStateRecord,
-  UserSettingsRecord,
-} from '../../shared/types';
-import { validateSettings } from './settings';
-import {
-  isMember,
-  isPlainObject,
-  MAX_ID_LENGTH,
-  parseNonNegativeInt,
-  type ValidationResult,
-} from './validation';
+import type { IncrementalSyncRequest, QuestionStateRecord, UserSettingsRecord } from '../../shared/types';
+import { validateChangeRecord, validateSettings } from '../../shared/sync-validation';
+import { isPlainObject, parseNonNegativeInt } from './validation';
 
 const MAX_CHANGES_PER_SYNC = 2000;
-const VALID_RESULTS = new Set<QuestionResult>(['correct', 'other']);
-
-function validateChangeRecord(
-  raw: unknown,
-  index: number
-): ValidationResult<QuestionStateRecord> {
-  if (!isPlainObject(raw)) {
-    return { ok: false, error: `changes[${index}] 格式错误` };
-  }
-
-  const examId = typeof raw.examId === 'string' ? raw.examId.trim() : '';
-  const qid = typeof raw.qid === 'string' ? raw.qid.trim() : '';
-  if (!examId || examId.length > MAX_ID_LENGTH) {
-    return { ok: false, error: `changes[${index}].examId 无效` };
-  }
-  if (!qid || qid.length > MAX_ID_LENGTH) {
-    return { ok: false, error: `changes[${index}].qid 无效` };
-  }
-
-  if (!isMember(VALID_RESULTS, raw.result)) {
-    return { ok: false, error: `changes[${index}].result 必须为 'correct' 或 'other'` };
-  }
-  if (typeof raw.isMistake !== 'boolean' || typeof raw.isMastered !== 'boolean') {
-    return { ok: false, error: `changes[${index}] 的 isMistake / isMastered 必须为布尔值` };
-  }
-
-  const updatedAt = parseNonNegativeInt(raw.updatedAt);
-  if (updatedAt === null) {
-    return { ok: false, error: `changes[${index}].updatedAt 必须为非负时间戳` };
-  }
-
-  return {
-    ok: true,
-    value: {
-      examId,
-      qid,
-      result: raw.result,
-      isMistake: raw.isMistake,
-      isMastered: raw.isMastered,
-      updatedAt,
-    },
-  };
-}
 
 export const validateSyncRequest = validator('json', (value: IncrementalSyncRequest, c) => {
   if (!isPlainObject(value)) {
@@ -69,6 +15,13 @@ export const validateSyncRequest = validator('json', (value: IncrementalSyncRequ
     return c.json({ error: 'since 必须为非负时间戳' }, 400);
   }
 
+  for (const key of ['sinceVersion', 'resetGeneration', 'userId', 'settingsBase'] as const) {
+    const item = value[key];
+    if (item !== undefined && (!Number.isSafeInteger(item) || item < 0)) {
+      return c.json({ error: key + ' 必须为非负整数' }, 400);
+    }
+  }
+
   let settings: Partial<UserSettingsRecord> | undefined;
   if (value.settings !== undefined) {
     const settingsCheck = validateSettings(value.settings);
@@ -76,6 +29,9 @@ export const validateSyncRequest = validator('json', (value: IncrementalSyncRequ
       return c.json({ error: settingsCheck.error }, 400);
     }
     settings = settingsCheck.value;
+  }
+  if (value.settingsBase !== undefined && (settings?.updatedAt === undefined || settings.updatedAt <= value.settingsBase)) {
+    return c.json({ error: '设置时间必须晚于基版' }, 400);
   }
 
   const rawChanges = value.changes === undefined ? [] : value.changes;
@@ -97,6 +53,10 @@ export const validateSyncRequest = validator('json', (value: IncrementalSyncRequ
 
   const validated: IncrementalSyncRequest = {
     since,
+    sinceVersion: value.sinceVersion,
+    resetGeneration: value.resetGeneration,
+    userId: value.userId,
+    settingsBase: value.settingsBase,
     changes,
     ...(settings !== undefined ? { settings } : {}),
   };

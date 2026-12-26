@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { WorkerBindings } from './types';
 import type {
+  PkLobbyDelta,
   PkLobbyEntry,
   PkLobbyRoomInfo,
   PkLobbyServerMessage,
@@ -8,8 +9,11 @@ import type {
   PkQuestionType,
 } from '../shared/types';
 import { normalizePkName } from '../shared/nickname';
+import { compareLobbyEntries } from '../shared/pk-delta';
 
 interface LobbyAttachment {
+  delta?: boolean;
+  seq?: number;
   playerId: string;
   name: string;
   status: PkLobbyStatus;
@@ -33,16 +37,16 @@ interface PendingRequest {
   expiresAt: number;
 }
 
+interface LobbyConnections {
+  clients: Map<WebSocket, LobbyAttachment>;
+  seq: number;
+}
+
 const PLAYER_ID_RE = /^[a-zA-Z0-9_-]{4,64}$/;
 const ROOM_CODE_RE = /^[A-Z0-9]{6}$/;
 const STATUSES: PkLobbyStatus[] = ['idle', 'waiting', 'playing'];
 const QUESTION_TYPES: PkQuestionType[] = ['single', 'multi', 'judge'];
 const MAX_NAME = 80;
-const STATUS_ORDER: Record<PkLobbyStatus, number> = {
-  waiting: 0,
-  idle: 1,
-  playing: 2,
-};
 const REQUEST_INTERVAL = 5_000;
 const REQUEST_TTL = 60_000;
 
@@ -72,6 +76,19 @@ function isRoomInfo(value: unknown): value is Omit<PkLobbyRoomInfo, 'waitingSinc
   );
 }
 
+/** 快照与增量共用白名单，不能展开客户端传入的 room 或把申请、房间码带上看台。 */
+function publicEntry(meta: LobbyAttachment | null): PkLobbyEntry | null {
+  if (!meta || meta.hidden) return null;
+  const { playerId, name, status, bankTitle, room, waitingSince } = meta;
+  return {
+    playerId, name, status, bankTitle,
+    room: status === 'waiting' && room ? {
+      subject: room.subject, questionCount: room.questionCount, types: room.types,
+      waitingSince: waitingSince ?? Date.now(),
+    } : null,
+  };
+}
+
 export class PkLobby extends DurableObject<WorkerBindings> {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
@@ -89,7 +106,14 @@ export class PkLobby extends DurableObject<WorkerBindings> {
     const name = normalizePkName(url.searchParams.get('name'));
 
     // 同一身份只保留最新连接，避免旧页面继续接收大厅消息。
+    let previous: LobbyAttachment | null = null;
     for (const socket of this.ctx.getWebSockets(playerId)) {
+      // 旧连接可能已在关闭中，仍需收回上次公开的席位，尤其是新标签页选择隐身时。
+      const old = this.detach(socket);
+      if (old) {
+        previous = old;
+        this.cancelPlayerRequests(old);
+      }
       try {
         socket.close(4001, '同一玩家已建立新连接');
       } catch {
@@ -99,7 +123,9 @@ export class PkLobby extends DurableObject<WorkerBindings> {
 
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
+    const delta = url.searchParams.get('cap') === 'delta';
     const attachment: LobbyAttachment = {
+      delta,
       playerId,
       name,
       status: 'idle',
@@ -107,13 +133,13 @@ export class PkLobby extends DurableObject<WorkerBindings> {
       roomCode: null,
       room: null,
       waitingSince: null,
-      hidden: false,
+      // 新客户端打开后立即发 presence，收到前不短暂公布隐身用户或错误的 idle。
+      hidden: delta,
       lastRequestAt: 0,
     };
 
     this.ctx.acceptWebSocket(server, [playerId]);
-    server.serializeAttachment(attachment);
-    this.broadcastState();
+    this.publish(server, previous, attachment, true);
 
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -123,7 +149,7 @@ export class PkLobby extends DurableObject<WorkerBindings> {
     message: string | ArrayBuffer,
   ): Promise<void> {
     // 二进制消息不属于大厅协议，直接忽略。
-    if (typeof message !== 'string') return;
+    if (typeof message !== 'string' || webSocket.readyState !== WebSocket.OPEN) return;
 
     let parsed: unknown;
     try {
@@ -137,15 +163,20 @@ export class PkLobby extends DurableObject<WorkerBindings> {
       return;
     }
 
-    const attachment = this.attachmentOf(webSocket);
+    // 同一消息的申请清理、序号和名单共用一次附件读取，resync 只回复请求方。
+    const online = this.connections();
+    const attachment = online.clients.get(webSocket);
     if (!attachment) return;
-    this.cancelRequests((pending) => pending.expiresAt <= Date.now());
-    // 清理过期申请可能刷新了本连接的 attachment。
-    if (attachment.pending && attachment.pending.expiresAt <= Date.now()) delete attachment.pending;
+    if (parsed.type === 'resync') {
+      this.sendSnapshot(webSocket, attachment, this.buildEntries(online.clients), online.seq);
+      return;
+    }
+    const now = Date.now();
+    this.cancelRequests((pending) => pending.expiresAt <= now, online.clients);
 
     switch (parsed.type) {
       case 'presence':
-        this.handlePresence(webSocket, attachment, parsed);
+        this.handlePresence(webSocket, attachment, parsed, online);
         break;
       case 'join_request':
         this.handleJoinRequest(webSocket, attachment, parsed);
@@ -171,8 +202,7 @@ export class PkLobby extends DurableObject<WorkerBindings> {
     } catch {
       // Hibernation API 可能已关闭该 socket。
     }
-    this.dropRequestsOfGonePlayers(webSocket);
-    this.broadcastState();
+    this.handleDeparture(webSocket);
   }
 
   async webSocketError(webSocket: WebSocket): Promise<void> {
@@ -181,8 +211,7 @@ export class PkLobby extends DurableObject<WorkerBindings> {
     } catch {
       // 连接已失效时无需重复关闭。
     }
-    this.dropRequestsOfGonePlayers(webSocket);
-    this.broadcastState();
+    this.handleDeparture(webSocket);
   }
 
   private attachmentOf(socket: WebSocket): LobbyAttachment | null {
@@ -196,60 +225,85 @@ export class PkLobby extends DurableObject<WorkerBindings> {
     }
   }
 
-  private send(socket: WebSocket, message: PkLobbyServerMessage): void {
+  private detach(socket: WebSocket): LobbyAttachment | null {
+    const meta = this.attachmentOf(socket);
+    if (meta) {
+      try {
+        // 顶号、error、close 可能先后到达。已处理的连接不能再发一次 leave 或撤回后来的申请。
+        socket.serializeAttachment(null);
+      } catch {
+        // 运行时可能已经移除了关闭连接的附件。
+      }
+    }
+    return meta;
+  }
+
+  private send(socket: WebSocket, message: PkLobbyServerMessage | string): void {
     if (socket.readyState !== WebSocket.OPEN) return;
     try {
-      socket.send(JSON.stringify(message));
+      socket.send(typeof message === 'string' ? message : JSON.stringify(message));
     } catch {
       // 发送失败将由 close/error 生命周期清理。
     }
   }
 
-  private openSockets(): WebSocket[] {
-    return this.ctx.getWebSockets().filter(
-      (socket) => socket.readyState === WebSocket.OPEN,
-    );
+  private connections(): LobbyConnections {
+    const clients = new Map<WebSocket, LobbyAttachment>();
+    let seq = 0;
+    for (const socket of this.ctx.getWebSockets()) {
+      const meta = this.attachmentOf(socket);
+      if (!meta) continue;
+      // 等待 close 回调的连接仍可能持有最新序号，但不再是收件人。
+      seq = Math.max(seq, meta.seq ?? 0);
+      if (socket.readyState === WebSocket.OPEN) clients.set(socket, meta);
+    }
+    return { clients, seq };
   }
 
-  private buildEntries(): PkLobbyEntry[] {
+  private buildEntries(clients: Map<WebSocket, LobbyAttachment>): PkLobbyEntry[] {
     const latest = new Map<string, LobbyAttachment>();
+    for (const meta of clients.values()) latest.set(meta.playerId, meta);
+    return [...latest.values()].map(publicEntry).filter((e) => e !== null).sort(compareLobbyEntries);
+  }
 
-    // 后遍历到的连接视为更新连接，用于同 playerId 去重。
-    for (const socket of this.openSockets()) {
-      const attachment = this.attachmentOf(socket);
-      if (attachment) latest.set(attachment.playerId, attachment);
+  private sendSnapshot(socket: WebSocket, meta: LobbyAttachment, entries: PkLobbyEntry[], seq: number): void {
+    this.send(socket, { type: 'lobby_state', entries, youId: meta.playerId, seq: meta.delta ? seq : undefined });
+  }
+
+  private publish(
+    socket: WebSocket,
+    before: LobbyAttachment | null,
+    after: LobbyAttachment | null,
+    initial = false,
+    { clients, seq: activeSeq } = this.connections(),
+  ): void {
+    const prev = publicEntry(before);
+    const entry = publicEntry(after);
+    const changed = JSON.stringify(prev) !== JSON.stringify(entry);
+    const seq = Math.max(activeSeq, before?.seq ?? 0) + Number(changed);
+
+    // 只在变化者已有的附件中带上最新序号。离线时由一个仍在场的连接接续，休眠无需写 DO 存储。
+    if (after) {
+      after.seq = seq;
+      socket.serializeAttachment(after);
+      clients.set(socket, after);
+    } else if (seq > activeSeq) {
+      const survivor = clients.entries().next().value;
+      if (survivor) survivor[0].serializeAttachment({ ...survivor[1], seq });
     }
 
-    return [...latest.values()]
-      .filter((item) => !item.hidden)
-      .map((item) => ({
-        playerId: item.playerId,
-        name: item.name,
-        status: item.status,
-        bankTitle: item.bankTitle,
-        room:
-          item.status === 'waiting' && item.room
-            ? { ...item.room, waitingSince: item.waitingSince ?? Date.now() }
-            : null,
-        // entry 不下发房间码，防绕过申请直接进房；同意后单独发给申请者。
-      }))
-      .sort(
-        (a, b) =>
-          STATUS_ORDER[a.status] - STATUS_ORDER[b.status] ||
-          a.name.localeCompare(b.name, 'zh-CN'),
-      );
-  }
-
-  private broadcastState(): void {
-    const entries = this.buildEntries();
-    for (const socket of this.openSockets()) {
-      const attachment = this.attachmentOf(socket);
-      if (!attachment) continue;
-      this.send(socket, {
-        type: 'lobby_state',
-        entries,
-        youId: attachment.playerId,
-      });
+    let delta: PkLobbyDelta | undefined;
+    if (changed && entry) delta = { type: 'lobby_delta', seq, op: prev ? 'update' : 'join', entry };
+    else if (changed && prev) delta = { type: 'lobby_delta', seq, op: 'leave', playerId: prev.playerId };
+    const frame = delta && JSON.stringify(delta);
+    let entries: PkLobbyEntry[] | undefined;
+    for (const [target, meta] of clients) {
+      if ((initial && target === socket) || (frame && !meta.delta)) {
+        entries ??= this.buildEntries(clients);
+        this.sendSnapshot(target, meta, entries, seq);
+      } else if (frame) {
+        this.send(target, frame);
+      }
     }
   }
 
@@ -257,6 +311,7 @@ export class PkLobby extends DurableObject<WorkerBindings> {
     socket: WebSocket,
     attachment: LobbyAttachment,
     message: Record<string, unknown>,
+    online: LobbyConnections,
   ): void {
     if (
       !isStatus(message.status) ||
@@ -287,12 +342,7 @@ export class PkLobby extends DurableObject<WorkerBindings> {
           ? Date.now()
           : null;
 
-    // 房主不再等待（取消或离开原房间）后，指向旧房间的申请一并作废。
-    if (message.hidden || !waiting || attachment.roomCode !== roomCode) {
-      this.cancelRequests((pending) => pending.hostId === attachment.playerId);
-    }
-
-    socket.serializeAttachment({
+    const next: LobbyAttachment = {
       ...attachment,
       name: normalizePkName(message.name),
       status: waiting ? 'waiting' : message.status,
@@ -301,11 +351,19 @@ export class PkLobby extends DurableObject<WorkerBindings> {
           ? message.bankTitle.slice(0, MAX_NAME)
           : null,
       roomCode,
-      room: waiting && isRoomInfo(message.room) ? message.room : null,
+      room: waiting && isRoomInfo(message.room) ? {
+        subject: message.room.subject, questionCount: message.room.questionCount, types: message.room.types,
+      } : null,
       waitingSince,
       hidden: message.hidden,
-    } satisfies LobbyAttachment);
-    this.broadcastState();
+    };
+    if (JSON.stringify(attachment) === JSON.stringify(next)) return;
+
+    // 切房即使看台文案没变，也要撤销旧房间的申请。
+    if (attachment.status === 'waiting' && (message.hidden || !waiting || attachment.roomCode !== roomCode)) {
+      this.cancelRequests((pending) => pending.hostId === attachment.playerId, online.clients);
+    }
+    this.publish(socket, attachment, next, false, online);
   }
 
   private handleJoinRequest(
@@ -319,9 +377,7 @@ export class PkLobby extends DurableObject<WorkerBindings> {
       return;
     }
 
-    const targetSockets = this.openSockets().filter(
-      (item) => this.attachmentOf(item)?.playerId === targetId,
-    );
+    const targetSockets = this.socketsOf(targetId);
     const target = targetSockets
       .map((item) => this.attachmentOf(item))
       .find((item): item is LobbyAttachment => item !== null);
@@ -413,10 +469,9 @@ export class PkLobby extends DurableObject<WorkerBindings> {
    * 撤回申请并同时通知双方：房主收起横幅，申请人结束「等待房主同意」。
    * 申请人已断线时其通知自然发不出去。
    */
-  private cancelRequests(where: (pending: PendingRequest) => boolean): void {
-    for (const socket of this.openSockets()) {
-      const state = this.attachmentOf(socket);
-      if (!state?.pending || !where(state.pending)) continue;
+  private cancelRequests(where: (pending: PendingRequest) => boolean, clients = this.connections().clients): void {
+    for (const [socket, state] of clients) {
+      if (!state.pending || !where(state.pending)) continue;
       const { pending } = state;
       delete state.pending;
       socket.serializeAttachment(state);
@@ -431,15 +486,20 @@ export class PkLobby extends DurableObject<WorkerBindings> {
   }
 
   private socketsOf(playerId: string): WebSocket[] {
-    return this.openSockets().filter(
-      (item) => this.attachmentOf(item)?.playerId === playerId,
-    );
+    if (!PLAYER_ID_RE.test(playerId)) return [];
+    return this.ctx.getWebSockets(playerId).filter((s) => s.readyState === WebSocket.OPEN);
   }
 
-  private dropRequestsOfGonePlayers(socket: WebSocket): void {
-    const gone = this.attachmentOf(socket);
-    if (!gone) return;
+  private cancelPlayerRequests(gone: LobbyAttachment): void {
     if (gone.pending) this.notifyCancellation(gone.pending);
     this.cancelRequests((pending) => pending.hostId === gone.playerId);
+  }
+
+  private handleDeparture(socket: WebSocket): void {
+    const gone = this.detach(socket);
+    // 旧标签页迟到的 close 不能让新连接下线或撤走新申请。
+    if (!gone || this.socketsOf(gone.playerId).length) return;
+    this.cancelPlayerRequests(gone);
+    this.publish(socket, gone, null);
   }
 }

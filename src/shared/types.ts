@@ -6,7 +6,7 @@ export type QuestionType = (typeof STANDARD_QUESTION_TYPES)[number];
 /** 筛选层虚拟题型：连线题数据上是 blank + 题干【连线匹配】，筛选/计数时单列「连线」且不计入普通填空，避免重复。 */
 export type FilterQuestionType = QuestionType | 'matching';
 export type AnswerFormat = 'points' | 'brief' | 'detail';
-export type StudyMode = 'practice' | 'recite' | 'wrong' | 'undone' | 'mock';
+export type StudyMode = 'practice' | 'recite' | 'wrong' | 'mock';
 export type PracticeOrder = 'by-type' | 'by-type-topic' | 'random';
 /** 首页科目书架排序：recent=最近刷题在前（默认），custom=手动自定义顺序，default=目录默认顺序 */
 export type ShelfSortMode = 'recent' | 'custom' | 'default';
@@ -81,6 +81,16 @@ export function questionFilterTags(question: Pick<Question, 'examTag' | 'tags'>)
 
 export type BankLoadMode = 'static' | 'api';
 export type BankLoadSource = 'memory' | 'idb' | 'static' | 'api';
+
+/** 构建产物与 D1 目录共用的内部摘要，公开目录只返回过滤后的计数。 */
+export interface BankCatalogSummary {
+  title: string;
+  questionCount: number;
+  hasExamBlueprint: boolean;
+  widgetKeys: string[];
+  /** 按题目首次出现顺序，保留未命名章节的题量。 */
+  topicCounts: [topic: string, type: FilterQuestionType, count: number][];
+}
 
 export interface CatalogBankEntry {
   id: string;
@@ -166,6 +176,9 @@ export interface MockSourceConfig {
   /** Explicitly disabled topic names excluded from mock drawing. */
   disabledTopics?: string[];
 }
+
+/** 管理端编辑基线。正整数为覆盖版本，字符串为静态内容哈希，0 仅用于新库。 */
+export type AdminBankBaseVersion = number | string;
 
 export interface AdminGlobalConfig {
   hiddenSubjects: string[];
@@ -300,7 +313,14 @@ export interface UserSettingsRecord {
 }
 
 export interface IncrementalSyncRequest {
+  /** 旧版编辑时间游标。新版首次传 sinceVersion=0，绝不转换旧时间戳。 */
   since: number;
+  sinceVersion?: number;
+  resetGeneration?: number;
+  /** 与 Cookie 所属用户核对，避免另一标签切换了账号。 */
+  userId?: number;
+  /** 最近一次读到的设置 updatedAt，0 表示尚未读到。缺省时兼容旧版整行 LWW。 */
+  settingsBase?: number;
   settings?: Partial<UserSettingsRecord>;
   changes: QuestionStateRecord[];
 }
@@ -308,7 +328,17 @@ export interface IncrementalSyncRequest {
 export interface IncrementalSyncResponse {
   serverTime: number;
   settings: UserSettingsRecord | null;
-  changes: QuestionStateRecord[];
+  changes: (QuestionStateRecord & { version?: number })[];
+  userId: number;
+  resetGeneration: number;
+  resetAt: number;
+  /** 版本协议的整批处理回执，含 LWW 判为陈旧的行。跨代次未处理的请求为 0。 */
+  processedChanges?: number;
+  /** 带基版提交设置时必须返回，冲突时客户端仅重放本机改动。 */
+  settingsApplied?: boolean;
+  /** 仅版本协议有此字段，指向本页最后一条，不能直接返回分配器的上界。 */
+  version?: number;
+  hasMore?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -859,6 +889,8 @@ export interface PkAnswerRecord {
  * reviewQuestions）。客户端因此可直接用 key 比对高亮，无需持有映射表。
  */
 export interface PkRoomStatePayload {
+  /** 增量竞速连接的快照基线，同一 startedAt 内每次有效提交加一。 */
+  seq?: number;
   roomCode: string;
   hostId: string;
   bankId: string;
@@ -917,6 +949,7 @@ export interface PkRoomMetaResponse {
 }
 
 export type PkClientMessage =
+  | { type: 'resync' }
   | { type: 'start' }
   | { type: 'finish' }
   | { type: 'answer'; questionIndex: number; choice: string | string[] }
@@ -924,8 +957,24 @@ export type PkClientMessage =
   | { type: 'rematch_accept' }
   | { type: 'rematch_decline' };
 
+/** 只传本次变化的席位，数值为提交后的累计值。rank 从 1 开始，含入座顺序决胜。 */
+export interface PkRaceDelta {
+  type: 'race_delta';
+  startedAt: number;
+  seq: number;
+  playerId: string;
+  rank: number;
+  answered: number;
+  correct: number;
+  score: number;
+  totalTimeMs: number;
+  /** 仅答题本人收到，沿用其洗牌后的展示键，同时充当本题回执。 */
+  myAnswer?: PkAnswerRecord;
+}
+
 export type PkServerMessage =
   | { type: 'state'; state: PkRoomStatePayload }
+  | PkRaceDelta
   | {
       type: 'result';
       questionIndex: number;
@@ -970,6 +1019,7 @@ export interface PkLobbyEntry {
 }
 
 export type PkLobbyClientMessage =
+  | { type: 'resync' }
   | {
       type: 'presence';
       name: string;
@@ -991,8 +1041,13 @@ export type PkLobbyClientMessage =
       roomCode: string | null;
     };
 
+export type PkLobbyDelta =
+  | { type: 'lobby_delta'; seq: number; op: 'join' | 'update'; entry: PkLobbyEntry }
+  | { type: 'lobby_delta'; seq: number; op: 'leave'; playerId: string };
+
 export type PkLobbyServerMessage =
-  | { type: 'lobby_state'; entries: PkLobbyEntry[]; youId: string }
+  | { type: 'lobby_state'; entries: PkLobbyEntry[]; youId: string; seq?: number }
+  | PkLobbyDelta
   | { type: 'join_request'; requestId: string; fromId: string; fromName: string }
   /** 申请人撤回了申请，房主据此收起横幅 */
   | { type: 'join_cancelled'; requestId: string; fromId: string }

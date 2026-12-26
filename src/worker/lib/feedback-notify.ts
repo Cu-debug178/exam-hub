@@ -73,26 +73,22 @@ export async function countFeedbackLastHour(env: WorkerBindings, now = Date.now(
   return row?.count ?? 0;
 }
 
-/**
- * 当前是否处于熔断暂停。到期时顺带判定恢复/续熔断并落盘，
- * 这样状态接口和提交通知共用同一口径。
- */
-export async function isNotifyMuted(env: WorkerBindings, now = Date.now()): Promise<boolean> {
-  const state = await readNotifyState(env);
-  if (!state.mutedUntil) return false;
-  if (now < state.mutedUntil) return true;
-  const lastHour = await countFeedbackLastHour(env, now).catch(() => 0);
-  if (lastHour > FEEDBACK_NOTIFY_HOURLY_LIMIT) {
-    state.mutedUntil = now + FEEDBACK_NOTIFY_MUTE_MS;
-    state.lastMutedAt = now;
-    await writeNotifyState(env, state);
-    console.log(JSON.stringify({ event: 'feedback-notify-mute-extended', lastHour, mutedUntil: state.mutedUntil }));
-    return true;
-  }
-  state.mutedUntil = 0;
-  await writeNotifyState(env, state);
-  console.log(JSON.stringify({ event: 'feedback-notify-resumed', lastHour }));
-  return false;
+/** 轮询只处理已到期的熔断。首次触发留给提交路径发送通知邮件。 */
+export async function refreshNotifyState(
+  env: WorkerBindings, state: FeedbackNotifyState, now: number, lastHour: number
+): Promise<FeedbackNotifyState> {
+  if (!state.mutedUntil || now < state.mutedUntil) return state;
+  const extend = lastHour > FEEDBACK_NOTIFY_HOURLY_LIMIT;
+  const next = {
+    ...state,
+    mutedUntil: extend ? now + FEEDBACK_NOTIFY_MUTE_MS : 0,
+    lastMutedAt: extend ? now : state.lastMutedAt,
+  };
+  await writeNotifyState(env, next);
+  console.log(JSON.stringify({
+    event: extend ? 'feedback-notify-mute-extended' : 'feedback-notify-resumed', lastHour, mutedUntil: next.mutedUntil,
+  }));
+  return next;
 }
 
 async function sendMail(env: WorkerBindings, subject: string, text: string): Promise<boolean> {
@@ -127,13 +123,13 @@ export interface NewFeedbackNotice {
 export async function notifyNewFeedback(env: WorkerBindings, notice: NewFeedbackNotice): Promise<void> {
   try {
     const now = Date.now();
-    const lastHour = await countFeedbackLastHour(env, now);
     const state = await readNotifyState(env);
 
     if (state.mutedUntil && now < state.mutedUntil) {
-      console.log(JSON.stringify({ event: 'feedback-notify-muted-skip', id: notice.id, lastHour, mutedUntil: state.mutedUntil }));
+      console.log(JSON.stringify({ event: 'feedback-notify-muted-skip', id: notice.id, mutedUntil: state.mutedUntil }));
       return;
     }
+    const lastHour = await countFeedbackLastHour(env, now);
     if (lastHour > FEEDBACK_NOTIFY_HOURLY_LIMIT) {
       state.mutedUntil = now + FEEDBACK_NOTIFY_MUTE_MS;
       state.lastMutedAt = now;
@@ -151,7 +147,8 @@ export async function notifyNewFeedback(env: WorkerBindings, notice: NewFeedback
       );
       return;
     }
-    if (state.mutedUntil) {
+    const resumed = state.mutedUntil !== 0;
+    if (resumed) {
       // 熔断已到期且流量回落：恢复即时通知。
       state.mutedUntil = 0;
       console.log(JSON.stringify({ event: 'feedback-notify-resumed', lastHour }));
@@ -159,7 +156,7 @@ export async function notifyNewFeedback(env: WorkerBindings, notice: NewFeedback
 
     const lastForUser = state.lastNotifyByUser[String(notice.userId)] ?? 0;
     if (now - lastForUser < FEEDBACK_NOTIFY_USER_MERGE_MS) {
-      await writeNotifyState(env, state);
+      if (resumed) await writeNotifyState(env, state);
       console.log(JSON.stringify({ event: 'feedback-notify-merged-skip', id: notice.id, userId: notice.userId }));
       return;
     }

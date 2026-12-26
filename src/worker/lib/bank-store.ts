@@ -1,11 +1,13 @@
 import { logWorkerError } from './error-log';
-import { desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, max } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
-import { STATIC_BANK_HASHES } from '../../shared/bank-hashes.generated';
+import { STATIC_BANK_HASHES, STATIC_BANK_SUMMARIES } from '../../shared/bank-hashes.generated';
 import { normalizeObjectiveQuestions } from '../../shared/judge';
 import type {
+  AdminBankBaseVersion,
   AdminGlobalConfig,
   BankCatalog,
+  BankCatalogSummary,
   BankLoadMode,
   CatalogBankEntry,
   CatalogSubject,
@@ -19,7 +21,7 @@ import type {
   FilterQuestionType,
   SubjectActivation,
 } from '../../shared/types';
-import { adminBankHistory, adminBanks, adminConfig } from '../db/schema';
+import { adminBankCatalog, adminBankHistory, adminBanks, adminConfig } from '../db/schema';
 import type { WorkerBindings } from '../types';
 import { budgetCacheTtlMs, getD1BudgetState, type D1BudgetLevel } from './d1-budget';
 import { listSubjectKeys, resolveSubjectActivations, resolveUnlockedSubjects } from './subject-keys';
@@ -68,6 +70,8 @@ export interface AdminBankOverrideRecord {
   updatedBy: string;
 }
 
+type AdminBankOverrideMeta = typeof adminBankCatalog.$inferSelect['summary'] & { bankId: string };
+
 export interface BlueprintPoolCheckSection {
   sectionId: string;
   title: string;
@@ -87,6 +91,7 @@ export interface BlueprintPoolCheckResult {
 }
 
 export interface AdminCatalogBankView extends CatalogBankEntry {
+  baseVersion: AdminBankBaseVersion;
   subjectId: string;
   hidden: boolean;
   isOverridden: boolean;
@@ -253,32 +258,16 @@ export function sortCatalogBanks<T extends { id: string }>(banks: readonly T[]):
   });
 }
 
-export function computeTypeCounts(
-  questions: readonly Question[]
-): Partial<Record<FilterQuestionType, number>> {
-  const counts: Partial<Record<FilterQuestionType, number>> = {};
-  for (const q of questions) {
-    // 与书架/筛选栏统一口径：连线题（blank + 【连线匹配】）单列 matching，不计入普通填空。
-    const t: FilterQuestionType =
-      normalizeQuestionType(q.type) === 'blank' && q.stem.includes('【连线匹配】')
-        ? 'matching'
-        : normalizeQuestionType(q.type);
-    counts[t] = (counts[t] ?? 0) + 1;
+/** 按章节合计，避免隐藏章节后退回静态题数，或把隐藏后的计数写回共享缓存。 */
+function catalogCounts(summary: BankCatalogSummary, hidden?: ReadonlySet<string>) {
+  let questionCount = 0;
+  const typeCounts: Partial<Record<FilterQuestionType, number>> = {};
+  for (const [topic, type, count] of summary.topicCounts) {
+    if (hidden?.has(topic.trim())) continue;
+    questionCount += count;
+    typeCounts[type] = (typeCounts[type] ?? 0) + count;
   }
-  return counts;
-}
-
-export function extractUniqueTopics(questions: readonly Question[]): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const q of questions) {
-    const t = (q.topic ?? '').trim();
-    if (t && !seen.has(t)) {
-      seen.add(t);
-      out.push(t);
-    }
-  }
-  return out;
+  return { questionCount, typeCounts, hasExamBlueprint: summary.hasExamBlueprint };
 }
 
 export function getHiddenTopicSetForBank(config: AdminGlobalConfig, bankId: string): Set<string> {
@@ -300,13 +289,24 @@ export function filterBankByHiddenTopics(bank: ExamBank, hiddenSet: ReadonlySet<
 // Static Asset Fallback Readers (Workers Static Assets `ASSETS` binding)
 // ---------------------------------------------------------------------------
 
+export class AdminStoreError extends Error {
+  readonly code: 'bank_version_conflict' | 'config_version_conflict' | 'admin_read_failed';
+
+  constructor(code: AdminStoreError['code']) {
+    super(code === 'admin_read_failed' ? '读取后台数据失败，请稍后重试' :
+      (code === 'bank_version_conflict' ? '题库' : '配置') + '版本冲突或缺少版本，请保留草稿并重新加载');
+    this.code = code;
+  }
+}
+
 async function fetchStaticJson<T>(
   request: Request,
   env: WorkerBindings,
-  assetPath: string
+  assetPath: string,
+  strict = false
 ): Promise<T | null> {
-  if (!env.ASSETS) return null;
   try {
+    if (!env.ASSETS) throw new Error();
     const targetUrl = new URL(assetPath, request.url);
     const res = await env.ASSETS.fetch(
       new Request(targetUrl.toString(), {
@@ -314,22 +314,31 @@ async function fetchStaticJson<T>(
         headers: { Accept: 'application/json' },
       })
     );
-    if (!res.ok) return null;
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error();
     // Guard against `not_found_handling: "single-page-application"` returning `index.html` with 200 OK.
     const ct = (res.headers.get('content-type') || '').toLowerCase();
-    if (!ct.includes('json')) return null;
-    return (await res.json()) as T;
+    if (!ct.includes('json')) {
+      if (ct.includes('text/html')) return null;
+      throw new Error();
+    }
+    const value = (await res.json()) as T;
+    if (!value) throw new Error();
+    return value;
   } catch {
+    if (strict) throw new AdminStoreError('admin_read_failed');
     return null;
   }
 }
 
 export async function fetchStaticCatalog(
   request: Request,
-  env: WorkerBindings
+  env: WorkerBindings,
+  strict = false
 ): Promise<BankCatalog> {
-  const raw = await fetchStaticJson<BankCatalog>(request, env, '/banks/catalog.json');
+  const raw = await fetchStaticJson<BankCatalog>(request, env, '/banks/catalog.json', strict);
   if (!raw || !Array.isArray(raw.subjects)) {
+    if (strict) throw new AdminStoreError('admin_read_failed');
     return { version: 2, subjects: [] };
   }
   const version = typeof raw.version === 'number' ? raw.version : 2;
@@ -352,14 +361,18 @@ export async function fetchStaticBank(
   request: Request,
   env: WorkerBindings,
   bankId: string,
-  staticFileHint?: string
+  staticFileHint?: string,
+  strict = false
 ): Promise<ExamBank | null> {
   if (!SAFE_ID_RE.test(bankId)) return null;
   const candidatePath =
     staticFileHint && staticFileHint.startsWith('/banks/')
       ? staticFileHint
       : `/banks/${encodeURIComponent(bankId)}.json`;
-  const raw = await fetchStaticJson<ExamBank>(request, env, candidatePath);
+  const raw = await fetchStaticJson<ExamBank>(request, env, candidatePath, strict);
+  if (strict && (raw ? raw.id !== bankId || !Array.isArray(raw.questions) : Object.hasOwn(STATIC_BANK_HASHES, bankId))) {
+    throw new AdminStoreError('admin_read_failed');
+  }
   if (!raw || typeof raw.id !== 'string' || !Array.isArray(raw.questions)) {
     return null;
   }
@@ -1079,15 +1092,21 @@ export function validateExamBankPayload(
 const ensuredAdminDbs = new WeakSet<object>();
 
 // 管理员改配置后其它 isolate 最多延迟 60s（按 D1 额度等级动态拉长）生效；本 isolate 写操作主动失效。
+let configGeneration = 0;
 let adminConfigCache: {
   at: number;
   value: { config: AdminGlobalConfig; updatedAt: number };
 } | null = null;
-// 管理员改配置后其它 isolate 最多延迟 60s（按 D1 额度等级动态拉长）生效；本 isolate 写操作主动失效。
-let adminBanksCache: {
+let catalogGeneration = 0;
+let adminBankMetaCache: {
   at: number;
-  value: Map<string, AdminBankOverrideRecord>;
+  value: Map<string, AdminBankOverrideMeta>;
 } | null = null;
+
+function invalidateBankCatalog() {
+  adminBankMetaCache = null;
+  catalogGeneration++;
+}
 
 function cloneAdminConfig(config: AdminGlobalConfig): AdminGlobalConfig {
   return structuredClone(config);
@@ -1184,6 +1203,7 @@ export async function loadAdminConfigWithMetaFromD1(
   fresh = false
 ): Promise<{ config: AdminGlobalConfig; updatedAt: number; readFailed?: boolean }> {
   if (!env.DB) return { config: emptyAdminConfig(), updatedAt: 0, readFailed: true };
+  const generation = configGeneration;
   if (!fresh && adminConfigCache && Date.now() - adminConfigCache.at < budgetCacheTtlMs(60_000)) {
     return {
       config: cloneAdminConfig(adminConfigCache.value.config),
@@ -1208,7 +1228,7 @@ export async function loadAdminConfigWithMetaFromD1(
     } else {
       result = { config: emptyAdminConfig(), updatedAt: 0 };
     }
-    adminConfigCache = {
+    if (generation === configGeneration) adminConfigCache = {
       at: Date.now(),
       value: {
         config: cloneAdminConfig(result.config),
@@ -1233,89 +1253,76 @@ export async function loadAdminConfigFromD1(env: WorkerBindings): Promise<AdminG
 
 export async function saveAdminConfigToD1(
   env: WorkerBindings,
-  config: AdminGlobalConfig
-): Promise<AdminGlobalConfig | null> {
+  config: AdminGlobalConfig,
+  baseVersion: unknown
+) {
   await ensureAdminTables(env);
   // 不以 isolate 中可能过期的缓存合并旧客户端未传的可选字段。
   const current = await loadAdminConfigWithMetaFromD1(env, true);
-  if (current.readFailed) return null;
+  if (current.readFailed) throw new AdminStoreError('admin_read_failed');
+  if (baseVersion !== current.updatedAt) throw new AdminStoreError('config_version_conflict');
   const defaultMockSources = Object.fromEntries(Object.entries(config.defaultMockSources).map(([id, source]) => [
     id, Object.keys(source).length ? { ...current.config.defaultMockSources[id], ...source } : {},
   ]));
   const clean = sanitizeAdminConfig({ ...current.config, ...config, defaultMockSources });
   const db = drizzle(env.DB);
-  const now = Date.now();
-  await db
-    .insert(adminConfig)
-    .values({
-      key: GLOBAL_CONFIG_KEY,
-      valueJson: JSON.stringify(clean),
-      updatedAt: now,
-    })
-    .onConflictDoUpdate({
-      target: adminConfig.key,
-      set: {
-        valueJson: JSON.stringify(clean),
-        updatedAt: now,
-      },
-    });
+  // 即使同一毫秒连续保存或时钟回拨，修订号也必须严格递增。
+  const updatedAt = Math.max(Date.now(), baseVersion + 1);
+  const values = { updatedAt, valueJson: JSON.stringify(clean) };
+  const returning = { updatedAt: adminConfig.updatedAt };
+  const write = baseVersion === 0
+    ? db.insert(adminConfig).values({ key: GLOBAL_CONFIG_KEY, ...values }).onConflictDoNothing().returning(returning)
+    : db.update(adminConfig).set(values).where(and(
+        eq(adminConfig.key, GLOBAL_CONFIG_KEY), eq(adminConfig.updatedAt, baseVersion)
+      )).returning(returning);
+  const saved = await write.get();
+  if (!saved) throw new AdminStoreError('config_version_conflict');
+  configGeneration++;
   adminConfigCache = null;
-  return clean;
+  return { config: clean, configVersion: updatedAt };
 }
 
-async function loadAllAdminBanksWithMetaFromD1(
-  env: WorkerBindings
-): Promise<{ banks: Map<string, AdminBankOverrideRecord>; readFailed: boolean }> {
-  if (!env.DB) return { banks: new Map<string, AdminBankOverrideRecord>(), readFailed: false };
-  if (adminBanksCache && Date.now() - adminBanksCache.at < budgetCacheTtlMs(60_000)) {
-    return { banks: new Map(adminBanksCache.value), readFailed: false };
+function parseOverride<T extends Pick<typeof adminBanks.$inferSelect, 'bankId' | 'version' | 'bankJson'>>(row: T) {
+  const { bankJson, ...meta } = row;
+  const bank = JSON.parse(bankJson) as ExamBank;
+  if (!bank || bank.id !== row.bankId || !Array.isArray(bank.questions) ||
+      !Number.isSafeInteger(row.version) || row.version < 1) {
+    throw new Error('Invalid bank override');
   }
-  const out = new Map<string, AdminBankOverrideRecord>();
+  return { ...meta, bank };
+}
+
+async function loadAllAdminBankMetasFromD1(env: WorkerBindings) {
+  if (!env.DB) throw new AdminStoreError('admin_read_failed');
+  if (adminBankMetaCache && Date.now() - adminBankMetaCache.at < budgetCacheTtlMs(60_000)) {
+    return adminBankMetaCache.value;
+  }
+  const generation = catalogGeneration;
+  const banks = new Map<string, AdminBankOverrideMeta>();
+  // 0016 在迁移期回填，公开请求即使遇到冷缓存也不触发全量回填或解析正文。
   try {
-    const db = drizzle(env.DB);
-    const rows = await db.select().from(adminBanks).all();
-    for (const row of rows) {
-      try {
-        const parsed = JSON.parse(row.bankJson) as ExamBank;
-        if (!parsed || !Array.isArray(parsed.questions)) continue;
-        out.set(row.bankId, {
-          bankId: row.bankId,
-          subjectId: row.subjectId,
-          title: row.title,
-          bank: parsed,
-          questionCount: row.questionCount,
-          version: row.version,
-          updatedAt: row.updatedAt,
-          updatedBy: row.updatedBy,
-        });
-      } catch {
-        // Skip malformed override row rather than breaking the whole catalog.
+    const rows = await drizzle(env.DB).select().from(adminBankCatalog).all();
+    for (const { bankId, summary } of rows) {
+      if (!Number.isSafeInteger(summary.version) || summary.version < 1 || !Array.isArray(summary.topicCounts)) {
+        throw new Error('Invalid bank summary');
       }
+      banks.set(bankId, { ...summary, bankId });
     }
-    adminBanksCache = { at: Date.now(), value: new Map(out) };
-    return { banks: out, readFailed: false };
   } catch (err) {
-    if (isMissingTableError(err)) {
-      // Table may not exist before running 0002_admin_tables.sql.
-      return { banks: out, readFailed: false };
-    }
     logWorkerError('admin-banks-read', err);
-    return { banks: out, readFailed: true };
+    throw new AdminStoreError('admin_read_failed');
   }
-}
-
-export async function loadAllAdminBanksFromD1(
-  env: WorkerBindings
-): Promise<Map<string, AdminBankOverrideRecord>> {
-  const { banks } = await loadAllAdminBanksWithMetaFromD1(env);
+  // 异步读取期间可能发生保存、回滚或恢复静态，不让旧值重新进入缓存。
+  if (generation === catalogGeneration) adminBankMetaCache = { at: Date.now(), value: banks };
   return banks;
 }
 
 async function loadAdminBankWithMetaFromD1(
   env: WorkerBindings,
-  bankId: string
+  bankId: string,
+  strict = false
 ): Promise<{ record: AdminBankOverrideRecord | null; readFailed: boolean }> {
-  if (!env.DB || !SAFE_ID_RE.test(bankId)) return { record: null, readFailed: false };
+  if (!env.DB || !SAFE_ID_RE.test(bankId)) return { record: null, readFailed: strict };
   try {
     const db = drizzle(env.DB);
     const row = await db
@@ -1323,40 +1330,16 @@ async function loadAdminBankWithMetaFromD1(
       .from(adminBanks)
       .where(eq(adminBanks.bankId, bankId))
       .get();
-    if (!row) return { record: null, readFailed: false };
-    let parsed: ExamBank;
-    try {
-      parsed = JSON.parse(row.bankJson) as ExamBank;
-    } catch {
-      return { record: null, readFailed: false };
+    if (adminBankMetaCache && adminBankMetaCache.value.get(bankId)?.version !== row?.version) {
+      invalidateBankCatalog();
     }
-    if (!parsed || !Array.isArray(parsed.questions)) return { record: null, readFailed: false };
-    return {
-      record: {
-        bankId: row.bankId,
-        subjectId: row.subjectId,
-        title: row.title,
-        bank: parsed,
-        questionCount: row.questionCount,
-        version: row.version,
-        updatedAt: row.updatedAt,
-        updatedBy: row.updatedBy,
-      },
-      readFailed: false,
-    };
+    if (!row) return { record: null, readFailed: false };
+    return { record: parseOverride(row), readFailed: false };
   } catch (err) {
-    if (isMissingTableError(err)) return { record: null, readFailed: false };
+    if (!strict && isMissingTableError(err)) return { record: null, readFailed: false };
     logWorkerError('admin-bank-read', err);
     return { record: null, readFailed: true };
   }
-}
-
-export async function loadAdminBankFromD1(
-  env: WorkerBindings,
-  bankId: string
-): Promise<AdminBankOverrideRecord | null> {
-  const { record } = await loadAdminBankWithMetaFromD1(env, bankId);
-  return record;
 }
 
 export async function listBankHistoryFromD1(
@@ -1382,7 +1365,7 @@ export async function listBankHistoryFromD1(
       .all();
     return rows;
   } catch {
-    return [];
+    throw new AdminStoreError('admin_read_failed');
   }
 }
 
@@ -1399,133 +1382,125 @@ export async function listAllBankHistoryCountsFromD1(
       counts.set(r.bank_id, Number(r.cnt || 0));
     }
   } catch {
-    // Ignore if table not migrated yet.
+    throw new AdminStoreError('admin_read_failed');
   }
   return counts;
 }
 
-async function pruneBankHistory(env: WorkerBindings, bankId: string): Promise<void> {
-  const db = drizzle(env.DB);
-  const allRows = await db
-    .select({ id: adminBankHistory.id })
-    .from(adminBankHistory)
-    .where(eq(adminBankHistory.bankId, bankId))
-    .orderBy(desc(adminBankHistory.id))
-    .all();
-
-  if (allRows.length <= MAX_HISTORY_PER_BANK) return;
-  const idsToDelete = allRows.slice(MAX_HISTORY_PER_BANK).map((r) => r.id);
-  if (idsToDelete.length > 0) {
-    await db.delete(adminBankHistory).where(inArray(adminBankHistory.id, idsToDelete));
-  }
+/** 从读到的同一份内容生成编辑基线，禁止用提交时的新版本替换客户端基线。 */
+export async function resolveBankForWrite(
+  request: Request, env: WorkerBindings, bankId: string, baseVersion: unknown
+) {
+  const current = await resolveRawBankForAdmin(request, env, bankId);
+  if (baseVersion !== (current?.baseVersion ?? 0)) throw new AdminStoreError('bank_version_conflict');
+  return {
+    bankId, baseVersion,
+    bank: current?.bank ?? null,
+    override: current?.override ?? null,
+    staticBank: current?.staticBank ?? null,
+  };
 }
 
-/**
- * Upserts a validated ExamBank into `admin_banks`, recording the previous snapshot into
- * `admin_bank_history` and pruning so each bank keeps at most 3 rollback snapshots.
- */
+type BankWriteBase = Awaited<ReturnType<typeof resolveBankForWrite>>;
+
+/** 覆盖、回滚、恢复静态都从这里提交。bank 为 null 表示删除覆盖。 */
 export async function saveBankOverrideWithHistory(
   env: WorkerBindings,
-  bank: ExamBank,
-  options: {
-    summary: string;
-    updatedBy: string;
-    previousStaticBank?: ExamBank | null;
+  base: BankWriteBase,
+  bank: ExamBank | null,
+  options: { summary: string; updatedBy: string }
+) {
+  const { bankId, override, staticBank, baseVersion } = base;
+  if ((!bank && !override) || (bank && bank.id !== bankId)) throw new AdminStoreError('bank_version_conflict');
+  const db = env.DB;
+  const updatedAt = Math.max(Date.now(), (override?.updatedAt ?? 0) + 1);
+  // 删除时也归档。重建从最后一次覆盖继续编号，避免旧标签页的 v1 再次命中。
+  let previousVersion = override?.version;
+  if (!override) {
+    const last = await drizzle(db).select({ version: max(adminBankHistory.version) })
+      .from(adminBankHistory).where(eq(adminBankHistory.bankId, bankId)).get()
+      .catch(() => { throw new AdminStoreError('admin_read_failed'); });
+    previousVersion = last?.version ?? 0;
   }
-): Promise<{ version: number; updatedAt: number; history: AdminBankHistoryMeta[] }> {
-  await ensureAdminTables(env);
-  const db = drizzle(env.DB);
-  const now = Date.now();
-  const existing = await db
-    .select()
-    .from(adminBanks)
-    .where(eq(adminBanks.bankId, bank.id))
-    .get();
-
-  if (existing) {
-    await db.insert(adminBankHistory).values({
-      bankId: bank.id,
-      version: existing.version,
-      bankJson: existing.bankJson,
-      questionCount: existing.questionCount,
-      summary: options.summary || `v${existing.version} 备份`,
-      createdAt: existing.updatedAt || now,
-    });
-  } else if (options.previousStaticBank) {
-    await db.insert(adminBankHistory).values({
-      bankId: bank.id,
-      version: 0,
-      bankJson: JSON.stringify(options.previousStaticBank),
-      questionCount: options.previousStaticBank.questions.length,
-      summary: '静态基线版本',
-      createdAt: now - 1,
-    });
+  const version = (previousVersion ?? 0) + 1;
+  const statements: D1PreparedStatement[] = [];
+  if (override) {
+    // 与下方 UPDATE / DELETE 使用完全相同的条件，事务内没有其他写者可插队。
+    statements.push(db.prepare(`INSERT INTO admin_bank_history
+      (bank_id, version, bank_json, question_count, summary, created_at)
+      SELECT bank_id, version, bank_json, question_count, ?, updated_at
+      FROM admin_banks WHERE bank_id = ? AND version = ?`)
+      .bind(options.summary, bankId, baseVersion));
   }
-
-  await pruneBankHistory(env, bank.id);
-
-  const nextVersion = existing ? existing.version + 1 : 1;
-  const normalizedBank: ExamBank = { ...bank, version: nextVersion };
-  const serialized = JSON.stringify(normalizedBank);
-
-  // 不用 onConflictDoUpdate：它会把整本题库 JSON 作为参数绑定两次（insert + set），
-  // 大题库单条语句会超出 D1 限制并触发 500。拆成 UPDATE / INSERT，JSON 只绑定一次。
-  const row = {
-    subjectId: bank.subjectId,
-    title: bank.title,
-    bankJson: serialized,
-    questionCount: normalizedBank.questions.length,
-    version: nextVersion,
-    updatedAt: now,
-    updatedBy: options.updatedBy,
-  };
-  if (existing) {
-    await db.update(adminBanks).set(row).where(eq(adminBanks.bankId, bank.id));
+  const writeIndex = statements.length;
+  if (!bank) {
+    statements.push(db.prepare('DELETE FROM admin_banks WHERE bank_id = ? AND version = ? RETURNING version')
+      .bind(bankId, baseVersion));
   } else {
-    await db.insert(adminBanks).values({ bankId: bank.id, ...row });
+    // 不用 onConflictDoUpdate：大 JSON 重复绑定会超过 D1 限制。旧覆盖直接在库内归档。
+    const values = [bank.subjectId, bank.title, JSON.stringify({ ...bank, version }),
+      bank.questions.length, version, updatedAt, options.updatedBy, bankId];
+    if (override) {
+      statements.push(db.prepare(`UPDATE admin_banks SET subject_id = ?, title = ?, bank_json = ?,
+        question_count = ?, version = ?, updated_at = ?, updated_by = ?
+        WHERE bank_id = ? AND version = ? RETURNING version`).bind(...values, baseVersion));
+    } else {
+      statements.push(db.prepare(`INSERT INTO admin_banks
+        (subject_id, title, bank_json, question_count, version, updated_at, updated_by, bank_id)
+        SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE
+          (SELECT COALESCE(MAX(version), 0) FROM admin_bank_history WHERE bank_id = ?) = ?
+        ON CONFLICT(bank_id) DO NOTHING RETURNING version`).bind(...values, bankId, previousVersion));
+      if (staticBank) {
+        statements.push(db.prepare(`INSERT INTO admin_bank_history
+          (bank_id, version, bank_json, question_count, summary, created_at)
+          SELECT ?, 0, ?, ?, '静态基线版本', ? WHERE changes() = 1
+            AND NOT EXISTS (SELECT 1 FROM admin_bank_history WHERE bank_id = ? AND version = 0)`)
+          .bind(bankId, JSON.stringify(staticBank), staticBank.questions.length, updatedAt - 1, bankId));
+      }
+    }
   }
-  adminBanksCache = null;
-
-  const history = await listBankHistoryFromD1(env, bank.id);
-  return { version: nextVersion, updatedAt: now, history };
+  // changes() 只看同一 batch 的上一条写入。冲突时即便库中原本超出三份，也不能裁剪。
+  statements.push(db.prepare(`DELETE FROM admin_bank_history WHERE changes() = 1 AND bank_id = ?
+    AND id NOT IN (SELECT id FROM admin_bank_history WHERE bank_id = ? ORDER BY id DESC LIMIT ?)`)
+    .bind(bankId, bankId, MAX_HISTORY_PER_BANK));
+  statements.push(db.prepare(`SELECT id, bank_id AS bankId, version, question_count AS questionCount,
+    summary, created_at AS createdAt FROM admin_bank_history WHERE bank_id = ? ORDER BY id DESC LIMIT ?`)
+    .bind(bankId, MAX_HISTORY_PER_BANK));
+  const result = await db.batch(statements);
+  if (!result[writeIndex].results.length) throw new AdminStoreError('bank_version_conflict');
+  // 0016 的触发器或级联删除已在同一事务内更新摘要，提交成功后再失效本实例缓存。
+  invalidateBankCatalog();
+  return { version, updatedAt, history: result.at(-1)!.results as unknown as AdminBankHistoryMeta[] };
 }
 
 export async function rollbackBankOverride(
   env: WorkerBindings,
-  bankId: string,
+  base: BankWriteBase,
   historyId: number,
   updatedBy: string
 ): Promise<{ ok: true; bank: ExamBank; version: number; history: AdminBankHistoryMeta[] } | { ok: false; error: string }> {
-  await ensureAdminTables(env);
-  const db = drizzle(env.DB);
-  const target = await db
-    .select()
-    .from(adminBankHistory)
-    .where(eq(adminBankHistory.id, historyId))
-    .get();
-
-  if (!target || target.bankId !== bankId) {
+  const target = await drizzle(env.DB).select().from(adminBankHistory)
+    .where(and(eq(adminBankHistory.id, historyId), eq(adminBankHistory.bankId, base.bankId))).get()
+    .catch(() => { throw new AdminStoreError('admin_read_failed'); });
+  if (!target) {
+    // 另一请求可能刚刚裁掉了目标快照。
+    const latest = await loadAdminBankWithMetaFromD1(env, base.bankId, true);
+    if (latest.readFailed) throw new AdminStoreError('admin_read_failed');
+    if (latest.record?.version !== base.override?.version) throw new AdminStoreError('bank_version_conflict');
     return { ok: false, error: '未找到指定的历史版本记录' };
   }
-
   let parsed: ExamBank;
   try {
     parsed = JSON.parse(target.bankJson) as ExamBank;
+    if (parsed.id !== base.bankId || !Array.isArray(parsed.questions)) throw new Error();
   } catch {
-    return { ok: false, error: '历史快照 JSON 已损坏，无法回滚' };
+    throw new AdminStoreError('admin_read_failed');
   }
-
-  const saved = await saveBankOverrideWithHistory(env, parsed, {
+  const saved = await saveBankOverrideWithHistory(env, base, parsed, {
     summary: `回滚前自动备份（目标 v${target.version}）`,
     updatedBy,
   });
-
-  return {
-    ok: true,
-    bank: { ...parsed, version: saved.version },
-    version: saved.version,
-    history: saved.history,
-  };
+  return { ok: true, bank: { ...parsed, version: saved.version }, version: saved.version, history: saved.history };
 }
 
 // ---------------------------------------------------------------------------
@@ -1542,7 +1517,7 @@ export async function rollbackBankOverride(
 function resolveBankChannelMeta(params: {
   bankId: string;
   staticFile: string | null;
-  override: AdminBankOverrideRecord | null;
+  override: Pick<AdminBankOverrideRecord, 'updatedAt'> | null;
   hasHiddenTopics: boolean;
   configUpdatedAt: number;
   fallbackVersion: number;
@@ -1608,21 +1583,20 @@ export async function resolvePublicCatalog(
 
   let staticCatalog: BankCatalog | undefined;
   try {
-    const [fetchedStatic, configMeta, allBanksMeta, subjectKeyRecs] = await Promise.all([
+    const [fetchedStatic, configMeta, overrides, subjectKeyRecs] = await Promise.all([
       fetchStaticCatalog(request, env),
       loadAdminConfigWithMetaFromD1(env),
-      loadAllAdminBanksWithMetaFromD1(env),
+      loadAllAdminBankMetasFromD1(env),
       listSubjectKeys(env),
     ]);
     staticCatalog = fetchedStatic;
 
-    if (configMeta.readFailed || allBanksMeta.readFailed) {
+    if (configMeta.readFailed) {
       logWorkerError('catalog-fallback');
       return buildDegradedPublicCatalog(request, env, staticCatalog);
     }
 
     const { config, updatedAt: configUpdatedAt } = configMeta;
-    const overrides = allBanksMeta.banks;
 
     const hiddenSubjects = new Set(config.hiddenSubjects);
     const hiddenBanks = new Set(config.hiddenBanks);
@@ -1667,52 +1641,13 @@ export async function resolvePublicCatalog(
           forceApi: keyLockedSubjects.has(staticSubj.id),
         });
 
-        if (override) {
-          const visibleBank = filterBankByHiddenTopics(override.bank, hiddenTopics);
-          targetSubj.banks.push({
-            ...staticEntry,
-            title: override.bank.title,
-            file: channel.file,
-            loadMode: channel.loadMode,
-            contentVersion: channel.contentVersion,
-            questionCount: visibleBank.questions.length,
-            typeCounts: computeTypeCounts(visibleBank.questions),
-            hasExamBlueprint: Boolean(
-              visibleBank.examBlueprint && visibleBank.examBlueprint.sections.length > 0
-            ),
-          });
-        } else if (hiddenTopics.size > 0) {
-          // When static bank has hidden topics configured, compute exact visible counts.
-          const staticBank = await fetchStaticBank(request, env, staticEntry.id, staticEntry.file);
-          if (staticBank) {
-            const visibleBank = filterBankByHiddenTopics(staticBank, hiddenTopics);
-            targetSubj.banks.push({
-              ...staticEntry,
-              file: channel.file,
-              loadMode: channel.loadMode,
-              contentVersion: channel.contentVersion,
-              questionCount: visibleBank.questions.length,
-              typeCounts: computeTypeCounts(visibleBank.questions),
-              hasExamBlueprint: Boolean(
-                visibleBank.examBlueprint && visibleBank.examBlueprint.sections.length > 0
-              ),
-            });
-          } else {
-            targetSubj.banks.push({
-              ...staticEntry,
-              file: channel.file,
-              loadMode: channel.loadMode,
-              contentVersion: channel.contentVersion,
-            });
-          }
-        } else {
-          targetSubj.banks.push({
-            ...staticEntry,
-            file: channel.file,
-            loadMode: channel.loadMode,
-            contentVersion: channel.contentVersion,
-          });
-        }
+        const summary = override ?? STATIC_BANK_SUMMARIES[staticEntry.id];
+        targetSubj.banks.push({
+          ...staticEntry,
+          ...channel,
+          title: override?.title ?? staticEntry.title,
+          ...(summary && (override || hiddenTopics.size) ? catalogCounts(summary, hiddenTopics) : {}),
+        });
       }
     }
 
@@ -1727,7 +1662,7 @@ export async function resolvePublicCatalog(
           id: override.subjectId,
           name: config.subjectNames?.[override.subjectId] || override.subjectId.toUpperCase(),
           shortName: override.subjectId.slice(0, 6),
-          description: `${override.bank.title}`,
+          description: override.title,
           banks: [],
         };
         subjectOrder.push(subj.id);
@@ -1735,7 +1670,6 @@ export async function resolvePublicCatalog(
       }
 
       const hiddenTopics = getHiddenTopicSetForBank(config, override.bankId);
-      const visibleBank = filterBankByHiddenTopics(override.bank, hiddenTopics);
       const channel = resolveBankChannelMeta({
         bankId: override.bankId,
         staticFile: null,
@@ -1747,15 +1681,9 @@ export async function resolvePublicCatalog(
       });
       subj.banks.push({
         id: override.bankId,
-        title: override.bank.title,
-        file: channel.file,
-        loadMode: channel.loadMode,
-        contentVersion: channel.contentVersion,
-        questionCount: visibleBank.questions.length,
-        typeCounts: computeTypeCounts(visibleBank.questions),
-        hasExamBlueprint: Boolean(
-          visibleBank.examBlueprint && visibleBank.examBlueprint.sections.length > 0
-        ),
+        title: override.title,
+        ...channel,
+        ...catalogCounts(override, hiddenTopics),
       });
     }
 
@@ -1858,6 +1786,13 @@ export async function resolvePublicBank(
   }
 }
 
+async function staticBaseVersion(bank: ExamBank): Promise<string> {
+  if (Object.hasOwn(STATIC_BANK_HASHES, bank.id)) return STATIC_BANK_HASHES[bank.id];
+  const bytes = new TextEncoder().encode(JSON.stringify(bank));
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 /**
  * Resolves the raw unfiltered ExamBank for admin inspection/editing (D1 override or static).
  */
@@ -1867,176 +1802,179 @@ export async function resolveRawBankForAdmin(
   bankId: string
 ): Promise<{
   bank: ExamBank;
+  baseVersion: AdminBankBaseVersion;
   isOverridden: boolean;
   override: AdminBankOverrideRecord | null;
   staticBank: ExamBank | null;
 } | null> {
   if (!SAFE_ID_RE.test(bankId)) return null;
-  const [override, staticBank] = await Promise.all([
-    loadAdminBankFromD1(env, bankId),
-    fetchStaticBank(request, env, bankId),
+  const [meta, staticBank] = await Promise.all([
+    loadAdminBankWithMetaFromD1(env, bankId, true),
+    fetchStaticBank(request, env, bankId, undefined, true),
   ]);
+  if (meta.readFailed) throw new AdminStoreError('admin_read_failed');
+  const override = meta.record;
 
   if (override) {
-    return { bank: override.bank, isOverridden: true, override, staticBank };
+    return { bank: override.bank, baseVersion: override.version, isOverridden: true, override, staticBank };
   }
   if (staticBank) {
-    return { bank: staticBank, isOverridden: false, override: null, staticBank };
+    return { bank: staticBank, baseVersion: await staticBaseVersion(staticBank), isOverridden: false, override: null, staticBank };
   }
   return null;
 }
 
-/**
- * Resolves the complete unfiltered catalog + override/topic metadata for the `/admin` portal.
- */
-export async function resolveAdminFullCatalog(
-  request: Request,
-  env: WorkerBindings
-): Promise<{
-  subjects: AdminCatalogSubjectView[];
-  config: AdminGlobalConfig;
-  allBanks: Map<string, ExamBank>;
-}> {
-  const [staticCatalog, configMeta, overrides, historyCounts, subjectKeyRecs] = await Promise.all([
-    fetchStaticCatalog(request, env),
+interface AdminBankSource {
+  id: string;
+  subjectId: string;
+  shortName: string;
+  title: string;
+  questionCount: number;
+  entry?: CatalogBankEntry;
+  override?: AdminBankOverrideMeta;
+}
+
+/** 后台统计和检索保留全部题库（包括隐藏项），不需要读取历史、密钥或全局配置。 */
+export async function loadAdminBankIndex(request: Request, env: WorkerBindings) {
+  const [catalog, overrides] = await Promise.all([
+    fetchStaticCatalog(request, env, true), loadAllAdminBankMetasFromD1(env),
+  ]);
+  const subjects = new Map(catalog.subjects.map((s) => [s.id, s.shortName]));
+  const banks = new Map<string, AdminBankSource>();
+  // 全库搜索沿用先静态目录、后新增覆盖库的顺序，分页不受并发完成顺序影响。
+  for (const subject of catalog.subjects) {
+    for (const entry of subject.banks) {
+      const override = overrides.get(entry.id);
+      const summary = override ?? STATIC_BANK_SUMMARIES[entry.id] ?? entry;
+      banks.set(entry.id, {
+        id: entry.id, subjectId: subject.id, shortName: subject.shortName,
+        title: summary.title, questionCount: summary.questionCount, entry, override,
+      });
+    }
+  }
+  for (const override of overrides.values()) {
+    const { bankId: id, subjectId, title, questionCount } = override;
+    if (banks.has(id)) continue;
+    const shortName = subjects.get(subjectId) ?? subjectId.slice(0, 6);
+    subjects.set(subjectId, shortName);
+    banks.set(id, { id, subjectId, shortName, title, questionCount, override });
+  }
+  return { catalog, banks, subjectCount: subjects.size };
+}
+
+async function loadOverrideBatch(env: WorkerBindings, ids: string[]) {
+  if (!ids.length) return [];
+  try {
+    const rows = await drizzle(env.DB).select({
+      bankId: adminBanks.bankId, bankJson: adminBanks.bankJson, version: adminBanks.version,
+    }).from(adminBanks).where(inArray(adminBanks.bankId, ids)).all();
+    return rows.map(parseOverride);
+  } catch (err) {
+    logWorkerError('admin-banks-read', err);
+    throw new AdminStoreError('admin_read_failed');
+  }
+}
+
+/** 同时解析至多三本，消费完一批即可释放正文。已有覆盖时不请求静态基线。 */
+export async function* readAdminBanks(
+  request: Request, env: WorkerBindings, sources: readonly AdminBankSource[]
+) {
+  const concurrency = 3;
+  for (let i = 0; i < sources.length; i += concurrency) {
+    const batch = sources.slice(i, i + concurrency);
+    const ids = batch.filter((s) => s.override).map((s) => s.id);
+    const overrides = loadOverrideBatch(env, ids);
+    // IN 不保证行序，按原目录逐项消费，避免翻页时结果跳动。
+    const loaded = await Promise.all(batch.map(async ({ id, entry, override, subjectId }) => {
+      if (override) {
+        const row = (await overrides).find((r) => r.bankId === id);
+        // 其他实例可能已修改或删除覆盖。编辑基线必须和检索到的正文来自同一行。
+        if (row?.version !== override.version) invalidateBankCatalog();
+        if (row) return { bank: row.bank, subjectId, bankId: id, baseVersion: row.version };
+      }
+      if (!entry) return;
+      const bank = await fetchStaticBank(request, env, id, entry.file, true);
+      if (!bank) throw new AdminStoreError('admin_read_failed');
+      return { bank, subjectId, bankId: id, baseVersion: await staticBaseVersion(bank) };
+    }));
+    for (const item of loaded) if (item) yield item;
+  }
+}
+
+export async function* searchAdminBanks(request: Request, env: WorkerBindings, bankId: string) {
+  if (!bankId) {
+    const index = await loadAdminBankIndex(request, env);
+    yield* readAdminBanks(request, env, [...index.banks.values()]);
+    return;
+  }
+  // 指定题库只点查一次 D1。静态库必须在目录内，且可能使用与 id 不同的文件名。
+  if (!SAFE_ID_RE.test(bankId)) return;
+  const [catalog, meta] = await Promise.all([
+    fetchStaticCatalog(request, env, true), loadAdminBankWithMetaFromD1(env, bankId, true),
+  ]);
+  if (meta.readFailed) throw new AdminStoreError('admin_read_failed');
+  const subject = catalog.subjects.find((s) => s.banks.some((b) => b.id === bankId));
+  const entry = subject?.banks.find((b) => b.id === bankId);
+  if (!meta.record && !entry) return;
+  const bank = meta.record?.bank ?? await fetchStaticBank(request, env, bankId, entry?.file, true);
+  if (!bank) throw new AdminStoreError('admin_read_failed');
+  const baseVersion = meta.record?.version ?? await staticBaseVersion(bank);
+  yield { bank, bankId, subjectId: subject?.id ?? bank.subjectId, baseVersion };
+}
+
+/** 后台目录提供完整章节与模板，隐藏配置只影响公开目录。 */
+export async function resolveAdminFullCatalog(request: Request, env: WorkerBindings) {
+  const [index, configMeta, historyCounts, subjectKeys] = await Promise.all([
+    loadAdminBankIndex(request, env),
     loadAdminConfigWithMetaFromD1(env, true),
-    loadAllAdminBanksFromD1(env),
     listAllBankHistoryCountsFromD1(env),
     listSubjectKeys(env),
   ]);
-  if (configMeta.readFailed) throw new Error('读取全局配置失败');
-  const keyStatusBySubject = new Map(subjectKeyRecs.map((r) => [r.subjectId, r.updatedAt]));
+  if (configMeta.readFailed) throw new AdminStoreError('admin_read_failed');
   const { config, updatedAt: configUpdatedAt } = configMeta;
-
-  const hiddenSubjects = new Set(config.hiddenSubjects);
-  const hiddenBanks = new Set(config.hiddenBanks);
-  const allBanks = new Map<string, ExamBank>();
-
-  const subjectMap = new Map<string, AdminCatalogSubjectView>();
-  const subjectOrder: string[] = [];
-
-  for (const subj of staticCatalog.subjects) {
-    subjectOrder.push(subj.id);
-    subjectMap.set(subj.id, {
-      id: subj.id,
-      name: subj.name,
-      shortName: subj.shortName,
-      description: subj.description,
-      hidden: hiddenSubjects.has(subj.id),
-      hasKey: keyStatusBySubject.has(subj.id),
-      keyWeak: !!subjectKeyRecs.find((r) => r.subjectId === subj.id)?.keyWeak,
-      keyUpdatedAt: keyStatusBySubject.get(subj.id) ?? null,
-      banks: [],
+  const keys = new Map(subjectKeys.map((r) => [r.subjectId, r]));
+  const subjects = new Map<string, AdminCatalogSubjectView>();
+  function addSubject({ id, name, shortName, description }: Omit<CatalogSubject, 'banks'>) {
+    const key = keys.get(id);
+    const subject: AdminCatalogSubjectView = {
+      id, name, shortName, description, hidden: config.hiddenSubjects.includes(id),
+      hasKey: !!key, keyWeak: !!key?.keyWeak, keyUpdatedAt: key?.updatedAt ?? null, banks: [],
+    };
+    subjects.set(id, subject);
+    return subject;
+  }
+  for (const subject of index.catalog.subjects) addSubject(subject);
+  for (const { id, title, subjectId, shortName, questionCount, entry, override } of index.banks.values()) {
+    const subject = subjects.get(subjectId) ?? addSubject({
+      id: subjectId, name: config.subjectNames?.[subjectId] || subjectId.toUpperCase(), shortName, description: title,
     });
-  }
-
-  const seenBankIds = new Set<string>();
-
-  for (const staticSubj of staticCatalog.subjects) {
-    const targetSubj = subjectMap.get(staticSubj.id)!;
-    for (const entry of staticSubj.banks) {
-      seenBankIds.add(entry.id);
-      const override = overrides.get(entry.id) ?? null;
-      const staticBank = await fetchStaticBank(request, env, entry.id, entry.file);
-      const activeBank = override?.bank ?? staticBank;
-      if (activeBank) allBanks.set(entry.id, activeBank);
-      const hiddenTopics = getHiddenTopicSetForBank(config, entry.id);
-      const channel = resolveBankChannelMeta({
-        bankId: entry.id,
-        staticFile: entry.file,
-        override,
-        hasHiddenTopics: hiddenTopics.size > 0,
-        configUpdatedAt,
-        fallbackVersion: staticCatalog.version,
-      });
-
-      targetSubj.banks.push({
-        id: entry.id,
-        subjectId: staticSubj.id,
-        title: activeBank?.title ?? entry.title,
-        file: entry.file,
-        loadMode: channel.loadMode,
-        contentVersion: channel.contentVersion,
-        questionCount: activeBank ? activeBank.questions.length : entry.questionCount,
-        typeCounts: activeBank ? computeTypeCounts(activeBank.questions) : entry.typeCounts,
-        hasExamBlueprint: activeBank
-          ? Boolean(activeBank.examBlueprint && activeBank.examBlueprint.sections.length > 0)
-          : Boolean(entry.hasExamBlueprint),
-        hidden: hiddenBanks.has(entry.id),
-        isOverridden: Boolean(override),
-        overrideVersion: override?.version ?? null,
-        overrideUpdatedAt: override?.updatedAt ?? null,
-        overrideUpdatedBy: override?.updatedBy ?? null,
-        hasStaticFallback: Boolean(staticBank),
-        historyCount: historyCounts.get(entry.id) ?? 0,
-        topics: activeBank ? extractUniqueTopics(activeBank.questions) : [],
-        hiddenTopics: config.hiddenTopics[entry.id] ?? [],
-        widgetKeys: activeBank?.widgets ? Object.keys(activeBank.widgets) : [],
-      });
-    }
-  }
-
-  // Include D1-only uploaded banks that are not in static catalog.json.
-  for (const override of overrides.values()) {
-    if (seenBankIds.has(override.bankId)) continue;
-    allBanks.set(override.bankId, override.bank);
-
-    let subj = subjectMap.get(override.subjectId);
-    if (!subj) {
-      subj = {
-        id: override.subjectId,
-        name: config.subjectNames?.[override.subjectId] || override.subjectId.toUpperCase(),
-        shortName: override.subjectId.slice(0, 6),
-        description: override.bank.title,
-        hidden: hiddenSubjects.has(override.subjectId),
-        hasKey: keyStatusBySubject.has(override.subjectId),
-        keyWeak: !!subjectKeyRecs.find((r) => r.subjectId === override.subjectId)?.keyWeak,
-        keyUpdatedAt: keyStatusBySubject.get(override.subjectId) ?? null,
-        banks: [],
-      };
-      subjectOrder.push(subj.id);
-      subjectMap.set(subj.id, subj);
-    }
-
-    const hiddenTopics = getHiddenTopicSetForBank(config, override.bankId);
+    const summary = override ?? STATIC_BANK_SUMMARIES[id];
+    // 静态编辑基线是构建哈希，不能随隐藏章节等配置引起的 contentVersion 变化。
+    const baseVersion = override?.version ?? STATIC_BANK_HASHES[id];
+    if (!baseVersion) throw new AdminStoreError('admin_read_failed');
     const channel = resolveBankChannelMeta({
-      bankId: override.bankId,
-      staticFile: null,
-      override,
-      hasHiddenTopics: hiddenTopics.size > 0,
-      configUpdatedAt,
-      fallbackVersion: staticCatalog.version,
+      bankId: id, staticFile: entry?.file ?? null, override: override ?? null,
+      hasHiddenTopics: getHiddenTopicSetForBank(config, id).size > 0,
+      configUpdatedAt, fallbackVersion: index.catalog.version,
     });
-
-    subj.banks.push({
-      id: override.bankId,
-      subjectId: override.subjectId,
-      title: override.bank.title,
-      file: channel.file,
-      loadMode: channel.loadMode,
-      contentVersion: channel.contentVersion,
-      questionCount: override.bank.questions.length,
-      typeCounts: computeTypeCounts(override.bank.questions),
-      hasExamBlueprint: Boolean(
-        override.bank.examBlueprint && override.bank.examBlueprint.sections.length > 0
-      ),
-      hidden: hiddenBanks.has(override.bankId),
-      isOverridden: true,
-      overrideVersion: override.version,
-      overrideUpdatedAt: override.updatedAt,
-      overrideUpdatedBy: override.updatedBy,
-      hasStaticFallback: false,
-      historyCount: historyCounts.get(override.bankId) ?? 0,
-      topics: extractUniqueTopics(override.bank.questions),
-      hiddenTopics: config.hiddenTopics[override.bankId] ?? [],
-      widgetKeys: override.bank.widgets ? Object.keys(override.bank.widgets) : [],
+    subject.banks.push({
+      id, subjectId, title, baseVersion, ...channel, file: entry?.file ?? channel.file,
+      ...(summary ? catalogCounts(summary) : {
+        questionCount, typeCounts: entry?.typeCounts, hasExamBlueprint: !!entry?.hasExamBlueprint,
+      }),
+      hidden: config.hiddenBanks.includes(id), isOverridden: !!override,
+      overrideVersion: override?.version ?? null,
+      overrideUpdatedAt: override?.updatedAt ?? null,
+      overrideUpdatedBy: override?.updatedBy ?? null,
+      // 静态文件存在性在构建时验证，覆盖库仍可恢复静态版本。
+      hasStaticFallback: !!entry, historyCount: historyCounts.get(id) ?? 0,
+      topics: [...new Set(summary?.topicCounts.map(([topic]) => topic.trim()).filter(Boolean))],
+      hiddenTopics: config.hiddenTopics[id] ?? [],
+      widgetKeys: summary?.widgetKeys ?? [],
     });
   }
-
-  const subjects = subjectOrder.map((id) => {
-    const s = subjectMap.get(id)!;
-    return { ...s, banks: sortCatalogBanks(s.banks) };
-  });
-
-  return { subjects, config, allBanks };
+  return {
+    subjects: [...subjects.values()].map((s) => ({ ...s, banks: sortCatalogBanks(s.banks) })),
+    config, configVersion: configUpdatedAt,
+  };
 }

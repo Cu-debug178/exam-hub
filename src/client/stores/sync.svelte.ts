@@ -5,7 +5,6 @@ import type {
   FilterConfig,
   FilterQuestionType,
   IncrementalSyncRequest,
-  IncrementalSyncResponse,
   MasteryThreshold,
   PracticeOrder,
   QuestionResult,
@@ -15,6 +14,12 @@ import type {
   StudyMode,
   UserSettingsRecord,
 } from '../../shared/types';
+import { validSyncPage, validateChangeRecord } from '../../shared/sync-validation';
+import {
+  ACTIVE_USER_KEY, IndexedSyncStorage, InjectedSyncStorage, LEGACY_SYNC_KEY, PREVIEW_PREFIX,
+  afterAck, applyPatch, mergePatches, preferencePatch, sameQuestion, type SettingsPatch,
+  type LocalMeta, type LocalQuestion, type LocalSnapshot, type LocalWrite, type StorageOperation,
+} from '../lib/sync-storage';
 import type { AppType } from '../../worker/index';
 import {
   DEFAULT_SHORTCUTS,
@@ -89,8 +94,7 @@ export interface SyncStoreOptions {
   autoAttachListeners?: boolean;
 }
 
-const STORAGE_KEY = 'exam_hub_v2_sync_store';
-const STORAGE_VERSION = 2;
+const SAVE_ERROR = '学习记录未保存到本机，未同步的更改在刷新后会丢失。';
 // 为降低 D1 行读取而降频至 8s；pagehide/visibilitychange 即时 flush 不受影响。
 const DEFAULT_DEBOUNCE_MS = 8000;
 // 切回前台（visibilitychange/pageshow）拉取合并窗口，设为 30s 以减少切屏触发的 D1 行读取。
@@ -120,7 +124,7 @@ const VALID_QUESTION_TYPES = new Set<FilterQuestionType>([
 ]);
 const VALID_ANSWER_FORMATS = new Set<AnswerFormat>(['points', 'brief', 'detail']);
 const VALID_THEMES = new Set<UserSettingsRecord['theme']>(['light', 'dark', 'eink']);
-const VALID_STUDY_MODES = new Set<StudyMode>(['practice', 'recite', 'wrong', 'undone', 'mock']);
+const VALID_STUDY_MODES = new Set<StudyMode>(['practice', 'recite', 'wrong', 'mock']);
 const VALID_PRACTICE_ORDERS = new Set<PracticeOrder>(['by-type', 'by-type-topic', 'random']);
 const VALID_RESULTS = new Set<QuestionResult>(['correct', 'other']);
 const VALID_MASTERY_THRESHOLDS = new Set<MasteryThreshold>([0, 1, 2, 3]);
@@ -128,17 +132,6 @@ export const DEFAULT_MASTERY_THRESHOLD: MasteryThreshold = 2;
 export const DEFAULT_BATCH_SIZE = 10;
 export const MAX_BATCH_SIZE = 9999;
 export const DEFAULT_PRACTICE_ORDER: PracticeOrder = 'by-type';
-
-interface PersistedSyncSnapshot {
-  version: number;
-  syncedUserId: number | null;
-  lastSyncSince: number;
-  dismissedResumeUpdatedAt: number;
-  settingsDirty: boolean;
-  settings: UserSettingsRecord;
-  questionStates: Record<string, QuestionStateRecord>;
-  pendingChanges: Record<string, QuestionStateRecord>;
-}
 
 export function createDefaultFilter(): FilterConfig {
   return {
@@ -232,6 +225,19 @@ function cloneSettings(settings: UserSettingsRecord): UserSettingsRecord {
     filter: cloneFilter(settings.filter),
     updatedAt: settings.updatedAt,
   };
+}
+
+function changedFilter(before: FilterConfig, after: FilterConfig): Partial<FilterConfig> {
+  const previous = cloneFilter(before);
+  const values = cloneFilter(after);
+  const patch: Partial<FilterConfig> = Object.fromEntries(Object.entries(values).filter(([key, value]) =>
+    key !== 'shortcuts' && JSON.stringify(previous[key as keyof FilterConfig]) !== JSON.stringify(value)));
+  for (const action of Object.keys(DEFAULT_SHORTCUTS) as ShortcutAction[]) {
+    if (previous.shortcuts?.[action] !== values.shortcuts?.[action]) {
+      (patch.shortcuts ??= {})[action] = values.shortcuts?.[action] ?? '';
+    }
+  }
+  return patch;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -406,8 +412,7 @@ async function extractErrorMessage(response: Response, fallback: string): Promis
  * Local-First cloud synchronization & authentication store (Svelte 5 Runes).
  *
  * Design invariants:
- * - Every local edit mutates reactive memory and `localStorage` immediately so clicks
- *   remain zero-latency offline and on e-ink devices.
+ * - Edits update memory immediately. IndexedDB stores only the affected question rows.
  * - Cloud writes batch into an 8s debounced `POST /api/sync` via Hono RPC (`hc<AppType>`)
  *   (throttled to reduce D1 row reads; immediate `pagehide`/`visibilitychange` flush is unaffected);
  *   when unauthenticated, the store stays 100% local without errors or network chatter.
@@ -429,6 +434,7 @@ export class SyncStore {
   lastError = $derived(this.storageError ?? this.#syncError);
   pendingChangeCount = $state(0);
   pendingRemoteResume = $state<RemoteResumeAnchor | null>(null);
+  resetNotice = $state<string | null>(null);
 
   isAuthenticated = $derived(this.user !== null);
   isAdmin = $derived(
@@ -485,18 +491,27 @@ export class SyncStore {
   readonly #foregroundCoalesceMs: number;
   readonly #now: () => number;
 
-  #syncedUserId: number | null = null;
-  #lastSyncSince = 0;
-  // 本机已发出的最大题目 updatedAt：同毫秒连改多题也要严格递增，
-  // 否则分片同步时后一片与前一片同时间戳，其它设备游标推进后会漏拉后一片。
+  readonly ready: Promise<void>;
+  readonly #repository: IndexedSyncStorage | InjectedSyncStorage | null;
+  #owner = 0; // 0 仅用于匿名仓，账号 ID 均为正整数。
+  #epoch = 0;
+  #version = 0;
+  #generation = 0;
+  #resetAt = 0;
   #lastIssuedQuestionUpdatedAt = 0;
   #dismissedResumeUpdatedAt = 0;
-  #settingsDirty = false;
+  #settingsBase: number | undefined = 0;
+  #pendingSettings: SettingsPatch | null = null;
+  #editedSettings: SettingsPatch | null = null;
   #pendingChanges = new Map<string, QuestionStateRecord>();
-
+  #unsaved = new Map<number, LocalSnapshot>();
+  #writes: StorageOperation[] = [];
+  #legacySource: string | null = null;
+  #saving: Promise<void> | null = null;
+  #dirtyKeys = new Set<string>();
+  #dirtySettings = false;
+  #editCount = 0;
   #debounceTimer: ReturnType<typeof setTimeout> | null = null;
-  #persistTimer: ReturnType<typeof setTimeout> | null = null;
-  #persistDirty = false;
   #inFlightSync: Promise<boolean> | null = null;
   #queuedResync = false;
   #lastForegroundSyncAt = 0;
@@ -531,7 +546,10 @@ export class SyncStore {
     this.#foregroundCoalesceMs = options.foregroundCoalesceMs ?? DEFAULT_FOREGROUND_COALESCE_MS;
     this.#now = options.now ?? (() => Date.now());
 
-    this.#hydrateFromStorage();
+    this.#repository = options.storage !== undefined
+      ? (options.storage ? new InjectedSyncStorage(options.storage) : null)
+      : typeof window !== 'undefined' ? new IndexedSyncStorage() : null;
+    this.ready = this.#initialize();
 
     if (options.autoAttachListeners ?? (this.#doc !== null || this.#win !== null)) {
       this.startLifecycleListeners();
@@ -539,11 +557,11 @@ export class SyncStore {
   }
 
   get lastSyncSince(): number {
-    return this.#lastSyncSince;
+    return this.#version;
   }
 
   get hasPendingSync(): boolean {
-    return this.#pendingChanges.size > 0 || this.#settingsDirty;
+    return this.#pendingChanges.size > 0 || this.#pendingSettings !== null;
   }
 
   /**
@@ -555,11 +573,6 @@ export class SyncStore {
 
   getQuestionState(examId: string, qid: string): QuestionStateRecord | undefined {
     return this.questionStates[makeQuestionStateKey(examId, qid)];
-  }
-
-  /** 是否有任何作答记录（做过一次即有记录）；未做过 = 无记录。 */
-  hasQuestionRecord(examId: string, qid: string): boolean {
-    return Boolean(this.getQuestionState(examId, qid));
   }
 
   isMistake(examId: string, qid: string): boolean {
@@ -603,7 +616,7 @@ export class SyncStore {
   }
 
   /**
-   * Optimistically writes a minimal per-question progress record to memory + localStorage
+   * Optimistically writes a minimal per-question progress record to memory + local storage
    * and schedules an 8s debounced incremental sync when signed in
    * (throttled to reduce D1 row reads; immediate pagehide/visibilitychange flush is unaffected).
    */
@@ -612,14 +625,28 @@ export class SyncStore {
     qid: string,
     patch: QuestionStatePatch
   ): QuestionStateRecord {
+    return this.updateQuestionStates([{ examId, qid, patch }])[0];
+  }
+
+  /** 批量判分仍逐题递增 updatedAt，只在批末持久化并调度云同步。 */
+  updateQuestionStates(
+    changes: { examId: string; qid: string; patch: QuestionStatePatch }[]
+  ): QuestionStateRecord[] {
+    if (!changes.length) return [];
+    const records = changes.map(({ examId, qid, patch }) => this.#stageQuestionState(examId, qid, patch));
+    this.pendingChangeCount = this.#pendingChanges.size;
+    this.#persistToStorage(records);
+    this.#scheduleDebouncedSync();
+    return records;
+  }
+
+  #stageQuestionState(examId: string, qid: string, patch: QuestionStatePatch): QuestionStateRecord {
     const key = makeQuestionStateKey(examId, qid);
     const existing = this.questionStates[key];
-    // 还要越过已拉取的增量游标：本机时钟偏慢时，新编辑若 <= 其它设备已推进的
-    // since 游标，对方按 updated_at > since 永远拉不到这条（LWW 也应让最新动作胜）。
+    // 设备时钟只参与 LWW，服务端版本号与毫秒时间没有换算关系。
     const updatedAt = Math.max(
       Math.floor(this.#now()),
       (existing?.updatedAt ?? 0) + 1,
-      this.#lastSyncSince + 1,
       this.#lastIssuedQuestionUpdatedAt + 1
     );
     this.#lastIssuedQuestionUpdatedAt = updatedAt;
@@ -635,15 +662,11 @@ export class SyncStore {
 
     this.questionStates[key] = record;
     this.#pendingChanges.set(key, record);
-    this.pendingChangeCount = this.#pendingChanges.size;
-
-    this.#persistToStorage();
-    this.#scheduleDebouncedSync();
     return record;
   }
 
   /**
-   * Optimistically updates user preferences / filter / resume anchor in memory + localStorage
+   * Optimistically updates user preferences / filter / resume anchor in memory + local storage
    * and queues an incremental sync when signed in.
    */
   updateSettings(patch: Partial<Omit<UserSettingsRecord, 'updatedAt'>>): UserSettingsRecord {
@@ -661,8 +684,20 @@ export class SyncStore {
       updatedAt,
     };
 
+    // 在替换本地设置之前记录筛选差量，兼容直接传入整份 filter 的答题入口。
+    const filter = patch.filter && changedFilter(this.settings.filter, next.filter);
+    const edited: SettingsPatch = {
+      ...(patch.theme !== undefined ? { theme: next.theme } : {}),
+      ...(patch.answerFormat !== undefined ? { answerFormat: next.answerFormat } : {}),
+      ...(filter && Object.keys(filter).length ? { filter } : {}),
+      ...(patch.lastExamId !== undefined || patch.lastMode !== undefined || patch.lastQid !== undefined
+        ? { lastExamId: next.lastExamId, lastMode: next.lastMode, lastQid: next.lastQid } : {}),
+      updatedAt,
+    };
+    if (Object.keys(edited).length === 1) return this.settings;
     this.settings = next;
-    this.#settingsDirty = true;
+    this.#pendingSettings = mergePatches(this.#pendingSettings, edited);
+    this.#editedSettings = mergePatches(this.#editedSettings, edited);
 
     if (next.filter.crossDeviceResume === false && this.pendingRemoteResume) {
       this.pendingRemoteResume = null;
@@ -825,27 +860,25 @@ export class SyncStore {
   }
 
   async checkSession(): Promise<AuthUser | null> {
+    const epoch = this.#epoch;
     try {
       const res = await this.#api.api.auth.me.$get();
+      if (epoch !== this.#epoch) return this.user;
       if (!res.ok) {
         const status = res.status as number;
         // 仅在明确未认证/无权限（401/403）时清除登录态；
         // D1 宕机导致的 503/5xx 或其它临时错误保留现有 user（降级到本地模式继续刷题），避免把已登录用户踢出。
         if (status === 401 || status === 403) {
-          this.user = null;
+          await this.#activate(null);
         }
         this.authReady = true;
         return this.user;
       }
       const data = await res.json();
+      if (epoch !== this.#epoch) return this.user;
       const authUser = data.user ?? null;
-      this.user = authUser;
-      this.authReady = true;
-
-      if (authUser) {
-        this.#prepareForAuthenticatedUser(authUser.id);
-        void this.syncNow('init');
-      }
+      await this.#activate(authUser);
+      if (authUser) void this.syncNow('init');
       return authUser;
     } catch {
       this.authReady = true;
@@ -863,9 +896,7 @@ export class SyncStore {
         return { ok: false, error };
       }
       const data = await res.json();
-      this.user = data.user;
-      this.authReady = true;
-      this.#prepareForAuthenticatedUser(data.user.id);
+      await this.#activate(data.user);
       reportAuthLink();
       await this.syncNow('login');
       return { ok: true, user: data.user };
@@ -892,9 +923,7 @@ export class SyncStore {
         return { ok: false, error };
       }
       const data = await res.json();
-      this.user = data.user;
-      this.authReady = true;
-      this.#prepareForAuthenticatedUser(data.user.id);
+      await this.#activate(data.user);
       reportAuthLink();
       await this.syncNow('register');
       return { ok: true, user: data.user };
@@ -957,9 +986,7 @@ export class SyncStore {
         return { ok: false, error };
       }
       const data = await res.json();
-      this.user = data.user;
-      this.authReady = true;
-      this.#prepareForAuthenticatedUser(data.user.id);
+      await this.#activate(data.user);
       reportAuthLink();
       await this.syncNow('login');
       return { ok: true, user: data.user };
@@ -979,10 +1006,7 @@ export class SyncStore {
     } catch {
       // Clear local auth session even if offline.
     }
-    this.user = null;
-    this.pendingRemoteResume = null;
-    this.syncStatus = 'idle';
-    this.#syncError = null;
+    await this.#activate(null);
   }
 
   /**
@@ -1014,8 +1038,8 @@ export class SyncStore {
     try {
       return await promise;
     } finally {
-      this.#inFlightSync = null;
-      if (this.#queuedResync && this.user) {
+      if (this.#inFlightSync === promise) this.#inFlightSync = null;
+      if (!this.#inFlightSync && this.#queuedResync && this.user) {
         this.#queuedResync = false;
         void this.syncNow('debounce');
       }
@@ -1070,9 +1094,11 @@ export class SyncStore {
   };
 
   #triggerForegroundPull(trigger: 'visibility' | 'pageshow'): void {
-    if (!this.user) return;
     const now = this.#now();
-    if (!this.hasPendingSync && now - this.#lastForegroundSyncAt < this.#foregroundCoalesceMs) {
+    if (!this.user || now < this.#nextAutoSyncAllowedAt ||
+        (!this.hasPendingSync && now - this.#lastForegroundSyncAt < this.#foregroundCoalesceMs)) {
+      // 匿名、退避期或网络拉取合并期间也要看到其他标签的本地提交。
+      if (!this.#inFlightSync) void this.ready.then(() => this.#refreshLocal());
       return;
     }
     this.#lastForegroundSyncAt = now;
@@ -1095,28 +1121,6 @@ export class SyncStore {
     }
   }
 
-  #prepareForAuthenticatedUser(userId: number): void {
-    if (this.#syncedUserId !== null && this.#syncedUserId !== userId) {
-      // Switching to a different account on the same device: isolate previous account's cache
-      // so neither question states nor pending changes bleed across accounts.
-      this.questionStates = {};
-      this.settings = createDefaultSettings();
-      this.#pendingChanges.clear();
-      this.pendingChangeCount = 0;
-      this.#settingsDirty = false;
-      this.#lastSyncSince = 0;
-      this.#dismissedResumeUpdatedAt = 0;
-      this.pendingRemoteResume = null;
-    } else if (this.#syncedUserId === null) {
-      // First sign-in from anonymous local usage: pull full history (`since = 0`) and merge LWW
-      // while preserving any local offline edits queued before sign-in.
-      this.#lastSyncSince = 0;
-    }
-
-    this.#syncedUserId = userId;
-    this.#persistToStorage();
-  }
-
   #recordSyncFailure(): void {
     this.#consecutiveSyncFailures += 1;
     // 指数退避 30s → 60s → 120s → 240s → 上限 300s，避免 D1 宕机时重试风暴刷额度。
@@ -1132,139 +1136,19 @@ export class SyncStore {
     this.#nextAutoSyncAllowedAt = 0;
   }
 
-  async #performSync(useKeepalive: boolean): Promise<boolean> {
-    const capped = this.#pendingChanges.size > MAX_CHANGES_PER_SYNC;
-    const sentChanges: Array<[string, QuestionStateRecord]> = Array.from(
-      this.#pendingChanges.entries(),
-      ([key, record]): [string, QuestionStateRecord] => [key, { ...record }]
-    ).slice(0, MAX_CHANGES_PER_SYNC);
-    const sentSettingsSnapshot = this.#settingsDirty ? cloneSettings(this.settings) : null;
-
-    const payload: IncrementalSyncRequest = {
-      since: this.#lastSyncSince,
-      changes: sentChanges.map(([, record]) => record),
-      ...(sentSettingsSnapshot !== null ? { settings: sentSettingsSnapshot } : {}),
-    };
-
-    const requestInit: RequestInit = { credentials: 'same-origin' };
-    if (useKeepalive) {
-      try {
-        const approxBytes = new TextEncoder().encode(JSON.stringify(payload)).byteLength;
-        if (approxBytes <= KEEPALIVE_MAX_BYTES) {
-          requestInit.keepalive = true;
-        }
-      } catch {
-        // Proceed with normal fetch if size estimation fails.
-      }
-    }
-
-    this.syncStatus = 'syncing';
-    this.#syncError = null;
-
-    try {
-      const res = await this.#api.api.sync.$post({ json: payload }, { init: requestInit });
-
-      // `401` is returned by the `requireAuth` middleware and therefore omitted from
-      // Hono's handler-level status union on `sync.$post`.
-      if ((res.status as number) === 401) {
-        // Session expired: fall back smoothly to local-only mode without discarding pending work.
-        this.user = null;
-        this.syncStatus = 'idle';
-        this.#syncError = '登录已过期';
-        return false;
-      }
-
-      if (!res.ok) {
-        this.#recordSyncFailure();
-        this.syncStatus = 'error';
-        this.#syncError = await extractErrorMessage(res, '同步失败');
-        return false;
-      }
-
-      const data = (await res.json()) as IncrementalSyncResponse;
-      this.#resetSyncBackoff();
-
-      // Clear only the exact queued records that were not superseded during the flight.
-      for (const [key, sentRecord] of sentChanges) {
-        const currentPending = this.#pendingChanges.get(key);
-        if (currentPending && currentPending.updatedAt <= sentRecord.updatedAt) {
-          this.#pendingChanges.delete(key);
-        }
-      }
-      this.pendingChangeCount = this.#pendingChanges.size;
-
-      if (
-        sentSettingsSnapshot !== null &&
-        this.settings.updatedAt <= sentSettingsSnapshot.updatedAt
-      ) {
-        this.#settingsDirty = false;
-      }
-
-      this.#mergeRemoteChanges(data.changes);
-      if (data.settings) {
-        this.#mergeRemoteSettings(data.settings);
-      }
-
-      this.lastSyncedAt =
-        typeof data.serverTime === 'number' && Number.isFinite(data.serverTime)
-          ? data.serverTime
-          : this.#now();
-      this.syncStatus = 'synced';
-      this.#persistToStorage();
-
-      // 分片截断时剩余变更立即续推（不等 8s 防抖），syncNow 的 finally 会接力下一轮。
-      if (capped && this.#pendingChanges.size > 0 && this.user) {
-        this.#queuedResync = true;
-      } else if (this.hasPendingSync && this.user) {
-        // If new local edits landed while the previous request was in flight, schedule another push.
-        this.#scheduleDebouncedSync();
-      }
-
-      return true;
-    } catch {
-      this.#recordSyncFailure();
-      this.syncStatus = 'error';
-      this.#syncError = '网络异常，稍后重试';
-      return false;
-    }
-  }
-
-  #mergeRemoteChanges(remoteChanges: QuestionStateRecord[]): void {
-    let maxUpdatedAt = this.#lastSyncSince;
-
-    for (const rawChange of remoteChanges) {
-      const remote = sanitizeQuestionState(rawChange);
-      if (!remote) continue;
-
-      if (remote.updatedAt > maxUpdatedAt) {
-        maxUpdatedAt = remote.updatedAt;
-      }
-
-      const key = makeQuestionStateKey(remote.examId, remote.qid);
-      const local = this.questionStates[key];
-      if (!local || remote.updatedAt > local.updatedAt) {
-        this.questionStates[key] = remote;
-      }
-    }
-
-    // Track cursor by highest observed `updatedAt` rather than `serverTime` so clock skew
-    // on another device does not cause rows with slightly earlier client timestamps to be skipped.
-    this.#lastSyncSince = maxUpdatedAt;
-  }
-
-  #mergeRemoteSettings(rawRemote: UserSettingsRecord): void {
+  #mergeRemoteSettings(rawRemote: UserSettingsRecord, confirmed: boolean): void {
     const remote = sanitizeSettings(rawRemote);
     const local = this.settings;
 
-    if (remote.updatedAt <= local.updatedAt) {
-      return;
-    }
-
     const hasRemoteNavTarget = remote.lastExamId !== null || remote.lastQid !== null;
     const anchorChanged =
-      remote.lastQid !== local.lastQid || remote.lastExamId !== local.lastExamId;
+      remote.lastQid !== local.lastQid || remote.lastExamId !== local.lastExamId || remote.lastMode !== local.lastMode;
+    // 重开后云端时间可能等于本机保存的偏好时间，尚未处理的续做提示仍应恢复。
+    const needsResume = hasRemoteNavTarget && anchorChanged && !this.pendingRemoteResume &&
+      remote.filter.crossDeviceResume !== false && remote.updatedAt > this.#dismissedResumeUpdatedAt;
+    if (!confirmed && (remote.updatedAt < local.updatedAt || (remote.updatedAt === local.updatedAt && !needsResume))) return;
 
-    if (hasRemoteNavTarget && anchorChanged) {
+    if (hasRemoteNavTarget && anchorChanged && this.#pendingSettings?.lastQid === undefined) {
       // Adopt non-navigational preferences immediately, but hold the remote exam/qid anchor
       // in `pendingRemoteResume` so the UI offers a non-intrusive banner instead of force-jumping.
       this.settings = {
@@ -1284,146 +1168,449 @@ export class SyncStore {
           lastQid: remote.lastQid,
           updatedAt: remote.updatedAt,
         };
-      }
+      } else this.pendingRemoteResume = null;
       saveLocalShortcuts(this.settings.filter.shortcuts ?? {}, this.#storage);
       return;
     }
 
+    this.pendingRemoteResume = null;
     this.settings = cloneSettings(remote);
     saveLocalShortcuts(this.settings.filter.shortcuts ?? {}, this.#storage);
   }
 
-  #hydrateFromStorage(): void {
+  async #performSync(useKeepalive: boolean): Promise<boolean> {
+    const epoch = this.#epoch;
+    const current = () => this.#epoch === epoch && this.user?.id === this.#owner;
+    this.syncStatus = 'syncing';
+    this.#syncError = null;
+    try {
+      // 从同源的事务快照补齐另一标签的写入。后台最后一次 keepalive 不等待磁盘。
+      if (!useKeepalive) await this.#refreshLocal();
+      if (!current()) return false;
+      let more: boolean;
+      let conflicts = 0;
+      do {
+        const capped = this.#pendingChanges.size > MAX_CHANGES_PER_SYNC;
+        const sent = this.getPendingChanges().slice(0, MAX_CHANGES_PER_SYNC);
+        const sentSettings = this.#pendingSettings;
+        const payload: IncrementalSyncRequest = {
+          userId: this.#owner,
+          since: 0,
+          sinceVersion: this.#version,
+          resetGeneration: this.#generation,
+          changes: sent,
+          ...(sentSettings ? {
+            settingsBase: this.#settingsBase,
+            settings: { ...sentSettings, filter: sentSettings.filter ? cloneFilter(this.settings.filter) : undefined },
+          } : {}),
+        };
+        const init: RequestInit = { credentials: 'same-origin' };
+        if (useKeepalive && new TextEncoder().encode(JSON.stringify(payload)).byteLength <= KEEPALIVE_MAX_BYTES) {
+          init.keepalive = true;
+        }
+        const res = await this.#api.api.sync.$post({ json: payload }, { init });
+        if (!current()) return false;
+        if ((res.status as number) === 401) {
+          this.user = null;
+          this.syncStatus = 'idle';
+          this.#syncError = '登录已过期';
+          return false;
+        }
+        if (!res.ok) {
+          const message = await extractErrorMessage(res, '同步失败');
+          if (current()) this.#failSync(message);
+          return false;
+        }
+        const data: unknown = await res.json().catch(() => null);
+        if (!current()) return false;
+        if (!validSyncPage(data, payload) ||
+            (data.resetGeneration === this.#generation && data.resetAt !== this.#resetAt)) {
+          this.#failSync('同步响应格式异常，已保留待传记录');
+          return false;
+        }
+
+        // 确认之前先完整校验，再合并到当前内存。代次变化的响应已从 0 开始返回新页。
+        this.#flushPendingPersist();
+        const reset = data.resetGeneration !== this.#generation;
+        const conflict = !reset && sentSettings !== null && data.settingsApplied === false;
+        const confirmed = !reset && !conflict && sentSettings ? sentSettings : undefined;
+        const touched = new Set<string>();
+        if (reset) {
+          // 清空进度作废题态和续做位置。偏好不属于学习记录，仍可套用到新代次。
+          const prefs = preferencePatch(this.#pendingSettings);
+          this.#clearProgress(data.resetGeneration, data.resetAt, true);
+          this.#pendingSettings = prefs;
+        } else {
+          for (const record of sent) {
+            const key = makeQuestionStateKey(record.examId, record.qid);
+            const pending = this.#pendingChanges.get(key);
+            if (pending && sameQuestion(pending, record)) {
+              this.#pendingChanges.delete(key);
+              touched.add(key);
+            }
+          }
+          this.#pendingSettings = afterAck(this.#pendingSettings, confirmed);
+        }
+        for (const row of data.changes) {
+          const remote = sanitizeQuestionState(row)!;
+          const key = makeQuestionStateKey(remote.examId, remote.qid);
+          const local = this.questionStates[key];
+          if (!local || remote.updatedAt >= local.updatedAt) {
+            this.questionStates[key] = remote;
+            this.#pendingChanges.delete(key);
+            touched.add(key);
+          }
+          this.#lastIssuedQuestionUpdatedAt = Math.max(this.#lastIssuedQuestionUpdatedAt, remote.updatedAt);
+        }
+        this.pendingChangeCount = this.#pendingChanges.size;
+        if (data.settings) {
+          this.#settingsBase = data.settings.updatedAt;
+          this.#mergeRemoteSettings(data.settings, reset || !!sentSettings || !!this.#pendingSettings);
+        }
+        if (this.#pendingSettings) {
+          this.settings = applyPatch(this.settings, this.#pendingSettings, this.#settingsBase);
+          this.#pendingSettings = { ...this.#pendingSettings, updatedAt: this.settings.updatedAt };
+          if (this.settings.filter.crossDeviceResume === false) this.pendingRemoteResume = null;
+        }
+        this.#version = data.version;
+        this.#resetSyncBackoff();
+        this.#save(touched, { page: true, settingsChanged: reset || !!data.settings, sentSettings: confirmed });
+        await this.#flushPendingPersist();
+        if (!current()) return false;
+        // 已创建的本地事务失败时停在该页。显式纯内存模式仍可完成分片上传。
+        if (this.#writes.length && this.storageError) {
+          this.syncStatus = 'error';
+          return false;
+        }
+        // 若本页写入期间另一标签已提交，下一轮重放设置必须从事务合并后的版本出发。
+        if (this.#repository instanceof IndexedSyncStorage ? this.#repository.needsRefresh(this.#owner) : reset || conflict) {
+          await this.#refreshLocal();
+          if (!current()) return false;
+        }
+        this.lastSyncedAt = data.serverTime;
+        if (conflict && ++conflicts > 2) {
+          this.#failSync('其他设备正在更改设置，已保留本机修改');
+          return false;
+        }
+        more = data.hasMore || (capped && this.#pendingChanges.size > 0) || conflict || (reset && !!this.#pendingSettings);
+      } while (more);
+      if (this.hasPendingSync) this.#scheduleDebouncedSync();
+      this.syncStatus = this.storageError ? 'error' : 'synced';
+      return !this.storageError;
+    } catch {
+      if (current()) this.#failSync('网络异常，稍后重试');
+      return false;
+    }
+  }
+
+  #failSync(message: string): void {
+    this.#recordSyncFailure();
+    this.syncStatus = 'error';
+    this.#syncError = message;
+  }
+
+  #clearProgress(generation: number, resetAt: number, notify = false): void {
+    if (notify && (this.#version || this.#pendingChanges.size || this.settings.lastExamId || this.pendingRemoteResume)) {
+      this.resetNotice = '管理员已清空云端进度。本机重置前的答题记录和续做位置已移除，偏好设置已保留。';
+    }
+    this.#generation = generation;
+    this.#resetAt = resetAt;
+    this.#version = 0;
+    this.#lastIssuedQuestionUpdatedAt = 0;
+    this.#pendingChanges.clear();
+    this.pendingChangeCount = 0;
+    this.questionStates = {};
+    this.#settingsBase = 0;
+    this.#pendingSettings = null;
+    this.pendingRemoteResume = null;
+    this.#dismissedResumeUpdatedAt = 0;
+    this.settings = { ...this.settings, lastExamId: null, lastMode: null, lastQid: null, updatedAt: 0 };
+  }
+
+  #meta(): LocalMeta {
+    return {
+      generation: this.#generation, resetAt: this.#resetAt, version: this.#version,
+      settings: cloneSettings(this.settings), settingsBase: this.#settingsBase, pendingSettings: this.#pendingSettings,
+      dismissedResumeUpdatedAt: this.#dismissedResumeUpdatedAt,
+    };
+  }
+
+  #snapshot(keys: Iterable<string>): LocalSnapshot {
+    const rows: LocalQuestion[] = [];
+    for (const key of keys) {
+      const record = this.questionStates[key];
+      if (record) rows.push({ record: { ...record }, pending: this.#pendingChanges.has(key) });
+    }
+    return { rows, meta: this.#meta() };
+  }
+
+  #restore({ meta, rows }: LocalSnapshot, notify = false): void {
+    if (meta.generation !== this.#generation) this.#clearProgress(meta.generation, meta.resetAt, notify);
+    this.#version = meta.version;
+    this.#dismissedResumeUpdatedAt = meta.dismissedResumeUpdatedAt;
+    this.settings = cloneSettings(meta.settings);
+    this.#settingsBase = meta.settingsBase;
+    this.#pendingSettings = meta.pendingSettings;
+    this.#pendingChanges.clear();
+    const states: Record<string, QuestionStateRecord> = {};
+    for (const { record, pending } of rows) {
+      const key = makeQuestionStateKey(record.examId, record.qid);
+      states[key] = record;
+      if (pending) this.#pendingChanges.set(key, record);
+      this.#lastIssuedQuestionUpdatedAt = Math.max(this.#lastIssuedQuestionUpdatedAt, record.updatedAt);
+    }
+    this.questionStates = states;
+    this.pendingChangeCount = this.#pendingChanges.size;
+  }
+
+  async #activate(user: AuthUser | null): Promise<void> {
+    await this.ready;
+    const owner = user?.id ?? 0;
+    if (owner !== this.#owner) {
+      const epoch = ++this.#epoch;
+      this.#clearDebounceTimer();
+      this.#queuedResync = false;
+      this.#inFlightSync = null;
+      this.user = null;
+      this.resetNotice = null;
+      this.#syncError = null;
+      this.syncStatus = 'idle';
+      this.lastSyncedAt = null;
+      this.#lastForegroundSyncAt = 0;
+      this.#resetSyncBackoff();
+      const guest = this.#owner === 0;
+      // 认领也按顺序重试，避免失败的匿名写在下次登录别人账号时才补入匿名仓。
+      if (guest && this.#repository) {
+        void this.#flushPendingPersist();
+        this.#writes.push({ claimGuest: owner });
+      }
+      await this.#flushPendingPersist();
+      if (this.#epoch !== epoch) return;
+      if (this.storageError || !this.#repository) {
+        this.#unsaved.set(this.#owner, this.#snapshot(Object.keys(this.questionStates)));
+      }
+      let saved: LocalSnapshot | null = null;
+      try {
+        saved = await this.#repository?.read(owner) ?? null;
+      } catch { this.storageError = SAVE_ERROR; }
+      if (this.#epoch !== epoch) return;
+      this.#owner = owner;
+      this.#clearProgress(0, 0);
+      this.settings = createDefaultSettings();
+      const memory = this.#unsaved.get(owner);
+      if (saved && (!memory || saved.meta.generation > memory.meta.generation || !this.#writes.length)) {
+        this.#restore(saved);
+      } else if (memory) this.#restore(memory);
+      this.#unsaved.delete(owner);
+      const localGuest = guest && this.#unsaved.get(0);
+      if (localGuest) {
+        this.#unsaved.delete(0);
+        if (!saved && !memory) this.#restore(localGuest);
+        else this.#mergeGuest(localGuest);
+        if (!this.#repository) this.storageError = SAVE_ERROR;
+      }
+      this.#preview(true);
+    }
+    this.user = user;
+    this.authReady = true;
+  }
+
+  #mergeGuest(guest: LocalSnapshot) {
+    for (const { record } of guest.rows) {
+      const key = makeQuestionStateKey(record.examId, record.qid);
+      if ((this.questionStates[key]?.updatedAt ?? -1) < record.updatedAt) {
+        this.questionStates[key] = record;
+        this.#pendingChanges.set(key, record);
+        this.#lastIssuedQuestionUpdatedAt = Math.max(this.#lastIssuedQuestionUpdatedAt, record.updatedAt);
+      }
+    }
+    this.pendingChangeCount = this.#pendingChanges.size;
+    if (guest.meta.pendingSettings) {
+      this.settings = applyPatch(this.settings, guest.meta.pendingSettings, this.#settingsBase);
+      this.#pendingSettings = mergePatches(this.#pendingSettings, {
+        ...guest.meta.pendingSettings, updatedAt: this.settings.updatedAt,
+      });
+    }
+  }
+
+  // v2 的 lastSyncSince 是编辑时间。只导入题和设置，版本 0 会在首次联网时完整对账。
+  #legacy(raw: string): LocalWrite {
+    const old: unknown = JSON.parse(raw);
+    if (!isPlainObject(old) || old.version !== 2 || !isPlainObject(old.questionStates) ||
+        !isPlainObject(old.pendingChanges) || (old.syncedUserId != null &&
+          (typeof old.syncedUserId !== 'number' || !Number.isSafeInteger(old.syncedUserId) || old.syncedUserId <= 0))) {
+      throw new Error('Invalid legacy snapshot');
+    }
+    const rows = new Map<string, LocalQuestion>();
+    for (const [source, pending] of [[old.questionStates, false], [old.pendingChanges, true]] as const) {
+      for (const value of Object.values(source)) {
+        const checked = validateChangeRecord(value, rows.size);
+        if (!checked.ok) throw new Error('Invalid legacy question');
+        const record = checked.value;
+        const key = makeQuestionStateKey(record.examId, record.qid);
+        const current = rows.get(key);
+        rows.set(key, { record: current && current.record.updatedAt > record.updatedAt ? current.record : record, pending });
+      }
+    }
+    const settings = sanitizeSettings(old.settings);
+    if (!settings.filter.shortcuts) settings.filter.shortcuts = loadLocalShortcuts(this.#storage);
+    return {
+      owner: old.syncedUserId ?? 0, rows: [...rows.values()], settingsChanged: true, importing: true,
+      meta: {
+        generation: 0, resetAt: 0, version: 0,
+        settings, settingsBase: old.settingsDirty ? undefined : settings.updatedAt,
+        pendingSettings: old.settingsDirty ? settings : null,
+        dismissedResumeUpdatedAt: typeof old.dismissedResumeUpdatedAt === 'number' ? old.dismissedResumeUpdatedAt : 0,
+      },
+    };
+  }
+
+  // 必须在匿名认领前完成回读和旧键退役，包括首次写入因配额失败、后来重试的情况。
+  #verifyImport(legacy: LocalWrite, verified: LocalSnapshot | null): void {
+    if (!verified) throw new Error('Missing imported snapshot');
+    if (!verified.meta.generation) {
+      const byKey = new Map(verified.rows.map(row => [makeQuestionStateKey(row.record.examId, row.record.qid), row]));
+      for (const { record, pending } of legacy.rows) {
+        const item = byKey.get(makeQuestionStateKey(record.examId, record.qid));
+        if (!item || item.record.updatedAt < record.updatedAt ||
+            (pending && !item.pending && item.record.updatedAt === record.updatedAt && !verified.meta.version)) {
+          throw new Error('Incomplete import');
+        }
+      }
+    }
+    if (this.#storage && this.#legacySource && this.#storage.getItem(LEGACY_SYNC_KEY) === this.#legacySource) {
+      if (this.#storage.getItem(ACTIVE_USER_KEY) === null) this.#storage.setItem(ACTIVE_USER_KEY, String(this.#owner));
+      this.#storage.removeItem(LEGACY_SYNC_KEY);
+    }
+    this.#legacySource = null;
+  }
+
+  async #initialize(): Promise<void> {
+    if (!this.#repository) return;
+    try {
+      const raw = this.#storage?.getItem(LEGACY_SYNC_KEY);
+      let legacy: LocalWrite | null = null;
+      if (raw) {
+        try { legacy = this.#legacy(raw); }
+        catch { this.storageError = '旧版学习记录无法导入，已保留原始数据。'; }
+      }
+      const activeId = this.#storage?.getItem(ACTIVE_USER_KEY);
+      const active = Number(activeId ?? legacy?.owner ?? 0);
+      this.#owner = Number.isSafeInteger(active) && active > 0 ? active : 0;
+      if (legacy && raw) {
+        this.#legacySource = raw;
+        if (legacy.owner === this.#owner) this.#restore(legacy);
+        this.#writes.push(legacy);
+        await this.#flushPendingPersist();
+        if (this.#writes.length) return;
+      }
+      const saved = this.#repository.read(this.#owner);
+      const snapshot = saved instanceof Promise ? await saved : saved;
+      if (snapshot) {
+        this.#restore(snapshot);
+        this.#preview();
+      } else if (!this.#owner && !activeId) {
+        const shortcuts = loadLocalShortcuts(this.#storage);
+        if (Object.keys(shortcuts).length) this.settings.filter.shortcuts = shortcuts;
+      }
+    } catch {
+      this.storageError = SAVE_ERROR;
+    }
+  }
+
+  #preview(activate = false) {
     if (!this.#storage) return;
     try {
-      const raw = this.#storage.getItem(STORAGE_KEY);
-      if (!raw) {
-        const localShortcuts = loadLocalShortcuts(this.#storage);
-        if (Object.keys(localShortcuts).length > 0) {
-          this.settings = {
-            ...this.settings,
-            filter: {
-              ...this.settings.filter,
-              shortcuts: localShortcuts,
-            },
-          };
-        }
-        return;
-      }
-      const parsed: unknown = JSON.parse(raw);
-      if (!isPlainObject(parsed) || parsed.version !== STORAGE_VERSION) return;
+      if (activate) this.#storage.setItem(ACTIVE_USER_KEY, String(this.#owner));
+      const { theme, updatedAt, lastExamId, filter } = this.settings;
+      this.#storage.setItem(PREVIEW_PREFIX + this.#owner, JSON.stringify({
+        settings: { theme, updatedAt, lastExamId, filter: { cursorGlow: filter.cursorGlow } },
+      }));
+    } catch { /* 预绘缓存不参与数据恢复。 */ }
+  }
 
-      this.#syncedUserId =
-        typeof parsed.syncedUserId === 'number' && Number.isFinite(parsed.syncedUserId)
-          ? parsed.syncedUserId
-          : null;
-      this.#lastSyncSince =
-        typeof parsed.lastSyncSince === 'number' &&
-        Number.isFinite(parsed.lastSyncSince) &&
-        parsed.lastSyncSince >= 0
-          ? Math.floor(parsed.lastSyncSince)
-          : 0;
-      this.#dismissedResumeUpdatedAt =
-        typeof parsed.dismissedResumeUpdatedAt === 'number' &&
-        Number.isFinite(parsed.dismissedResumeUpdatedAt) &&
-        parsed.dismissedResumeUpdatedAt >= 0
-          ? Math.floor(parsed.dismissedResumeUpdatedAt)
-          : 0;
-      this.#settingsDirty = Boolean(parsed.settingsDirty);
-      this.settings = sanitizeSettings(parsed.settings);
-
-      // Hydrate standalone shortcuts localStorage if present and filter.shortcuts was not yet populated.
-      const localShortcuts = loadLocalShortcuts(this.#storage);
-      if (
-        Object.keys(localShortcuts).length > 0 &&
-        (!this.settings.filter.shortcuts || Object.keys(this.settings.filter.shortcuts).length === 0)
-      ) {
-        this.settings = {
-          ...this.settings,
-          filter: {
-            ...this.settings.filter,
-            shortcuts: localShortcuts,
-          },
-        };
+  async #refreshLocal(): Promise<void> {
+    await this.#flushPendingPersist();
+    if (!this.#repository || this.#writes.length) return;
+    const epoch = this.#epoch;
+    const edits = this.#editCount;
+    try {
+      const owner = this.#owner;
+      const saved = await this.#repository.read(owner, true);
+      if (saved && epoch === this.#epoch && owner === this.#owner && edits === this.#editCount &&
+          (saved.meta.generation > this.#generation ||
+          (saved.meta.generation === this.#generation && saved.meta.version >= this.#version))) {
+        this.#restore(saved, true);
+      } else if (saved && this.#repository instanceof IndexedSyncStorage) {
+        this.#repository.invalidate(owner);
       }
+    } catch { this.storageError = SAVE_ERROR; }
+  }
 
-      const loadedStates: Record<string, QuestionStateRecord> = {};
-      if (isPlainObject(parsed.questionStates)) {
-        for (const value of Object.values(parsed.questionStates)) {
-          const item = sanitizeQuestionState(value);
-          if (item) {
-            loadedStates[makeQuestionStateKey(item.examId, item.qid)] = item;
-          }
-        }
-      }
-      this.questionStates = loadedStates;
-      this.#lastIssuedQuestionUpdatedAt = Math.max(
-        this.#lastSyncSince,
-        ...Object.values(loadedStates).map((s) => s.updatedAt)
-      );
-
-      this.#pendingChanges.clear();
-      if (isPlainObject(parsed.pendingChanges)) {
-        for (const value of Object.values(parsed.pendingChanges)) {
-          const item = sanitizeQuestionState(value);
-          if (item) {
-            this.#pendingChanges.set(makeQuestionStateKey(item.examId, item.qid), item);
-          }
-        }
-      }
-      this.pendingChangeCount = this.#pendingChanges.size;
-    } catch {
-      // Ignore malformed localStorage snapshots and start with clean defaults.
+  #persistToStorage(records?: readonly QuestionStateRecord[]): void {
+    this.#editCount++;
+    const queued = this.#dirtyKeys.size || this.#dirtySettings;
+    if (records) {
+      for (const { examId, qid } of records) this.#dirtyKeys.add(makeQuestionStateKey(examId, qid));
+    } else {
+      this.#dirtySettings = true;
+    }
+    if (!(this.#repository instanceof IndexedSyncStorage)) {
+      void this.#flushPendingPersist();
+    } else if (!queued) {
+      // 同一输入任务的批量评分只开一次事务，不等防抖计时器或下一个渲染帧。
+      queueMicrotask(() => { void this.#flushPendingPersist(); });
     }
   }
 
-  #persistToStorage(): void {
-    this.#persistDirty = true;
-    // In browser sessions, yield past the current input paint frame and coalesce rapid updates
-    // (e.g. grading + resume anchor) into a single localStorage write; flush synchronously on hide/pagehide.
-    if (this.#win === null) {
-      this.#persistToStorageNow();
+  #save(keys: Iterable<string>, flags: Pick<LocalWrite, 'page' | 'settingsChanged' | 'sentSettings' | 'editedSettings'>) {
+    if (flags.settingsChanged) this.#preview();
+    if (!this.#repository) {
+      this.storageError = SAVE_ERROR;
       return;
     }
-    if (this.#persistTimer !== null) return;
-    this.#persistTimer = setTimeout(() => {
-      this.#persistTimer = null;
-      this.#flushPendingPersist();
-    }, 0);
+    this.#writes.push({ ...this.#snapshot(keys), owner: this.#owner, ...flags });
   }
 
-  #flushPendingPersist(): void {
-    if (this.#persistTimer !== null) {
-      clearTimeout(this.#persistTimer);
-      this.#persistTimer = null;
+  #flushPendingPersist(): Promise<void> {
+    if (this.#dirtySettings || this.#dirtyKeys.size) {
+      this.#save(this.#dirtyKeys, { settingsChanged: this.#dirtySettings, editedSettings: this.#editedSettings ?? undefined });
+      this.#editedSettings = null;
+      this.#dirtyKeys.clear();
+      this.#dirtySettings = false;
     }
-    if (!this.#persistDirty) return;
-    this.#persistToStorageNow();
+    if (!this.#repository || !this.#writes.length) return Promise.resolve();
+    if (this.#saving) return this.#saving;
+    if (this.#repository instanceof InjectedSyncStorage) {
+      try {
+        while (this.#writes.length) {
+          const op = this.#writes[0];
+          this.#repository.write(op);
+          if ('importing' in op && op.importing) this.#verifyImport(op, this.#repository.read(op.owner));
+          this.#writes.shift();
+        }
+        this.storageError = null;
+      } catch { this.storageError = SAVE_ERROR; }
+      return Promise.resolve();
+    }
+    this.#saving = this.#drain(this.#repository);
+    return this.#saving;
   }
 
-  #persistToStorageNow(): void {
+  async #drain(storage: IndexedSyncStorage) {
     try {
-      if (!this.#storage) throw new Error('Storage unavailable');
-      const pendingChangesObj: Record<string, QuestionStateRecord> = {};
-      for (const [key, value] of this.#pendingChanges.entries()) {
-        pendingChangesObj[key] = value;
+      while (this.#writes.length) {
+        const op = this.#writes[0];
+        await storage.write(op);
+        if ('importing' in op && op.importing) this.#verifyImport(op, await storage.read(op.owner));
+        this.#writes.shift();
       }
-
-      const snapshot: PersistedSyncSnapshot = {
-        version: STORAGE_VERSION,
-        syncedUserId: this.#syncedUserId,
-        lastSyncSince: this.#lastSyncSince,
-        dismissedResumeUpdatedAt: this.#dismissedResumeUpdatedAt,
-        settingsDirty: this.#settingsDirty,
-        settings: cloneSettings(this.settings),
-        questionStates: this.questionStates,
-        pendingChanges: pendingChangesObj,
-      };
-      this.#storage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
-      this.#persistDirty = false;
       this.storageError = null;
     } catch {
-      this.storageError = '学习记录未保存到本机，未同步的更改在刷新后会丢失。';
+      // 保留整个失败批次，下一次编辑、手动同步或隐藏页面时按原账号原代次重试。
+      this.storageError = SAVE_ERROR;
+    } finally {
+      this.#saving = null;
     }
   }
 }
