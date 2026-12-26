@@ -16,6 +16,23 @@ const stale = { error: '该节点已在其他设备更改，请刷新后重新�
 const invalid = { error: '节点编号或版本无效' };
 const key = (userId: number, slot: number) => and(eq(slots.userId, userId), eq(slots.slot, slot));
 
+const ready = new WeakSet<D1Database>();
+
+// 生产库的 0017 迁移未必先于代码执行（与 feedback 表同口径）：首次请求自建表，
+// 失败不记 ready，下一次请求可重试；迁移文件保留给空库全量建库。
+async function ensureCheckpointsTable(db: D1Database): Promise<void> {
+  if (ready.has(db)) return;
+  await db.prepare(`CREATE TABLE IF NOT EXISTS quiz_checkpoints (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    slot INTEGER NOT NULL CHECK (slot IN (1, 2, 3)),
+    saved_at INTEGER NOT NULL,
+    summary_json TEXT NOT NULL,
+    snapshot_json TEXT NOT NULL CHECK (length(CAST(snapshot_json AS BLOB)) <= 524288),
+    PRIMARY KEY (user_id, slot)
+  )`).run();
+  ready.add(db);
+}
+
 function target(slot: string, expected: string | undefined) {
   // 版本 0 只允许新建。覆盖、删除必须匹配用户看到的版本，避免确认期间发生并发写入。
   if (!/^[123]$/.test(slot) || !expected || !/^[0-9]+$/.test(expected) || !Number.isSafeInteger(+expected)) return null;
@@ -27,6 +44,7 @@ export const checkpointRoutes = new Hono<WorkerAppEnv>()
     // 同浏览器另一标签页可能已经换号。身份只取 session，客户端编号仅用于拒绝过期操作。
     const owner = c.req.header('X-Checkpoint-User');
     if (owner && owner !== String(c.get('authUser').id)) return c.json({ error: '登录账号已变更，请刷新页面。' }, 403);
+    await ensureCheckpointsTable(c.env.DB);
     await next();
   })
   .get('/', async (c) => {
