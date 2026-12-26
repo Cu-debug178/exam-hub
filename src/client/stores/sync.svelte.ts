@@ -9,6 +9,7 @@ import type {
   PracticeOrder,
   QuestionResult,
   QuestionStateRecord,
+  QuizCheckpoint,
   ShortcutAction,
   ShortcutMap,
   StudyMode,
@@ -571,8 +572,26 @@ export class SyncStore {
     return Array.from(this.#pendingChanges.values(), (item) => ({ ...item }));
   }
 
+  // 节点只改变正在看的这一组。未作答的题也要能遮住切点之后的记录，不能以
+  // result='other' 写回 D1 冒充已答。真正作答或改标记时才沿用该题的节点状态落账。
+  #checkpointStates = $state<Record<string, QuestionStateRecord | null>>({});
+
+  showCheckpointStates(snapshot: QuizCheckpoint, ids: string[]): void {
+    const { bankId: examId, savedAt: updatedAt, states } = snapshot;
+    this.#checkpointStates = Object.fromEntries(ids.map((qid) => [
+      makeQuestionStateKey(examId, qid),
+      states[qid] ? { ...states[qid], examId, qid, updatedAt } : null,
+    ]));
+  }
+
+  clearCheckpointStates(): void {
+    this.#checkpointStates = {};
+  }
+
   getQuestionState(examId: string, qid: string): QuestionStateRecord | undefined {
-    return this.questionStates[makeQuestionStateKey(examId, qid)];
+    const key = makeQuestionStateKey(examId, qid);
+    const restored = this.#checkpointStates[key];
+    return restored === undefined ? this.questionStates[key] : restored ?? undefined;
   }
 
   isMistake(examId: string, qid: string): boolean {
@@ -583,9 +602,23 @@ export class SyncStore {
     return Boolean(this.getQuestionState(examId, qid)?.isMastered);
   }
 
+  hasQuestionRecord(examId: string, qid: string): boolean {
+    return this.getQuestionState(examId, qid) !== null;
+  }
+
+  #visibleStates = $derived.by(() => {
+    if (Object.keys(this.#checkpointStates).length === 0) return this.questionStates;
+    const visible = { ...this.questionStates };
+    for (const [key, state] of Object.entries(this.#checkpointStates)) {
+      if (state) visible[key] = state;
+      else delete visible[key];
+    }
+    return visible;
+  });
+
   getExamMistakeQids(examId: string): string[] {
     const qids: string[] = [];
-    for (const record of Object.values(this.questionStates)) {
+    for (const record of Object.values(this.#visibleStates)) {
       if (record.examId === examId && record.isMistake) {
         qids.push(record.qid);
       }
@@ -604,7 +637,7 @@ export class SyncStore {
     let mistakes = 0;
     let mastered = 0;
 
-    for (const record of Object.values(this.questionStates)) {
+    for (const record of Object.values(this.#visibleStates)) {
       if (record.examId !== examId) continue;
       answered += 1;
       if (record.result === 'correct') correct += 1;
@@ -660,6 +693,7 @@ export class SyncStore {
       updatedAt,
     };
 
+    delete this.#checkpointStates[key];
     this.questionStates[key] = record;
     this.#pendingChanges.set(key, record);
     return record;
@@ -1006,6 +1040,7 @@ export class SyncStore {
     } catch {
       // Clear local auth session even if offline.
     }
+    this.clearCheckpointStates();
     await this.#activate(null);
   }
 

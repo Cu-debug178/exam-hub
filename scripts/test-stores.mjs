@@ -2997,6 +2997,41 @@ async function runTests() {
       console.log('✓ Test 34 passed: PK race, reconnect, per-viewer duel reveal & canonical finished review');
     }
 
+
+    // Test 41: 节点种子复原（保存→做其他题→恢复一致、三槽不污染、旧v1导入）
+    {
+      const sync = createSyncStore({ storage: new MemoryStorage(), documentTarget: null, windowTarget: null, autoAttachListeners: false });
+      const quiz = createQuizStore({ sync, defaultBatchSize: 5, storage: new MemoryStorage() });
+      quiz.loadBank(mockBank, { ordered: true });
+      quiz.selectOption('B'); // demo-1 答对
+      quiz.goToIndex(2); quiz.toggleFlag(); quiz.setTimerPaused(true);
+      const slot1 = quiz.captureCheckpoint('槽一', '演示科目');
+      const slot2 = quiz.captureCheckpoint('槽二', '演示科目');
+      assert.equal(slot1.seeds.pool.length > 0 && slot1.seeds.order.length > 0 && slot1.seeds.options.length > 0, true);
+      assert.equal(slot1.paused, true);
+      assert.deepEqual(slot1.flaggedIds, ['demo-3']);
+      // 保存后继续做题污染当前状态
+      quiz.setTimerPaused(false); quiz.toggleFlag(); quiz.goToIndex(0);
+      quiz.selectOption('A'); quiz.nextSet({ force: true });
+      const missing = quiz.restoreCheckpoint(mockBank, slot1);
+      assert.equal(missing, 0);
+      assert.deepEqual(quiz.currentSetIds, slot1.currentSetIds);
+      assert.equal(quiz.currentIndex, 2);
+      assert.deepEqual(quiz.flaggedIds, ['demo-3']);
+      assert.equal(quiz.paused, true);
+      assert.equal(quiz.getSetQuestionOutcome('demo-1'), 'correct');
+      assert.deepEqual(quiz.getCurrentOptionOrders(), slot1.optionOrders);
+      // 恢复不污染其他槽快照对象
+      assert.equal(slot2.name, '槽二');
+      assert.deepEqual(slot2.currentSetIds, slot1.currentSetIds);
+      // 旧 v1 导入
+      const imported = quiz.importLastSession(mockBank, '导入', '演示科目');
+      assert.equal(imported.v, 2);
+      assert.deepEqual(imported.currentSetIds, slot1.currentSetIds);
+      sync.destroy();
+      console.log('✓ Test 41 passed: checkpoint seed restore, slot isolation, legacy v1 import');
+    }
+
     // 两个独立的 Store 共享同一个持久层，重开时必须读到两个标签的修改。
     {
       const storage = new MemoryStorage();
@@ -3293,7 +3328,7 @@ async function runTests() {
       console.log('✓ Test 40 passed: 100-question knowledge grade / one commit and sync timer, unique timestamps and one notice');
     }
 
-    console.log('\nAll 40 store verification suites passed (Svelte 5 client signal mode)!');
+    console.log('\nAll 41 store verification suites passed (Svelte 5 client signal mode)!');
   } finally {
     await server.close();
   }

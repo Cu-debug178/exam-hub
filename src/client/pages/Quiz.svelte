@@ -7,6 +7,7 @@
   import AiMathText from '../components/AiMathText.svelte';
   import AnswerBox from '../components/AnswerBox.svelte';
   import AnswerSheetPopover from '../components/AnswerSheetPopover.svelte';
+  import CheckpointPanel from '../components/CheckpointPanel.svelte';
   import AppleSwitch from '../components/AppleSwitch.svelte';
   import FilterBar from '../components/FilterBar.svelte';
   import MockReviewView from '../components/MockReviewView.svelte';
@@ -1848,6 +1849,8 @@
           <span class="tool-progress">{sheetProgressText}</span>
         {/if}
       </button>
+
+      <CheckpointPanel {onModeSync} />
 
       <button
         type="button"

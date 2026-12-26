@@ -46,6 +46,7 @@ export const STUDY_MODE_LABELS: Record<StudyMode, string> = {
   practice: '刷题',
   recite: '背题',
   wrong: '错题',
+  undone: '未做',
   mock: '期末模拟卷',
 };
 

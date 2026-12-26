@@ -8,6 +8,7 @@ import { adminRoutes } from './routes/admin';
 import { aiRoutes } from './routes/ai';
 import { authRoutes } from './routes/auth';
 import { getD1BudgetState } from './lib/d1-budget';
+import { checkpointRoutes } from './routes/checkpoints';
 import { contentRoutes } from './routes/content';
 import { feedbackNotifyRoutes, feedbackRoutes } from './routes/feedback';
 import { pkRoutes } from './routes/pk';
@@ -80,6 +81,7 @@ const api = app
   .route('/', contentRoutes)
   .route('/auth', authRoutes)
   .route('/sync', syncRoutes)
+  .route('/checkpoints', checkpointRoutes)
   .route('/telemetry', telemetryRoutes)
   .route('/ai', aiRoutes)
   .route('/feedback', feedbackRoutes)

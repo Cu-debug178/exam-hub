@@ -44,6 +44,15 @@ export const userSettings = sqliteTable('user_settings', {
   updatedAt: integer('updated_at').notNull(),
 });
 
+export const quizCheckpoints = sqliteTable('quiz_checkpoints', {
+  userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  slot: integer('slot').notNull(),
+  savedAt: integer('saved_at').notNull(),
+  summaryJson: text('summary_json').notNull(),
+  snapshotJson: text('snapshot_json').notNull(),
+}, (table) => [primaryKey({ columns: [table.userId, table.slot] })]);
+
+// 新增：按单题粒度的极简进度表（解决多端整包覆盖，且只保留“正确/其他”和错题/掌握标记）
 // 行存在即已处理 v1 迁移。清空只递增代次，保留提交序号上界。
 export const userSync = sqliteTable('user_sync', {
   userId: integer('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),

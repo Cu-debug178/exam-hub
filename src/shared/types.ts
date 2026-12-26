@@ -6,7 +6,7 @@ export type QuestionType = (typeof STANDARD_QUESTION_TYPES)[number];
 /** 筛选层虚拟题型：连线题数据上是 blank + 题干【连线匹配】，筛选/计数时单列「连线」且不计入普通填空，避免重复。 */
 export type FilterQuestionType = QuestionType | 'matching';
 export type AnswerFormat = 'points' | 'brief' | 'detail';
-export type StudyMode = 'practice' | 'recite' | 'wrong' | 'mock';
+export type StudyMode = 'practice' | 'recite' | 'wrong' | 'undone' | 'mock';
 export type PracticeOrder = 'by-type' | 'by-type-topic' | 'random';
 /** 首页科目书架排序：recent=最近刷题在前（默认），custom=手动自定义顺序，default=目录默认顺序 */
 export type ShelfSortMode = 'recent' | 'custom' | 'default';
@@ -292,6 +292,85 @@ export interface FilterConfig {
   shelfOrder?: string[];
   /** 置顶科目 id 列表（recent/custom 下排最前，按置顶先后）；随 filter_json 同步 */
   shelfPinned?: string[];
+}
+
+export type SetQuestionOutcome = 'unanswered' | 'correct' | 'other';
+
+export interface QuestionDraft {
+  isAnswerVisible: boolean;
+  hasPeeked: boolean;
+  hasAnswered: boolean;
+  lastSubmissionCorrect: boolean | null;
+  selectedOptions: string[];
+  blankInputs: string[];
+  wrongBlankIndices: number[];
+  shortDraft: string;
+  isNextLocked: boolean;
+  blankFailedOnce: boolean;
+  markedMasteredOnVisit: boolean;
+  /** Streak captured before the first graded submission in this set to prevent double-counting. */
+  streakBase: number | null;
+  setOutcome: SetQuestionOutcome;
+}
+
+export type CheckpointMode = Exclude<StudyMode, 'mock' | 'undone'>;
+export type CheckpointSlot = 1 | 2 | 3;
+export interface QuizSeeds {
+  pool: string;
+  order: string;
+  options: string;
+}
+
+/** 只复原影响本组学习的配置，避免回滚另一设备的快捷键、主题与书架顺序。 */
+export type CheckpointFilter = Required<Pick<FilterConfig,
+  'includeTypes' | 'excludeTypes' | 'examTags' | 'topics' | 'skipMastered' |
+  'batchSize' | 'practiceOrder' | 'shuffleOptions' | 'masteryThreshold' | 'autoNextOnCorrect'>>;
+
+export interface RecitePosition {
+  view: 'classic' | 'knowledge';
+  cardOrder: string[];
+  expanded: Record<string, boolean>;
+  grades: Record<string, 'remember' | 'fuzzy' | 'forgot'>;
+}
+
+export interface QuizCheckpoint {
+  v: 2;
+  algorithmVersion: 1;
+  seeds: QuizSeeds;
+  name: string;
+  savedAt: number;
+  subjectId: string;
+  subjectName: string;
+  bankId: string;
+  bankTitle: string;
+  bookType: FilterQuestionType | null;
+  mode: CheckpointMode;
+  filter: CheckpointFilter;
+  ordered: boolean;
+  currentSetIds: string[];
+  currentIndex: number;
+  seenInCycleIds: string[];
+  cycleCount: number;
+  drafts: Record<string, QuestionDraft>;
+  optionOrders: Record<string, string[]>;
+  // 本组中没有记录的题在保存时未做过，不能沿用之后的错题/掌握标记。
+  states: Record<string, Pick<QuestionStateRecord, 'result' | 'isMistake' | 'isMastered'>>;
+  streaks: Record<string, number>;
+  flaggedIds: string[];
+  elapsedMs: number;
+  paused: boolean;
+  reciteAllRevealed: boolean;
+  reciteRevealOverrides: Record<string, boolean>;
+  recitePosition?: RecitePosition;
+}
+
+export interface CheckpointSummary extends Pick<QuizCheckpoint,
+  'name' | 'savedAt' | 'subjectName' | 'bankTitle' | 'bookType' | 'mode' | 'currentIndex'> {
+  slot: CheckpointSlot;
+  total: number;
+  answered: number;
+  correct: number;
+  other: number;
 }
 
 export interface DisplayNameStatus {
