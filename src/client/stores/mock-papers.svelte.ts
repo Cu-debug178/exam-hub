@@ -52,7 +52,8 @@ export interface CreateMockPaperInput {
 }
 
 export interface MockPaperProgressPatch {
-  drafts: Record<string, SavedMockPaperDraft>;
+  /** 缺题不传，已解析但清空的题传 null。 */
+  drafts: Record<string, SavedMockPaperDraft | null>;
   optionOrders?: Record<string, string[]>;
   submitted: boolean;
   selfScores: Record<string, number>;
@@ -62,6 +63,8 @@ export interface MockPaperProgressPatch {
   subjectiveScore: number;
   totalScore: number;
 }
+
+export type CreatedMockPaper = SavedMockPaper & { persisted: boolean };
 
 export interface MockPaperStoreOptions {
   storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null;
@@ -304,6 +307,7 @@ export function getMockPaperProgressPct(paper: SavedMockPaper): number {
  */
 export class MockPaperStore {
   papers = $state<SavedMockPaper[]>([]);
+  lastError = $state<string | null>(null);
 
   readonly #storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null;
   readonly #now: () => number;
@@ -344,7 +348,7 @@ export class MockPaperStore {
     return max + 1;
   }
 
-  createFromDrawn(input: CreateMockPaperInput): SavedMockPaper {
+  createFromDrawn(input: CreateMockPaperInput): CreatedMockPaper {
     const now = this.#now();
     const serial = this.nextSerialForSubject(input.subjectId);
     const id = `mp-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
@@ -379,31 +383,42 @@ export class MockPaperStore {
       totalScore: 0,
     };
 
-    // Keep list bounded so localStorage never fills up after dozens of practice exams.
-    this.papers = [paper, ...this.papers].slice(0, MAX_SAVED_PAPERS);
-    this.#persist();
-    return paper;
+    // 列表按创建倒序，40 套是软上限。只从尾部淘汰已交卷，保留全部未交卷。
+    const next = [paper, ...this.papers];
+    for (let i = next.length - 1; i >= 0 && next.length > MAX_SAVED_PAPERS; i--) {
+      if (next[i].submitted) next.splice(i, 1);
+    }
+    this.papers = next;
+    return { ...paper, persisted: this.#persist() };
   }
 
-  syncProgress(paperId: string, patch: MockPaperProgressPatch): void {
+  syncProgress(paperId: string, patch: MockPaperProgressPatch): boolean {
     const idx = this.papers.findIndex((p) => p.id === paperId);
-    if (idx === -1) return;
+    if (idx === -1) {
+      this.lastError = '找不到原模拟卷，本次作答未保存，刷新后会丢失。';
+      return false;
+    }
 
     const existing = this.papers[idx];
     const now = this.#now();
-    const compactDrafts: Record<string, SavedMockPaperDraft> = {};
+    const compactDrafts = { ...existing.drafts };
+    const orders = { ...existing.optionOrders };
     for (const [qid, draft] of Object.entries(patch.drafts)) {
-      if (isDraftAnswered(draft)) {
+      if (patch.optionOrders !== undefined) delete orders[qid];
+      if (draft && isDraftAnswered(draft)) {
         compactDrafts[qid] = {
           selectedOptions: [...draft.selectedOptions],
           blankInputs: [...draft.blankInputs],
           shortDraft: draft.shortDraft,
         };
+      } else {
+        delete compactDrafts[qid];
       }
     }
 
-    const nextOptionOrders =
-      patch.optionOrders !== undefined ? sanitizeOptionOrders(patch.optionOrders) : existing.optionOrders;
+    const nextOptionOrders = patch.optionOrders !== undefined
+      ? sanitizeOptionOrders({ ...orders, ...patch.optionOrders })
+      : existing.optionOrders;
     const updated: SavedMockPaper = {
       ...existing,
       updatedAt: now,
@@ -422,15 +437,14 @@ export class MockPaperStore {
     const next = [...this.papers];
     next[idx] = updated;
     this.papers = next;
-    this.#persist();
+    return this.#persist();
   }
 
   remove(paperId: string): boolean {
     const before = this.papers.length;
     this.papers = this.papers.filter((p) => p.id !== paperId);
     if (this.papers.length === before) return false;
-    this.#persist();
-    return true;
+    return this.#persist();
   }
 
   #hydrate(): void {
@@ -453,15 +467,18 @@ export class MockPaperStore {
     }
   }
 
-  #persist(): void {
-    if (!this.#storage) return;
+  #persist(): boolean {
     try {
+      if (!this.#storage) throw new Error('Storage unavailable');
       this.#storage.setItem(
         STORAGE_KEY,
         JSON.stringify({ version: STORAGE_VERSION, papers: this.papers })
       );
+      this.lastError = null;
+      return true;
     } catch {
-      // Swallow storage quota/private-mode errors gracefully.
+      this.lastError = '模拟卷更改未保存，仅保留在内存中，刷新后会丢失。请检查浏览器存储空间。';
+      return false;
     }
   }
 }

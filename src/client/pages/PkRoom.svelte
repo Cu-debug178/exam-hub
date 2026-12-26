@@ -79,7 +79,6 @@
 
   let connStatus = $state<ConnStatus>('idle');
   let connError = $state<string | null>(null);
-  let terminalClose = $state(false);
   let reconnectAttempt = $state(0);
 
   let roomState = $state<PkRoomStatePayload | null>(null);
@@ -581,8 +580,11 @@
     if (needsNameGate || !code || !name) return;
 
     let disposed = false;
-    terminalClose = false;
+    // connect 首次在 $effect 内同步运行，读取响应式终止标志会让 close 自己触发新连接。
+    let terminalClose = false;
+    let retries = 0;
     hasInitializedQuestionCursor = false;
+    roomState = null;
     connError = null;
     reconnectAttempt = 0;
 
@@ -620,13 +622,13 @@
       const session = getPkRoomSession(code);
       const url = buildPkWsUrl(code, name, session.playerId, session.token);
       const ws = new WebSocket(url);
+      let rejection: string | undefined;
       wsRef = ws;
 
       ws.onopen = () => {
         if (disposed || wsRef !== ws) return;
         connStatus = 'connected';
         connError = null;
-        reconnectAttempt = 0;
       };
 
       ws.onmessage = (event) => {
@@ -637,6 +639,8 @@
         } catch {
           return;
         }
+        rejection = msg?.type === 'error' ? msg.message : undefined;
+        if (msg?.type === 'state') { retries = 0; reconnectAttempt = 0; }
         if (msg.type === 'session') {
           session.token = msg.token;
           savePkRoomSession(code, session);
@@ -671,22 +675,22 @@
         if (TERMINAL_CLOSE_CODES.has(event.code)) {
           terminalClose = true;
           connStatus = 'error';
-          if (!connError) {
-            if (event.code === 4004) connError = '房间不存在或已过期';
-            else if (event.code === 4009) connError = '暂时无法加入，请重新进入或创建新房间';
-            else if (event.code === 4001) connError = '你已在其他窗口进入此房间';
-          }
+          if (event.code === 4001) connError = '你已在其他窗口进入此房间';
+          else if (event.code === 4004) connError = '房间不存在或已过期';
+          else if (event.code === 4009) connError = rejection || '暂时无法加入，请重新进入或创建新房间';
+          else connError = rejection || '无法加入该房间（已开始、人数已满或凭证无效）';
           return;
         }
 
-        if (reconnectAttempt >= MAX_RECONNECT_ATTEMPTS) {
+        if (retries >= MAX_RECONNECT_ATTEMPTS) {
           connStatus = 'error';
           connError = '网络连接已断开，请点击重连';
           return;
         }
 
-        reconnectAttempt += 1;
-        const delayMs = Math.min(8000, 1000 * 2 ** (reconnectAttempt - 1));
+        retries += 1;
+        reconnectAttempt = retries;
+        const delayMs = Math.min(8000, 1000 * 2 ** (retries - 1));
         connStatus = 'reconnecting';
         reconnectTimer = setTimeout(() => {
           reconnectTimer = null;
@@ -696,21 +700,12 @@
     };
 
     const onOnline = () => {
-      if (!disposed && !terminalClose && (!wsRef || wsRef.readyState !== WebSocket.OPEN)) {
-        reconnectAttempt = 0;
+      if (!disposed && !terminalClose && !wsRef && reconnectTimer === null && retries < MAX_RECONNECT_ATTEMPTS) {
         connect(true);
       }
     };
     const onVisibility = () => {
-      if (
-        document.visibilityState === 'visible' &&
-        !disposed &&
-        !terminalClose &&
-        (!wsRef || wsRef.readyState !== WebSocket.OPEN)
-      ) {
-        reconnectAttempt = 0;
-        connect(true);
-      }
+      if (document.visibilityState === 'visible') onOnline();
     };
 
     window.addEventListener('online', onOnline);
@@ -964,9 +959,6 @@
   }
 
   function handleManualRetry() {
-    terminalClose = false;
-    connError = null;
-    reconnectAttempt = 0;
     // Reload cleanly preserves localStorage playerId and session token.
     if (typeof window !== 'undefined') window.location.reload();
   }
@@ -1036,7 +1028,7 @@
         </button>
       </form>
     </section>
-  {:else if connError && !roomState}
+  {:else if connError && (!roomState || connStatus === 'error')}
     <section class="empty-state">
       <div class="empty-state-icon is-error" aria-hidden="true">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -1049,9 +1041,7 @@
       <p class="empty-state-hint">请确认房间码是否正确，或重新创建一间 PK 房间。</p>
       <div class="pk-empty-actions">
         <button type="button" class="btn" onclick={onExit}>{pkLobbyStore.connected ? '返回大厅' : '返回书架'}</button>
-        {#if !terminalClose}
-          <button type="button" class="btn btn-primary" onclick={handleManualRetry}>重试连接</button>
-        {/if}
+        <button type="button" class="btn btn-primary" onclick={handleManualRetry}>重试连接</button>
       </div>
     </section>
   {:else if !roomState}

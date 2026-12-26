@@ -22,6 +22,7 @@ import {
 } from './sync.svelte';
 import {
   mockPaperStore,
+  type CreatedMockPaper,
   type MockPaperStore,
   type SavedMockPaper,
   type SavedMockPaperDraft,
@@ -198,6 +199,7 @@ export interface MockScoreSummary {
 export interface MockSubmitResult {
   summary: MockScoreSummary;
   notifyAutoClearedMistake: boolean;
+  saveError?: string | null;
 }
 
 export interface FilterPreset {
@@ -495,6 +497,7 @@ export class QuizStore {
   mockObjectiveFractions = $state<Record<string, number>>({});
   activeMockPaperId = $state<string | null>(null);
   activeMockPaperTitle = $state<string | null>(null);
+  sessionSaveError = $state<string | null>(null);
   /** Extra banks merged into the active mock session (e.g. supplementary chapter banks). */
   #mockExtraBanks = $state<ExamBank[]>([]);
 
@@ -1463,6 +1466,7 @@ export class QuizStore {
    * - Refuses empty or under-supplied draws when `strict !== false` so missing pools never produce broken papers.
    */
   drawMockPaper(options: MockDrawOptions = {}): MockPaperItem[] {
+    this.flushPendingMockPersist();
     this.#regular = new QuizAttempt();
     this.#optionOrders = {};
     this.#optionOrderEpoch += 1;
@@ -1590,7 +1594,7 @@ export class QuizStore {
    * Draws a fresh mock exam paper from `bank.examBlueprint` (optionally merged across custom
    * source banks & topic exclusions) and saves it locally to Subject Space.
    */
-  createSavedMockPaper(subjectId?: string, options: MockDrawOptions = {}): SavedMockPaper | null {
+  createSavedMockPaper(subjectId?: string, options: MockDrawOptions = {}): CreatedMockPaper | null {
     const bank = this.bank;
     const bp = bank?.examBlueprint;
     if (!bank || !bp || bp.sections.length === 0) return null;
@@ -1631,6 +1635,7 @@ export class QuizStore {
     });
     this.activeMockPaperId = saved.id;
     this.activeMockPaperTitle = saved.title;
+    this.#mockPersistDirty = !saved.persisted;
     return saved;
   }
 
@@ -1639,7 +1644,7 @@ export class QuizStore {
    * order with the preset's own section scores — no random drawing, so every
    * student answers the same paper and scores stay comparable.
    */
-  createPresetMockPaper(presetId: string, subjectId?: string): SavedMockPaper | null {
+  createPresetMockPaper(presetId: string, subjectId?: string): CreatedMockPaper | null {
     const bank = this.bank;
     if (!bank) return null;
     const preset = (bank.presetPapers ?? []).find((p) => p.id === presetId);
@@ -1666,6 +1671,7 @@ export class QuizStore {
     }
     if (items.length === 0) return null;
 
+    this.flushPendingMockPersist();
     this.#regular = new QuizAttempt();
     this.#optionOrders = {};
     this.#optionOrderEpoch += 1;
@@ -1700,6 +1706,7 @@ export class QuizStore {
     });
     this.activeMockPaperId = saved.id;
     this.activeMockPaperTitle = saved.title;
+    this.#mockPersistDirty = !saved.persisted;
 
     if (this.currentQuestion) {
       this.#sync.recordResumeAnchor(bank.id, 'mock', this.currentQuestion.id);
@@ -1842,6 +1849,7 @@ export class QuizStore {
     return {
       summary: this.mockScoreSummary,
       notifyAutoClearedMistake,
+      saveError: this.#mockPapers?.lastError,
     };
   }
 
@@ -2876,7 +2884,6 @@ export class QuizStore {
       this.#mockPersistTimer = null;
     }
     if (!this.#mockPersistDirty) return;
-    this.#mockPersistDirty = false;
     this.#persistActiveMockPaper();
   }
 
@@ -2935,18 +2942,17 @@ export class QuizStore {
     }
     this.#mockPersistDirty = false;
     if (!this.#mockPapers || !this.activeMockPaperId || this.mode !== 'mock') return;
-    const compactDrafts: Record<string, SavedMockPaperDraft> = {};
+    const compactDrafts: Record<string, SavedMockPaperDraft | null> = {};
     for (const item of this.mockPaper) {
       const d = this.getMockDraft(item.qid);
-      if (!d) continue;
-      compactDrafts[item.qid] = {
+      compactDrafts[item.qid] = d ? {
         selectedOptions: [...d.selectedOptions],
         blankInputs: [...d.blankInputs],
         shortDraft: d.shortDraft,
-      };
+      } : null;
     }
     const summary = this.mockScoreSummary;
-    this.#mockPapers.syncProgress(this.activeMockPaperId, {
+    this.#mockPersistDirty = !this.#mockPapers.syncProgress(this.activeMockPaperId, {
       drafts: compactDrafts,
       optionOrders: this.getCurrentOptionOrders(),
       submitted: this.mockSubmitted,
@@ -2965,7 +2971,7 @@ export class QuizStore {
    * 纯本地写，零 D1 读写，不影响同步增量与额度。
    */
   #persistQuizSession(debounced = false): void {
-    if (!this.#storage || !this.bank || this.assistedPractice) return;
+    if (!this.bank || this.assistedPractice) return;
     if (this.mode !== 'practice' && this.mode !== 'wrong') return;
     if (debounced) {
       this.#sessionPersistDirty = true;
@@ -2976,7 +2982,6 @@ export class QuizStore {
       }, 300);
       return;
     }
-    this.#sessionPersistDirty = false;
     const drafts: Record<string, QuestionDraft> = {};
     for (const [qid, d] of Object.entries(this.#regular.drafts)) {
       if (!d.hasAnswered && d.setOutcome === 'unanswered' && !d.hasPeeked && !d.markedMasteredOnVisit) continue;
@@ -3002,9 +3007,13 @@ export class QuizStore {
       updatedAt: Date.now(),
     };
     try {
+      if (!this.#storage) throw new Error('Storage unavailable');
       this.#storage.setItem(QUIZ_SESSION_STORAGE_KEY, JSON.stringify(session));
+      this.#sessionPersistDirty = false;
+      this.sessionSaveError = null;
     } catch {
-      // 存储满/隐私模式时静默降级为仅内存，不阻断刷题。
+      this.#sessionPersistDirty = true;
+      this.sessionSaveError = '本组进度未保存到本机，刷新后可能丢失。';
     }
   }
 

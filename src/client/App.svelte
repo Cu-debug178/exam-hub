@@ -366,7 +366,7 @@
         quizStore.loadBank(bank, { mode: 'practice' });
         const created = quizStore.createPresetMockPaper(presetPaperId, finalSubjectId);
         if (created) {
-          showToast(`已打开「${created.title}」`);
+          if (created.persisted) showToast(`已打开「${created.title}」`);
           syncUrl(
             {
               subject: finalSubjectId,
@@ -391,7 +391,7 @@
           disabledTopics: mockDisabledTopics ?? [],
         });
         if (created) {
-          showToast(`已生成「${created.title}」`);
+          if (created.persisted) showToast(`已生成「${created.title}」`);
           syncUrl(
             {
               subject: finalSubjectId,
@@ -1160,6 +1160,13 @@
 </script>
 
 {#snippet resumeBanner()}
+  {#if mockPaperStore.lastError || quizStore.sessionSaveError || syncStore.storageError}
+    <aside class="eh-ann-banner is-level-warning" role="alert">
+      <div class="eh-ann-banner-inner">
+        {mockPaperStore.lastError ?? quizStore.sessionSaveError ?? syncStore.storageError}
+      </div>
+    </aside>
+  {/if}
   {#if catalogDegraded && !degradedBannerDismissed}
     {@const isTightBudget = catalogBudgetLevel === 2}
     <aside

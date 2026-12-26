@@ -35,7 +35,7 @@ const db = {
   },
   async batch(queries) { for (const query of queries) await query.run(); },
 };
-const env = { DB: db, WORKBUDDY_KEY: randomUUID() };
+const env = { DB: db, WORKBUDDY_KEY: randomUUID(), FEEDBACK_MAIL: { async send() {} } };
 const calls = [];
 const originalFetch = globalThis.fetch;
 globalThis.fetch = async (_url, { body }) => {
@@ -52,12 +52,15 @@ const path = '/api/feedback';
 const manage = '/api/admin/feedback';
 const report = { type: 'bug', title: '按钮异常', content: '有问题', context: { page: 'quiz', questionId: 'q1' } };
 
-function request(url, cookie, body, method = body === undefined ? 'GET' : 'POST') {
-  return worker.request(url, {
+async function request(url, cookie, body, method = body === undefined ? 'GET' : 'POST') {
+  const pending = [];
+  const response = await worker.request(url, {
     method,
     headers: { Cookie: cookie ?? '', 'Content-Type': 'application/json', 'User-Agent': 'Feedback test' },
     body: JSON.stringify(body),
-  }, env);
+  }, env, { waitUntil(promise) { pending.push(promise); } });
+  await Promise.all(pending);
+  return response;
 }
 async function json(url, cookie, body, method) {
   const res = await request(url, cookie, body, method);

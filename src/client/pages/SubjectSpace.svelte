@@ -490,12 +490,12 @@
   function confirmDeletePaper() {
     if (!deleteTarget) return;
     const title = deleteTarget.title;
-    mockPaperStore.remove(deleteTarget.id);
+    const removed = mockPaperStore.remove(deleteTarget.id);
     deleteTarget = null;
     if (deleteDialogEl?.open) {
       void closeDialog(deleteDialogEl);
     }
-    showToast(`已删除「${title}」`);
+    if (removed) showToast(`已删除「${title}」`);
   }
 
   function requestClosePreview() {

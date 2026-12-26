@@ -864,7 +864,7 @@
     const created = quizStore.createSavedMockPaper(quizStore.bank?.subjectId);
     if (created) {
       onModeSync?.('mock');
-      showToast(`已生成「${created.title}」并保存到科目书架`);
+      if (created.persisted) showToast(`已生成「${created.title}」并保存到科目书架`);
     } else {
       showToast('当前题池不足，无法按蓝图抽题，请返回书架调整模拟卷来源', 3200);
     }
@@ -947,6 +947,10 @@
 
   function handleSubmitMock() {
     const res = quizStore.submitMockExam();
+    if (res.saveError) {
+      showToast(res.saveError, 4200);
+      return;
+    }
     if (res.notifyAutoClearedMistake) {
       const n = quizStore.masteryThreshold;
       showToast(`已交卷 · 连对 ${n} 次自动移出错题并加入已掌握，可在设置中调整`, 3400);
