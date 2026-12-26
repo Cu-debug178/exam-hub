@@ -8,6 +8,8 @@ export type FilterQuestionType = QuestionType | 'matching';
 export type AnswerFormat = 'points' | 'brief' | 'detail';
 export type StudyMode = 'practice' | 'recite' | 'wrong' | 'mock';
 export type PracticeOrder = 'by-type' | 'by-type-topic' | 'random';
+/** 首页科目书架排序：recent=最近刷题在前（默认），custom=手动自定义顺序，default=目录默认顺序 */
+export type ShelfSortMode = 'recent' | 'custom' | 'default';
 export type QuestionResult = 'correct' | 'other';
 export type MasteryThreshold = 0 | 1 | 2 | 3;
 
@@ -264,6 +266,12 @@ export interface FilterConfig {
   widgetsEnabled?: boolean;
   /** 自定义快捷键覆盖映射；同时保存在 localStorage 并随 user_settings.filter_json 同步 */
   shortcuts?: Partial<ShortcutMap>;
+  /** 首页书架排序方式（默认 recent 最近刷题在前）；随 user_settings.filter_json 同步 */
+  shelfSortMode?: ShelfSortMode;
+  /** 自定义书架顺序的科目 id 列表（未列出的科目按目录顺序补在后面）；随 filter_json 同步 */
+  shelfOrder?: string[];
+  /** 置顶科目 id 列表（recent/custom 下排最前，按置顶先后）；随 filter_json 同步 */
+  shelfPinned?: string[];
 }
 
 export interface UserSettingsRecord {

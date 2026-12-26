@@ -2325,7 +2325,38 @@ async function runTests() {
       console.log('✓ Test 22 passed: knowledge cards grouping + recite self-grade guard');
     }
 
-    console.log('\nAll 22 store verification suites passed (Svelte 5 client signal mode)!');
+
+    // -------------------------------------------------------------------------
+    // Test 23: 书架动态排序（最近刷题/自定义/默认/置顶/移位/清洗）
+    // -------------------------------------------------------------------------
+    {
+      const { sortShelfSubjects, moveShelfSubject, dropShelfSubject, toggleShelfPinned, sanitizeShelfIds, sanitizeShelfSortMode } =
+        await server.ssrLoadModule('/src/client/lib/shelf-order.ts');
+      const subs = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }];
+      const ids = (arr) => arr.map((x) => x.id).join(',');
+      // recent：最近刷的在前，没刷过的按目录顺序垫底
+      assert.equal(ids(sortShelfSubjects(subs, { mode: 'recent', customOrder: [], pinned: [], lastActivityAt: new Map([['c', 300], ['a', 100]]) })), 'c,a,b,d');
+      // recent + 置顶：置顶最前（按置顶先后），其余按最近
+      assert.equal(ids(sortShelfSubjects(subs, { mode: 'recent', customOrder: [], pinned: ['d', 'b'], lastActivityAt: new Map([['c', 300]]) })), 'd,b,c,a');
+      // custom：手动顺序优先，新科目补后面，失效 id 忽略
+      assert.equal(ids(sortShelfSubjects(subs, { mode: 'custom', customOrder: ['c', 'gone', 'a'], pinned: [], lastActivityAt: new Map() })), 'c,a,b,d');
+      // default：目录原样，置顶不生效
+      assert.equal(ids(sortShelfSubjects(subs, { mode: 'default', customOrder: ['d'], pinned: ['d'], lastActivityAt: new Map([['d', 9]]) })), 'a,b,c,d');
+      // 移位/拖拽/置顶切换
+      assert.deepEqual(moveShelfSubject(['a', 'b', 'c'], 'b', -1), ['b', 'a', 'c']);
+      assert.deepEqual(moveShelfSubject(['a', 'b'], 'a', -1), ['a', 'b']);
+      assert.deepEqual(dropShelfSubject(['a', 'b', 'c'], 'a', 'c', true), ['b', 'c', 'a']);
+      assert.deepEqual(dropShelfSubject(['a', 'b', 'c'], 'c', 'a', false), ['c', 'a', 'b']);
+      assert.deepEqual(toggleShelfPinned(['a'], 'b'), ['a', 'b']);
+      assert.deepEqual(toggleShelfPinned(['a', 'b'], 'a'), ['b']);
+      // 清洗脏数据
+      assert.deepEqual(sanitizeShelfIds([' a ', 'a', '', 3, 'b']), ['a', 'b']);
+      assert.equal(sanitizeShelfSortMode('bogus'), 'recent');
+      assert.equal(sanitizeShelfSortMode('custom'), 'custom');
+      console.log('✓ Test 23 passed: shelf dynamic ordering');
+    }
+
+    console.log('\nAll 23 store verification suites passed (Svelte 5 client signal mode)!');
   } finally {
     await server.close();
   }

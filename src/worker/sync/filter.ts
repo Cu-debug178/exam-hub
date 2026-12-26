@@ -3,6 +3,7 @@ import type {
   FilterQuestionType,
   MasteryThreshold,
   PracticeOrder,
+  ShelfSortMode,
   ShortcutAction,
   ShortcutMap,
 } from '../../shared/types';
@@ -10,6 +11,8 @@ import { isMember, isPlainObject, MAX_ID_LENGTH, type ValidationResult } from '.
 
 const QUESTION_TYPES = new Set<FilterQuestionType>(['single', 'multi', 'judge', 'blank', 'matching', 'short', 'application']);
 const PRACTICE_ORDERS = new Set<PracticeOrder>(['by-type', 'by-type-topic', 'random']);
+const SHELF_SORT_MODES = new Set<ShelfSortMode>(['recent', 'custom', 'default']);
+const MAX_SHELF_IDS = 64;
 const MASTERY_THRESHOLDS = new Set<MasteryThreshold>([0, 1, 2, 3]);
 const SHORTCUT_ACTIONS = new Set<ShortcutAction>([
   'opt1', 'opt2', 'opt3', 'opt4', 'opt5', 'opt6', 'submitOrNext', 'next', 'prev',
@@ -28,6 +31,7 @@ const defaults = {
   shuffleOptions: true,
   cursorGlow: true,
   widgetsEnabled: false,
+  shelfSortMode: 'recent',
 } as const;
 
 export function defaultFilter(): FilterConfig {
@@ -117,6 +121,27 @@ export function validateFilterConfig(value: unknown): ValidationResult<FilterCon
       return { ok: false, error: `settings.filter.${key} 必须为布尔值` };
     }
     filter[key] = flag;
+  }
+  if (value.shelfSortMode !== undefined) {
+    if (!isMember(SHELF_SORT_MODES, value.shelfSortMode)) {
+      return { ok: false, error: "settings.filter.shelfSortMode 必须为 'recent'、'custom' 或 'default'" };
+    }
+    filter.shelfSortMode = value.shelfSortMode;
+  }
+  for (const key of ['shelfOrder', 'shelfPinned'] as const) {
+    if (value[key] === undefined) continue;
+    if (!Array.isArray(value[key]) || value[key].length > MAX_SHELF_IDS) {
+      return { ok: false, error: `settings.filter.${key} 格式错误或超出数量限制` };
+    }
+    const ids: string[] = [];
+    for (const item of value[key]) {
+      if (typeof item !== 'string') {
+        return { ok: false, error: `settings.filter.${key} 必须为字符串数组` };
+      }
+      const id = item.trim().slice(0, MAX_ID_LENGTH);
+      if (id && !ids.includes(id)) ids.push(id);
+    }
+    filter[key] = ids;
   }
   if (value.shortcuts !== undefined) {
     if (!isPlainObject(value.shortcuts)) {

@@ -12325,6 +12325,19 @@
 }
 
 .home-admin-hint{font-size:12px;opacity:.65;margin:0 0 8px}
+  /* 书架动态排序：低调工具行，不抢书本视觉；编辑态才出现移位/置顶控件 */
+  .shelf-sort-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 14px}
+  .shelf-edit-btn{border:1px solid var(--border, rgb(20 20 24/.12));background:transparent;color:var(--text-2);border-radius:11px;padding:6px 12px;font-size:.8125rem;font-weight:600;cursor:pointer}
+  .shelf-edit-btn[aria-pressed="true"]{color:var(--text);background:var(--seg-thumb)}
+  .shelf-sort-hint{font-size:12px;opacity:.65;display:inline-flex;gap:8px;align-items:center}
+  .shelf-hint-close{border:none;background:none;color:inherit;font:inherit;font-weight:700;cursor:pointer;padding:2px}
+  .shelf-edit-row{display:flex;gap:6px;justify-content:center;margin-block-start:8px}
+  .shelf-edit-row button{border:1px solid var(--border, rgb(20 20 24/.12));background:var(--seg-thumb);color:var(--text);border-radius:10px;min-inline-size:40px;min-block-size:34px;padding:4px 10px;font-size:.8125rem;font-weight:600;cursor:pointer}
+  .shelf-edit-row button:disabled{opacity:.35;cursor:default}
+  .shelf-pinned-badge{position:absolute;inset-block-start:8px;inset-inline-end:10px;font-size:11px;font-weight:700;opacity:.75;pointer-events:none}
+  .book-slot.is-dragging{opacity:.45}
+  html[data-eink="on"] .shelf-edit-row button,html[data-eink="on"] .shelf-edit-btn{background:#fff;color:#000;border-color:#000}
+
 
 /* ==========================================================================
    PK 决斗擂台 (.pk-arena*)

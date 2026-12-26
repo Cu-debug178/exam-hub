@@ -1032,6 +1032,15 @@
               </div>
             </div>
 
+            <div class="settings-row settings-row-wrap">
+              <span class="settings-label" id="ehShelfSortLabel">书架排序</span>
+              <div class="eh-seg-pill" role="group" aria-labelledby="ehShelfSortLabel">
+                <button type="button" class="eh-seg-opt" aria-pressed={(syncStore.settings.filter.shelfSortMode ?? 'recent') === 'recent'} onclick={() => syncStore.updateFilter({ shelfSortMode: 'recent' })}>最近刷题</button>
+                <button type="button" class="eh-seg-opt" aria-pressed={syncStore.settings.filter.shelfSortMode === 'custom'} onclick={() => syncStore.updateFilter({ shelfSortMode: 'custom' })}>自定义</button>
+                <button type="button" class="eh-seg-opt" aria-pressed={syncStore.settings.filter.shelfSortMode === 'default'} onclick={() => syncStore.updateFilter({ shelfSortMode: 'default' })}>默认</button>
+              </div>
+            </div>
+
             <div class="settings-row">
               <label class="settings-label" for="ehSettingsSkipMastered">默认跳过已掌握</label>
               <AppleSwitch

@@ -24,6 +24,7 @@ import {
   saveLocalShortcuts,
 } from '../lib/shortcuts';
 import { reportAuthLink } from '../lib/telemetry';
+import { sanitizeShelfIds, sanitizeShelfSortMode } from '../lib/shelf-order';
 
 export interface AuthUser {
   id: number;
@@ -146,6 +147,9 @@ export function createDefaultFilter(): FilterConfig {
     shuffleOptions: true,
     cursorGlow: true,
     widgetsEnabled: false,
+    shelfSortMode: 'recent',
+    shelfOrder: [],
+    shelfPinned: [],
   };
 }
 
@@ -203,6 +207,9 @@ function cloneFilter(filter: FilterConfig): FilterConfig {
     shuffleOptions: filter.shuffleOptions !== false,
     cursorGlow: filter.cursorGlow !== false,
     widgetsEnabled: filter.widgetsEnabled === true,
+    shelfSortMode: sanitizeShelfSortMode(filter.shelfSortMode),
+    shelfOrder: sanitizeShelfIds(filter.shelfOrder),
+    shelfPinned: sanitizeShelfIds(filter.shelfPinned),
     ...(Object.keys(shortcuts).length > 0 ? { shortcuts } : {}),
   };
 }
@@ -293,6 +300,9 @@ function sanitizeFilter(raw: unknown): FilterConfig {
     shuffleOptions: raw.shuffleOptions !== false,
     cursorGlow: raw.cursorGlow !== false,
     widgetsEnabled: raw.widgetsEnabled === true,
+    shelfSortMode: sanitizeShelfSortMode(raw.shelfSortMode),
+    shelfOrder: sanitizeShelfIds(raw.shelfOrder),
+    shelfPinned: sanitizeShelfIds(raw.shelfPinned),
     ...(Object.keys(shortcuts).length > 0 ? { shortcuts } : {}),
   };
 }
