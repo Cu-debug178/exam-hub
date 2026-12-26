@@ -9,6 +9,9 @@ import { todayUtc8 } from '../lib/ai-quota';
 import { requireAuth } from '../lib/auth';
 import { isFeatureEnabled } from '../lib/feature-flags';
 import { ensureFeedbackTable, isFeedbackStatus, parseFeedback } from '../lib/feedback';
+import {
+  countFeedbackLastHour, FEEDBACK_NOTIFY_HOURLY_LIMIT, isNotifyMuted, notifyNewFeedback, readNotifyState,
+} from '../lib/feedback-notify';
 import { isFeedbackType, reviewFeedback } from '../lib/feedback-review';
 import { isPlainObject } from '../sync/validation';
 import type { WorkerAppEnv } from '../types';
@@ -72,6 +75,11 @@ export const feedbackRoutes = new Hono<WorkerAppEnv>()
       if (!(await isFeatureEnabled(c.env, 'feedback_enabled'))) return c.json({ error: '反馈功能已关闭' }, 403);
       return c.json(dailyLimitError, 429);
     }
+    // 即时通知阿澈处理：异步执行，通知失败只记日志，绝不影响提交结果。
+    c.executionCtx.waitUntil(notifyNewFeedback(c.env, {
+      id: created.id, userId: user.id, nickname: user.displayName,
+      type, aiType, title: input.title, content: input.content,
+    }));
     return c.json({ needsFollowUp: false, id: created.id }, 201);
   })
   .get('/updates', async (c) => {
@@ -140,3 +148,33 @@ export const adminFeedbackRoutes = new Hono<WorkerAppEnv>()
     if (!row) return c.json({ error: '反馈不存在' }, 404);
     return c.json({ item: row });
   });
+
+// 阿澈侧每分钟轮询的新反馈唤醒接口（与邮件并行的即时通道）。
+// 只回计数与熔断状态、不回反馈内容；用 Worker secret 做 bearer 校验，未配置时一律拒绝。
+export const feedbackNotifyRoutes = new Hono<WorkerAppEnv>().get('/state', async (c) => {
+  const token = c.env.FEEDBACK_NOTIFY_TOKEN;
+  if (!token || c.req.header('Authorization') !== `Bearer ${token}`) {
+    return c.json({ error: 'unauthorized' }, 401);
+  }
+  await ensureFeedbackTable(c.env.DB);
+  const now = Date.now();
+  const [row, lastHour, muted, state] = await Promise.all([
+    drizzle(c.env.DB).get<{ latestId: number | null; pending: number }>(sql`
+      SELECT max(id) AS latestId,
+             (SELECT count(*) FROM feedback WHERE status = 'pending') AS pending
+      FROM feedback`),
+    countFeedbackLastHour(c.env, now),
+    isNotifyMuted(c.env, now),
+    readNotifyState(c.env),
+  ]);
+  return c.json({
+    latestId: row?.latestId ?? 0,
+    pendingCount: row?.pending ?? 0,
+    lastHourCount: lastHour,
+    hourlyLimit: FEEDBACK_NOTIFY_HOURLY_LIMIT,
+    muted,
+    mutedUntil: state.mutedUntil,
+    lastMutedAt: state.lastMutedAt,
+    serverTime: now,
+  });
+});

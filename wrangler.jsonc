@@ -36,6 +36,12 @@
       "migrations_dir": "drizzle/migrations"
     }
   ],
+  "send_email": [
+    {
+      "name": "FEEDBACK_MAIL",
+      "allowed_destination_addresses": ["ache-cu@muse.ai"]
+    }
+  ],
   "kv_namespaces": [
     {
       "binding": "OPS_KV",

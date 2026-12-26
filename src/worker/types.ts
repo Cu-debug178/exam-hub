@@ -22,6 +22,12 @@ export interface WorkerBindings extends Env {
   PK_LOBBY: DurableObjectNamespace;
   /** Cloudflare KV namespace (`exam-hub-ops`) for ops switches such as `d1_budget_level` (D1 daily read budget tiering). */
   OPS_KV?: KVNamespace;
+  /** Cloudflare send_email binding: new-feedback instant notification to Ache's Muse Mail. */
+  FEEDBACK_MAIL?: {
+    send(message: { from: string; to: string; subject: string; text: string }): Promise<{ messageId?: string }>;
+  };
+  /** Cloudflare Workers secret: bearer token for the feedback-notify state poll endpoint. Never commit the value. */
+  FEEDBACK_NOTIFY_TOKEN?: string;
   /** Cloudflare Workers secret for `/admin` portal authentication (`wrangler secret put ADMIN_SECRET`). */
   ADMIN_SECRET?: string;
   /** WorkBuddy gateway base URL (OpenAI-compatible), e.g. https://ai.zhoushoutong.us.ci/wb/v1 */
