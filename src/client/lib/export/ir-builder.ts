@@ -7,11 +7,14 @@ import type {
 } from '../../../shared/types';
 import { questionFilterTags } from '../../../shared/types';
 import {
-  formatCorrectAnswerText,
   QUESTION_TYPE_RAW_ORDER,
   QUESTION_TYPE_FULL_LABELS,
   resolveDisplayedCorrectAnswer,
 } from '../banks';
+import { buildDisplayOptions, canShuffleOptions, toDisplayKeys } from '../../../shared/option-mapping';
+import { displayAnswerFormats, objectiveAnalysisText, stripLeadingAnswer } from '../../../shared/option-references';
+import { createSeededRng, shuffleItems, shuffleOptionKeys } from '../../../shared/shuffle';
+import { normalizeJudgeQuestion } from '../../../shared/judge';
 import { stripWidgetBlocks } from '../widgets';
 import type { SavedMockPaper } from '../../stores/mock-papers.svelte';
 import {
@@ -68,107 +71,7 @@ export function generateRandomSeed(): string {
   return out;
 }
 
-/** FNV-1a 32-bit 哈希 + Mulberry32 确定性伪随机数生成器，保证同一种子成对导出题序与选项完全一致 */
-export function createSeededRng(seedStr: string): () => number {
-  let state = 2166136261 >>> 0;
-  for (let i = 0; i < seedStr.length; i++) {
-    state ^= seedStr.charCodeAt(i);
-    state = Math.imul(state, 16777619) >>> 0;
-  }
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-function seededShuffle<T>(items: readonly T[], rng: () => number): T[] {
-  const arr = [...items];
-  for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    const tmp = arr[i];
-    arr[i] = arr[j];
-    arr[j] = tmp;
-  }
-  return arr;
-}
-
-/**
- * 判断该题选项是否适合打乱：
- * 仅单选/多选且至少 2 个选项，且排除「以上都对 / 以上皆非 / A和B」等位置依赖选项。
- */
-function canShuffleOptionsForExport(q: Question): boolean {
-  if (!q.options || q.options.length < 2) return false;
-  const qType = normalizeQuestionType(q.type);
-  if (qType !== 'single' && qType !== 'multi') return false;
-  const POSITION_DEP_RE = /(以上[均都全皆]|上述[均都全皆]|前[两三]项|^[A-F]\s*[和与及、]\s*[A-F])/i;
-  return !q.options.some((opt) => POSITION_DEP_RE.test(opt.text.trim()));
-}
-
-/** 按确定性种子打乱单题选项，并返回展示顺序与原始键映射 */
-function buildDisplayOptions(
-  q: Question,
-  shuffleOptions: boolean,
-  seed: string,
-  presetOptionOrder?: readonly string[]
-): ExportOptionItem[] {
-  if (!q.options || q.options.length === 0) return [];
-
-  // 若模拟卷已有本地记录的选项打乱顺序且当前未额外指定新种子打乱，优先忠实还原当时卷面
-  if (presetOptionOrder && presetOptionOrder.length === q.options.length && !shuffleOptions) {
-    const byKey = new Map<string, { key: string; text: string }>();
-    for (const o of q.options) byKey.set(o.key.trim().toUpperCase(), o);
-    const valid = presetOptionOrder.every((k) => byKey.has(k.trim().toUpperCase()));
-    if (valid) {
-      return presetOptionOrder.map((originKey, idx) => {
-        const orig = byKey.get(originKey.trim().toUpperCase()) ?? q.options![idx];
-        return {
-          displayKey: q.options![idx].key,
-          originKey: orig.key,
-          text: orig.text,
-        };
-      });
-    }
-  }
-
-  if (!shuffleOptions || !canShuffleOptionsForExport(q)) {
-    return q.options.map((opt) => ({
-      displayKey: opt.key,
-      originKey: opt.key,
-      text: opt.text,
-    }));
-  }
-
-  const rng = createSeededRng(`${seed}:opt:${q.id}`);
-  const perm = seededShuffle(q.options, rng);
-  // 避免 2+ 选项打乱结果恰好与原序完全重合
-  if (perm.length >= 2 && perm.every((o, i) => o.key === q.options![i].key)) {
-    const swapIdx = 1 + Math.floor(rng() * (perm.length - 1));
-    const tmp = perm[0];
-    perm[0] = perm[swapIdx];
-    perm[swapIdx] = tmp;
-  }
-
-  return perm.map((orig, idx) => ({
-    displayKey: q.options![idx].key,
-    originKey: orig.key,
-    text: orig.text,
-  }));
-}
-
-/** 复用 AnswerBox 的文本去重逻辑，避免解析区重复打印标准答案 */
-function stripLeadingAnswer(detail: string, answerText: string): string {
-  const cleanDetail = detail.trim();
-  const cleanAns = answerText.trim();
-  if (!cleanDetail) return '';
-  if (!cleanAns) return cleanDetail;
-  if (cleanDetail === cleanAns) return '';
-  if (cleanDetail.startsWith(cleanAns)) {
-    return cleanDetail.slice(cleanAns.length).replace(/^[\s:：。；;—–-]+/, '').trim();
-  }
-  return cleanDetail;
-}
+export { createSeededRng };
 
 function normalizeForOverlap(text: string): string {
   return text
@@ -196,22 +99,9 @@ function isSubstantiallyDuplicated(refText: string, detailText: string): boolean
   return total > 0 && hits / total >= 0.65;
 }
 
-function extractCleanAnalysis(q: Question, originalRefKey: string): string {
-  const qType = normalizeQuestionType(q.type);
-  const rawDetail = q.answerFormats?.detail?.trim() ?? '';
-  const pointsList = (q.answerFormats?.points ?? []).map((p) => p.trim()).filter(Boolean);
-  const brief = q.answerFormats?.brief?.trim() ?? '';
-
-  if (!isSubjectiveType(qType)) {
-    const fromDetail = stripLeadingAnswer(rawDetail, originalRefKey);
-    if (fromDetail) return fromDetail;
-    if (pointsList.length > 0) {
-      const stripped = stripLeadingAnswer(pointsList.join('\n'), originalRefKey);
-      if (stripped) return stripped;
-    }
-    return stripLeadingAnswer(brief, originalRefKey);
-  }
-
+function subjectiveAnalysis(
+  rawDetail: string, originalRefKey: string, pointsList: string[], brief: string
+): string {
   if (rawDetail && (!originalRefKey || isSubstantiallyDuplicated(originalRefKey, rawDetail))) {
     return rawDetail;
   }
@@ -415,6 +305,7 @@ export interface BuildExportIRParams {
   subjectName?: string;
   options: ExportPaperOptions;
   currentSetIds?: readonly string[];
+  currentOptionOrders?: Record<string, string[]>;
   savedMockPapers?: readonly SavedMockPaper[];
   getQuestionState: (examId: string, qid: string) => QuestionStateRecord | undefined;
   now?: number;
@@ -436,11 +327,7 @@ function formatUserDraftAnswer(
         text: k === 'T' || k === 'TRUE' || k === '对' ? '正确' : k === 'F' || k === 'FALSE' || k === '错' ? '错误' : k,
       };
     }
-    // 将用户勾选的 originKey 映射为当前展示的 displayKey
-    const map = new Map<string, string>();
-    for (const o of displayOptions) map.set(o.originKey.trim().toUpperCase(), o.displayKey);
-    const labels = draft.selectedOptions.map((k) => map.get(k.trim().toUpperCase()) ?? k);
-    return { answered: true, text: labels.join('、') };
+    return { answered: true, text: toDisplayKeys(displayOptions, draft.selectedOptions).join('、') };
   }
   if (qType === 'blank') {
     const hasAny = draft.blankInputs.some((v) => v.trim().length > 0);
@@ -505,20 +392,21 @@ export function buildExportIR(params: BuildExportIRParams): ExportIR {
       mockPaper?: SavedMockPaper;
     }
   ): ExportQuestionItem => {
+    q = normalizeJudgeQuestion(q);
     const qType = normalizeQuestionType(q.type);
-    const displayOptions = buildDisplayOptions(
-      q,
-      options.shuffleOptions,
-      options.seed,
-      extra?.presetOptionOrder
-    );
+    const order = options.shuffleOptions && canShuffleOptions(q)
+      ? shuffleOptionKeys(q.options!.map((o) => o.key), createSeededRng(`${options.seed}:opt:${q.id}`))
+      : extra?.presetOptionOrder;
+    const displayOptions = buildDisplayOptions(q, order);
     const resolved = resolveDisplayedCorrectAnswer(q, displayOptions);
-    const originalRefKey = formatCorrectAnswerText(q).trim();
     const expectedBlanks = qType === 'blank' ? getExpectedBlanks(q) : [];
-    const points = (q.answerFormats?.points ?? []).map((p) => p.trim()).filter(Boolean);
-    const brief = q.answerFormats?.brief?.trim() ?? '';
-    const detail = q.answerFormats?.detail?.trim() ?? '';
-    const analysis = extractCleanAnalysis(q, originalRefKey);
+    const formats = displayAnswerFormats(q.answerFormats, displayOptions);
+    const points = (formats?.points ?? []).map((p) => p.trim()).filter(Boolean);
+    const brief = formats?.brief?.trim() ?? '';
+    const detail = formats?.detail?.trim() ?? '';
+    const analysis = isSubjectiveType(qType)
+      ? subjectiveAnalysis(detail, resolved.originalText, points, brief)
+      : objectiveAnalysisText(formats, resolved.displayText);
     const state = getQuestionState(ownerBank.id, q.id);
 
     let userRecord: ExportUserRecord | undefined;
@@ -579,8 +467,8 @@ export function buildExportIR(params: BuildExportIRParams): ExportIR {
       score: extra?.score,
       stem: q.stem,
       displayOptions,
-      answerText: resolved.displayText || originalRefKey,
-      originalAnswerText: resolved.originalText || originalRefKey,
+      answerText: resolved.displayText,
+      originalAnswerText: resolved.originalText,
       isAnswerRemapped: resolved.isRemapped,
       isLetterBlank: detectLetterBlank(q, expectedBlanks),
       blankCount: expectedBlanks.length,
@@ -693,7 +581,7 @@ export function buildExportIR(params: BuildExportIRParams): ExportIR {
       const rng = createSeededRng(`${options.seed}:mock-q`);
       sections = sections.map((sec) => ({
         ...sec,
-        items: seededShuffle(sec.items, rng),
+        items: shuffleItems(sec.items, rng),
       }));
     }
   } else {
@@ -750,11 +638,13 @@ export function buildExportIR(params: BuildExportIRParams): ExportIR {
       filtered = filtered.filter((q) => typeSet.has(normalizeQuestionType(q.type)));
     }
 
-    let items = filtered.map((q) => makeItem(q, bank));
+    let items = filtered.map((q) => makeItem(q, questionById.get(q.id)?.ownerBank ?? bank, {
+      presetOptionOrder: options.scope === 'current-set' ? params.currentOptionOrders?.[q.id] : undefined,
+    }));
 
     if (options.shuffleQuestions) {
       const rng = createSeededRng(`${options.seed}:q-order`);
-      items = seededShuffle(items, rng);
+      items = shuffleItems(items, rng);
     }
 
     const effectiveGroupBy = options.groupBy === 'mock-section' ? 'type' : options.groupBy;

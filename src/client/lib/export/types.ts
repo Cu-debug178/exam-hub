@@ -2,6 +2,7 @@ import type {
   AnswerFormat,
   BankCatalog,
   CatalogSubject,
+  DisplayOption,
   ExamBank,
   Question,
   QuestionType,
@@ -45,11 +46,7 @@ export type ExportGroupBy = 'type' | 'topic' | 'none' | 'mock-section';
 /** 纸面字号密度 */
 export type ExportFontSize = 'compact' | 'standard' | 'large';
 
-export interface ExportOptionItem {
-  displayKey: string;
-  originKey: string;
-  text: string;
-}
+export type ExportOptionItem = DisplayOption;
 
 export interface ExportUserRecord {
   answered: boolean;
@@ -181,6 +178,7 @@ export interface ExportContext {
   extraBanks: ExamBank[];
   studyMode: StudyMode | null;
   currentSetIds: string[];
+  currentOptionOrders?: Record<string, string[]>;
   activeFilterTopics: string[];
   activeFilterExamTags: string[];
   activeMockPaper: SavedMockPaper | null;

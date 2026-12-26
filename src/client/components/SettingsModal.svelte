@@ -3,6 +3,7 @@
 </script>
 
 <script lang="ts">
+  import { DISPLAY_NAME_MAX_LENGTH } from '../../shared/nickname';
   import type {
     AnswerFormat,
     CatalogSubject,
@@ -43,6 +44,7 @@
   import { syncStore } from '../stores/sync.svelte';
   import AppleSwitch from './AppleSwitch.svelte';
   import BatchSizeControl from './BatchSizeControl.svelte';
+  import DisplayNameEditor from './DisplayNameEditor.svelte';
   import FeedbackPanel from './FeedbackPanel.svelte';
 
   interface Props {
@@ -763,6 +765,11 @@
                   </button>
                 </div>
               </div>
+              {#if open}
+                {#key syncStore.user.id}
+                  <DisplayNameEditor />
+                {/key}
+              {/if}
             {:else}
               <div class="settings-auth-block">
                 {#if authMode !== 'reset'}
@@ -846,7 +853,7 @@
                         class="eh-input"
                         type="text"
                         autocomplete="nickname"
-                        maxlength={24}
+                        maxlength={DISPLAY_NAME_MAX_LENGTH}
                         placeholder="选填"
                       />
                     </div>

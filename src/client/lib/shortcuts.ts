@@ -1,4 +1,4 @@
-import type { ShortcutAction, ShortcutMap } from '../../shared/types';
+import type { DisplayOption, ShortcutAction, ShortcutMap } from '../../shared/types';
 
 export const SHORTCUTS_STORAGE_KEY = 'exam_hub_v2_shortcuts';
 
@@ -10,6 +10,17 @@ export const OPTION_SHORTCUT_ACTIONS = [
   'opt5',
   'opt6',
 ] as const satisfies readonly ShortcutAction[];
+
+/** 按键对应屏幕位置，和点击一样直接交给 store 原始键。 */
+export function resolveOptionByShortcut(
+  options: readonly DisplayOption[], shortcuts: ShortcutMap, key: string
+): string | null {
+  let index = OPTION_SHORTCUT_ACTIONS.findIndex((action) => shortcuts[action] === key);
+  if (index < 0 && /^[1-6]$/.test(key) && !Object.values(shortcuts).includes(key)) {
+    index = Number(key) - 1;
+  }
+  return options[index]?.originKey ?? null;
+}
 
 /**
  * Default home-row ergonomic keyboard bindings (A/S/D/F, extending to G/H for 5-6 options).

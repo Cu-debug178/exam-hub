@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
+  import { correctOptionKeys } from '../../shared/judge';
+  import { normalizeOptionKey as normKey } from '../../shared/option-mapping';
   import type {
     PkAnswerKey,
     PkAnswerRecord,
@@ -22,14 +25,14 @@
     fetchPkRoomMeta,
     formatElapsedMs,
     formatPkAnswerLabel,
-    getOrCreatePkPlayerId,
-    getPkSessionToken,
+    getPkRoomSession,
     getSavedPkName,
     nicknameError,
     normalizeRoomCode,
     PK_TYPE_LABELS,
+    resetPkRoomSession,
     savePkName,
-    savePkSessionToken,
+    savePkRoomSession,
   } from '../lib/pk';
   import { pkLobbyStore } from '../lib/pk-lobby.svelte';
   import {
@@ -66,7 +69,6 @@
   type ConnStatus = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'closed' | 'error';
 
   let normalizedCode = $derived(normalizeRoomCode(roomCode));
-  let playerId = getOrCreatePkPlayerId();
 
   // Direct-link visitors without a saved nickname (and logged out) confirm their nickname first.
   const initialStoredName = getSavedPkName();
@@ -109,10 +111,6 @@
     if (questionCount <= 5) return 600;
     if (questionCount <= 10) return 1000;
     return 1600;
-  }
-
-  function normKey(raw: string): string {
-    return raw.trim().toUpperCase();
   }
 
   function toggleMute() {
@@ -258,14 +256,15 @@
 
   let reviewQuestions = $derived<PkReviewQuestion[]>(roomState?.reviewQuestions ?? []);
 
+  // 只使用当前 WebSocket 确认过的席位，避免自愈或其他标签页换号时错用凭证。
+  let confirmedSession = $state<ReturnType<typeof getPkRoomSession> | null>(null);
   // 竞速每局只取一次，决斗逐回合取。其他玩家触发的 state 广播不能重发请求或重置计时。
-  let receivedState = $state(false);
   let answerScope = $derived.by(() => {
     if (!syncStore.isAdmin || !(syncStore.adminAutoAnswer || syncStore.adminHighlight) ||
-        !receivedState || connStatus !== 'connected' || roomState?.roomCode !== normalizedCode ||
-        roomState.youId !== playerId || !roomState.startedAt) return null;
+        !confirmedSession?.token || connStatus !== 'connected' || roomState?.roomCode !== normalizedCode ||
+        roomState.youId !== confirmedSession.playerId || !roomState.startedAt) return null;
     if (roomState.status !== 'playing' && roomState.status !== 'round') return null;
-    return [normalizedCode, roomState.startedAt, duelQuestion?.index ?? 'race', syncStore.user?.id].join('/');
+    return [normalizedCode, roomState.youId, roomState.startedAt, duelQuestion?.index ?? 'race', syncStore.user?.id].join('/');
   });
   let answerKey = $state<PkAnswerKey | null>(null);
   let autoSent = $state<number | null>(null);
@@ -274,12 +273,12 @@
     const scope = answerScope;
     answerKey = null;
     autoSent = null;
-    if (!scope) return;
+    if (!scope || !confirmedSession) return;
     const controller = new AbortController();
     void requestJson<PkAnswerKey>('/api/pk/' + normalizedCode + '/answer-key', {
       method: 'POST',
       signal: controller.signal,
-      body: JSON.stringify({ playerId, sessionToken: getPkSessionToken(normalizedCode) }),
+      body: JSON.stringify({ playerId: confirmedSession.playerId, sessionToken: confirmedSession.token }),
     }).then((key) => {
       if (!controller.signal.aborted && scope === answerScope && key.startedAt === roomState?.startedAt) {
         answerKey = key;
@@ -436,21 +435,7 @@
     }
   }
 
-  function handleIncomingMessage(raw: string) {
-    let msg: PkServerMessage;
-    try {
-      msg = JSON.parse(raw) as PkServerMessage;
-    } catch {
-      return;
-    }
-
-    if (msg.type === 'session') {
-      if (msg.token) {
-        savePkSessionToken(normalizedCode, msg.token);
-      }
-      return;
-    }
-
+  function handleIncomingMessage(msg: PkServerMessage) {
     if (msg.type === 'answer_ack') {
       if (submittingQuestion === msg.questionIndex) {
         submittingQuestion = null;
@@ -459,7 +444,6 @@
     }
 
     if (msg.type === 'state') {
-      receivedState = true;
       const prev = roomState;
       const next = msg.state;
 
@@ -603,6 +587,8 @@
     reconnectAttempt = 0;
 
     let generation = 0;
+    let joined = false;
+    let retriedAsNew = false;
     const connect = async (isRetry = false) => {
       if (disposed || terminalClose) return;
       if (reconnectTimer !== null) {
@@ -619,7 +605,7 @@
       }
 
       connStatus = isRetry ? 'reconnecting' : 'connecting';
-      receivedState = false;
+      confirmedSession = null;
       submittingQuestion = null;
       const attempt = ++generation;
       try {
@@ -631,9 +617,8 @@
         return;
       }
       if (disposed || generation !== attempt) return;
-      // 每次连接都现读本地 token：房主建房后已有，加入者首次连上收到 session 消息后会写入。
-      const sessionToken = getPkSessionToken(code);
-      const url = buildPkWsUrl(code, name, playerId, sessionToken);
+      const session = getPkRoomSession(code);
+      const url = buildPkWsUrl(code, name, session.playerId, session.token);
       const ws = new WebSocket(url);
       wsRef = ws;
 
@@ -646,7 +631,32 @@
 
       ws.onmessage = (event) => {
         if (disposed || wsRef !== ws || typeof event.data !== 'string') return;
-        handleIncomingMessage(event.data);
+        let msg: PkServerMessage;
+        try {
+          msg = JSON.parse(event.data) as PkServerMessage;
+        } catch {
+          return;
+        }
+        if (msg.type === 'session') {
+          session.token = msg.token;
+          savePkRoomSession(code, session);
+          joined = true;
+          return;
+        }
+        if (msg.type === 'state' && !confirmedSession) {
+          // 旧版仅存 token，等服务端确认原席位后再补齐 ID。
+          if (!joined && session.token) savePkRoomSession(code, session);
+          confirmedSession = session;
+          joined = true;
+        }
+        if (msg.type === 'error' && msg.canJoinAsNew && !joined && !retriedAsNew) {
+          retriedAsNew = true;
+          resetPkRoomSession(code, session);
+          // 新席位仍需重新获取入场票，交由服务端复查人数和开局状态。
+          void connect(true);
+          return;
+        }
+        handleIncomingMessage(msg);
       };
 
       ws.onerror = () => {
@@ -663,7 +673,7 @@
           connStatus = 'error';
           if (!connError) {
             if (event.code === 4004) connError = '房间不存在或已过期';
-            else if (event.code === 4009) connError = '无法加入该房间（已开始、人数已满或凭证无效）';
+            else if (event.code === 4009) connError = '暂时无法加入，请重新进入或创建新房间';
             else if (event.code === 4001) connError = '你已在其他窗口进入此房间';
           }
           return;
@@ -705,7 +715,8 @@
 
     window.addEventListener('online', onOnline);
     document.addEventListener('visibilitychange', onVisibility);
-    connect(false);
+    // 首次连接会读取 terminalClose，不能让终止信号触发整个 effect 再次建连。
+    void untrack(() => connect(false));
 
     return () => {
       disposed = true;
@@ -763,7 +774,7 @@
       clearTimeout(advanceTimer);
       advanceTimer = null;
     }
-    localDisplayChoices = { ...localDisplayChoices, [index]: [...keys] };
+    if (isDuel) localDisplayChoices = { ...localDisplayChoices, [index]: [...keys] };
     submittingQuestion = index;
     if (!sendWs({ type: 'answer', questionIndex: index, choice: keys })) {
       submittingQuestion = null;
@@ -872,7 +883,7 @@
   }
 
   function liveOptionClass(index: number, key: string, selected: boolean): string {
-    const hint = answerScope && syncStore.adminHighlight && answerKey?.choices[index]?.includes(key);
+    const hint = answerScope && syncStore.adminHighlight && answerKey?.choices[index]?.some((k) => normKey(k) === key);
     return 'opt-item' + (selected ? ' selected' : '') + (hint ? ' opt-hint' : '');
   }
 
@@ -883,8 +894,7 @@
   ): string {
     const norm = normKey(optKey);
     if (record) {
-      const pickedList = localDisplayChoices[question.index] ?? record.choice;
-      const picked = pickedList.map(normKey).includes(norm);
+      const picked = record.choice.map(normKey).includes(norm);
       if (picked) {
         return record.correct ? 'opt-item is-readonly opt-correct' : 'opt-item is-readonly opt-wrong';
       }
@@ -898,9 +908,7 @@
 
     if (roomState?.status === 'reveal') {
       const correctKeys = (duelLastResult?.correctAnswer ?? []).map(normKey);
-      const pickedKeys = (
-        localDisplayChoices[question.index] ?? myDuelRoundResult?.choice ?? []
-      ).map(normKey);
+      const pickedKeys = (myDuelRoundResult?.choice ?? []).map(normKey);
       const isCorrect = correctKeys.includes(norm);
       const isSelected = pickedKeys.includes(norm);
 
@@ -933,10 +941,7 @@
     record: PkAnswerRecord | undefined
   ): string {
     const norm = normKey(optKey);
-    const expectedList = (
-      Array.isArray(question.correctAnswer) ? question.correctAnswer : [question.correctAnswer]
-    ).map((k) => normKey(String(k)));
-    const isCorrect = expectedList.includes(norm);
+    const isCorrect = correctOptionKeys(question).includes(norm);
     const isSelected = record?.choice.map(normKey).includes(norm) ?? false;
 
     if (question.type === 'multi') {

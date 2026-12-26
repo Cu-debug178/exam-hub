@@ -11,10 +11,11 @@ import type {
   SubjectActivation,
   StudyMode,
 } from '../../shared/types';
+import { normalizeOptionKey, toDisplayKeys, type OptionKeys } from '../../shared/option-mapping';
 import { normalizeQuestionType, questionFilterType } from '../stores/quiz.svelte';
 import { deleteCachedBank, readCachedBank, writeCachedBank } from './bank-cache';
 import { activationHeaders, applyRenewedActivations, readSubjectActivations } from './subject-activation';
-import { normalizeObjectiveQuestions } from '../../shared/judge';
+import { correctOptionKeys, normalizeObjectiveQuestions } from '../../shared/judge';
 
 export type { BankCatalog, BankLoadMode, BankLoadSource, CatalogBankEntry, CatalogSubject };
 
@@ -1031,20 +1032,8 @@ export function formatCorrectAnswerText(question: Question): string {
     return String(token);
   }
 
-  if (qType === 'multi') {
-    const list = Array.isArray(raw) ? raw : [String(raw ?? '')];
-    return list
-      .map((k) => String(k).trim().toUpperCase())
-      .filter(Boolean)
-      .join('、');
-  }
-
-  if (qType === 'single') {
-    // 小写答案 'b' 判分按大写比对，展示也统一大写，
-    // 否则 resolveDisplayedCorrectAnswer 会误报选项被打乱重映射。
-    return String(Array.isArray(raw) ? (raw[0] ?? '') : (raw ?? ''))
-      .trim()
-      .toUpperCase();
+  if (qType === 'multi' || qType === 'single') {
+    return correctOptionKeys(question).join('、');
   }
 
   if (qType === 'blank') {
@@ -1073,7 +1062,7 @@ export interface DisplayedAnswerResolution {
  */
 export function resolveDisplayedCorrectAnswer(
   question: Question,
-  displayOptions?: readonly { displayKey: string; originKey: string }[]
+  displayOptions?: readonly OptionKeys[]
 ): DisplayedAnswerResolution {
   const originalText = formatCorrectAnswerText(question).trim();
   if (!displayOptions || displayOptions.length === 0) {
@@ -1085,40 +1074,12 @@ export function resolveDisplayedCorrectAnswer(
     return { displayText: originalText, originalText, isRemapped: false };
   }
 
-  const originToVisual = new Map<string, { displayKey: string; idx: number }>();
-  displayOptions.forEach((opt, idx) => {
-    originToVisual.set(opt.originKey.trim().toUpperCase(), {
-      displayKey: opt.displayKey.trim().toUpperCase(),
-      idx,
-    });
-  });
-
-  const raw = question.correctAnswer;
-  if (qType === 'single') {
-    const canon = String(Array.isArray(raw) ? (raw[0] ?? '') : (raw ?? ''))
-      .trim()
-      .toUpperCase();
-    const mapped = originToVisual.get(canon)?.displayKey ?? originalText;
-    return {
-      displayText: mapped,
-      originalText,
-      isRemapped: Boolean(mapped && originalText && mapped !== originalText),
-    };
-  }
-
-  const expectedList = (Array.isArray(raw) ? raw : [String(raw ?? '')])
-    .map((k) => String(k).trim().toUpperCase())
-    .filter(Boolean);
-  const mappedEntries = expectedList.map((canon) => {
-    const found = originToVisual.get(canon);
-    return found ?? { displayKey: canon, idx: Number.MAX_SAFE_INTEGER };
-  });
-  mappedEntries.sort((a, b) => a.idx - b.idx);
-  const displayText = mappedEntries.map((e) => e.displayKey).join('、');
-
+  const expected = correctOptionKeys(question);
+  const displayed = toDisplayKeys(displayOptions, expected);
   return {
-    displayText: displayText || originalText,
+    displayText: displayed.join('、') || originalText,
     originalText,
-    isRemapped: Boolean(displayText && originalText && displayText !== originalText),
+    // 只改变多选答案的排列或大小写，不应提示「原选项」。
+    isRemapped: displayed.some((key) => !expected.includes(normalizeOptionKey(key))),
   };
 }

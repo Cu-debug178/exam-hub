@@ -39,6 +39,7 @@ export interface GradeAnswerParams {
 export interface AskAiStreamParams {
   bankId?: string;
   questionId?: string;
+  optionOrder?: readonly string[];
   selection?: string;
   messages: AiChatMessage[];
   signal?: AbortSignal;
@@ -166,7 +167,8 @@ export async function fetchAiQuota(options: { force?: boolean; signal?: AbortSig
 export async function explainQuestion(
   bankId: string,
   questionId: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  optionOrder?: readonly string[]
 ): Promise<AiExplainResult> {
   let res: Response;
   try {
@@ -178,7 +180,7 @@ export async function explainQuestion(
         Accept: 'application/json',
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ bankId, questionId }),
+      body: JSON.stringify({ bankId, questionId, optionOrder }),
       signal,
     });
   } catch (err) {
@@ -255,6 +257,7 @@ export async function askAiStream(
   };
   if (bankId) body.bankId = bankId;
   if (questionId) body.questionId = questionId;
+  if (params.optionOrder) body.optionOrder = params.optionOrder;
   if (trimmedSelection) body.selection = trimmedSelection.slice(0, 2000);
 
   let res: Response;

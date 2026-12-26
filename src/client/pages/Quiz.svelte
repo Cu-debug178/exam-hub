@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { correctOptionKeys } from '../../shared/judge';
+  import { normalizeOptionKey } from '../../shared/option-mapping';
   import { tick, untrack, type Snippet } from 'svelte';
   import type { Question, StudyMode } from '../../shared/types';
   import AiPanel from '../components/AiPanel.svelte';
@@ -31,7 +33,7 @@
   import {
     formatShortcutKey,
     normalizeKeyEvent,
-    OPTION_SHORTCUT_ACTIONS,
+    resolveOptionByShortcut,
   } from '../lib/shortcuts';
   import {
     getExpectedBlanks,
@@ -964,11 +966,8 @@
     answerShown = false
   ): string {
     const qType = normalizeQuestionType(question.type);
-    const normKey = optKey.trim().toUpperCase();
-    const expectedList = Array.isArray(question.correctAnswer)
-      ? question.correctAnswer.map((k) => String(k).trim().toUpperCase())
-      : [String(question.correctAnswer ?? '').trim().toUpperCase()];
-    const isCorrectOpt = expectedList.includes(normKey);
+    const normKey = normalizeOptionKey(optKey);
+    const isCorrectOpt = correctOptionKeys(question).includes(normKey);
 
     if (isReadonly) {
       if (!answerShown) return 'opt-item is-readonly';
@@ -1464,29 +1463,6 @@
     }
   }
 
-  function resolveOptionByShortcut(q: Question, normKey: string): string | null {
-    const opts = quizStore.getDisplayOptions(q);
-    if (!opts.length) return null;
-
-    // 1. Check active custom/default option bindings (default A / S / D / F / G / H) in visual order.
-    for (let i = 0; i < OPTION_SHORTCUT_ACTIONS.length; i++) {
-      const action = OPTION_SHORTCUT_ACTIONS[i];
-      if (shortcuts[action] === normKey) {
-        return opts[i]?.originKey ?? null;
-      }
-    }
-
-    // 2. Built-in numeric fallback 1-6 (unless the user explicitly bound that digit to another action).
-    if (/^[1-6]$/.test(normKey)) {
-      const boundElsewhere = Object.values(shortcuts).includes(normKey);
-      if (!boundElsewhere) {
-        return opts[Number(normKey) - 1]?.originKey ?? null;
-      }
-    }
-
-    return null;
-  }
-
   function handleWindowKeydown(e: KeyboardEvent) {
     if (e.isComposing || e.keyCode === 229) return;
 
@@ -1548,7 +1524,7 @@
       (quizStore.mode === 'mock' || (!quizStore.hasAnswered && !quizStore.isAnswerVisible));
 
     if (canSelectOptions) {
-      const optKey = resolveOptionByShortcut(q, normKey);
+      const optKey = resolveOptionByShortcut(quizStore.getDisplayOptions(q), shortcuts, normKey);
       if (optKey) {
         e.preventDefault();
         handleOptionClick(optKey);
@@ -1678,6 +1654,18 @@
       return quizStore.currentSet[0] ?? null;
     }
     return quizStore.currentQuestion ?? null;
+  });
+
+  let aiOptionOrder = $derived.by(() => {
+    const options = quizStore.getDisplayOptions(aiTargetQuestion);
+    return options.some((o) => o.displayKey !== o.originKey) ? options.map((o) => o.originKey) : undefined;
+  });
+  // 题号不变也能切换顺序，旧题面的选中文字不可带入新对话。
+  let aiOrderKey = $derived(JSON.stringify(aiOptionOrder));
+  $effect(() => {
+    void aiOrderKey;
+    aiSelection = null;
+    selectionPill = null;
   });
 
   let aiTargetLabel = $derived.by<string | undefined>(() => {
@@ -2984,6 +2972,7 @@
   <AiPanel
     bankId={quizStore.getOwnerBankId(aiTargetQuestion.id) || quizStore.bank.id}
     question={aiTargetQuestion}
+    optionOrder={aiOptionOrder}
     questionLabel={aiTargetLabel}
     open={aiDrawerOpen}
     loggedIn={syncStore.isAuthenticated}

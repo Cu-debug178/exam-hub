@@ -6,11 +6,13 @@ import type {
   PkRoomMetaResponse,
 } from '../../shared/types';
 import type { BankCatalog, CatalogBankEntry } from './banks';
-import { nicknameBlockError, sanitizeNickname } from '../../shared/nickname';
+import { nicknameBlockError, normalizePkName } from '../../shared/nickname';
 
 const PLAYER_ID_KEY = 'examhub_pk_player_id';
 const PLAYER_NAME_KEY = 'examhub_pk_name';
 const SESSION_TOKEN_PREFIX = 'examhub_pk_token_';
+const PLAYER_ID_RE = /^[a-zA-Z0-9_-]{4,64}$/;
+const SESSION_TOKEN_RE = /^[a-f0-9]{64}$/;
 
 export const PK_ROOM_CODE_RE = /^[A-Z0-9]{6}$/;
 export const PK_COUNT_OPTIONS = [5, 10, 20] as const;
@@ -48,48 +50,61 @@ export function pkBankLabel(bank: Pick<CatalogBankEntry, 'title'>): string {
   return (head || bank.title).replace(/（\d+\s*题\s*）$/, '');
 }
 
-function generateFallbackPlayerId(): string {
+// 隐私模式或存储已满时，仍要让当前页面从大厅到房间、再到重连沿用同一身份。
+const ephemeral = new Map<string, string>();
+
+function readPkValue(key: string): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    return ephemeral.get(key) ?? window.localStorage.getItem(key) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function writePkValue(key: string, value: string, storage?: Pick<Storage, 'setItem'> | null): void {
+  if (storage === undefined && typeof window === 'undefined') return;
+  try {
+    const target = storage === undefined ? window.localStorage : storage;
+    if (target) {
+      target.setItem(key, value);
+      ephemeral.delete(key);
+      return;
+    }
+  } catch {
+    // SyncStore 拿不到存储或写入失败时，仍让当前页面使用新昵称。
+  }
+  if (typeof window !== 'undefined') ephemeral.set(key, value);
+}
+
+function generatePlayerId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `p_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+  }
   const randomPart = Math.random().toString(36).slice(2, 12);
   const timePart = Date.now().toString(36);
   return `p_${timePart}${randomPart}`.slice(0, 24);
 }
 
 export function getOrCreatePkPlayerId(): string {
-  if (typeof window === 'undefined') return generateFallbackPlayerId();
-  try {
-    const existing = window.localStorage.getItem(PLAYER_ID_KEY)?.trim() ?? '';
-    if (/^[a-zA-Z0-9_-]{4,64}$/.test(existing)) {
-      return existing;
-    }
-    const created =
-      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-        ? `p_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`
-        : generateFallbackPlayerId();
-    window.localStorage.setItem(PLAYER_ID_KEY, created);
-    return created;
-  } catch {
-    return generateFallbackPlayerId();
-  }
+  const existing = readPkValue(PLAYER_ID_KEY).trim();
+  if (PLAYER_ID_RE.test(existing)) return existing;
+  const created = generatePlayerId();
+  writePkValue(PLAYER_ID_KEY, created);
+  return created;
 }
 
 export function getSavedPkName(): string {
-  if (typeof window === 'undefined') return '';
-  try {
-    return sanitizeNickname((window.localStorage.getItem(PLAYER_NAME_KEY) ?? '').trim()).slice(0, 20);
-  } catch {
-    return '';
-  }
+  const saved = readPkValue(PLAYER_NAME_KEY);
+  if (!saved) return '';
+  const cleaned = normalizePkName(saved);
+  if (saved !== cleaned) writePkValue(PLAYER_NAME_KEY, cleaned);
+  return cleaned;
 }
 
-export function savePkName(name: string): string {
-  const cleaned = sanitizeNickname(name.replace(/\s+/g, ' ').trim()).slice(0, 20);
-  if (typeof window !== 'undefined' && cleaned) {
-    try {
-      window.localStorage.setItem(PLAYER_NAME_KEY, cleaned);
-    } catch {
-      // Ignore storage quota / privacy mode errors.
-    }
-  }
+export function savePkName(name: string, storage?: Pick<Storage, 'setItem'> | null): string {
+  const cleaned = normalizePkName(name);
+  writePkValue(PLAYER_NAME_KEY, cleaned, storage);
   return cleaned;
 }
 
@@ -100,26 +115,39 @@ export function normalizeRoomCode(raw: string): string {
     .slice(0, 6);
 }
 
-/** 按房间码隔离会话凭证，避免同浏览器多房间切换互相覆盖重连 token。 */
-export function savePkSessionToken(roomCode: string, token: string): void {
-  const code = normalizeRoomCode(roomCode);
-  const cleaned = token.trim();
-  if (typeof window === 'undefined' || !code || !cleaned) return;
-  try {
-    window.localStorage.setItem(`${SESSION_TOKEN_PREFIX}${code}`, cleaned);
-  } catch {
-    // Ignore storage quota / privacy mode errors.
-  }
+interface PkRoomSession {
+  playerId: string;
+  token: string | null;
 }
 
-export function getPkSessionToken(roomCode: string): string | null {
+// 房间身份成对写入，避免其他标签页更新全局 playerId 后与原房间的凭证错配。
+export function savePkRoomSession(roomCode: string, session: PkRoomSession): void {
   const code = normalizeRoomCode(roomCode);
-  if (typeof window === 'undefined' || !code) return null;
-  try {
-    const token = window.localStorage.getItem(`${SESSION_TOKEN_PREFIX}${code}`)?.trim() ?? '';
-    return token || null;
-  } catch {
-    return null;
+  if (!PK_ROOM_CODE_RE.test(code) || !PLAYER_ID_RE.test(session.playerId)) return;
+  writePkValue(SESSION_TOKEN_PREFIX + code, JSON.stringify(session));
+}
+
+export function getPkRoomSession(roomCode: string): PkRoomSession {
+  const raw = readPkValue(SESSION_TOKEN_PREFIX + normalizeRoomCode(roomCode)).trim();
+  if (raw.startsWith('{')) {
+    try {
+      const { playerId, token } = JSON.parse(raw);
+      if (typeof playerId === 'string' && PLAYER_ID_RE.test(playerId)) {
+        return { playerId, token: typeof token === 'string' && SESSION_TOKEN_RE.test(token) ? token : null };
+      }
+    } catch {
+      // 旧缓存损坏时仍可按普通访客入场。
+    }
+  }
+  // 旧版本只保存房间 token，仍用原全局 ID 尝试恢复席位。
+  return { playerId: getOrCreatePkPlayerId(), token: SESSION_TOKEN_RE.test(raw) ? raw : null };
+}
+
+export function resetPkRoomSession(roomCode: string, rejected: PkRoomSession): void {
+  // 只替换本次被拒的身份，不覆盖另一个标签页刚拿到的新凭证。
+  const current = getPkRoomSession(roomCode);
+  if (current.playerId === rejected.playerId && current.token === rejected.token) {
+    savePkRoomSession(roomCode, { playerId: generatePlayerId(), token: null });
   }
 }
 
@@ -180,8 +208,8 @@ export async function createPkRoom(
   if (!res.ok || !data.roomCode) {
     throw new Error(data.error || `创建房间失败（${res.status}）`);
   }
-  if (typeof data.sessionToken === 'string' && data.sessionToken.trim()) {
-    savePkSessionToken(data.roomCode, data.sessionToken);
+  if (data.playerId && data.sessionToken) {
+    savePkRoomSession(data.roomCode, { playerId: data.playerId, token: data.sessionToken });
   }
   return data as PkCreateRoomResponse;
 }
@@ -210,7 +238,7 @@ export function buildPkWsUrl(
 ): string {
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   const params = new URLSearchParams({
-    name: sanitizeNickname(name.trim()).slice(0, 20) || '同学',
+    name: normalizePkName(name),
     playerId,
   });
   const trimmedToken = token?.trim();
