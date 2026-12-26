@@ -196,6 +196,7 @@ export interface QuizStoreOptions {
 }
 
 const STREAK_STORAGE_KEY = 'exam_hub_v2_correct_streaks';
+const QUIZ_SESSION_STORAGE_KEY = 'exam_hub_v2_quiz_session';
 const VALID_TYPE_SET = new Set<string>(STANDARD_QUESTION_TYPES);
 const QUESTION_TYPE_RANK: Record<QuestionType, number> = {
   single: 0,
@@ -404,6 +405,44 @@ function cloneDraftMap(source: Record<string, QuestionDraft>): Record<string, Qu
   return copy;
 }
 
+/** 本地持久化的刷题会话（仅 localStorage，不进 D1）：「继续上次」恢复整组题序+已答记录。 */
+interface PersistedQuizSession {
+  v: 1;
+  bankId: string;
+  mode: StudyMode;
+  currentSetIds: string[];
+  currentIndex: number;
+  drafts: Record<string, QuestionDraft>;
+  optionOrders: Record<string, string[]>;
+  seenInCycleIds: string[];
+  cycleCount: number;
+  updatedAt: number;
+}
+
+function sanitizePersistedDraft(raw: unknown): QuestionDraft | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
+  const d = raw as Record<string, unknown>;
+  const strArr = (v: unknown): string[] =>
+    Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+  const numArr = (v: unknown): number[] =>
+    Array.isArray(v) ? v.filter((x): x is number => typeof x === 'number' && Number.isFinite(x)) : [];
+  return {
+    isAnswerVisible: d.isAnswerVisible === true,
+    hasPeeked: d.hasPeeked === true,
+    hasAnswered: d.hasAnswered === true,
+    lastSubmissionCorrect: typeof d.lastSubmissionCorrect === 'boolean' ? d.lastSubmissionCorrect : null,
+    selectedOptions: strArr(d.selectedOptions),
+    blankInputs: strArr(d.blankInputs),
+    wrongBlankIndices: numArr(d.wrongBlankIndices),
+    shortDraft: typeof d.shortDraft === 'string' ? d.shortDraft : '',
+    isNextLocked: d.isNextLocked === true,
+    blankFailedOnce: d.blankFailedOnce === true,
+    markedMasteredOnVisit: d.markedMasteredOnVisit === true,
+    streakBase: typeof d.streakBase === 'number' && Number.isFinite(d.streakBase) ? d.streakBase : null,
+    setOutcome: d.setOutcome === 'correct' || d.setOutcome === 'other' ? d.setOutcome : 'unanswered',
+  };
+}
+
 /**
  * Core quiz, recitation, mistake-book, and blueprint mock-exam engine store (Svelte 5 Runes).
  *
@@ -417,7 +456,8 @@ function cloneDraftMap(source: Record<string, QuestionDraft>): Record<string, Qu
  *   Only the very first auto-removal across the site triggers a toast flag (remembered in localStorage); later removals are silent.
  * - Mock Exam mode (`mode === 'mock'`) draws a 100-point paper following `bank.examBlueprint.sections` (respecting `keepOrder: true`),
  *   holds answers without spoilers until `submitMockExam()`, auto-grades objective items, and aggregates subjective self-scores live.
- * - Per-question drafts stay strictly in memory and never enter `SyncStore` or D1.
+ * - Per-question drafts never enter `SyncStore` or D1; answered drafts + set order persist to
+ *   localStorage only, so 「继续上次」 restores position AND answer records on this device.
  */
 export class QuizStore {
   bank = $state<ExamBank | null>(null);
@@ -434,7 +474,7 @@ export class QuizStore {
   cycleJustReset = $state(false);
   cycleResetNotice = $state<string | null>(null);
 
-  /** In-memory per-set drafts keyed by `qid` — retained while working through the active set, never persisted/synced. */
+  /** Per-set drafts keyed by `qid`; answered ones persist to localStorage (never synced to D1). */
   #setDrafts = $state<Record<string, QuestionDraft>>({});
   /** In-memory per-set shuffled option orders (`qid -> ordered canonical originKeys`), regenerated per attempt. */
   #optionOrders = $state<Record<string, string[]>>({});
@@ -488,6 +528,8 @@ export class QuizStore {
   #autoClearMistakeNoticedInSession = false;
   #mockPersistTimer: ReturnType<typeof setTimeout> | null = null;
   #mockPersistDirty = false;
+  #sessionPersistTimer: ReturnType<typeof setTimeout> | null = null;
+  #sessionPersistDirty = false;
   // Snapshot of an interrupted `practice` batch so switching `刷题 -> 背题 -> 刷题`
   // restores the user's active set instead of falsely consuming `#seenInCycleIds`.
   #savedPracticeSession: {
@@ -1132,6 +1174,7 @@ export class QuizStore {
       this.#persistActiveMockPaper();
     }
     this.#initDraftForCurrent();
+    this.#persistQuizSession();
   }
 
   // ---------------------------------------------------------------------------
@@ -1143,6 +1186,7 @@ export class QuizStore {
    */
   loadBank(bank: ExamBank, options: LoadBankOptions = {}): void {
     this.flushPendingMockPersist();
+    this.flushPendingSessionPersist();
     const switchingBank = this.bank !== null && this.bank.id !== bank.id;
     this.#savedPracticeSession = null;
     this.#setDrafts = {};
@@ -1211,6 +1255,18 @@ export class QuizStore {
       this.mode = 'practice';
     }
 
+    // 「继续上次」：本地会话与锚点对得上时整组恢复（题序+已答记录），不再重新抽一组只跳位置。
+    // 带 filterPreset 的新书入口不恢复，避免旧组答案串到新范围。
+    if (
+      options.startQid &&
+      !options.filterPreset &&
+      (this.mode === 'practice' || this.mode === 'wrong') &&
+      this.#tryRestorePersistedSession(options.startQid)
+    ) {
+      this.#sync.recordResumeAnchor(bank.id, this.mode, options.startQid);
+      return;
+    }
+
     const useOrdered = options.ordered ?? this.mode === 'recite';
     if (useOrdered) {
       this.currentSetIds = this.eligibleQuestions.map((q) => q.id);
@@ -1221,6 +1277,7 @@ export class QuizStore {
         this.#optionOrders = {};
       }
       this.#initDraftForCurrent();
+      this.#persistQuizSession();
     } else {
       this.nextSet({ force: true });
     }
@@ -1244,6 +1301,7 @@ export class QuizStore {
     if (this.mode === 'mock') {
       this.flushPendingMockPersist();
     }
+    this.flushPendingSessionPersist();
     this.#finalizeCurrentQuestionBeforeLeave();
 
     // Preserve active practice batch across temporary switches (e.g. `刷题 -> 背题 -> 刷题`)
@@ -1319,6 +1377,7 @@ export class QuizStore {
         for (const id of validIds) seenSet.add(id);
         this.#seenInCycleIds = Array.from(seenSet);
         this.#restoreOrInitDraftForCurrent();
+        this.#persistQuizSession();
         this.#sync.recordResumeAnchor(this.bank.id, this.mode, this.currentQuestion?.id ?? null);
         return;
       }
@@ -1335,6 +1394,7 @@ export class QuizStore {
         this.#optionOrders = {};
       }
       this.#initDraftForCurrent();
+      this.#persistQuizSession();
       this.#sync.recordResumeAnchor(this.bank.id, this.mode, this.currentQuestion?.id ?? null);
     } else {
       this.nextSet({ force: true });
@@ -1416,6 +1476,7 @@ export class QuizStore {
       this.currentIndex = 0;
     }
     this.#restoreOrInitDraftForCurrent();
+    this.#persistQuizSession();
     if (this.currentQuestion) {
       this.#sync.recordResumeAnchor(this.bank.id, this.mode, this.currentQuestion.id);
     }
@@ -2093,6 +2154,7 @@ export class QuizStore {
       this.#rebuildOptionOrdersForIds(this.currentSetIds, false);
     }
     this.#initDraftForCurrent();
+    this.#persistQuizSession();
 
     if (this.currentQuestion) {
       this.#sync.recordResumeAnchor(this.bank.id, this.mode, this.currentQuestion.id);
@@ -2549,6 +2611,7 @@ export class QuizStore {
     this.currentIndex = idx;
     this.#ensureOptionOrderForQuestion(qid);
     this.#restoreOrInitDraftForCurrent();
+    this.#persistQuizSession();
     this.#sync.recordResumeAnchor(this.bank.id, this.mode, qid);
     return true;
   }
@@ -2771,6 +2834,7 @@ export class QuizStore {
 
     this.currentIndex = targetIndex;
     this.#restoreOrInitDraftForCurrent();
+    this.#persistQuizSession();
 
     if (this.bank && this.currentQuestion) {
       this.#sync.recordResumeAnchor(this.bank.id, this.mode, this.currentQuestion.id);
@@ -2852,6 +2916,8 @@ export class QuizStore {
       } else {
         this.#persistActiveMockPaper();
       }
+    } else {
+      this.#persistQuizSession(persistMode === 'debounced');
     }
   }
 
@@ -2897,6 +2963,134 @@ export class QuizStore {
       subjectiveScore: summary.subjectiveScore,
       totalScore: summary.totalScore,
     });
+  }
+
+  /**
+   * 把当前一组（题序/位置/选项顺序/已答记录）存 localStorage，供「继续上次」整组恢复。
+   * 只存已答/已看答案/已标记的题；未提交的打字草稿不落盘（沿用旧隐私口径）。
+   * 纯本地写，零 D1 读写，不影响同步增量与额度。
+   */
+  #persistQuizSession(debounced = false): void {
+    if (!this.#storage || !this.bank) return;
+    if (this.mode !== 'practice' && this.mode !== 'wrong') return;
+    if (debounced) {
+      this.#sessionPersistDirty = true;
+      if (this.#sessionPersistTimer !== null) clearTimeout(this.#sessionPersistTimer);
+      this.#sessionPersistTimer = setTimeout(() => {
+        this.#sessionPersistTimer = null;
+        this.flushPendingSessionPersist();
+      }, 300);
+      return;
+    }
+    this.#sessionPersistDirty = false;
+    const drafts: Record<string, QuestionDraft> = {};
+    for (const [qid, d] of Object.entries(this.#setDrafts)) {
+      if (!d.hasAnswered && d.setOutcome === 'unanswered' && !d.hasPeeked && !d.markedMasteredOnVisit) continue;
+      drafts[qid] = {
+        ...d,
+        selectedOptions: [...d.selectedOptions],
+        // 未提交的填空/简答打字内容不落盘；已提交的作为答案记录保留。
+        blankInputs: d.hasAnswered ? [...d.blankInputs] : d.blankInputs.map(() => ''),
+        wrongBlankIndices: [...d.wrongBlankIndices],
+        shortDraft: d.hasAnswered ? d.shortDraft : '',
+      };
+    }
+    const session: PersistedQuizSession = {
+      v: 1,
+      bankId: this.bank.id,
+      mode: this.mode,
+      currentSetIds: [...this.currentSetIds],
+      currentIndex: this.currentIndex,
+      drafts,
+      optionOrders: cloneOptionOrders(this.#optionOrders),
+      seenInCycleIds: [...this.#seenInCycleIds],
+      cycleCount: this.cycleCount,
+      updatedAt: Date.now(),
+    };
+    try {
+      this.#storage.setItem(QUIZ_SESSION_STORAGE_KEY, JSON.stringify(session));
+    } catch {
+      // 存储满/隐私模式时静默降级为仅内存，不阻断刷题。
+    }
+  }
+
+  flushPendingSessionPersist(): void {
+    if (this.#sessionPersistTimer !== null) {
+      clearTimeout(this.#sessionPersistTimer);
+      this.#sessionPersistTimer = null;
+    }
+    if (!this.#sessionPersistDirty) return;
+    this.#persistQuizSession();
+  }
+
+  #readPersistedQuizSession(): PersistedQuizSession | null {
+    if (!this.#storage) return null;
+    try {
+      const raw = this.#storage.getItem(QUIZ_SESSION_STORAGE_KEY);
+      if (!raw) return null;
+      const parsed: unknown = JSON.parse(raw);
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
+      const o = parsed as Record<string, unknown>;
+      if (o.v !== 1 || typeof o.bankId !== 'string') return null;
+      if (o.mode !== 'practice' && o.mode !== 'wrong') return null;
+      const ids = Array.isArray(o.currentSetIds)
+        ? o.currentSetIds.filter((x): x is string => typeof x === 'string')
+        : [];
+      if (ids.length === 0) return null;
+      const drafts: Record<string, QuestionDraft> = {};
+      if (typeof o.drafts === 'object' && o.drafts !== null && !Array.isArray(o.drafts)) {
+        for (const [qid, d] of Object.entries(o.drafts as Record<string, unknown>)) {
+          const clean = sanitizePersistedDraft(d);
+          if (clean) drafts[qid] = clean;
+        }
+      }
+      const optionOrders: Record<string, string[]> = {};
+      if (typeof o.optionOrders === 'object' && o.optionOrders !== null && !Array.isArray(o.optionOrders)) {
+        for (const [qid, keys] of Object.entries(o.optionOrders as Record<string, unknown>)) {
+          if (Array.isArray(keys)) optionOrders[qid] = keys.filter((x): x is string => typeof x === 'string');
+        }
+      }
+      return {
+        v: 1,
+        bankId: o.bankId,
+        mode: o.mode,
+        currentSetIds: ids,
+        currentIndex: typeof o.currentIndex === 'number' && Number.isFinite(o.currentIndex) ? Math.floor(o.currentIndex) : 0,
+        drafts,
+        optionOrders,
+        seenInCycleIds: Array.isArray(o.seenInCycleIds)
+          ? o.seenInCycleIds.filter((x): x is string => typeof x === 'string')
+          : [],
+        cycleCount: typeof o.cycleCount === 'number' && o.cycleCount >= 1 ? Math.floor(o.cycleCount) : 1,
+        updatedAt: typeof o.updatedAt === 'number' ? o.updatedAt : 0,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  /** 「继续上次」时整组恢复本地会话；题库/模式/锚点题对不上则返回 false 走原抽题路径。 */
+  #tryRestorePersistedSession(startQid: string): boolean {
+    const saved = this.#readPersistedQuizSession();
+    if (!saved || !this.bank) return false;
+    if (saved.bankId !== this.bank.id || saved.mode !== this.mode) return false;
+    const validIds = saved.currentSetIds.filter((id) => this.#questionMap.has(id));
+    if (validIds.length === 0 || !validIds.includes(startQid)) return false;
+    this.currentSetIds = validIds;
+    const anchorIdx = validIds.indexOf(startQid);
+    this.currentIndex = anchorIdx >= 0 ? anchorIdx : Math.max(0, Math.min(saved.currentIndex, validIds.length - 1));
+    const validSet = new Set(validIds);
+    this.#setDrafts = Object.fromEntries(
+      Object.entries(saved.drafts).filter(([qid]) => validSet.has(qid))
+    );
+    this.#optionOrders = Object.fromEntries(
+      Object.entries(saved.optionOrders).filter(([qid]) => validSet.has(qid))
+    );
+    if (this.shuffleOptions) this.#rebuildOptionOrdersForIds(validIds, true);
+    this.#seenInCycleIds = saved.seenInCycleIds.filter((id) => this.#questionMap.has(id));
+    this.cycleCount = saved.cycleCount;
+    this.#restoreOrInitDraftForCurrent();
+    return true;
   }
 
   #restoreOrInitDraftForCurrent(): void {

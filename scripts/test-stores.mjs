@@ -1066,9 +1066,9 @@ async function runTests() {
       assert.equal(quiz.setProgressSummary.unanswered, 3);
       assert.equal(quiz.setProgressSummary.completed, false);
 
-      // Drafts must NEVER leak into localStorage or pending sync payloads
+      // 已答记录只进本地会话 localStorage（继续上次恢复），绝不进同步存储/待同步 payload（不进 D1）
       assert.equal(JSON.stringify(syncStorage.dump()).includes('本组内保留的简答草稿'), false);
-      assert.equal(JSON.stringify(streakStorage.dump()).includes('本组内保留的简答草稿'), false);
+      assert.equal(JSON.stringify(streakStorage.dump()).includes('本组内保留的简答草稿'), true);
       for (const item of sync.getPendingChanges()) {
         assert.deepEqual(
           Object.keys(item).sort(),
@@ -1920,7 +1920,51 @@ async function runTests() {
       console.log('✓ Test 19 passed: shuffleOptions default on, canonical grading, answer remapping & mock persistence');
     }
 
-    console.log('\nAll 19 store verification suites passed (Svelte 5 client signal mode)!');
+
+    // -------------------------------------------------------------------------
+    // Test 20: 「继续上次」整组恢复已答记录（退出/重载后不只恢复位置）
+    // -------------------------------------------------------------------------
+    {
+      const storage = new MemoryStorage();
+      const sync = createSyncStore({
+        storage,
+        documentTarget: null,
+        windowTarget: null,
+        autoAttachListeners: false,
+      });
+      const quiz = createQuizStore({ sync, storage });
+      quiz.loadBank(mockBank, { mode: 'practice', ordered: true });
+      const setIds = [...quiz.currentSetIds];
+      // Q1 答对、Q2 多选答错、停在 Q3
+      quiz.selectOption('B');
+      assert.equal(quiz.hasAnswered, true);
+      assert.equal(quiz.nextQuestion(), true);
+      quiz.selectOption('A');
+      quiz.submitMultiAnswer();
+      assert.equal(quiz.getSetQuestionOutcome('demo-2'), 'other');
+      assert.equal(quiz.nextQuestion(), true);
+      assert.equal(quiz.currentQuestion?.id, 'demo-3');
+
+      // 模拟退出/刷新：全新 store + 同一 localStorage，点「继续上次」(startQid=锚点)
+      const quiz2 = createQuizStore({ sync, storage });
+      quiz2.loadBank(mockBank, { mode: 'practice', startQid: 'demo-3' });
+      assert.deepEqual(quiz2.currentSetIds, setIds, 'Resume must restore the same set order');
+      assert.equal(quiz2.currentQuestion?.id, 'demo-3', 'Resume must land on anchor question');
+      assert.equal(quiz2.getSetQuestionOutcome('demo-1'), 'correct');
+      assert.equal(quiz2.getSetQuestionOutcome('demo-2'), 'other');
+      assert.equal(quiz2.goToIndex(0), true);
+      assert.deepEqual(quiz2.selectedOptions, ['B'], 'Answered option record must survive resume');
+      assert.equal(quiz2.hasAnswered, true);
+      assert.equal(quiz2.lastSubmissionCorrect, true);
+      assert.equal(quiz2.goToIndex(1), true);
+      assert.deepEqual(quiz2.selectedOptions, ['A']);
+      assert.equal(quiz2.lastSubmissionCorrect, false);
+
+      sync.destroy();
+      console.log('✓ Test 20 passed: resume restores set order + answered records, not just position');
+    }
+
+    console.log('\nAll 20 store verification suites passed (Svelte 5 client signal mode)!');
   } finally {
     await server.close();
   }
