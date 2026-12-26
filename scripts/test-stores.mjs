@@ -2222,7 +2222,110 @@ async function runTests() {
       console.log('✓ Test 21 passed: bank-logic audit regressions (mock overlap, grading, cycle, resume, sync chunking, stats)');
     }
 
-    console.log('\nAll 21 store verification suites passed (Svelte 5 client signal mode)!');
+    // -------------------------------------------------------------------------
+    // Test 22: 知识点记忆卡归组/提炼 + 背题自评落账守卫（原模式保留不受影响）
+    // -------------------------------------------------------------------------
+    {
+      const { buildKnowledgeCards } = await server.ssrLoadModule('/src/client/lib/knowledge-cards.ts');
+      const mk = (id, topic, tags, brief, extra = {}) => ({
+        id, type: extra.type ?? 'single', topic, tags, stem: extra.stem ?? id, correctAnswer: 'A',
+        answerFormats: { points: extra.points ?? [`1. ${brief}`], brief, detail: extra.detail ?? '' },
+      });
+      const cards = buildKnowledgeCards([
+        mk('k1', '计组', ['Cache'], 'Cache 命中率计算方法'),
+        mk('k2', '计组', ['Cache', '映射'], '直接映射方式的特点'),
+        mk('k3', '操作系统', [], '进程调度算法分类'),
+        mk('k4', '操作系统', ['  '], '进程调度算法分类'),
+      ]);
+      assert.deepEqual(cards.map((c) => c.title), ['Cache', '操作系统']);
+      assert.equal(cards[0].questions.length, 2);
+      assert.ok(cards[0].points.includes('Cache 命中率计算方法'));
+      assert.equal(cards[1].points.filter((p) => p === '进程调度算法分类').length, 1, '要点去重');
+
+      // 来源/题型标签不作标题：退回章节 topic（真实题库首标签多为来源标签）
+      const sourceCards = buildKnowledgeCards([
+        mk('s1', '第3章 存储系统', ['高-题库'], '直接映射冲突率最高'),
+        mk('s2', '第3章 存储系统', ['资料', '选择'], '组相联映射折中方案'),
+        mk('s3', '第三章', ['学习通自测', '第三章'], '社会主义改造基本完成'),
+      ]);
+      assert.deepEqual(sourceCards.map((c) => c.title), ['第3章 存储系统', '第三章']);
+      assert.equal(sourceCards[0].questions.length, 2);
+
+      // 更细的真标签成组优先；孤题细标签并入 topic 卡，不出单题细卡
+      const fineCards = buildKnowledgeCards([
+        mk('f1', 'MyBatis', ['MyBatis', '动态 SQL'], 'where 标签自动去 AND'),
+        mk('f2', 'MyBatis', ['资料', '动态 SQL'], 'set 标签自动去逗号'),
+        mk('f3', 'MyBatis', ['资料', '孤立细标签'], '二级缓存作用域说明'),
+      ]);
+      assert.deepEqual(fineCards.map((c) => [c.title, c.questions.length]), [['动态 SQL', 2], ['MyBatis', 1]]);
+      assert.equal(fineCards[0].topic, 'MyBatis', 'topic 取组内最常见章节');
+
+      // 标题规范化同组：空格/全半角/章节前缀变体归一张卡
+      const normCards = buildKnowledgeCards([
+        mk('n1', 'Spring', ['Spring AOP'], '切面由通知与切点组成'),
+        mk('n2', 'Spring', ['ＳｐｒｉｎｇＡＯＰ'], '连接点是可被拦截的点'),
+        mk('n3', 'Spring', ['第03章 SpringAOP'], '切点表达式匹配连接点'),
+      ]);
+      assert.equal(normCards.length, 1, '规范化变体同组');
+      assert.equal(normCards[0].questions.length, 3);
+
+      // topic 是题型词时退回批次标签；无批次标签则用 topic 本身
+      const typeCards = buildKnowledgeCards([
+        mk('t1', '单选', ['单元测试1', '单选'], '云计算按需自助服务'),
+        mk('t2', '单选', ['单元测试1', '单选'], '资源池化多租户共享'),
+        mk('t3', '选择', ['资料', '选择'], '中值滤波去除椒盐噪声'),
+      ]);
+      assert.deepEqual(typeCards.map((c) => c.title), ['单元测试1', '选择']);
+
+      // points 去套话前缀 + 规范化去重（标点差异不算两条）
+      const pointCards = buildKnowledgeCards([
+        mk('p1', '存储系统', [], '【参考答案】直接映射每个主存块只能固定放到唯一行', {
+          points: ['1. 直接映射每个主存块只能固定放到唯一行。', '选B，因为冲突率最高但硬件最简单'],
+        }),
+        mk('p2', '存储系统', [], '正确答案：D', { points: [], detail: '全相联映射冲突率最低但硬件成本最高。' }),
+      ]);
+      assert.equal(pointCards[0].points.filter((p) => p.includes('直接映射每个主存块')).length, 1, '套话剥离后规范化去重');
+      assert.ok(pointCards[0].points.some((p) => p.startsWith('因为冲突率最高')), '选X 前缀剥离保留后文');
+      assert.ok(!pointCards[0].points.some((p) => p === 'D'), '纯字母答案不作要点');
+      assert.ok(pointCards[0].points.some((p) => p.includes('全相联映射')), 'detail 首句兜底补要点');
+
+      // pitfalls：提取易错线索句，无线索不凑
+      const pitfallCards = buildKnowledgeCards([
+        mk('w1', '存储系统', [], 'Cache 行替换策略包括随机替换。注意不要把脏位与有效位混淆'),
+        mk('w2', '指令系统', [], '指令由操作码与地址码两部分组成'),
+      ]);
+      assert.ok(pitfallCards[0].pitfalls.some((p) => p.includes('不要把脏位与有效位混淆')), '易错线索句提取');
+      assert.deepEqual(pitfallCards[1].pitfalls, [], '无线索 pitfalls 为空');
+
+      // 过粗卡拆分：整章大卡按题型分块，标题写明不冒充知识点
+      const coarse = buildKnowledgeCards(Array.from({ length: 40 }, (_, i) =>
+        mk(`c${i}`, '第3章 存储系统', ['高-题库'], `存储系统要点第${i}条说明`, { type: i % 2 ? 'judge' : 'single' })));
+      assert.deepEqual(coarse.map((c) => [c.title, c.questions.length]),
+        [['第3章 存储系统 / 单选', 20], ['第3章 存储系统 / 判断', 20]]);
+
+      // 一题只进一张卡：总题数守恒、卡 id 唯一
+      for (const group of [cards, sourceCards, fineCards, normCards, typeCards, pointCards, pitfallCards, coarse]) {
+        assert.equal(new Set(group.map((c) => c.id)).size, group.length, '卡 id 唯一');
+      }
+      assert.equal(coarse.reduce((n, c) => n + c.questions.length, 0), 40, '拆分不丢题不重题');
+
+      const sync = createSyncStore({ storage: new MemoryStorage(), documentTarget: null, windowTarget: null, autoAttachListeners: false });
+      const quiz = createQuizStore({ sync });
+      quiz.loadBank(mockBank, { ordered: true });
+      // 非背题模式不许自评落账
+      assert.equal(quiz.knowledgeSelfGrade(['demo-1'], 'forgot').ok, false);
+      quiz.setMode('recite');
+      assert.equal(quiz.knowledgeSelfGrade(['demo-1'], 'fuzzy').graded, 0);
+      assert.equal(sync.isMistake(mockBank.id, 'demo-1'), false, '模糊不改状态');
+      quiz.knowledgeSelfGrade(['demo-1'], 'forgot');
+      assert.equal(sync.isMistake(mockBank.id, 'demo-1'), true, '忘了进错题本');
+      quiz.knowledgeSelfGrade(['demo-1'], 'remember');
+      assert.equal(sync.getQuestionState(mockBank.id, 'demo-1')?.result, 'correct');
+      sync.destroy();
+      console.log('✓ Test 22 passed: knowledge cards grouping + recite self-grade guard');
+    }
+
+    console.log('\nAll 22 store verification suites passed (Svelte 5 client signal mode)!');
   } finally {
     await server.close();
   }

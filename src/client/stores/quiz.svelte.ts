@@ -42,6 +42,42 @@ export const FILTER_QUESTION_TYPES = [
 
 export const AUTO_CLEAR_MISTAKE_NOTICED_KEY = 'exam_hub_v2_auto_clear_mistake_noticed';
 
+/**
+ * 背题方式本机偏好：'knowledge' 知识点记忆 / 'classic' 原版背题（回退）。
+ * 只存本机 localStorage，不进同步设置。设置页与背题页共用这组读写函数：
+ * 设置里改完经 writeReciteViewPreference 广播同页事件，背题页即时生效；
+ * 直接写 localStorage 也能在下次进入背题页时生效，但不会即时刷新已挂载页面。
+ */
+export type ReciteView = 'classic' | 'knowledge';
+export const RECITE_VIEW_STORAGE_KEY = 'eh-recite-view';
+export const RECITE_VIEW_CHANGE_EVENT = 'eh-recite-view-change';
+
+export function readReciteViewPreference(): ReciteView {
+  try {
+    return typeof localStorage !== 'undefined' &&
+      localStorage.getItem(RECITE_VIEW_STORAGE_KEY) === 'knowledge'
+      ? 'knowledge'
+      : 'classic';
+  } catch {
+    return 'classic';
+  }
+}
+
+export function writeReciteViewPreference(view: ReciteView): void {
+  try {
+    localStorage.setItem(RECITE_VIEW_STORAGE_KEY, view);
+  } catch {
+    // 本机偏好存不了不影响本次使用，事件广播仍让已挂载页面即时切换。
+  }
+  try {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent<ReciteView>(RECITE_VIEW_CHANGE_EVENT, { detail: view }));
+    }
+  } catch {
+    // 广播失败时下次进入背题页会重新读偏好。
+  }
+}
+
 export type TypeFilterState = 'neutral' | 'include' | 'exclude';
 export type SetQuestionOutcome = 'unanswered' | 'correct' | 'other';
 
@@ -2587,6 +2623,33 @@ export class QuizStore {
     this.reciteAllRevealed = next;
     this.reciteRevealOverrides = {};
     return next;
+  }
+
+  /**
+   * 知识点记忆自评落账：只在背题模式可用，走与刷题相同的统一判分守卫
+   * （#applyGradedOutcomeForQid：连对阈值自动掌握/移出错题、答错进错题本），
+   * 不绕过 mock 统一判分。'fuzzy' 只记录本次复习、不改掌握/错题状态，
+   * 卡片会因未掌握排在复习队列前面。
+   */
+  knowledgeSelfGrade(
+    qids: string[],
+    level: 'remember' | 'fuzzy' | 'forgot'
+  ): { ok: boolean; graded: number } {
+    const bank = this.bank;
+    if (!bank || this.mode !== 'recite' || qids.length === 0) return { ok: false, graded: 0 };
+    // 只落账当前题集内的题并去重：集外 qid 不能借当前 bank 落账，
+    // 同一 qid 重复传入也不能在一卡内重复刷连对。
+    const inSet = new Set(this.currentSetIds);
+    const uniqueQids = [...new Set(qids)].filter((qid) => inSet.has(qid));
+    if (uniqueQids.length === 0) return { ok: false, graded: 0 };
+    if (level === 'fuzzy') return { ok: true, graded: 0 };
+    let graded = 0;
+    for (const qid of uniqueQids) {
+      const ownerBankId = this.getOwnerBankId(qid) || bank.id;
+      this.#applyGradedOutcomeForQid(ownerBankId, qid, level === 'remember');
+      graded += 1;
+    }
+    return { ok: true, graded };
   }
 
   // ---------------------------------------------------------------------------

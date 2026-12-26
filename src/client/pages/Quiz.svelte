@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick, type Snippet } from 'svelte';
+  import { tick, untrack, type Snippet } from 'svelte';
   import type { Question, StudyMode } from '../../shared/types';
   import AiPanel from '../components/AiPanel.svelte';
   import AiMathText from '../components/AiMathText.svelte';
@@ -12,6 +12,7 @@
   import SearchModal from '../components/SearchModal.svelte';
   import type { SettingsSection } from '../components/SettingsModal.svelte';
   import { QUESTION_TYPE_FULL_LABELS, QUESTION_TYPE_LABELS } from '../lib/banks';
+  import { buildKnowledgeCards, type KnowledgeSelfGrade } from '../lib/knowledge-cards';
   import { isEinkActive, isMotionSuppressed } from '../lib/eink';
   import {
     getModKeyLabel,
@@ -37,6 +38,10 @@
     isSubjectiveType,
     normalizeQuestionType,
     quizStore,
+    readReciteViewPreference,
+    writeReciteViewPreference,
+    RECITE_VIEW_CHANGE_EVENT,
+    type ReciteView,
   } from '../stores/quiz.svelte';
   import { syncStore } from '../stores/sync.svelte';
 
@@ -167,6 +172,126 @@
   let reciteRemainingCount = $derived(
     quizStore.mode === 'recite' ? Math.max(0, quizStore.currentSet.length - reciteLimit) : 0
   );
+
+  // 背题双模式：原模式（逐题显示答案，保留不变）与知识点记忆（整理成知识点卡片）。
+  // 偏好只存本机（eh-recite-view），回退原版在设置里改；背题页只留低调切换。
+  // 设置页经 writeReciteViewPreference 广播事件，已挂载的背题页即时跟随。
+  let reciteView = $state<ReciteView>(readReciteViewPreference());
+  // 展开/自评标记按题库隔离：不同题库同名知识点不能串状态。
+  let knowledgeExpanded = $state<Record<string, boolean>>({});
+  let knowledgeGraded = $state<Record<string, KnowledgeSelfGrade>>({});
+  // 知识点用法只首次提示一次，关闭后本机记住，画面不常驻说明文字。
+  let knowledgeHintSeen = $state(
+    (() => {
+      try {
+        return localStorage.getItem('eh-knowledge-hint-seen') === '1';
+      } catch {
+        return false;
+      }
+    })()
+  );
+  function setReciteView(view: ReciteView) {
+    reciteView = view;
+    writeReciteViewPreference(view);
+  }
+  $effect(() => {
+    const onChange = (event: Event) => {
+      const view = (event as CustomEvent<ReciteView>).detail;
+      if (view === 'classic' || view === 'knowledge') reciteView = view;
+    };
+    window.addEventListener(RECITE_VIEW_CHANGE_EVENT, onChange);
+    return () => window.removeEventListener(RECITE_VIEW_CHANGE_EVENT, onChange);
+  });
+  function knowledgeKey(cardId: string): string {
+    return `${quizStore.bank?.id ?? ''}::${cardId}`;
+  }
+  function dismissKnowledgeHint() {
+    knowledgeHintSeen = true;
+    try {
+      localStorage.setItem('eh-knowledge-hint-seen', '1');
+    } catch {
+      /* 本机偏好存不了不影响使用 */
+    }
+  }
+  // 掌握数与自评落账同口径：跨题库题集按题目归属库读，避免读 A 库写 B 库数字不涨。
+  let knowledgeCardsRaw = $derived.by(() => {
+    if (quizStore.mode !== 'recite' || !quizStore.bank) return [];
+    const bankId = quizStore.bank.id;
+    return buildKnowledgeCards(quizStore.currentSet).map((card) => ({
+      ...card,
+      mastered: card.questions.filter((q) =>
+        syncStore.isMastered(quizStore.getOwnerBankId(q.id) || bankId, q.id)
+      ).length,
+    }));
+  });
+  // 未掌握优先定序只在进入知识点视图/题集变化时做一次：自评后进度数字实时更新，
+  // 但卡片不实时重排跳位；切回原模式再切回来会按最新掌握情况重新定序。
+  const KNOWLEDGE_PAGE_SIZE = 30;
+  let knowledgeLimit = $state(KNOWLEDGE_PAGE_SIZE);
+  let knowledgeOrder = $state<{ sig: string; ids: string[] } | null>(null);
+  let knowledgeSetSig = $derived(
+    quizStore.mode === 'recite' && quizStore.bank
+      ? `${quizStore.bank.id}\n${quizStore.currentSetIds.join(',')}`
+      : ''
+  );
+  let prevKnowledgeSig = '';
+  // svelte-ignore state_referenced_locally（定序快照只需初始值，后续在 effect 里手动同步）
+  let prevReciteView: ReciteView = reciteView;
+  $effect(() => {
+    const sig = knowledgeSetSig;
+    const view = reciteView;
+    const entered = view === 'knowledge' && prevReciteView !== 'knowledge';
+    const sigChanged = sig !== prevKnowledgeSig;
+    prevReciteView = view;
+    if (sigChanged) {
+      prevKnowledgeSig = sig;
+      knowledgeLimit = KNOWLEDGE_PAGE_SIZE;
+    }
+    if (view !== 'knowledge' || !sig) return;
+    if (!entered && !sigChanged && untrack(() => knowledgeOrder)?.sig === sig) return;
+    const sorted = untrack(() => knowledgeCardsRaw)
+      .slice()
+      .sort(
+        (a, b) =>
+          a.mastered / a.questions.length - b.mastered / b.questions.length ||
+          b.questions.length - b.mastered - (a.questions.length - a.mastered)
+      );
+    knowledgeOrder = { sig, ids: sorted.map((card) => card.id) };
+  });
+  let knowledgeCards = $derived.by(() => {
+    const raw = knowledgeCardsRaw;
+    const order = knowledgeOrder;
+    if (!order || order.sig !== knowledgeSetSig) {
+      return raw
+        .slice()
+        .sort(
+          (a, b) =>
+            a.mastered / a.questions.length - b.mastered / b.questions.length ||
+            b.questions.length - b.mastered - (a.questions.length - a.mastered)
+        );
+    }
+    const byId = new Map(raw.map((card) => [card.id, card]));
+    const ordered = order.ids
+      .map((id) => byId.get(id))
+      .filter((card): card is (typeof raw)[number] => Boolean(card));
+    const seen = new Set(order.ids);
+    for (const card of raw) if (!seen.has(card.id)) ordered.push(card);
+    return ordered;
+  });
+  // 卡数多时增量渲染（与原模式 reciteLimit 同思路）；进度统计始终按全集。
+  let knowledgeVisibleCards = $derived(knowledgeCards.slice(0, knowledgeLimit));
+  let knowledgeRemainingCount = $derived(Math.max(0, knowledgeCards.length - knowledgeLimit));
+  let knowledgeMasteredCount = $derived(knowledgeCards.reduce((n, c) => n + c.mastered, 0));
+  function gradeKnowledgeCard(cardId: string, qids: string[], level: KnowledgeSelfGrade) {
+    const key = knowledgeKey(cardId);
+    const prev = knowledgeGraded[key];
+    // 同等级重复点击不重复落账，避免连点「记得」刷连对；已落账后再点「模糊」
+    // 不改标记，避免 UI 与已落账状态矛盾。改主意切记得/忘了仍可纠正。
+    if (prev === level) return;
+    if (level === 'fuzzy' && (prev === 'remember' || prev === 'forgot')) return;
+    const result = quizStore.knowledgeSelfGrade(qids, level);
+    if (result.ok) knowledgeGraded[key] = level;
+  }
 
   // Measure bottom bar height only while the AI drawer is open (avoids ResizeObserver churn on
   // every 刷题 <-> 背题 mode switch when the drawer is closed).
@@ -2000,8 +2125,17 @@
         <div class="recite-toolbar">
           <div class="text-sm font-semibold" style="color: var(--text-2);">
             {quizStore.bank.title} · 共 {quizStore.currentSet.length} 题
+            {#if reciteView === 'knowledge'}
+              · {knowledgeCards.length} 个知识点 · 已掌握 {knowledgeMasteredCount}/{quizStore.currentSet.length} 题
+            {/if}
           </div>
 
+          <div class="recite-view-switch" role="group" aria-label="背题方式">
+            <button type="button" class:active={reciteView === 'classic'} aria-pressed={reciteView === 'classic'} onclick={() => setReciteView('classic')}>原版</button>
+            <button type="button" class:active={reciteView === 'knowledge'} aria-pressed={reciteView === 'knowledge'} onclick={() => setReciteView('knowledge')}>知识点</button>
+          </div>
+
+          {#if reciteView === 'classic'}
           <button
             type="button"
             class="btn btn-sm"
@@ -2029,6 +2163,7 @@
             </svg>
             <span>{quizStore.reciteAllRevealed ? '隐藏全部' : '显示全部'}</span>
           </button>
+          {/if}
         </div>
 
         {#if quizStore.currentSet.length === 0}
@@ -2040,6 +2175,88 @@
               重置筛选
             </button>
           </div>
+        {:else if reciteView === 'knowledge'}
+          <!-- 知识点记忆：先回忆要点，再展开核对，自评落账到掌握/错题状态 -->
+          {#if !knowledgeHintSeen}
+            <div class="knowledge-hint">
+              <span>先回忆要点，再展开核对并自评。</span>
+              <button type="button" class="btn btn-sm btn-ghost" onclick={dismissKnowledgeHint}>知道了</button>
+            </div>
+          {/if}
+          {#each knowledgeVisibleCards as card (card.id)}
+            {@const stateKey = knowledgeKey(card.id)}
+            {@const expanded = Boolean(knowledgeExpanded[stateKey])}
+            {@const graded = knowledgeGraded[stateKey]}
+            <article class="knowledge-card">
+              <div class="knowledge-head">
+                <h3>{card.title}</h3>
+                <span class="knowledge-meta">
+                  {#if card.topic && card.topic !== card.title}{card.topic} · {/if}
+                  关联 {card.questions.length} 题 · 已掌握 {card.mastered}
+                </span>
+              </div>
+              <div class="knowledge-progress" aria-hidden="true">
+                <span style={`transform: scaleX(${card.questions.length ? card.mastered / card.questions.length : 0})`}></span>
+              </div>
+              {#if !expanded}
+                <button type="button" class="btn btn-sm btn-primary" aria-expanded="false" onclick={() => (knowledgeExpanded[stateKey] = true)}>展开要点</button>
+              {:else}
+                {#if card.points.length > 0}
+                  <ul class="knowledge-points">
+                    {#each card.points as point (point)}<li>{point}</li>{/each}
+                  </ul>
+                {/if}
+                {#if card.pitfalls.length > 0}
+                  <div class="knowledge-pitfalls">
+                    <span>易错点</span>
+                    <ul>{#each card.pitfalls as pitfall (pitfall)}<li>{pitfall}</li>{/each}</ul>
+                  </div>
+                {/if}
+                <div class="knowledge-questions">
+                  {#each card.questions as q (q.id)}
+                    {@const qType = normalizeQuestionType(q.type)}
+                    <div class="knowledge-q">
+                      <RichText text={q.stem} widgets={quizStore.getWidgetsForQuestion(q.id)} class="q-stem" />
+                      {#if q.options && q.options.length > 0}
+                        <div
+                          class="opt-list"
+                          class:is-multi={qType === 'multi'}
+                          class:tf-grid={qType === 'judge'}
+                        >
+                          {#each q.options as opt (opt.key)}
+                            <div class={optionCssClass(q, opt.key, true, true)}>
+                              <span class="opt-key">{opt.key}</span>
+                              <span class="opt-text"><AiMathText text={opt.text} /></span>
+                            </div>
+                          {/each}
+                        </div>
+                      {/if}
+                      <AnswerBox question={q} mode="recite" visible={true} showPeekToggle={false} widgets={quizStore.getWidgetsForQuestion(q.id)} />
+                    </div>
+                  {/each}
+                </div>
+                <div class="knowledge-grade" role="group" aria-label="自评掌握程度">
+                  <button type="button" class="btn btn-sm" class:btn-primary={graded === 'remember'} aria-pressed={graded === 'remember'} onclick={() => gradeKnowledgeCard(card.id, card.questions.map((q) => q.id), 'remember')}>记得</button>
+                  <button type="button" class="btn btn-sm" class:btn-primary={graded === 'fuzzy'} aria-pressed={graded === 'fuzzy'} onclick={() => gradeKnowledgeCard(card.id, card.questions.map((q) => q.id), 'fuzzy')}>模糊</button>
+                  <button type="button" class="btn btn-sm" class:btn-primary={graded === 'forgot'} aria-pressed={graded === 'forgot'} onclick={() => gradeKnowledgeCard(card.id, card.questions.map((q) => q.id), 'forgot')}>忘了</button>
+                  <button type="button" class="btn btn-sm btn-ghost" aria-expanded="true" onclick={() => (knowledgeExpanded[stateKey] = false)}>收起</button>
+                </div>
+              {/if}
+            </article>
+          {/each}
+          {#if knowledgeRemainingCount > 0}
+            <div class="recite-load-more">
+              <button
+                type="button"
+                class="btn btn-sm"
+                onclick={() => {
+                  knowledgeLimit = Math.min(knowledgeCards.length, knowledgeLimit + KNOWLEDGE_PAGE_SIZE);
+                }}
+              >
+                继续加载（剩余 {knowledgeRemainingCount} 个知识点）
+              </button>
+            </div>
+          {/if}
         {:else}
           {#each reciteVisibleItems as q, idx (q.id)}
             {@const qType = normalizeQuestionType(q.type)}

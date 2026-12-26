@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import type { AnnouncementRecord } from '../../shared/types';
   import RichText from '../components/RichText.svelte';
   import type { SettingsSection } from '../components/SettingsModal.svelte';
@@ -26,7 +27,7 @@
         '想混合练习就选「全量题库」。想专攻一种题型，就翻开单选、填空等对应的书。',
         '书架下方是「期末模拟卷」。有预设卷时可以直接做，支持组卷的科目还可以生成新卷。',
       ],
-      video: 'guide-intro', parts: 8, poster: '/videos/guide-intro.jpg',
+      video: 'guide-intro', parts: 37, poster: '/videos/guide-intro.jpg',
     },
     {
       id: 'practice', title: '刷题',
@@ -44,6 +45,9 @@
       points: [
         '想先默背，点「隐藏全部」收起答案，再点每道题旁的眼睛图标逐题核对。',
         '想快速通读，点「显示全部」一次展开整组答案。',
+        '背题页顶部可切到「知识点」：题目按知识点归成卡片，先在心里回忆要点，再点「展开要点」核对关联题与答案，未掌握的知识点排在前面。',
+        '展开后按「记得 / 模糊 / 忘了」自评：「记得」计入掌握进度，「忘了」记为错题，「模糊」不改变状态。',
+        '不习惯新版时，可在设置里切回「原版」，也能用背题页顶部的「原版 / 知识点」随时切换；选择只记在本机。',
       ],
     },
     {
@@ -70,8 +74,9 @@
         '在 PK 大厅选好科目、题型和题量，点「开房间等人」创建房间。',
         '把 6 位房间码发给同学，对方在「房间码加入」里输入即可。也可以在看台等人申请加入。',
         '人到齐后，由房主开始对战。服务器统一判分，同分时再比较答对的题数和用时。',
+        '2 人同步决斗里，双方的像素小人会随答题出招：答对攻击并扣对方血条，连对触发连击特效，血条打空即 K.O.。特效只是表现层，不影响服务器判分；墨水屏或开启「减少动态效果」时会自动定格。',
       ],
-      video: 'guide-pk', parts: 6, poster: '/videos/guide-pk.jpg',
+      video: 'guide-pk', parts: 24, poster: '/videos/guide-pk.jpg',
     },
     {
       id: 'friends', title: '好友与看台',
@@ -89,7 +94,7 @@
         '信息不足时，AI 会追问细节。你可以补充或跳过，系统会自动分类。',
         '打开反馈区后切到「我的反馈」，查看处理进度和回复。站长核实问题后安排修复，采纳的建议也会进入后续更新。',
       ],
-      video: 'guide-feedback', parts: 6, poster: '/videos/guide-feedback.jpg',
+      video: 'guide-feedback', parts: 24, poster: '/videos/guide-feedback.jpg',
     },
     { id: 'announcements', title: '公告' },
     { id: 'changelog', title: '功能更新' },
@@ -123,11 +128,41 @@
   let videoUrls = $state<Record<string, string>>({});
   let loadingVideos = $state<Record<string, boolean>>({});
 
+  function releaseVideoUrl(id: string) {
+    const url = videoUrls[id];
+    if (!url) return;
+    URL.revokeObjectURL(url);
+    delete videoUrls[id];
+  }
+
+  // 每条视频只自动播放尝试一次：canplay 在缓冲/拖动后也会触发，不能把用户暂停的视频又播起来。
+  const autoplayAttempted = new Set<string>();
+
+  function handleVideoError(id: string) {
+    // 解码失败回到封面重试，而不是把整个视频区藏掉。
+    autoplayAttempted.delete(id);
+    releaseVideoUrl(id);
+    failedVideos[id] = true;
+  }
+
+  function attemptVideoAutoplay(id: string, event: Event) {
+    if (autoplayAttempted.has(id)) return;
+    autoplayAttempted.add(id);
+    const video = event.currentTarget as HTMLVideoElement;
+    // 分片拼装是异步的，点击的用户激活可能已过期；显式试播，被策略拒绝时还有原生控件。
+    void video.play().catch(() => undefined);
+  }
+
+  onDestroy(() => {
+    for (const url of Object.values(videoUrls)) URL.revokeObjectURL(url);
+  });
+
   // 视频以 base64 分片文本随仓库部署（连接器无法推送二进制），点击时拼装成 Blob 播放，
   // 这样 Cloudflare 按 main 部署不会丢视频，也不用外部托管。
   async function loadVideo(section: { id: string; video?: string; parts?: number }) {
     if (!section.video || !section.parts || loadingVideos[section.id] || videoUrls[section.id]) return;
     loadingVideos[section.id] = true;
+    failedVideos[section.id] = false;
     try {
       const chunks = await Promise.all(
         Array.from({ length: section.parts }, (_, i) =>
@@ -137,7 +172,7 @@
           })
         )
       );
-      const bin = atob(chunks.join(''));
+      const bin = atob(chunks.join('').replace(/\s+/g, ''));
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
       videoUrls[section.id] = URL.createObjectURL(new Blob([bytes], { type: 'video/mp4' }));
@@ -197,7 +232,7 @@
 
   <div class="guide-content">
     {#each sections as section, i (section.id)}
-      {@const showVideo = section.video && !failedVideos[section.id]}
+      {@const showVideo = Boolean(section.video)}
       <section id={section.id} bind:this={blocks[i]} class:with-video={showVideo}>
         <div class="guide-text">
           <h2><span aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>{section.title}</h2>
@@ -264,16 +299,25 @@
           {#if videoUrls[section.id]}
             <!-- svelte-ignore a11y_media_has_caption (视频已内嵌中文字幕，正文也列出操作步骤。) -->
             <video
-              controls playsinline autoplay
+              controls playsinline autoplay preload="metadata"
               src={videoUrls[section.id]} poster={section.poster}
               aria-label={section.title + '视频'}
-              onerror={() => (failedVideos[section.id] = true)}
+              oncanplay={(event) => attemptVideoAutoplay(section.id, event)}
+              onerror={() => handleVideoError(section.id)}
             ></video>
           {:else}
-            <button type="button" class="guide-video-cover" onclick={() => void loadVideo(section)}
-              aria-label={'播放' + section.title + '视频'}>
-              <img src={section.poster} alt="" />
-              <span>{loadingVideos[section.id] ? '加载中…' : '▶ 播放视频'}</span>
+            {@const isLoading = Boolean(loadingVideos[section.id])}
+            {@const hasFailed = Boolean(failedVideos[section.id])}
+            <button
+              type="button"
+              class="guide-video-cover"
+              onclick={() => void loadVideo(section)}
+              aria-disabled={isLoading}
+              aria-busy={isLoading}
+              aria-label={isLoading ? '正在加载' + section.title + '视频' : hasFailed ? '重新加载' + section.title + '视频' : '播放' + section.title + '视频'}
+            >
+              <img src={section.poster} alt="" width="1920" height="1080" />
+              <span role="status" aria-live="polite" aria-atomic="true">{isLoading ? '加载中…' : hasFailed ? '加载失败，点击重试' : '▶ 播放视频'}</span>
             </button>
           {/if}
         {/if}
@@ -399,37 +443,35 @@
     .guide-actions { margin-top: 22px; }
 
     .guide-video-cover {
-      position: relative; display: block; width: 100%; max-width: 360px; padding: 0;
+      position: relative; display: block; width: 100%; max-width: 100%; min-width: 0;
+      margin: 22px auto 0; padding: 0;
       border: 1px solid var(--border); border-radius: 17px; overflow: hidden;
       background: var(--surface); cursor: pointer;
     }
-    .guide-video-cover img { display: block; width: 100%; aspect-ratio: 9 / 16; object-fit: cover; }
+    .guide-video-cover img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; }
     .guide-video-cover span {
       position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
       padding: 10px 22px; border-radius: 999px; background: var(--primary);
       color: #fff; font-weight: 600;
     }
-    .guide-video-cover:active { transform: scale(0.985); }
+    .guide-video-cover[aria-disabled="true"] { cursor: wait; }
+    .guide-video-cover:not([aria-disabled="true"]):active { transform: scale(0.985); }
     @media (hover: hover) and (pointer: fine) {
       .guide-video-cover:hover span { filter: brightness(1.08); }
     }
     video {
       display: block;
-      width: 100%;
-      max-width: 360px;
+      width: 100%; max-width: 100%; min-width: 0;
       margin: 22px auto 0;
-      aspect-ratio: 9 / 16;
+      aspect-ratio: 16 / 9;
+      object-fit: cover;
       border-radius: var(--radius);
+      border: 1px solid var(--border);
       background: var(--bg);
     }
 
     @media (min-width: 960px) {
-      .with-video {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) min(34%, 360px);
-        gap: var(--inset);
-      }
-      video { margin-top: 0; }
+      .guide-video-cover, video { max-width: 880px; }
     }
 
     article + article {
@@ -484,16 +526,25 @@
     @media (max-width: 520px) {
       .guide-rows li { grid-template-columns: 1fr; gap: 4px; }
       .guide-settings button { justify-self: start; }
-      video { max-width: none; }
+      .guide-video-cover, video { max-width: 100%; }
     }
   }
 
   @layer overrides {
     :global(html[data-eink="on"]) .guide { --text-3: #000; }
+    :global(html[data-eink="on"]) .guide-video-cover:active { transform: none; }
+    :global(html[data-eink="on"]) .guide-video-cover:hover span { filter: none; }
+    :global(html[data-eink="on"]) .guide-video-cover span { background: #000; color: #fff; }
     :global(html[data-eink="on"]) .guide-toc [aria-current] { border-color: currentColor; }
 
     @media (forced-colors: active) {
-      .guide-content, .guide-toc button, video { border: 1px solid CanvasText; }
+      .guide-content, .guide-toc button, .guide-video-cover, video { border: 1px solid CanvasText; }
+      .guide-video-cover span {
+        forced-color-adjust: none;
+        background: Highlight;
+        color: HighlightText;
+        border: 1px solid CanvasText;
+      }
       .guide-toc [aria-current] { text-decoration: underline; }
     }
   }

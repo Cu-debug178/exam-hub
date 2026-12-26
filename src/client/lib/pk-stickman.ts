@@ -1,5 +1,5 @@
 /**
- * 程序化 13 关节点火柴小人引擎（零外部素材、纯 Canvas 2D 圆头线条）。
+ * 程序化 13 关节点像素格斗小人引擎（零外部素材、纯 Canvas 2D 方块绘制）。
  *
  * 坐标系设计（为何采用局部正向坐标）：
  * - 原点 (0, 0) 位于角色站立中心脚底的地面线；+x 为朝向正前方，+y 为垂直向上（头顶约 1.0）。
@@ -14,12 +14,16 @@ export type StickmanAction =
   | 'charge'
   | 'jab'
   | 'cross'
+  | 'backfist'
   | 'hook'
   | 'elbow'
+  | 'knee'
   | 'kick'
   | 'spinKick'
+  | 'sweep'
   | 'uppercut'
   | 'hammer'
+  | 'dashPunch'
   | 'block'
   | 'hit'
   | 'hitGut'
@@ -30,6 +34,7 @@ export type StickmanAction =
   | 'win'
   | 'winJump'
   | 'winSpin'
+  | 'winFlex'
   | 'bow'
   | 'sit';
 
@@ -79,7 +84,7 @@ export interface ArenaPalette {
   isDark: boolean;
 }
 
-export type ParticleKind = 'spark' | 'dust' | 'confetti' | 'ring' | 'line';
+export type ParticleKind = 'spark' | 'dust' | 'confetti' | 'ring' | 'line' | 'chunk' | 'star' | 'slash';
 
 export interface ArenaParticle {
   kind: ParticleKind;
@@ -110,6 +115,8 @@ export interface ArenaEffectsState {
   floats: FloatingDamage[];
   shake: number;
   shakeSeed: number;
+  /** 所有特效共用确定性状态，保证同一分镜的生成模式跨客户端一致。 */
+  rngState: number;
 }
 
 export interface FighterRenderInput {
@@ -125,6 +132,8 @@ export interface FighterRenderInput {
   streak?: number;
   /** 受击闪烁强度 0–1：>0 时墨色在原色与红色间高频切换（可选） */
   flash?: number;
+  /** 造型轮换种子，未提供时使用 0 号造型。 */
+  styleSeed?: number;
 }
 
 export interface ArenaFrameInput {
@@ -139,12 +148,14 @@ export interface ArenaFrameInput {
   staticMode: boolean;
   /** 结算定格阶段绘制放射速度线 */
   freezeFocusX: number | null;
+  /** 像素离屏管线下跳过飘字，主画布会再以全分辨率补画。 */
+  skipFloats?: boolean;
 }
 
 /** 严格限制粒子总数，保证低端移动端与高分屏下的帧率稳定。 */
 export const MAX_PARTICLES = 60;
 
-const HEAD_RADIUS_RATIO = 0.112;
+const DEFAULT_RNG_SEED = 0x6d2b79f5;
 
 function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
@@ -183,18 +194,19 @@ export function hashSeed(text: string): number {
 
 /**
  * 按连对数分档、档内按种子轮换出招：
- * 1 直拳/交叉拳，2 摆拳/肘击，3 飞踢/旋风腿，≥4 升龙拳/蓄力重锤/旋风腿。
+ * 1 直拳/交叉拳/反手背拳，2 摆拳/肘击/提膝撞，3 飞踢/旋风腿/扫堂腿，
+ * ≥4 升龙拳/蓄力重锤/旋风腿/蓄力冲拳。
  * seed 缺省 0 时与旧版映射一致（jab/hook/kick/uppercut），保持向后兼容。
  */
 export function attackActionForStreak(streak: number, seed = 0): StickmanAction {
   const pool: readonly StickmanAction[] =
     streak >= 4
-      ? ['uppercut', 'hammer', 'spinKick']
+      ? ['uppercut', 'hammer', 'spinKick', 'dashPunch']
       : streak === 3
-        ? ['kick', 'spinKick']
+        ? ['kick', 'spinKick', 'sweep']
         : streak === 2
-          ? ['hook', 'elbow']
-          : ['jab', 'cross'];
+          ? ['hook', 'elbow', 'knee']
+          : ['jab', 'cross', 'backfist'];
   return pool[Math.abs(Math.trunc(seed)) % pool.length];
 }
 
@@ -207,7 +219,7 @@ export function hitActionFor(seed: number, heavy: boolean): StickmanAction {
 }
 
 /**
- * 胜方终局动作：K.O. 在跳跃欢呼/转圈庆祝间轮换；大比分胜举拳或跳跃；
+ * 胜方终局动作：K.O. 在跳跃欢呼/转圈庆祝/秀肌肉间轮换；大比分胜举拳/跳跃/秀肌肉；
  * 险胜行抱拳礼致意；平局抱拳。seed 保证两端一致。
  */
 export function winActionFor(opts: {
@@ -215,9 +227,9 @@ export function winActionFor(opts: {
   marginRatio: number;
   seed: number;
 }): StickmanAction {
-  const pick = Math.abs(Math.trunc(opts.seed)) % 2;
-  if (opts.ko) return pick === 0 ? 'winJump' : 'winSpin';
-  if (opts.marginRatio >= 0.35) return pick === 0 ? 'win' : 'winJump';
+  const pick = Math.abs(Math.trunc(opts.seed)) % 3;
+  if (opts.ko) return (['winJump', 'winSpin', 'winFlex'] as const)[pick];
+  if (opts.marginRatio >= 0.35) return (['win', 'winJump', 'winFlex'] as const)[pick];
   return 'bow';
 }
 
@@ -740,6 +752,156 @@ export function samplePose(
       return lerpPose(slam, guard, easeOutCubic((t - 0.68) / 0.30));
     }
 
+
+    case 'backfist': {
+      // 连对 1 变体：反手背拳（拧身蓄势 → 反手横扫，另一手护脸、轻微腾空）
+      const guard = baseGuardPose();
+      const coil: StickmanPose = {
+        ...baseGuardPose(),
+        head: { x: -0.05, y: 0.88 },
+        neck: { x: -0.06, y: 0.75 },
+        rShoulder: { x: -0.10, y: 0.73 },
+        rElbow: { x: -0.26, y: 0.64 },
+        rHand: { x: -0.34, y: 0.78 },
+        offsetX: -0.05,
+        tilt: -0.08,
+      };
+      const peak: StickmanPose = {
+        head: { x: 0.12, y: 0.90 },
+        neck: { x: 0.10, y: 0.77 },
+        hip: { x: 0.02, y: 0.47 },
+        lShoulder: { x: 0.02, y: 0.75 },
+        lElbow: { x: 0.10, y: 0.60 },
+        lHand: { x: 0.24, y: 0.82 },
+        rShoulder: { x: 0.18, y: 0.76 },
+        rElbow: { x: 0.44, y: 0.78 },
+        rHand: { x: 0.70, y: 0.80 },
+        lKnee: { x: -0.10, y: 0.26 },
+        lFoot: { x: -0.24, y: 0.04 },
+        rKnee: { x: 0.20, y: 0.26 },
+        rFoot: { x: 0.26, y: 0.02 },
+        offsetX: 0.16,
+        offsetY: 0.05,
+        tilt: 0.06,
+      };
+      if (staticMode) return peak;
+      if (t < 0.14) return lerpPose(guard, coil, easeOutQuad(t / 0.14));
+      if (t < 0.28) return lerpPose(coil, peak, easeOutCubic((t - 0.14) / 0.14));
+      if (t < 0.48) return peak;
+      return lerpPose(peak, guard, easeOutCubic((t - 0.48) / 0.28));
+    }
+
+    case 'knee': {
+      // 连对 2 变体：提膝撞（双手下拉借力，前膝顶到腰高、身体前压）
+      const guard = baseGuardPose();
+      const peak: StickmanPose = {
+        head: { x: 0.16, y: 0.86 },
+        neck: { x: 0.13, y: 0.74 },
+        hip: { x: 0.02, y: 0.46 },
+        lShoulder: { x: 0.04, y: 0.72 },
+        lElbow: { x: -0.14, y: 0.58 },
+        lHand: { x: -0.20, y: 0.44 },
+        rShoulder: { x: 0.20, y: 0.72 },
+        rElbow: { x: 0.34, y: 0.58 },
+        rHand: { x: 0.30, y: 0.42 },
+        lKnee: { x: -0.06, y: 0.24 },
+        lFoot: { x: -0.12, y: 0.0 },
+        rKnee: { x: 0.42, y: 0.52 },
+        rFoot: { x: 0.32, y: 0.24 },
+        offsetX: 0.16,
+        offsetY: 0.04,
+        tilt: 0.08,
+      };
+      if (staticMode) return peak;
+      if (t < 0.15) return lerpPose(guard, { ...guard, offsetX: -0.04, offsetY: -0.03 }, easeOutQuad(t / 0.15));
+      if (t < 0.30) return lerpPose(guard, peak, easeOutCubic((t - 0.15) / 0.15));
+      if (t < 0.50) return peak;
+      return lerpPose(peak, guard, easeOutCubic((t - 0.50) / 0.28));
+    }
+
+    case 'sweep': {
+      // 连对 3 变体：扫堂腿（深蹲贴地，一手撑地、前腿沿地面横扫伸直）
+      const guard = baseGuardPose();
+      const crouch: StickmanPose = {
+        ...baseGuardPose(),
+        head: { x: 0.04, y: 0.72 },
+        neck: { x: 0.02, y: 0.60 },
+        hip: { x: -0.06, y: 0.32 },
+        lKnee: { x: -0.20, y: 0.16 },
+        rKnee: { x: 0.18, y: 0.16 },
+        offsetX: -0.04,
+      };
+      const peak: StickmanPose = {
+        head: { x: 0.10, y: 0.62 },
+        neck: { x: 0.07, y: 0.52 },
+        hip: { x: -0.04, y: 0.27 },
+        lShoulder: { x: 0.0, y: 0.50 },
+        lElbow: { x: 0.02, y: 0.28 },
+        lHand: { x: 0.06, y: 0.05 },
+        rShoulder: { x: 0.14, y: 0.50 },
+        rElbow: { x: -0.02, y: 0.62 },
+        rHand: { x: -0.24, y: 0.70 },
+        lKnee: { x: -0.20, y: 0.14 },
+        lFoot: { x: -0.32, y: 0.0 },
+        rKnee: { x: 0.38, y: 0.10 },
+        rFoot: { x: 0.76, y: 0.03 },
+        offsetX: 0.12,
+        offsetY: 0,
+        tilt: 0.10,
+      };
+      if (staticMode) return peak;
+      if (t < 0.15) return lerpPose(guard, crouch, easeOutQuad(t / 0.15));
+      if (t < 0.32) return lerpPose(crouch, peak, easeOutCubic((t - 0.15) / 0.17));
+      if (t < 0.52) return peak;
+      return lerpPose(peak, guard, easeOutCubic((t - 0.52) / 0.30));
+    }
+
+    case 'dashPunch': {
+      // 连对 ≥4 变体：蓄力冲拳（深蓄力后撤 → 大步突进、直拳拉满、后腿蹬直）
+      const guard = baseGuardPose();
+      const coil: StickmanPose = {
+        head: { x: 0.02, y: 0.78 },
+        neck: { x: 0.0, y: 0.66 },
+        hip: { x: -0.10, y: 0.38 },
+        lShoulder: { x: -0.06, y: 0.64 },
+        lElbow: { x: 0.08, y: 0.54 },
+        lHand: { x: 0.20, y: 0.68 },
+        rShoulder: { x: 0.06, y: 0.63 },
+        rElbow: { x: -0.10, y: 0.50 },
+        rHand: { x: -0.06, y: 0.44 },
+        lKnee: { x: -0.22, y: 0.20 },
+        lFoot: { x: -0.34, y: 0.0 },
+        rKnee: { x: 0.10, y: 0.18 },
+        rFoot: { x: 0.16, y: 0.0 },
+        offsetX: -0.12,
+        offsetY: 0,
+        tilt: -0.06,
+      };
+      const peak: StickmanPose = {
+        head: { x: 0.18, y: 0.86 },
+        neck: { x: 0.15, y: 0.74 },
+        hip: { x: 0.04, y: 0.45 },
+        lShoulder: { x: 0.07, y: 0.72 },
+        lElbow: { x: 0.14, y: 0.58 },
+        lHand: { x: 0.28, y: 0.80 },
+        rShoulder: { x: 0.22, y: 0.73 },
+        rElbow: { x: 0.46, y: 0.72 },
+        rHand: { x: 0.72, y: 0.72 },
+        lKnee: { x: -0.24, y: 0.24 },
+        lFoot: { x: -0.44, y: 0.03 },
+        rKnee: { x: 0.24, y: 0.22 },
+        rFoot: { x: 0.32, y: 0.0 },
+        offsetX: 0.26,
+        offsetY: 0.02,
+        tilt: 0.10,
+      };
+      if (staticMode) return peak;
+      if (t < 0.18) return lerpPose(guard, coil, easeOutQuad(t / 0.18));
+      if (t < 0.34) return lerpPose(coil, peak, easeOutCubic((t - 0.18) / 0.16));
+      if (t < 0.54) return peak;
+      return lerpPose(peak, guard, easeOutCubic((t - 0.54) / 0.30));
+    }
+
     case 'block': {
       // 双方都对互伤格挡：双小臂交叉护头、扎马步顶住冲击
       const recoil = staticMode ? 0 : Math.exp(-t * 8) * -0.09;
@@ -1013,6 +1175,31 @@ export function samplePose(
       };
     }
 
+
+    case 'winFlex': {
+      // 胜利变体：秀肌肉（双臂屈肘上举、挺胸大步站稳，轻微弹跳）
+      const bounce = staticMode ? 0.02 : Math.abs(Math.sin(t * 4.6)) * 0.045;
+      const flex = staticMode ? 1 : 0.85 + Math.sin(t * 4.6) * 0.15;
+      return {
+        head: { x: 0.01, y: 0.92 },
+        neck: { x: 0.0, y: 0.79 },
+        hip: { x: 0.0, y: 0.46 },
+        lShoulder: { x: -0.08, y: 0.77 },
+        lElbow: { x: -0.32 * flex, y: 0.78 },
+        lHand: { x: -0.26 * flex, y: 1.04 },
+        rShoulder: { x: 0.10, y: 0.77 },
+        rElbow: { x: 0.34 * flex, y: 0.78 },
+        rHand: { x: 0.28 * flex, y: 1.04 },
+        lKnee: { x: -0.18, y: 0.23 },
+        lFoot: { x: -0.26, y: 0.0 },
+        rKnee: { x: 0.18, y: 0.23 },
+        rFoot: { x: 0.26, y: 0.0 },
+        offsetX: 0,
+        offsetY: bounce,
+        tilt: 0,
+      };
+    }
+
     case 'bow': {
       // 抱拳礼：微鞠躬、右拳抵左掌于胸前，致敬对手
       const nod = staticMode ? 1 : clamp(Math.sin(Math.min(t, 1.4) * 1.6), 0.55, 1);
@@ -1068,13 +1255,28 @@ export function createEffectsState(): ArenaEffectsState {
     floats: [],
     shake: 0,
     shakeSeed: 0,
+    rngState: DEFAULT_RNG_SEED,
   };
 }
 
-export function resetEffects(fx: ArenaEffectsState): void {
+/**
+ * 重置特效并（可选）以分镜种子重置粒子随机序列：双方客户端在同一分镜
+ * 用同一颗种子，粒子生成模式一致，不再依赖 Math.random。
+ */
+export function resetEffects(fx: ArenaEffectsState, seed?: number): void {
   fx.particles.length = 0;
   fx.floats.length = 0;
   fx.shake = 0;
+  fx.rngState = (seed === undefined ? DEFAULT_RNG_SEED : seed >>> 0) || DEFAULT_RNG_SEED;
+}
+
+/** mulberry32 确定性 PRNG：零依赖、跨客户端同序列，替代 Math.random。 */
+function nextRandom(fx: ArenaEffectsState): number {
+  fx.rngState = (fx.rngState + 0x6d2b79f5) >>> 0;
+  let t = fx.rngState;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }
 
 function pushParticle(fx: ArenaEffectsState, p: ArenaParticle): void {
@@ -1094,18 +1296,18 @@ export function spawnSparks(
 ): void {
   const n = Math.min(count, 18);
   for (let i = 0; i < n; i++) {
-    const angle = (Math.PI * 2 * i) / n + (Math.random() - 0.5) * 0.45;
-    const speed = 75 + Math.random() * 145;
+    const angle = (Math.PI * 2 * i) / n + (nextRandom(fx) - 0.5) * 0.45;
+    const speed = 75 + nextRandom(fx) * 145;
     pushParticle(fx, {
       kind: 'spark',
       x,
       y,
       vx: Math.cos(angle) * speed,
       vy: Math.sin(angle) * speed - 24,
-      size: 4 + Math.random() * 4.5,
+      size: 4 + nextRandom(fx) * 4.5,
       color,
       life: 0,
-      maxLife: 0.26 + Math.random() * 0.18,
+      maxLife: 0.26 + nextRandom(fx) * 0.18,
       angle,
       spin: 0,
     });
@@ -1124,14 +1326,14 @@ export function spawnDust(
   for (let i = 0; i < n; i++) {
     pushParticle(fx, {
       kind: 'dust',
-      x: x + (Math.random() - 0.5) * 14,
-      y: y - 2 - Math.random() * 4,
-      vx: dirX * (25 + Math.random() * 45) + (Math.random() - 0.5) * 40,
-      vy: -(14 + Math.random() * 34),
-      size: 3 + Math.random() * 4,
+      x: x + (nextRandom(fx) - 0.5) * 14,
+      y: y - 2 - nextRandom(fx) * 4,
+      vx: dirX * (25 + nextRandom(fx) * 45) + (nextRandom(fx) - 0.5) * 40,
+      vy: -(14 + nextRandom(fx) * 34),
+      size: 3 + nextRandom(fx) * 4,
       color,
       life: 0,
-      maxLife: 0.34 + Math.random() * 0.22,
+      maxLife: 0.34 + nextRandom(fx) * 0.22,
       angle: 0,
       spin: 0,
     });
@@ -1153,18 +1355,18 @@ export function spawnBlockSparks(
   const n = Math.min(count, 14);
   for (let i = 0; i < n; i++) {
     const spread = (i / Math.max(1, n - 1) - 0.5) * 1.7;
-    const angle = (dirX === 1 ? 0 : Math.PI) + spread + (Math.random() - 0.5) * 0.2;
-    const speed = 90 + Math.random() * 130;
+    const angle = (dirX === 1 ? 0 : Math.PI) + spread + (nextRandom(fx) - 0.5) * 0.2;
+    const speed = 90 + nextRandom(fx) * 130;
     pushParticle(fx, {
       kind: 'spark',
       x,
       y,
       vx: Math.cos(angle) * speed,
       vy: Math.sin(angle) * speed,
-      size: 3.5 + Math.random() * 4,
+      size: 3.5 + nextRandom(fx) * 4,
       color,
       life: 0,
-      maxLife: 0.22 + Math.random() * 0.16,
+      maxLife: 0.22 + nextRandom(fx) * 0.16,
       angle,
       spin: 0,
     });
@@ -1209,18 +1411,112 @@ export function spawnSpeedLines(
   for (let i = 0; i < n; i++) {
     pushParticle(fx, {
       kind: 'line',
-      x: x - dirX * (10 + Math.random() * 36),
-      y: y + (Math.random() - 0.5) * 52,
-      vx: dirX * (260 + Math.random() * 160),
+      x: x - dirX * (10 + nextRandom(fx) * 36),
+      y: y + (nextRandom(fx) - 0.5) * 52,
+      vx: dirX * (260 + nextRandom(fx) * 160),
       vy: 0,
-      size: 16 + Math.random() * 22,
+      size: 16 + nextRandom(fx) * 22,
       color,
       life: 0,
-      maxLife: 0.20 + Math.random() * 0.12,
+      maxLife: 0.20 + nextRandom(fx) * 0.12,
       angle: dirX === 1 ? 0 : Math.PI,
       spin: 0,
     });
   }
+}
+
+
+/** 像素碎块：命中点崩出的方块碎屑，带重力与落地轻弹。 */
+function spawnChunks(
+  fx: ArenaEffectsState,
+  x: number,
+  y: number,
+  color: string,
+  dirX: 1 | -1,
+  count: number
+): void {
+  const n = Math.min(count, 10);
+  for (let i = 0; i < n; i++) {
+    pushParticle(fx, {
+      kind: 'chunk',
+      x,
+      y,
+      vx: dirX * (35 + nextRandom(fx) * 155) + (nextRandom(fx) - 0.5) * 50,
+      vy: -(35 + nextRandom(fx) * 155),
+      size: 3 + nextRandom(fx) * 3.5,
+      color,
+      life: 0,
+      maxLife: 0.45 + nextRandom(fx) * 0.3,
+      angle: nextRandom(fx) * Math.PI,
+      spin: (nextRandom(fx) - 0.5) * 14,
+    });
+  }
+}
+
+/** 像素星爆：命中瞬间一颗十字星方块快速放大后消失（单粒子）。 */
+function spawnStarBurst(
+  fx: ArenaEffectsState,
+  x: number,
+  y: number,
+  color: string,
+  heavy: boolean
+): void {
+  pushParticle(fx, {
+    kind: 'star',
+    x,
+    y,
+    vx: heavy ? 170 : 120,
+    vy: 0,
+    size: 5,
+    color,
+    life: 0,
+    maxLife: 0.26,
+    angle: 0,
+    spin: 0,
+  });
+}
+
+/** 像素斩弧：一串方块沿弧扩散，读出横扫/旋风类招式的轨迹（单粒子）。 */
+function spawnPixelSlash(
+  fx: ArenaEffectsState,
+  x: number,
+  y: number,
+  color: string,
+  dirX: 1 | -1
+): void {
+  pushParticle(fx, {
+    kind: 'slash',
+    x,
+    y,
+    vx: 300,
+    vy: 0,
+    size: 12,
+    color,
+    life: 0,
+    maxLife: 0.3,
+    angle: dirX,
+    spin: 0,
+  });
+}
+
+/**
+ * 组合打击爆发：火花 + 碎块 + 星爆（重击加冲击波环、横扫类加斩弧）。
+ * 数量内控：普通约 13 粒、重击约 21 粒，配合 60 硬顶不会挤掉关键粒子。
+ */
+export function spawnImpactBurst(
+  fx: ArenaEffectsState,
+  x: number,
+  y: number,
+  color: string,
+  dirX: 1 | -1,
+  opts?: { heavy?: boolean; ko?: boolean; slash?: boolean }
+): void {
+  const heavy = Boolean(opts?.heavy || opts?.ko);
+  spawnSparks(fx, x, y, color, heavy ? 12 : 8);
+  spawnChunks(fx, x, y, color, dirX, heavy ? 7 : 4);
+  spawnStarBurst(fx, x, y, color, heavy);
+  if (opts?.slash) spawnPixelSlash(fx, x, y, color, dirX);
+  if (heavy) spawnShockwave(fx, x, y, color, Boolean(opts?.ko));
 }
 
 export function spawnConfetti(
@@ -1235,16 +1531,16 @@ export function spawnConfetti(
     const color = palette.confetti[i % palette.confetti.length] ?? palette.amber;
     pushParticle(fx, {
       kind: 'confetti',
-      x: width * (0.12 + Math.random() * 0.76),
-      y: height * (0.04 + Math.random() * 0.28),
-      vx: (Math.random() - 0.5) * 78,
-      vy: -(30 + Math.random() * 68),
-      size: 4.5 + Math.random() * 3.5,
+      x: width * (0.12 + nextRandom(fx) * 0.76),
+      y: height * (0.04 + nextRandom(fx) * 0.28),
+      vx: (nextRandom(fx) - 0.5) * 78,
+      vy: -(30 + nextRandom(fx) * 68),
+      size: 4.5 + nextRandom(fx) * 3.5,
       color,
       life: 0,
-      maxLife: 1.65 + Math.random() * 1.15,
-      angle: Math.random() * Math.PI * 2,
-      spin: (Math.random() - 0.5) * 9,
+      maxLife: 1.65 + nextRandom(fx) * 1.15,
+      angle: nextRandom(fx) * Math.PI * 2,
+      spin: (nextRandom(fx) - 0.5) * 9,
     });
   }
 }
@@ -1309,6 +1605,22 @@ export function stepEffects(fx: ArenaEffectsState, dtSec: number, groundY: numbe
     } else if (p.kind === 'line') {
       p.x += p.vx * dt;
       p.vx *= 0.94;
+    } else if (p.kind === 'chunk') {
+      // 像素碎块：重力下落，落地轻弹一次后停住
+      p.vy += 540 * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.angle += p.spin * dt;
+      if (p.y > groundY - 3) {
+        p.y = groundY - 3;
+        p.vy = Math.abs(p.vy) > 70 ? -p.vy * 0.38 : 0;
+        p.vx *= 0.68;
+        p.spin *= 0.6;
+      }
+    } else if (p.kind === 'star' || p.kind === 'slash') {
+      // 星爆/斩弧：半径快速扩散，靠渲染端 alpha 淡出
+      p.size += p.vx * dt;
+      p.vx *= 0.86;
     } else {
       // 暖纸色纸屑：空气阻力 + 轻缓飘摆落地
       p.vx *= 0.97;
@@ -1358,12 +1670,107 @@ function projectPoint(
   };
 }
 
-function drawLimb(ctx: CanvasRenderingContext2D, a: Vec2, b: Vec2, c?: Vec2): void {
-  ctx.beginPath();
-  ctx.moveTo(a.x, a.y);
-  ctx.lineTo(b.x, b.y);
-  if (c) ctx.lineTo(c.x, c.y);
-  ctx.stroke();
+/**
+ * 像素绘制基础：所有场景元素都由吸附到像素网格的方块拼成。
+ * 选型说明：外部 sprite/VFX 包多禁止再分发原始素材（本仓库公开），
+ * tsParticles/PixiJS/GSAP/Rive/Spine 或体积过大或授权受限，故零依赖程序化实现。
+ */
+function pixelUnit(scale: number): number {
+  return clamp(Math.round(scale * 0.034), 2, 4);
+}
+
+function drawSquare(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  size: number,
+  u: number
+): void {
+  const x = Math.round((cx - size / 2) / u) * u;
+  const y = Math.round((cy - size / 2) / u) * u;
+  ctx.fillRect(x, y, size, size);
+}
+
+/** 沿线段步进排布方块（可虚线），步数设上限保证每帧方块数有界。 */
+function drawPixelLine(
+  ctx: CanvasRenderingContext2D,
+  a: Vec2,
+  b: Vec2,
+  thickness: number,
+  u: number,
+  dashed = false
+): void {
+  const dist = Math.hypot(b.x - a.x, b.y - a.y);
+  const steps = clamp(Math.ceil(dist / (u * 0.9)), 1, 40);
+  for (let i = 0; i <= steps; i++) {
+    if (dashed && i % 3 === 2) continue;
+    const t = i / steps;
+    drawSquare(ctx, a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, thickness, u);
+  }
+}
+
+/** 沿圆弧步进排布方块，替代平滑弧线。 */
+function drawPixelArc(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number,
+  start: number,
+  end: number,
+  thickness: number,
+  u: number
+): void {
+  const steps = clamp(Math.ceil((Math.abs(end - start) * r) / (u * 1.1)), 2, 36);
+  for (let i = 0; i <= steps; i++) {
+    const a = start + ((end - start) * i) / steps;
+    drawSquare(ctx, cx + Math.cos(a) * r, cy + Math.sin(a) * r, thickness, u);
+  }
+}
+
+/** 像素四角星：中心方块 + 十字臂 + 对角小点。 */
+function drawPixelStar(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number,
+  u: number
+): void {
+  const arm = Math.max(1, Math.round(r / u));
+  for (let i = -arm; i <= arm; i++) {
+    const shrink = i === 0 ? 1 : 0.72;
+    drawSquare(ctx, cx + i * u, cy, u * shrink + u * 0.3, u);
+    drawSquare(ctx, cx, cy + i * u, u * shrink + u * 0.3, u);
+  }
+  const d = Math.max(u, r * 0.45);
+  for (const [dx, dy] of [
+    [-d, -d],
+    [d, -d],
+    [-d, d],
+    [d, d],
+  ] as const) {
+    drawSquare(ctx, cx + dx, cy + dy, u * 0.8, u);
+  }
+}
+
+interface FighterStyle {
+  /** 0 刺猬头 / 1 鸭舌帽 / 2 兜帽围巾 / 3 发髻 */
+  kind: number;
+  accent: string;
+}
+
+/**
+ * 按种子选造型与强调色（只取 palette 暖色板，墨水屏自动全黑靠形状区分）。
+ * avoidKind 用于双方撞造型时把右方顺延一套，左右顺序两端一致故结果确定。
+ */
+function resolveStyle(
+  fighter: FighterRenderInput,
+  palette: ArenaPalette,
+  avoidKind = -1
+): FighterStyle {
+  let kind = Math.abs(Math.trunc(fighter.styleSeed ?? 0)) % 4;
+  if (kind === avoidKind) kind = (kind + 1) % 4;
+  const accent = palette.confetti[kind % palette.confetti.length] ?? palette.amber;
+  return { kind, accent };
 }
 
 function drawActionAccents(
@@ -1373,243 +1780,215 @@ function drawActionAccents(
   groundY: number,
   scale: number,
   palette: ArenaPalette,
-  staticMode: boolean
+  staticMode: boolean,
+  style: FighterStyle
 ): void {
   const { action, actionTime, facing } = fighter;
-  const strokeW = Math.max(1.4, scale * 0.024);
+  const u = pixelUnit(scale);
+  const thick = Math.max(u, Math.round((scale * 0.026) / u) * u);
+  const inkAlpha = palette.isEink ? 0.92 : 0.55;
 
   ctx.save();
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
+  const setInk = (alpha: number, color = fighter.color) => {
+    ctx.fillStyle = color;
+    ctx.globalAlpha = alpha;
+  };
+  const speedLines = (cx: number, cy: number, len: number, rows = 3, gap = 0.065) => {
+    for (let i = -(rows >> 1); i <= rows >> 1; i++) {
+      const y = cy + i * scale * gap;
+      drawPixelLine(
+        ctx,
+        { x: cx - facing * scale * 0.14, y },
+        { x: cx - facing * scale * (0.14 + len + Math.abs(i) * 0.05), y },
+        thick,
+        u,
+        true
+      );
+    }
+  };
 
   if (action === 'charge' && !palette.isEink) {
-    // 蓄势气浪弧线（环绕肩侧，提示已锁定答案蓄力中）
+    // 蓄势像素气浪环 + 绕身上升的方块（由 actionTime 确定性计算，不占粒子池）
     const alpha = staticMode ? 0.4 : 0.25 + 0.35 * ((Math.sin(actionTime * 11) + 1) * 0.5);
-    ctx.strokeStyle = fighter.color;
-    ctx.globalAlpha = alpha;
-    ctx.lineWidth = strokeW;
     const cx = pts.hip.x;
     const cy = pts.neck.y + scale * 0.08;
-    // 连对越高气浪圈数越多（1–3 圈），蓄力强度一眼可读
     const rings = clamp(Math.trunc(fighter.streak ?? 0), 1, 3);
     for (let i = 0; i < rings; i++) {
-      const r = scale * (0.32 + i * 0.11 + (staticMode ? 0.02 : ((actionTime * 0.6 + i * 0.04) % 0.1)));
-      ctx.globalAlpha = alpha * (1 - i * 0.28);
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, -Math.PI * 0.85, -Math.PI * 0.15);
-      ctx.stroke();
+      setInk(alpha * (1 - i * 0.28), style.accent);
+      const r = scale * (0.32 + i * 0.11 + (staticMode ? 0.02 : (actionTime * 0.6 + i * 0.04) % 0.1));
+      drawPixelArc(ctx, cx, cy, r, -Math.PI * 0.85, -Math.PI * 0.15, thick, u);
+    }
+    if (!staticMode) {
+      setInk(alpha, style.accent);
+      for (let i = 0; i < 8; i++) {
+        const cycle = (actionTime * 0.9 + i / 8) % 1;
+        const x = cx + Math.sin(i * 2.4) * scale * 0.30;
+        const y = groundY - cycle * scale * 0.85;
+        drawSquare(ctx, x, y, u * (cycle > 0.7 ? 1 : 1.5), u);
+      }
     }
   } else if (action === 'jab' && (staticMode || (actionTime >= 0.14 && actionTime <= 0.42))) {
-    // 直拳速度线
-    ctx.strokeStyle = fighter.color;
-    ctx.globalAlpha = palette.isEink ? 0.9 : 0.48;
-    ctx.lineWidth = strokeW;
-    for (let i = -1; i <= 1; i++) {
-      const y = pts.rHand.y + i * scale * 0.065;
-      const x1 = pts.rHand.x - facing * scale * (0.14 + Math.abs(i) * 0.04);
-      const x2 = pts.rHand.x - facing * scale * (0.42 + Math.abs(i) * 0.05);
-      ctx.beginPath();
-      ctx.moveTo(x1, y);
-      ctx.lineTo(x2, y);
-      ctx.stroke();
-    }
-  } else if (action === 'hook' && (staticMode || (actionTime >= 0.18 && actionTime <= 0.48))) {
-    // 摆拳弧形拳风
-    ctx.strokeStyle = fighter.color;
-    ctx.globalAlpha = palette.isEink ? 0.9 : 0.52;
-    ctx.lineWidth = strokeW * 1.25;
-    ctx.beginPath();
-    const cx = pts.neck.x + facing * scale * 0.14;
-    const cy = pts.rHand.y;
-    const r = scale * 0.44;
-    if (facing === 1) {
-      ctx.arc(cx, cy, r, -0.75, 0.42);
-    } else {
-      ctx.arc(cx, cy, r, Math.PI - 0.42, Math.PI + 0.75);
-    }
-    ctx.stroke();
-  } else if (action === 'kick' && (staticMode || (actionTime >= 0.18 && actionTime <= 0.50))) {
-    // 飞踢扫腿风痕
-    ctx.strokeStyle = fighter.color;
-    ctx.globalAlpha = palette.isEink ? 0.9 : 0.5;
-    ctx.lineWidth = strokeW * 1.2;
-    ctx.beginPath();
-    ctx.moveTo(pts.rFoot.x - facing * scale * 0.12, pts.rFoot.y - scale * 0.06);
-    ctx.quadraticCurveTo(
-      pts.rKnee.x - facing * scale * 0.08,
-      pts.rFoot.y + scale * 0.12,
-      pts.hip.x - facing * scale * 0.16,
-      pts.hip.y + scale * 0.10
-    );
-    ctx.stroke();
-  } else if (action === 'uppercut' && (staticMode || (actionTime >= 0.18 && actionTime <= 0.56))) {
-    // 升龙拳上升螺旋气轨
-    ctx.strokeStyle = palette.isEink ? '#000000' : palette.amber;
-    ctx.globalAlpha = palette.isEink ? 0.9 : 0.62;
-    ctx.lineWidth = strokeW * 1.3;
-    ctx.beginPath();
-    const baseY = Math.min(groundY - 4, pts.rHand.y + scale * 0.72);
-    ctx.moveTo(pts.rHand.x - facing * scale * 0.14, baseY);
-    ctx.bezierCurveTo(
-      pts.rHand.x + facing * scale * 0.24,
-      baseY - scale * 0.26,
-      pts.rHand.x - facing * scale * 0.16,
-      pts.rHand.y + scale * 0.26,
-      pts.rHand.x + facing * scale * 0.04,
-      pts.rHand.y - scale * 0.04
-    );
-    ctx.stroke();
+    setInk(inkAlpha);
+    speedLines(pts.rHand.x, pts.rHand.y, 0.28);
   } else if (action === 'cross' && (staticMode || (actionTime >= 0.16 && actionTime <= 0.46))) {
-    // 交叉拳速度线（比直拳更长、带拧腰斜势）
-    ctx.strokeStyle = fighter.color;
-    ctx.globalAlpha = palette.isEink ? 0.9 : 0.5;
-    ctx.lineWidth = strokeW;
-    for (let i = -1; i <= 1; i++) {
-      const y = pts.rHand.y + i * scale * 0.07;
-      ctx.beginPath();
-      ctx.moveTo(pts.rHand.x - facing * scale * 0.16, y + i * scale * 0.02);
-      ctx.lineTo(pts.rHand.x - facing * scale * (0.52 + Math.abs(i) * 0.06), y - i * scale * 0.03);
-      ctx.stroke();
-    }
+    setInk(inkAlpha);
+    speedLines(pts.rHand.x, pts.rHand.y, 0.38);
+  } else if (action === 'backfist' && (staticMode || (actionTime >= 0.16 && actionTime <= 0.48))) {
+    // 反手背拳横扫斩弧
+    setInk(palette.isEink ? 0.92 : 0.62, style.accent);
+    const cx = pts.neck.x + facing * scale * 0.10;
+    if (facing === 1) drawPixelArc(ctx, cx, pts.rHand.y, scale * 0.52, -0.85, 0.35, thick * 1.4, u);
+    else drawPixelArc(ctx, cx, pts.rHand.y, scale * 0.52, Math.PI - 0.35, Math.PI + 0.85, thick * 1.4, u);
+    setInk(inkAlpha);
+    speedLines(pts.rHand.x, pts.rHand.y, 0.22, 3, 0.09);
+  } else if (action === 'dashPunch' && (staticMode || (actionTime >= 0.20 && actionTime <= 0.54))) {
+    // 蓄力冲拳长速度线 + 拳锋星爆
+    setInk(inkAlpha);
+    speedLines(pts.rHand.x, pts.rHand.y, 0.52, 5, 0.075);
+    setInk(palette.isEink ? 0.92 : 0.85, style.accent);
+    drawPixelStar(ctx, pts.rHand.x + facing * scale * 0.10, pts.rHand.y, scale * 0.09, u);
+  } else if (action === 'hook' && (staticMode || (actionTime >= 0.18 && actionTime <= 0.48))) {
+    setInk(inkAlpha);
+    const cx = pts.neck.x + facing * scale * 0.14;
+    if (facing === 1) drawPixelArc(ctx, cx, pts.rHand.y, scale * 0.44, -0.75, 0.42, thick * 1.3, u);
+    else drawPixelArc(ctx, cx, pts.rHand.y, scale * 0.44, Math.PI - 0.42, Math.PI + 0.75, thick * 1.3, u);
   } else if (action === 'elbow' && (staticMode || (actionTime >= 0.18 && actionTime <= 0.48))) {
-    // 肘击尖端冲击星
-    ctx.fillStyle = palette.isEink ? '#000000' : palette.amber;
-    ctx.globalAlpha = palette.isEink ? 0.9 : 0.8;
-    drawFourPointStar(ctx, pts.rElbow.x + facing * scale * 0.07, pts.rElbow.y, scale * 0.075);
+    setInk(palette.isEink ? 0.92 : 0.85, palette.amber);
+    drawPixelStar(ctx, pts.rElbow.x + facing * scale * 0.08, pts.rElbow.y, scale * 0.08, u);
+  } else if (action === 'knee' && (staticMode || (actionTime >= 0.18 && actionTime <= 0.50))) {
+    // 提膝撞膝锋星爆 + 上冲速度方块
+    setInk(palette.isEink ? 0.92 : 0.85, style.accent);
+    drawPixelStar(ctx, pts.rKnee.x + facing * scale * 0.08, pts.rKnee.y, scale * 0.09, u);
+    setInk(inkAlpha);
+    for (let i = 0; i < 3; i++) {
+      drawPixelLine(
+        ctx,
+        { x: pts.rKnee.x - facing * scale * (0.10 + i * 0.08), y: pts.rKnee.y + scale * 0.16 },
+        { x: pts.rKnee.x - facing * scale * (0.10 + i * 0.08), y: pts.rKnee.y - scale * 0.02 },
+        thick,
+        u,
+        true
+      );
+    }
+  } else if (action === 'kick' && (staticMode || (actionTime >= 0.18 && actionTime <= 0.50))) {
+    setInk(inkAlpha);
+    drawPixelLine(ctx, { x: pts.rFoot.x - facing * scale * 0.10, y: pts.rFoot.y - scale * 0.08 },
+      { x: pts.rKnee.x - facing * scale * 0.10, y: pts.rFoot.y + scale * 0.10 }, thick * 1.2, u, true);
+    drawPixelLine(ctx, { x: pts.rKnee.x - facing * scale * 0.10, y: pts.rFoot.y + scale * 0.10 },
+      { x: pts.hip.x - facing * scale * 0.18, y: pts.hip.y + scale * 0.10 }, thick * 1.2, u, true);
   } else if (action === 'spinKick' && (staticMode || (actionTime >= 0.20 && actionTime <= 0.54))) {
-    // 旋风腿整圈扫弧（双层弧线读出旋转轨迹）
-    ctx.strokeStyle = fighter.color;
-    ctx.lineWidth = strokeW * 1.2;
+    setInk(inkAlpha);
     for (let i = 0; i < 2; i++) {
-      ctx.globalAlpha = (palette.isEink ? 0.9 : 0.52) * (1 - i * 0.4);
-      ctx.beginPath();
+      ctx.globalAlpha = inkAlpha * (1 - i * 0.4);
       const r = scale * (0.62 - i * 0.14);
-      if (facing === 1) ctx.arc(pts.hip.x, pts.hip.y, r, -0.55 - i * 0.3, 0.75 - i * 0.2);
-      else ctx.arc(pts.hip.x, pts.hip.y, r, Math.PI - 0.75 + i * 0.2, Math.PI + 0.55 + i * 0.3);
-      ctx.stroke();
+      if (facing === 1) drawPixelArc(ctx, pts.hip.x, pts.hip.y, r, -0.55 - i * 0.3, 0.75 - i * 0.2, thick * 1.2, u);
+      else drawPixelArc(ctx, pts.hip.x, pts.hip.y, r, Math.PI - 0.75 + i * 0.2, Math.PI + 0.55 + i * 0.3, thick * 1.2, u);
+    }
+  } else if (action === 'sweep' && (staticMode || (actionTime >= 0.20 && actionTime <= 0.52))) {
+    // 扫堂腿贴地尘弧：沿地面向扫腿方向排布的方块弧
+    setInk(palette.isEink ? 0.92 : 0.6, palette.text3);
+    drawPixelArc(ctx, pts.hip.x, groundY - scale * 0.02, scale * 0.72,
+      facing === 1 ? -0.42 : Math.PI + 0.42, facing === 1 ? 0.05 : Math.PI - 0.05, thick * 1.3, u);
+    setInk(inkAlpha);
+    speedLines(pts.rFoot.x, pts.rFoot.y - scale * 0.04, 0.30, 3, 0.05);
+  } else if (action === 'uppercut' && (staticMode || (actionTime >= 0.18 && actionTime <= 0.56))) {
+    // 升龙拳上升像素螺旋：方块沿螺旋轨迹排布
+    setInk(palette.isEink ? 0.92 : 0.65, palette.amber);
+    const baseY = Math.min(groundY - 4, pts.rHand.y + scale * 0.72);
+    const steps = 18;
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const x = pts.rHand.x + Math.sin(t * Math.PI * 2.2) * scale * 0.16 * facing;
+      const y = baseY + (pts.rHand.y - baseY) * t;
+      drawSquare(ctx, x, y, thick * (1.4 - t * 0.5), u);
     }
   } else if (action === 'hammer' && (staticMode || actionTime >= 0.40)) {
-    // 重锤砸地：落点两侧地面裂纹短线
-    ctx.strokeStyle = palette.isEink ? '#000000' : palette.text3;
-    ctx.globalAlpha = palette.isEink ? 0.9 : 0.75;
-    ctx.lineWidth = Math.max(1.2, strokeW * 0.9);
+    // 重锤砸地地面裂纹（像素折线）
+    setInk(palette.isEink ? 0.92 : 0.75, palette.text3);
     const gx = pts.rHand.x;
     for (const dir of [-1, 1]) {
-      ctx.beginPath();
-      ctx.moveTo(gx + dir * scale * 0.05, groundY - 1);
-      ctx.lineTo(gx + dir * scale * 0.20, groundY - scale * 0.045);
-      ctx.lineTo(gx + dir * scale * 0.30, groundY - 1);
-      ctx.stroke();
+      drawPixelLine(ctx, { x: gx + dir * scale * 0.05, y: groundY - u },
+        { x: gx + dir * scale * 0.20, y: groundY - scale * 0.045 }, thick, u);
+      drawPixelLine(ctx, { x: gx + dir * scale * 0.20, y: groundY - scale * 0.045 },
+        { x: gx + dir * scale * 0.32, y: groundY - u }, thick, u);
     }
+    setInk(palette.isEink ? 0.92 : 0.8, style.accent);
+    drawPixelStar(ctx, gx, groundY - scale * 0.06, scale * 0.07, u);
   } else if (action === 'knockback' && !staticMode && actionTime <= 0.42) {
-    // 击退拖地滑痕
-    ctx.strokeStyle = palette.isEink ? '#000000' : palette.text3;
-    ctx.globalAlpha = 0.6;
-    ctx.lineWidth = Math.max(1.2, strokeW * 0.85);
+    setInk(0.6, palette.text3);
     for (let i = 0; i < 2; i++) {
-      const y = groundY - 2 - i * scale * 0.035;
-      ctx.beginPath();
-      ctx.moveTo(pts.rFoot.x + facing * scale * 0.06, y);
-      ctx.lineTo(pts.rFoot.x + facing * scale * (0.34 - i * 0.08), y);
-      ctx.stroke();
+      const y = groundY - u - i * scale * 0.035;
+      drawPixelLine(ctx, { x: pts.rFoot.x + facing * scale * 0.06, y },
+        { x: pts.rFoot.x + facing * scale * (0.34 - i * 0.08), y }, thick, u, true);
     }
-  } else if ((action === 'winJump' || action === 'winSpin') && !palette.isEink) {
-    // 胜利小星点缀双手（纸屑之外的克制庆祝符号）
-    ctx.fillStyle = palette.amber;
-    ctx.globalAlpha = staticMode ? 0.85 : 0.55 + 0.35 * Math.sin(actionTime * 6);
-    drawFourPointStar(ctx, pts.lHand.x - facing * scale * 0.08, pts.lHand.y - scale * 0.10, scale * 0.05);
-    drawFourPointStar(ctx, pts.rHand.x + facing * scale * 0.08, pts.rHand.y - scale * 0.10, scale * 0.05);
+  } else if (
+    (action === 'winJump' || action === 'winSpin' || action === 'winFlex' || action === 'win') &&
+    !palette.isEink
+  ) {
+    setInk(staticMode ? 0.85 : 0.55 + 0.35 * Math.sin(actionTime * 6), palette.amber);
+    drawPixelStar(ctx, pts.lHand.x - facing * scale * 0.08, pts.lHand.y - scale * 0.10, scale * 0.05, u);
+    drawPixelStar(ctx, pts.rHand.x + facing * scale * 0.08, pts.rHand.y - scale * 0.10, scale * 0.05, u);
+    if (action === 'winFlex') {
+      drawPixelStar(ctx, pts.head.x, pts.head.y - scale * 0.30, scale * 0.06, u);
+    }
   } else if (action === 'enter' && !staticMode && actionTime < 0.52) {
-    // 入场疾跑身后速度线
-    ctx.strokeStyle = fighter.color;
-    ctx.globalAlpha = palette.isEink ? 0.9 : 0.42;
-    ctx.lineWidth = strokeW;
-    for (let i = 0; i < 3; i++) {
-      const y = pts.hip.y - scale * (0.05 + i * 0.16);
-      ctx.beginPath();
-      ctx.moveTo(pts.hip.x - facing * scale * 0.30, y);
-      ctx.lineTo(pts.hip.x - facing * scale * (0.58 + i * 0.07), y);
-      ctx.stroke();
-    }
+    setInk(inkAlpha);
+    speedLines(pts.hip.x, pts.hip.y - scale * 0.16, 0.34, 3, 0.16);
   } else if (action === 'block') {
-    // 格挡十字护盾闪光
-    ctx.strokeStyle = palette.isEink ? '#000000' : palette.amber;
-    ctx.globalAlpha = palette.isEink ? 0.9 : 0.72;
-    ctx.lineWidth = strokeW * 1.15;
-    const gx = pts.rHand.x + facing * scale * 0.12;
+    // 格挡像素护盾弧 + 十字闪光
+    const gx = pts.rHand.x + facing * scale * 0.14;
     const gy = (pts.lHand.y + pts.rElbow.y) * 0.5;
-    const r = scale * 0.11;
-    ctx.beginPath();
-    ctx.moveTo(gx, gy - r);
-    ctx.lineTo(gx + facing * r * 0.45, gy);
-    ctx.lineTo(gx, gy + r);
-    ctx.stroke();
-    // 格挡护盾弧：罩住双小臂的半圆弧，与锥形火花一起读出「挡住」
-    ctx.globalAlpha = palette.isEink ? 0.9 : 0.45;
-    ctx.beginPath();
-    if (facing === 1) ctx.arc(gx - r * 0.4, gy, r * 1.9, -1.15, 1.15);
-    else ctx.arc(gx + r * 0.4, gy, r * 1.9, Math.PI - 1.15, Math.PI + 1.15);
-    ctx.stroke();
+    const r = scale * 0.24;
+    setInk(palette.isEink ? 0.92 : 0.5, palette.amber);
+    if (facing === 1) drawPixelArc(ctx, gx - r * 0.5, gy, r, -1.15, 1.15, thick * 1.4, u);
+    else drawPixelArc(ctx, gx + r * 0.5, gy, r, Math.PI - 1.15, Math.PI + 1.15, thick * 1.4, u);
+    setInk(palette.isEink ? 0.92 : 0.85, palette.amber);
+    drawPixelStar(ctx, gx, gy, scale * 0.08, u);
   } else if (action === 'petrify') {
-    // 超时石化：躯干上的石纹裂痕
-    ctx.strokeStyle = palette.isEink ? '#000000' : palette.text3;
-    ctx.globalAlpha = 0.85;
-    ctx.lineWidth = Math.max(1.2, strokeW * 0.85);
+    setInk(0.85, palette.text3);
     const mx = (pts.neck.x + pts.hip.x) * 0.5;
     const my = (pts.neck.y + pts.hip.y) * 0.5;
-    ctx.beginPath();
-    ctx.moveTo(mx - scale * 0.06, my - scale * 0.08);
-    ctx.lineTo(mx + scale * 0.04, my);
-    ctx.lineTo(mx - scale * 0.03, my + scale * 0.09);
-    ctx.stroke();
+    drawPixelLine(ctx, { x: mx - scale * 0.06, y: my - scale * 0.08 }, { x: mx + scale * 0.04, y: my }, thick, u);
+    drawPixelLine(ctx, { x: mx + scale * 0.04, y: my }, { x: mx - scale * 0.03, y: my + scale * 0.09 }, thick, u);
   } else if (action === 'ko' && (staticMode || actionTime >= 0.56)) {
-    // 倒地头顶三颗转圈眩晕星
+    // 倒地头顶转圈像素眩晕星
     const orbitCx = pts.head.x;
     const orbitCy = pts.head.y - scale * 0.20;
-    const rx = scale * 0.20;
-    const ry = scale * 0.065;
     const spin = staticMode ? 0.4 : actionTime * 4.4;
-    ctx.strokeStyle = palette.isEink ? '#000000' : palette.amber;
-    ctx.fillStyle = palette.isEink ? '#000000' : palette.amber;
-    ctx.lineWidth = Math.max(1.1, strokeW * 0.75);
+    setInk(palette.isEink ? 0.92 : 0.9, palette.amber);
     for (let i = 0; i < 3; i++) {
       const a = spin + (i * Math.PI * 2) / 3;
-      const sx = orbitCx + Math.cos(a) * rx;
-      const sy = orbitCy + Math.sin(a) * ry;
-      const starR = scale * 0.045;
-      drawFourPointStar(ctx, sx, sy, starR);
+      drawPixelStar(
+        ctx,
+        orbitCx + Math.cos(a) * scale * 0.20,
+        orbitCy + Math.sin(a) * scale * 0.065,
+        scale * 0.04,
+        u
+      );
     }
   } else if (action === 'stagger' || action === 'sit') {
-    // 懊恼/挠头漫画汗滴或挠头短线
-    ctx.strokeStyle = fighter.color;
-    ctx.globalAlpha = palette.isEink ? 0.9 : 0.65;
-    ctx.lineWidth = Math.max(1.2, strokeW * 0.85);
-    const sx = pts.head.x - facing * scale * 0.16;
-    const sy = pts.head.y - scale * 0.14;
-    ctx.beginPath();
-    ctx.moveTo(sx, sy);
-    ctx.lineTo(sx - facing * scale * 0.05, sy - scale * 0.07);
-    ctx.moveTo(sx + facing * scale * 0.05, sy - scale * 0.03);
-    ctx.lineTo(sx + facing * scale * 0.02, sy - scale * 0.10);
-    ctx.stroke();
+    // 懊恼像素汗滴
+    setInk(palette.isEink ? 0.92 : 0.65, style.accent);
+    const sx = pts.head.x - facing * scale * 0.18;
+    const sy = pts.head.y - scale * 0.16;
+    drawSquare(ctx, sx, sy, u * 1.2, u);
+    drawSquare(ctx, sx - facing * u, sy + u * 1.6, u, u);
+    drawSquare(ctx, sx + facing * scale * 0.07, sy - u, u, u);
   }
 
   ctx.restore();
 }
 
-function drawFourPointStar(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number): void {
-  ctx.beginPath();
-  ctx.moveTo(cx, cy - r);
-  ctx.lineTo(cx + r * 0.34, cy - r * 0.34);
-  ctx.lineTo(cx + r, cy);
-  ctx.lineTo(cx + r * 0.34, cy + r * 0.34);
-  ctx.lineTo(cx, cy + r);
-  ctx.lineTo(cx - r * 0.34, cy + r * 0.34);
-  ctx.lineTo(cx - r, cy);
-  ctx.lineTo(cx - r * 0.34, cy - r * 0.34);
-  ctx.closePath();
-  ctx.fill();
-}
+/** 像素方头位图（7x7 切角方头），# 为墨色轮廓、. 为面部底色。 */
+const HEAD_BITMAP = [
+  '.#####.',
+  '#.....#',
+  '#.....#',
+  '#.....#',
+  '#.....#',
+  '#.....#',
+  '.#####.',
+] as const;
 
 function drawStickmanFigure(
   ctx: CanvasRenderingContext2D,
@@ -1618,12 +1997,14 @@ function drawStickmanFigure(
   scale: number,
   palette: ArenaPalette,
   staticMode: boolean,
+  style: FighterStyle,
   ghostShiftPx = 0,
   ghostAlpha = 0
 ): void {
   const { pose, facing, action, isMe, connected } = fighter;
   const x = fighter.x + ghostShiftPx;
   const isGhost = ghostAlpha > 0;
+  const u = pixelUnit(scale);
   const project = (p: Vec2) => projectPoint(p, pose, x, groundY, scale, facing);
 
   const pts = {
@@ -1642,22 +2023,25 @@ function drawStickmanFigure(
     rFoot: project(pose.rFoot),
   };
 
-  // 地面接触影：随角色离地高度缩放透明度与宽度，墨水屏关闭灰阶阴影。
+  // 地面像素接触影：三行方块随离地高度收窄，墨水屏关闭。
   if (!palette.isEink && !isGhost) {
     const airFactor = clamp(1 - pose.offsetY * 1.4, 0.35, 1);
     const shadowX = x + pose.offsetX * facing * scale;
-    const shadowRx = scale * (action === 'ko' ? 0.44 : 0.24) * airFactor;
-    const shadowRy = Math.max(2, scale * 0.036);
+    const halfW = scale * (action === 'ko' ? 0.42 : 0.23) * airFactor;
     ctx.save();
     ctx.fillStyle = palette.border;
-    ctx.globalAlpha = (connected ? 0.55 : 0.28) * airFactor;
-    ctx.beginPath();
-    ctx.ellipse(shadowX, groundY + 1, shadowRx, shadowRy, 0, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.globalAlpha = (connected ? 0.85 : 0.45) * airFactor;
+    for (let row = 0; row < 2; row++) {
+      const w = halfW * (1 - row * 0.35);
+      const y = groundY + u * (0.8 + row * 1.1);
+      for (let sx = -w; sx <= w; sx += u * 2) {
+        drawSquare(ctx, shadowX + sx, y, u * 1.6, u);
+      }
+    }
     ctx.restore();
   }
 
-  // 受击闪烁：flash>0 时墨色在原色/红色间高频切换（墨水屏与残影不闪，避免残影污染）
+  // 受击闪烁：flash>0 时墨色在原色/红色间高频切换（墨水屏与残影不闪）
   const flashing =
     !isGhost &&
     !palette.isEink &&
@@ -1668,84 +2052,238 @@ function drawStickmanFigure(
     : action === 'petrify' && !palette.isEink
       ? palette.text3
       : fighter.color;
-  const lineW = Math.max(2.3, scale * 0.044);
+  const accent = flashing ? palette.red : style.accent;
+  const baseAlpha = isGhost ? ghostAlpha : !connected && !palette.isEink ? 0.48 : 1;
+  const limb = Math.max(u * 2, Math.round((scale * 0.062) / u) * u);
+  const dashed = action === 'petrify' && palette.isEink;
 
   ctx.save();
-  ctx.strokeStyle = inkColor;
-  ctx.lineWidth = lineW;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  if (isGhost) {
-    ctx.globalAlpha = ghostAlpha;
-  } else if (!connected && !palette.isEink) {
-    ctx.globalAlpha = 0.48;
-  }
-  if (action === 'petrify' && palette.isEink) {
-    ctx.setLineDash([4, 2]);
-  }
+  const setPart = (alphaMul: number, color = inkColor) => {
+    ctx.fillStyle = color;
+    ctx.globalAlpha = baseAlpha * alphaMul;
+  };
 
-  // 后侧肢体先画，前侧肢体后画，让交叉招式层次清晰
-  drawLimb(ctx, pts.hip, pts.lKnee, pts.lFoot);
-  drawLimb(ctx, pts.neck, pts.lShoulder, pts.lElbow);
-  drawLimb(ctx, pts.lElbow, pts.lHand);
+  // 后侧肢体先画且略淡，前侧肢体后画，交叉招式层次清晰
+  setPart(0.55);
+  drawPixelLine(ctx, pts.hip, pts.lKnee, limb, u, dashed);
+  drawPixelLine(ctx, pts.lKnee, pts.lFoot, limb, u, dashed);
+  drawPixelLine(ctx, pts.neck, pts.lShoulder, limb, u, dashed);
+  drawPixelLine(ctx, pts.lShoulder, pts.lElbow, limb, u, dashed);
+  drawPixelLine(ctx, pts.lElbow, pts.lHand, limb, u, dashed);
 
-  // 躯干与领口
-  drawLimb(ctx, pts.hip, pts.neck);
+  // 躯干（更粗）+ 道服 V 领 + 腰带
+  setPart(1);
+  drawPixelLine(ctx, pts.hip, pts.neck, limb * 1.55, u, dashed);
+  const torsoMid = {
+    x: pts.hip.x + (pts.neck.x - pts.hip.x) * 0.45,
+    y: pts.hip.y + (pts.neck.y - pts.hip.y) * 0.45,
+  };
+  setPart(1, accent);
+  drawPixelLine(ctx, { x: pts.neck.x - scale * 0.07, y: pts.neck.y + u }, torsoMid, u * 1.2, u);
+  drawPixelLine(ctx, { x: pts.neck.x + scale * 0.07, y: pts.neck.y + u }, torsoMid, u * 1.2, u);
+  const torsoDx = pts.neck.x - pts.hip.x;
+  const torsoDy = pts.neck.y - pts.hip.y;
+  const torsoLen = Math.max(1, Math.hypot(torsoDx, torsoDy));
+  const perp = { x: -torsoDy / torsoLen, y: torsoDx / torsoLen };
+  drawPixelLine(
+    ctx,
+    { x: pts.hip.x - perp.x * scale * 0.11, y: pts.hip.y - perp.y * scale * 0.11 },
+    { x: pts.hip.x + perp.x * scale * 0.11, y: pts.hip.y + perp.y * scale * 0.11 },
+    u * 1.7,
+    u
+  );
 
   // 前侧腿与前侧臂
-  drawLimb(ctx, pts.hip, pts.rKnee, pts.rFoot);
-  drawLimb(ctx, pts.neck, pts.rShoulder, pts.rElbow);
-  drawLimb(ctx, pts.rElbow, pts.rHand);
+  setPart(1);
+  drawPixelLine(ctx, pts.hip, pts.rKnee, limb, u, dashed);
+  drawPixelLine(ctx, pts.rKnee, pts.rFoot, limb, u, dashed);
+  drawPixelLine(ctx, pts.neck, pts.rShoulder, limb, u, dashed);
+  drawPixelLine(ctx, pts.rShoulder, pts.rElbow, limb, u, dashed);
+  drawPixelLine(ctx, pts.rElbow, pts.rHand, limb, u, dashed);
 
-  // 头部：实心底色遮盖颈部连接点，再用圆头描边保持墨线利落
-  const headR = scale * HEAD_RADIUS_RATIO;
-  ctx.beginPath();
-  ctx.arc(pts.head.x, pts.head.y, headR, 0, Math.PI * 2);
-  ctx.fillStyle = palette.surface;
-  ctx.fill();
-  ctx.stroke();
+  // 拳套与鞋：强调色大方块，一眼读出拳脚落点
+  setPart(0.75, accent);
+  drawSquare(ctx, pts.lHand.x, pts.lHand.y, limb * 1.55, u);
+  drawSquare(ctx, pts.lFoot.x + facing * u * 0.6, pts.lFoot.y - u * 0.4, limb * 1.45, u);
+  setPart(1, accent);
+  drawSquare(ctx, pts.rHand.x, pts.rHand.y, limb * 1.7, u);
+  drawSquare(ctx, pts.rFoot.x + facing * u * 0.6, pts.rFoot.y - u * 0.4, limb * 1.55, u);
 
-  // 我方专属小飘带（极简双笔）：在暗色与黑白墨水屏下都能一眼区分我方与对手。
+  // 像素方头：位图轮廓 + 面部底色
+  const headHalf = scale * 0.118;
+  const cell = (headHalf * 2) / 7;
+  const headLeft = pts.head.x - headHalf;
+  const headTop = pts.head.y - headHalf;
+  setPart(1, palette.surface);
+  ctx.fillRect(
+    Math.round(headLeft / u) * u,
+    Math.round(headTop / u) * u,
+    headHalf * 2,
+    headHalf * 2
+  );
+  setPart(1);
+  for (let row = 0; row < 7; row++) {
+    const line = HEAD_BITMAP[row];
+    for (let col = 0; col < 7; col++) {
+      if (line[col] === '#') {
+        ctx.fillRect(headLeft + col * cell, headTop + row * cell, cell + 0.5, cell + 0.5);
+      }
+    }
+  }
+
+  // 表情像素：眼睛朝 facing 一侧，动作决定眼型与嘴型
+  const eyeX = pts.head.x + facing * cell * 1.35;
+  const eyeY = pts.head.y - cell * 0.35;
+  const mouthX = pts.head.x + facing * cell * 1.1;
+  const mouthY = pts.head.y + cell * 1.55;
+  setPart(1);
+  if (action === 'ko' || action === 'hit' || action === 'hitGut' || action === 'knockback') {
+    // X 眼
+    for (const [dx, dy] of [
+      [-1, -1],
+      [0, 0],
+      [1, 1],
+      [1, -1],
+      [-1, 1],
+    ] as const) {
+      drawSquare(ctx, eyeX + dx * cell * 0.62, eyeY + dy * cell * 0.62, cell * 0.72, u);
+    }
+    drawSquare(ctx, mouthX, mouthY, cell * 0.9, u);
+  } else if (
+    action === 'win' ||
+    action === 'winJump' ||
+    action === 'winSpin' ||
+    action === 'winFlex' ||
+    action === 'bow'
+  ) {
+    // 笑眼（上弧三点）+ 张嘴
+    drawSquare(ctx, eyeX - cell * 0.7, eyeY + cell * 0.2, cell * 0.7, u);
+    drawSquare(ctx, eyeX, eyeY - cell * 0.35, cell * 0.7, u);
+    drawSquare(ctx, eyeX + cell * 0.7, eyeY + cell * 0.2, cell * 0.7, u);
+    drawSquare(ctx, mouthX, mouthY, cell * 1.05, u);
+  } else if (action === 'charge' || action === 'petrify') {
+    // 怒眉 + 眼
+    drawPixelLine(
+      ctx,
+      { x: eyeX - facing * cell * 0.9, y: eyeY - cell * 1.05 },
+      { x: eyeX + facing * cell * 0.7, y: eyeY - cell * 0.55 },
+      cell * 0.62,
+      u
+    );
+    drawSquare(ctx, eyeX, eyeY, cell * 0.85, u);
+    drawPixelLine(
+      ctx,
+      { x: mouthX - cell * 0.6, y: mouthY },
+      { x: mouthX + cell * 0.6, y: mouthY },
+      cell * 0.55,
+      u
+    );
+  } else {
+    drawSquare(ctx, eyeX, eyeY, cell * 0.85, u);
+    drawPixelLine(
+      ctx,
+      { x: mouthX - cell * 0.5, y: mouthY },
+      { x: mouthX + cell * 0.5, y: mouthY },
+      cell * 0.55,
+      u
+    );
+  }
+
+  // 造型配件（种子轮换四套，墨水屏靠形状区分）
+  setPart(1, accent);
+  if (style.kind === 0) {
+    // 刺猬头：三簇尖发方块
+    for (const off of [-1.9, 0, 1.9]) {
+      const bx = pts.head.x + off * cell * 0.95;
+      drawSquare(ctx, bx, headTop - cell * 0.55, cell * 1.15, u);
+      drawSquare(ctx, bx + off * cell * 0.22, headTop - cell * 1.55, cell * 0.85, u);
+    }
+  } else if (style.kind === 1) {
+    // 鸭舌帽：帽顶行 + 朝前帽檐
+    drawPixelLine(
+      ctx,
+      { x: headLeft + cell * 0.4, y: headTop - cell * 0.35 },
+      { x: headLeft + headHalf * 2 - cell * 0.4, y: headTop - cell * 0.35 },
+      cell * 1.05,
+      u
+    );
+    drawPixelLine(
+      ctx,
+      { x: pts.head.x + facing * headHalf * 0.55, y: headTop + cell * 0.35 },
+      { x: pts.head.x + facing * (headHalf + cell * 1.5), y: headTop + cell * 0.35 },
+      cell * 0.8,
+      u
+    );
+  } else if (style.kind === 2) {
+    // 兜帽 + 围巾：头两侧垂边与颈部围巾行
+    drawPixelLine(
+      ctx,
+      { x: headLeft - cell * 0.35, y: headTop + cell * 0.6 },
+      { x: headLeft - cell * 0.35, y: pts.head.y + headHalf + cell * 0.7 },
+      cell * 0.95,
+      u
+    );
+    drawPixelLine(
+      ctx,
+      { x: headLeft + headHalf * 2 + cell * 0.35, y: headTop + cell * 0.6 },
+      { x: headLeft + headHalf * 2 + cell * 0.35, y: pts.head.y + headHalf + cell * 0.7 },
+      cell * 0.95,
+      u
+    );
+    drawPixelLine(
+      ctx,
+      { x: pts.neck.x - scale * 0.10, y: pts.neck.y + cell * 0.5 },
+      { x: pts.neck.x + scale * 0.10, y: pts.neck.y + cell * 0.5 },
+      cell * 1.0,
+      u
+    );
+  } else {
+    // 发髻：头顶后侧方块发髻 + 发簪
+    const bunX = pts.head.x - facing * cell * 0.9;
+    drawSquare(ctx, bunX, headTop - cell * 0.85, cell * 1.7, u);
+    drawPixelLine(
+      ctx,
+      { x: bunX - cell * 1.5, y: headTop - cell * 1.25 },
+      { x: bunX + cell * 1.5, y: headTop - cell * 0.5 },
+      cell * 0.5,
+      u
+    );
+  }
+
+  // 我方专属头带双飘带（像素方块）：暗色与黑白墨水屏下都能辨认我方
   if (isMe && !isGhost) {
     const wave = staticMode ? 0 : Math.sin(fighter.actionTime * 7) * scale * 0.03;
-    const bx = pts.head.x - facing * headR * 0.85;
-    const by = pts.head.y - headR * 0.25;
-    ctx.save();
-    ctx.setLineDash([]);
-    ctx.lineWidth = Math.max(1.7, lineW * 0.65);
-    ctx.beginPath();
-    ctx.moveTo(bx, by);
-    ctx.quadraticCurveTo(
-      bx - facing * scale * 0.10,
-      by - scale * 0.03 + wave,
-      bx - facing * scale * 0.18,
-      by + scale * 0.02 + wave
-    );
-    ctx.moveTo(bx, by + scale * 0.02);
-    ctx.quadraticCurveTo(
-      bx - facing * scale * 0.08,
-      by + scale * 0.06 - wave * 0.7,
-      bx - facing * scale * 0.14,
-      by + scale * 0.10 - wave * 0.7
-    );
-    ctx.stroke();
-    ctx.restore();
+    const bx = pts.head.x - facing * headHalf * 0.95;
+    const by = pts.head.y - headHalf * 0.3;
+    setPart(1, accent);
+    for (let i = 1; i <= 4; i++) {
+      drawSquare(ctx, bx - facing * i * u * 1.7, by - i * u * 0.35 + wave * (i / 4), u * 1.35, u);
+      drawSquare(
+        ctx,
+        bx - facing * i * u * 1.45,
+        by + u * 1.5 + i * u * 0.45 - wave * 0.7 * (i / 4),
+        u * 1.2,
+        u
+      );
+    }
   }
 
   ctx.restore();
 
   if (!isGhost) {
-    drawActionAccents(ctx, fighter, pts, groundY, scale, palette, staticMode);
+    drawActionAccents(ctx, fighter, pts, groundY, scale, palette, staticMode, style);
   }
 }
 
-/** 突进型招式在发力窗口带两层残影（同姿势向身后偏移、逐层变淡），零额外状态。 */
+/** 突进型招式在发力窗口带两层像素残影（同姿势向身后偏移、逐层变淡）。 */
 const GHOST_ACTIONS: ReadonlySet<StickmanAction> = new Set([
   'cross',
   'kick',
   'spinKick',
   'uppercut',
   'hammer',
+  'dashPunch',
+  'sweep',
   'enter',
 ]);
 
@@ -1755,7 +2293,8 @@ function drawStickman(
   groundY: number,
   scale: number,
   palette: ArenaPalette,
-  staticMode: boolean
+  staticMode: boolean,
+  style: FighterStyle
 ): void {
   if (
     !staticMode &&
@@ -1764,150 +2303,188 @@ function drawStickman(
     fighter.actionTime >= 0.14 &&
     fighter.actionTime <= 0.58
   ) {
-    drawStickmanFigure(ctx, fighter, groundY, scale, palette, staticMode, -fighter.facing * scale * 0.26, 0.10);
-    drawStickmanFigure(ctx, fighter, groundY, scale, palette, staticMode, -fighter.facing * scale * 0.13, 0.18);
+    drawStickmanFigure(ctx, fighter, groundY, scale, palette, staticMode, style, -fighter.facing * scale * 0.26, 0.10);
+    drawStickmanFigure(ctx, fighter, groundY, scale, palette, staticMode, style, -fighter.facing * scale * 0.13, 0.18);
   }
-  drawStickmanFigure(ctx, fighter, groundY, scale, palette, staticMode);
+  drawStickmanFigure(ctx, fighter, groundY, scale, palette, staticMode, style);
 }
 
-/** 渲染整帧擂台画布：地面线 → 定格速度线 → 双方小人 → 粒子 → 伤害飘字。 */
+/**
+ * 伤害飘字单独导出：像素离屏管线下场景低分辨率放大、飘字在主画布全分辨率补画，
+ * 保证数字与「连击」文字始终清晰。静态模式固定显示在头顶，信息不缺失。
+ */
+export function renderArenaFloats(
+  ctx: CanvasRenderingContext2D,
+  input: Pick<ArenaFrameInput, 'scale' | 'palette' | 'effects' | 'staticMode'>
+): void {
+  const { scale, palette, effects, staticMode } = input;
+  if (effects.floats.length === 0) return;
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (const f of effects.floats) {
+    const progress = staticMode ? 0.35 : clamp(f.life / f.maxLife, 0, 1);
+    const lift = easeOutCubic(progress) * scale * 0.42;
+    const alpha = staticMode
+      ? 1
+      : progress > 0.68
+        ? clamp((1 - progress) / 0.32, 0, 1)
+        : 1;
+    const fontSize = Math.round(Math.max(12, scale * (f.emphasis ? 0.24 : 0.20)));
+    ctx.globalAlpha = alpha;
+    ctx.font = `700 ${fontSize}px ${palette.fontUi}`;
+    const drawY = Math.max(fontSize * 0.7, f.y - lift);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = palette.surface;
+    ctx.strokeText(f.text, f.x, drawY);
+    ctx.fillStyle = f.color;
+    ctx.fillText(f.text, f.x, drawY);
+  }
+  ctx.restore();
+}
+
+/** 渲染整帧像素擂台：像素地面 → 定格放射线 → 双方像素小人 → 像素粒子 → 飘字。 */
 export function renderArenaFrame(ctx: CanvasRenderingContext2D, input: ArenaFrameInput): void {
   const { width, height, groundY, scale, palette, left, right, effects, staticMode, freezeFocusX } =
     input;
+  const u = pixelUnit(scale);
 
   ctx.clearRect(0, 0, width, height);
 
   ctx.save();
-  // 轻微震屏仅在非静态模式下生效，避免前庭不适与墨水屏残影。
+  // 震屏位移量化到 2px 网格形成像素抖动；静态/墨水屏无震屏防前庭不适与残影
   if (!staticMode && !palette.isEink && effects.shake > 0.1) {
-    const sx = Math.sin(effects.shakeSeed * 1.7) * effects.shake;
-    const sy = Math.cos(effects.shakeSeed * 2.3) * effects.shake * 0.65;
+    const sx = Math.round((Math.sin(effects.shakeSeed * 1.7) * effects.shake) / 2) * 2;
+    const sy = Math.round((Math.cos(effects.shakeSeed * 2.3) * effects.shake * 0.65) / 2) * 2;
     ctx.translate(sx, sy);
   }
 
-  // 擂台地平线 + 居中短刻度（单层极简，无多余背景贴图）
+  // 像素地面带：顶线 + 交替方块地砖 + 中线像素菱形
   ctx.save();
-  ctx.strokeStyle = palette.border;
-  ctx.lineWidth = palette.isEink ? 1.5 : 1;
-  ctx.beginPath();
-  ctx.moveTo(16, groundY + 0.5);
-  ctx.lineTo(width - 16, groundY + 0.5);
-  ctx.stroke();
-
+  ctx.fillStyle = palette.border;
+  ctx.globalAlpha = palette.isEink ? 1 : 0.9;
+  drawPixelLine(ctx, { x: 16, y: groundY }, { x: width - 16, y: groundY }, u * 0.8, u);
+  for (let gx = 16; gx <= width - 16; gx += u * 3) {
+    ctx.globalAlpha = ((gx / (u * 3)) | 0) % 2 === 0 ? 0.5 : 0.22;
+    if (palette.isEink) ctx.globalAlpha = ((gx / (u * 3)) | 0) % 2 === 0 ? 1 : 0.35;
+    drawSquare(ctx, gx, groundY + u * 1.7, u * 1.5, u);
+  }
+  ctx.globalAlpha = palette.isEink ? 1 : 0.9;
   const midX = width * 0.5;
-  ctx.beginPath();
-  ctx.moveTo(midX, groundY - 3);
-  ctx.lineTo(midX, groundY + 4);
-  ctx.stroke();
-
-  // 等待对手入场时在右侧地平线上标出虚线空位
+  drawSquare(ctx, midX, groundY - u * 1.4, u * 1.3, u);
+  drawSquare(ctx, midX - u * 1.4, groundY, u * 1.3, u);
+  drawSquare(ctx, midX + u * 1.4, groundY, u * 1.3, u);
+  drawSquare(ctx, midX, groundY + u * 1.4, u * 1.3, u);
+  // 等待对手入场时在右侧地面标出像素虚线空位
   if (!right) {
     const waitX = width * 0.72;
-    ctx.setLineDash([4, 4]);
-    ctx.beginPath();
-    ctx.moveTo(waitX - scale * 0.28, groundY - 1);
-    ctx.lineTo(waitX + scale * 0.28, groundY - 1);
-    ctx.stroke();
+    drawPixelLine(
+      ctx,
+      { x: waitX - scale * 0.28, y: groundY - u },
+      { x: waitX + scale * 0.28, y: groundY - u },
+      u,
+      u,
+      true
+    );
   }
   ctx.restore();
 
-  // 结算瞬间定格放射线（克制的细线，烘托击中一瞬）
+  // 结算瞬间定格像素放射线
   if (freezeFocusX !== null && !palette.isEink) {
     ctx.save();
-    ctx.strokeStyle = palette.border;
-    ctx.lineWidth = 1.25;
+    ctx.fillStyle = palette.border;
+    ctx.globalAlpha = 0.9;
     const fy = groundY - scale * 0.56;
     for (let i = 0; i < 10; i++) {
       const a = (i / 10) * Math.PI * 2 + 0.2;
-      ctx.beginPath();
-      ctx.moveTo(freezeFocusX + Math.cos(a) * scale * 0.34, fy + Math.sin(a) * scale * 0.34);
-      ctx.lineTo(freezeFocusX + Math.cos(a) * scale * 0.72, fy + Math.sin(a) * scale * 0.72);
-      ctx.stroke();
+      drawPixelLine(
+        ctx,
+        { x: freezeFocusX + Math.cos(a) * scale * 0.34, y: fy + Math.sin(a) * scale * 0.34 },
+        { x: freezeFocusX + Math.cos(a) * scale * 0.72, y: fy + Math.sin(a) * scale * 0.72 },
+        u,
+        u,
+        true
+      );
     }
     ctx.restore();
   }
 
-  // 先绘左方、再绘右方
-  drawStickman(ctx, left, groundY, scale, palette, staticMode);
-  if (right) {
-    drawStickman(ctx, right, groundY, scale, palette, staticMode);
+  // 双方造型种子轮换，撞造型时右方顺延（确定性，两端一致）
+  const leftStyle = resolveStyle(left, palette);
+  const rightStyle = right ? resolveStyle(right, palette, leftStyle.kind) : null;
+  drawStickman(ctx, left, groundY, scale, palette, staticMode, leftStyle);
+  if (right && rightStyle) {
+    drawStickman(ctx, right, groundY, scale, palette, staticMode, rightStyle);
   }
 
-  // 粒子渲染（staticMode 或墨水屏下不渲染粒子）
+  // 像素粒子渲染（staticMode 或墨水屏下不渲染）
   if (!staticMode && !palette.isEink && effects.particles.length > 0) {
     ctx.save();
     for (const p of effects.particles) {
-      const ratio = 1 - p.life / p.maxLife;
-      ctx.globalAlpha = clamp(ratio, 0, 1);
+      const ratio = clamp(1 - p.life / p.maxLife, 0, 1);
+      ctx.fillStyle = p.color;
       if (p.kind === 'spark') {
-        ctx.strokeStyle = p.color;
-        ctx.lineWidth = 2;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(p.x, p.y);
-        ctx.lineTo(p.x - Math.cos(p.angle) * p.size, p.y - Math.sin(p.angle) * p.size);
-        ctx.stroke();
+        // 方块火花拖尾：沿速度方向三颗递减方块
+        ctx.globalAlpha = ratio;
+        for (let i = 0; i < 3; i++) {
+          drawSquare(
+            ctx,
+            p.x - Math.cos(p.angle) * i * u * 1.5,
+            p.y - Math.sin(p.angle) * i * u * 1.5,
+            u * (1.5 - i * 0.35),
+            u
+          );
+        }
       } else if (p.kind === 'dust') {
-        ctx.fillStyle = p.color;
-        ctx.globalAlpha = clamp(ratio * 0.38, 0, 0.38);
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.globalAlpha = ratio * 0.38;
+        drawSquare(ctx, p.x, p.y, Math.max(u, Math.round(p.size / u) * u), u);
       } else if (p.kind === 'ring') {
-        ctx.strokeStyle = p.color;
-        ctx.globalAlpha = clamp(ratio * 0.55, 0, 0.55);
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-        ctx.stroke();
+        // 冲击波方块环：沿圆周排布，方块数设上限
+        ctx.globalAlpha = ratio * 0.6;
+        const count = clamp(Math.round((2 * Math.PI * p.size) / (u * 2.4)), 10, 32);
+        for (let i = 0; i < count; i++) {
+          const a = (i / count) * Math.PI * 2;
+          drawSquare(ctx, p.x + Math.cos(a) * p.size, p.y + Math.sin(a) * p.size, u * 1.3, u);
+        }
       } else if (p.kind === 'line') {
-        ctx.strokeStyle = p.color;
-        ctx.globalAlpha = clamp(ratio * 0.5, 0, 0.5);
-        ctx.lineWidth = 1.8;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(p.x, p.y);
-        ctx.lineTo(p.x - Math.cos(p.angle) * p.size, p.y);
-        ctx.stroke();
-      } else {
-        // 暖纸色纸屑片（长方纸条翻转效果）
+        // 分段方块速度线
+        ctx.globalAlpha = ratio * 0.55;
+        const dir = Math.cos(p.angle) >= 0 ? 1 : -1;
+        drawPixelLine(ctx, { x: p.x, y: p.y }, { x: p.x - dir * p.size, y: p.y }, u * 1.1, u, true);
+      } else if (p.kind === 'chunk') {
+        ctx.globalAlpha = ratio;
         ctx.save();
-        ctx.translate(p.x, p.y);
+        ctx.translate(Math.round(p.x / u) * u, Math.round(p.y / u) * u);
         ctx.rotate(p.angle);
-        ctx.fillStyle = p.color;
+        const size = Math.max(u, Math.round(p.size / u) * u);
+        ctx.fillRect(-size / 2, -size / 2, size, size);
+        ctx.restore();
+      } else if (p.kind === 'star') {
+        ctx.globalAlpha = ratio;
+        drawPixelStar(ctx, p.x, p.y, p.size, u);
+      } else if (p.kind === 'slash') {
+        // 斩弧方块串：沿朝向弧线扩散
+        ctx.globalAlpha = ratio * 0.8;
+        const center = p.angle >= 0 ? 0 : Math.PI;
+        drawPixelArc(ctx, p.x, p.y, p.size, center - 1.0, center + 1.0, u * 1.5, u);
+        drawPixelArc(ctx, p.x, p.y, p.size * 0.72, center - 0.8, center + 0.8, u * 1.1, u);
+      } else {
+        // 暖纸色像素纸屑
+        ctx.globalAlpha = ratio;
+        ctx.save();
+        ctx.translate(Math.round(p.x / u) * u, Math.round(p.y / u) * u);
+        ctx.rotate(p.angle);
         const flip = Math.max(0.28, Math.abs(Math.cos(p.life * 7 + p.angle)));
-        ctx.fillRect(-p.size * 0.65, -p.size * 0.34 * flip, p.size * 1.3, p.size * 0.68 * flip);
+        const size = Math.max(u * 1.4, Math.round(p.size / u) * u);
+        ctx.fillRect(-size * 0.65, -size * 0.34 * flip, size * 1.3, size * 0.68 * flip);
         ctx.restore();
       }
     }
     ctx.restore();
   }
 
-  // 伤害飘字（静态模式下固定显示在角色头顶，保证信息不缺失）
-  if (effects.floats.length > 0) {
-    ctx.save();
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    for (const f of effects.floats) {
-      const progress = staticMode ? 0.35 : clamp(f.life / f.maxLife, 0, 1);
-      const lift = easeOutCubic(progress) * scale * 0.42;
-      const alpha = staticMode
-        ? 1
-        : progress > 0.68
-          ? clamp((1 - progress) / 0.32, 0, 1)
-          : 1;
-      const fontSize = Math.round(Math.max(12, scale * (f.emphasis ? 0.24 : 0.20)));
-      ctx.globalAlpha = alpha;
-      ctx.font = `700 ${fontSize}px ${palette.fontUi}`;
-      const drawY = Math.max(fontSize * 0.7, f.y - lift);
-      // 细白/深色描边防线条穿插导致数字辨识不清
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = palette.surface;
-      ctx.strokeText(f.text, f.x, drawY);
-      ctx.fillStyle = f.color;
-      ctx.fillText(f.text, f.x, drawY);
-    }
-    ctx.restore();
+  if (!input.skipFloats) {
+    renderArenaFloats(ctx, input);
   }
 
   ctx.restore();

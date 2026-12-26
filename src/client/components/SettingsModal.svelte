@@ -39,7 +39,7 @@
   import { invalidateBankCache } from '../lib/banks';
   import { featureStore } from '../lib/features.svelte';
   import { requestJson } from '../lib/request-json';
-  import { quizStore } from '../stores/quiz.svelte';
+  import { quizStore, readReciteViewPreference, writeReciteViewPreference, type ReciteView } from '../stores/quiz.svelte';
   import { syncStore } from '../stores/sync.svelte';
   import AppleSwitch from './AppleSwitch.svelte';
   import BatchSizeControl from './BatchSizeControl.svelte';
@@ -354,6 +354,12 @@
 
   function setPracticeOrder(order: PracticeOrder) {
     quizStore.setPracticeOrder(order);
+  }
+  // 背题方式回退在设置里改（Cu 要求）：知识点 / 原版，只记本机，广播事件让背题页即时跟随。
+  let reciteView = $state<ReciteView>(readReciteViewPreference());
+  function setReciteView(view: ReciteView) {
+    reciteView = view;
+    writeReciteViewPreference(view);
   }
 
   async function handleResetSubmit() {
@@ -1015,6 +1021,14 @@
                     {opt.label}
                   </button>
                 {/each}
+              </div>
+            </div>
+
+            <div class="settings-row settings-row-wrap">
+              <span class="settings-label" id="ehReciteViewLabel">背题方式</span>
+              <div class="eh-seg-pill" role="group" aria-labelledby="ehReciteViewLabel">
+                <button type="button" class="eh-seg-opt" aria-pressed={reciteView === 'knowledge'} onclick={() => setReciteView('knowledge')}>知识点</button>
+                <button type="button" class="eh-seg-opt" aria-pressed={reciteView === 'classic'} onclick={() => setReciteView('classic')}>原版</button>
               </div>
             </div>
 

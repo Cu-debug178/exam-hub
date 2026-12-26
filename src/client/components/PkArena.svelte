@@ -7,6 +7,7 @@
     hitActionFor,
     lerpPose,
     readArenaPalette,
+    renderArenaFloats,
     renderArenaFrame,
     resetEffects,
     samplePose,
@@ -14,8 +15,8 @@
     spawnConfetti,
     spawnDust,
     spawnFloatingText,
+    spawnImpactBurst,
     spawnShockwave,
-    spawnSparks,
     spawnSpeedLines,
     stepEffects,
     triggerShake,
@@ -83,6 +84,8 @@
     leftRes: PkRoundPlayerResult | null;
     rightRes: PkRoundPlayerResult | null;
     koFlag: boolean;
+    /** hitstop 打击停顿剩余秒数：命中瞬间冻结双方动作、粒子照常推进 */
+    hitstopSec: number;
     /** 题序+玩家 id 的确定性种子：招式/受击轮换两端一致 */
     leftSeed: number;
     rightSeed: number;
@@ -126,6 +129,7 @@
   let stageW = 320;
   let stageH = 112;
   let simClockSec = 0;
+  let pixelCanvas: HTMLCanvasElement | null = null;
   let rafId: number | null = null;
   let lastRafMs = 0;
   let palette: ArenaPalette = readArenaPalette(null);
@@ -321,7 +325,13 @@
     } else if (phase === 'reveal' && revealPlan) {
       const plan = revealPlan;
       if (!staticMode) {
-        plan.elapsedSec += dtSec;
+        // hitstop：命中瞬间短暂冻结双方动作（粒子/震屏在 stepEffects 照常推进），
+        // 打击重量感来自这一停；静态模式本就定格，不叠加。
+        if (plan.hitstopSec > 0) {
+          plan.hitstopSec = Math.max(0, plan.hitstopSec - dtSec);
+        } else {
+          plan.elapsedSec += dtSec;
+        }
       }
       // 静态模式下定格在招式发力顶点，让受击、格挡与伤害数字清晰可见。
       const t = staticMode ? 0.34 : plan.elapsedSec;
@@ -338,10 +348,11 @@
         if (lHit && rHit) {
           if (!staticMode && !palette.isEink) {
             // 对拼格挡：双向锥形火花 + 中场冲击波，读出「互相挡住」
-            spawnBlockSparks(effects, midX - scale * 0.10, hitY, palette.amber, -1, 9);
-            spawnBlockSparks(effects, midX + scale * 0.10, hitY, palette.amber, 1, 9);
+            spawnBlockSparks(effects, midX - scale * 0.10, hitY, palette.amber, -1, 7);
+            spawnBlockSparks(effects, midX + scale * 0.10, hitY, palette.amber, 1, 7);
             spawnShockwave(effects, midX, hitY, palette.amber);
             triggerShake(effects, 4.2);
+            plan.hitstopSec = 0.06;
           }
           if (lr && lr.damage > 0) {
             spawnFloatingText(effects, rightHomeX, groundY - scale * 1.05, `-${lr.damage}`, palette.red, lr.streakAfter >= 3);
@@ -352,12 +363,16 @@
         } else if (lHit && lr) {
           const heavy = plan.koFlag || lr.streakAfter >= 3;
           if (!staticMode && !palette.isEink) {
-            spawnSparks(effects, rightHomeX - scale * 0.12, hitY, leftColor, heavy ? 16 : 10);
+            spawnImpactBurst(effects, rightHomeX - scale * 0.12, hitY, leftColor, 1, {
+              heavy,
+              ko: plan.koFlag,
+              slash: lr.streakAfter >= 3,
+            });
             spawnDust(effects, leftHomeX + span * 0.2, groundY, palette.text3, 5, -1);
-            if (heavy) spawnShockwave(effects, rightHomeX - scale * 0.12, hitY, leftColor, plan.koFlag);
             if (lr.streakAfter >= 2) spawnSpeedLines(effects, leftHomeX + span * 0.3, hitY, 1, leftColor, lr.streakAfter);
             if (heavy) spawnDust(effects, rightHomeX, groundY, palette.text3, 6, 1);
             triggerShake(effects, plan.koFlag ? 6 : heavy ? 4.5 : 3);
+            plan.hitstopSec = plan.koFlag ? 0.14 : heavy ? 0.11 : 0.07;
           }
           if (lr.streakAfter >= 3) {
             spawnFloatingText(effects, leftHomeX + span * 0.18, groundY - scale * 1.12, `${lr.streakAfter}连击`, palette.amber, true);
@@ -375,12 +390,16 @@
         } else if (rHit && rr) {
           const heavy = plan.koFlag || rr.streakAfter >= 3;
           if (!staticMode && !palette.isEink) {
-            spawnSparks(effects, leftHomeX + scale * 0.12, hitY, rightColor, heavy ? 16 : 10);
+            spawnImpactBurst(effects, leftHomeX + scale * 0.12, hitY, rightColor, -1, {
+              heavy,
+              ko: plan.koFlag,
+              slash: rr.streakAfter >= 3,
+            });
             spawnDust(effects, rightHomeX - span * 0.2, groundY, palette.text3, 5, 1);
-            if (heavy) spawnShockwave(effects, leftHomeX + scale * 0.12, hitY, rightColor, plan.koFlag);
             if (rr.streakAfter >= 2) spawnSpeedLines(effects, rightHomeX - span * 0.3, hitY, -1, rightColor, rr.streakAfter);
             if (heavy) spawnDust(effects, leftHomeX, groundY, palette.text3, 6, -1);
             triggerShake(effects, plan.koFlag ? 6 : heavy ? 4.5 : 3);
+            plan.hitstopSec = plan.koFlag ? 0.14 : heavy ? 0.11 : 0.07;
           }
           if (rr.streakAfter >= 3) {
             spawnFloatingText(effects, rightHomeX - span * 0.18, groundY - scale * 1.12, `${rr.streakAfter}连击`, palette.amber, true);
@@ -605,6 +624,7 @@
       connected: left.connected,
       streak: left.streak,
       flash: leftFlash,
+      styleSeed: hashSeed(left.id),
     };
 
     const rightInput: FighterRenderInput | null = right
@@ -619,6 +639,7 @@
           connected: right.connected,
           streak: right.streak,
           flash: rightFlash,
+          styleSeed: hashSeed(right.id),
         }
       : null;
 
@@ -632,7 +653,6 @@
     if (!ctx) return;
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     if (!staticMode && !palette.isEink) {
       stepEffects(effects, dtSec, getLayoutMetrics().groundY);
@@ -641,7 +661,7 @@
     const { leftInput, rightInput, freezeFocusX } = computeFighterStates(dtSec);
     const { groundY, scale } = getLayoutMetrics();
 
-    renderArenaFrame(ctx, {
+    const frameInput = {
       width: stageW,
       height: stageH,
       groundY,
@@ -652,7 +672,35 @@
       effects,
       staticMode,
       freezeFocusX,
-    });
+    };
+
+    // 像素管线（电脑/平板主场景）：场景先画到 1/2 分辨率离屏画布再无平滑放大，
+    // 得到硬像素边缘；飘字在主画布全分辨率补画保持清晰。静态/墨水屏/小舞台直绘定格。
+    const usePixelPipeline = !staticMode && !palette.isEink && stageH >= 140;
+    if (usePixelPipeline) {
+      if (!pixelCanvas) pixelCanvas = document.createElement('canvas');
+      const pixelW = Math.max(1, Math.ceil(stageW / 2));
+      const pixelH = Math.max(1, Math.ceil(stageH / 2));
+      if (pixelCanvas.width !== pixelW || pixelCanvas.height !== pixelH) {
+        pixelCanvas.width = pixelW;
+        pixelCanvas.height = pixelH;
+      }
+      const pixelCtx = pixelCanvas.getContext('2d');
+      if (pixelCtx) {
+        pixelCtx.setTransform(0.5, 0, 0, 0.5, 0, 0);
+        renderArenaFrame(pixelCtx, { ...frameInput, skipFloats: true });
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.imageSmoothingEnabled = false;
+        ctx.clearRect(0, 0, stageW, stageH);
+        ctx.drawImage(pixelCanvas, 0, 0, stageW, stageH);
+        renderArenaFloats(ctx, frameInput);
+        return;
+      }
+    }
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    renderArenaFrame(ctx, frameInput);
   }
 
   function resizeCanvas(): void {
@@ -720,7 +768,7 @@
         .map((r) => `${r.playerId}:${r.damage}:${r.hpAfter}`)
         .join(',')}`;
       if (!revealPlan || revealPlan.key !== key) {
-        resetEffects(effects);
+        resetEffects(effects, hashSeed(key));
         const lr = res.results.find((r) => r.playerId === leftId) ?? null;
         const rr = rightId ? res.results.find((r) => r.playerId === rightId) ?? null : null;
         revealPlan = {
@@ -730,6 +778,7 @@
           leftRes: lr,
           rightRes: rr,
           koFlag: res.ko,
+          hitstopSec: 0,
           leftSeed: hashSeed(`${res.questionIndex}:${leftId}`),
           rightSeed: hashSeed(`${res.questionIndex}:${rightId}`),
         };
@@ -741,7 +790,7 @@
     } else if (curPhase === 'finished') {
       const key = `${winId ?? 'draw'}:${isKo}:${rIdx}:${left.hp}:${right?.hp ?? 0}`;
       if (!finishPlan || finishPlan.key !== key) {
-        resetEffects(effects);
+        resetEffects(effects, hashSeed(key));
         const immediate = staticMode;
         finishPlan = {
           key,
@@ -1042,7 +1091,12 @@
 
   <!-- 擂台画布与阶段浮层 -->
   <div class="pk-arena-stage" bind:this={stageEl}>
-    <canvas bind:this={canvasEl} class="pk-arena-canvas" aria-hidden="true"></canvas>
+    <canvas
+      bind:this={canvasEl}
+      class="pk-arena-canvas"
+      style="image-rendering: pixelated"
+      aria-hidden="true"
+    ></canvas>
 
     {#if phase === 'countdown'}
       <div class="pk-arena-countdown" role="status" aria-live="polite">

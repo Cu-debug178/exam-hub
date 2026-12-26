@@ -9367,6 +9367,142 @@
     border-block-end: 1px solid var(--border);
   }
 
+  /* 背题双模式切换：不透明分段控件（液态玻璃只给开关），原模式与知识点并存 */
+  .recite-view-switch {
+    display: inline-flex;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 13px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+  }
+  .recite-view-switch button {
+    border: 0;
+    background: transparent;
+    color: var(--text-2);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 6px 14px;
+    border-radius: 9px;
+    cursor: pointer;
+    transition: background var(--dur-tap) var(--ease-out), color var(--dur-tap) var(--ease-out), transform var(--dur-tap) var(--ease-out);
+  }
+  .recite-view-switch button:active { transform: scale(0.965); }
+  .recite-view-switch button.active {
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: var(--shadow-sm);
+  }
+
+  /* 知识点卡：单层表面，内部靠留白与发丝线分层，不嵌套卡片 */
+  .knowledge-card {
+    margin-block-start: 16px;
+    padding: 18px 20px;
+    border-radius: var(--radius);
+    background: var(--surface);
+    border: 1px solid var(--border);
+  }
+  .knowledge-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .knowledge-head h3 { margin: 0; font-size: 16px; text-wrap: balance; }
+  .knowledge-meta { font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+  .knowledge-progress {
+    height: 4px;
+    margin-block: 12px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    overflow: hidden;
+  }
+  .knowledge-progress span {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+    background: var(--green);
+    transform-origin: left;
+    transition: transform 240ms var(--ease-out);
+  }
+  /* 首次使用一次性提示：关闭后不再出现，卡片上不常驻说明文字 */
+  .knowledge-hint {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-block-start: 16px;
+    color: var(--text-2);
+    font-size: 14px;
+  }
+  .knowledge-points { margin: 0 0 6px; padding-inline-start: 20px; line-height: 1.7; max-inline-size: 72ch; }
+  .knowledge-pitfalls { margin-block: 10px 4px; }
+  .knowledge-pitfalls span { font-size: 12px; font-weight: 700; color: var(--amber); }
+  .knowledge-pitfalls ul { margin: 4px 0 0; padding-inline-start: 20px; line-height: 1.7; color: var(--text-2); }
+  .knowledge-q { padding-block: 14px; border-block-start: 1px solid var(--border); }
+  .knowledge-grade {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding-block-start: 14px;
+    border-block-start: 1px solid var(--border);
+  }
+
+  /* 背题双模式的 e-ink / forced-colors / reduced-motion 兜底：
+     active 态与进度填充不能只靠背景色和阴影区分 */
+  html[data-eink="on"] .recite-view-switch {
+    background: #fff;
+    border: 2px solid #000;
+    border-radius: 4px;
+  }
+  html[data-eink="on"] .recite-view-switch button {
+    color: #000;
+    background: #fff;
+    border-radius: 2px;
+    min-block-size: 36px;
+  }
+  html[data-eink="on"] .recite-view-switch button.active {
+    background: #000;
+    color: #fff;
+    box-shadow: none;
+  }
+  html[data-eink="on"] .knowledge-card {
+    background: #fff;
+    border: 2px solid #000;
+    border-radius: 4px;
+    box-shadow: none;
+  }
+  html[data-eink="on"] .knowledge-progress {
+    background: #fff;
+    border: 1px solid #000;
+  }
+  html[data-eink="on"] .knowledge-progress span { background: #000; }
+
+  @media (forced-colors: active) {
+    .recite-view-switch,
+    .knowledge-card {
+      border: 1px solid CanvasText;
+    }
+    .recite-view-switch button.active {
+      background: Highlight;
+      color: HighlightText;
+      box-shadow: none;
+    }
+    .knowledge-progress { border: 1px solid CanvasText; }
+    .knowledge-progress span { background: Highlight; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .recite-view-switch button,
+    .knowledge-progress span {
+      transition: none;
+    }
+    .recite-view-switch button:active { transform: none; }
+  }
+
   .q-item {
     padding: 20px 0 22px;
     border-block-end: 1px solid var(--border);
