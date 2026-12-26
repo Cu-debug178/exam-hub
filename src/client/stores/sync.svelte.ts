@@ -423,7 +423,10 @@ export class SyncStore {
   questionStates = $state<Record<string, QuestionStateRecord>>({});
   syncStatus = $state<SyncStatus>('idle');
   lastSyncedAt = $state<number | null>(null);
-  lastError = $state<string | null>(null);
+  #syncError = $state<string | null>(null);
+  // 云端同步成功不能掩盖本机快照写入失败，两者分别在各自成功后清除。
+  storageError = $state<string | null>(null);
+  lastError = $derived(this.storageError ?? this.#syncError);
   pendingChangeCount = $state(0);
   pendingRemoteResume = $state<RemoteResumeAnchor | null>(null);
 
@@ -974,7 +977,7 @@ export class SyncStore {
     this.user = null;
     this.pendingRemoteResume = null;
     this.syncStatus = 'idle';
-    this.lastError = null;
+    this.#syncError = null;
   }
 
   /**
@@ -1151,7 +1154,7 @@ export class SyncStore {
     }
 
     this.syncStatus = 'syncing';
-    this.lastError = null;
+    this.#syncError = null;
 
     try {
       const res = await this.#api.api.sync.$post({ json: payload }, { init: requestInit });
@@ -1162,14 +1165,14 @@ export class SyncStore {
         // Session expired: fall back smoothly to local-only mode without discarding pending work.
         this.user = null;
         this.syncStatus = 'idle';
-        this.lastError = '登录已过期';
+        this.#syncError = '登录已过期';
         return false;
       }
 
       if (!res.ok) {
         this.#recordSyncFailure();
         this.syncStatus = 'error';
-        this.lastError = await extractErrorMessage(res, '同步失败');
+        this.#syncError = await extractErrorMessage(res, '同步失败');
         return false;
       }
 
@@ -1216,7 +1219,7 @@ export class SyncStore {
     } catch {
       this.#recordSyncFailure();
       this.syncStatus = 'error';
-      this.lastError = '网络异常，稍后重试';
+      this.#syncError = '网络异常，稍后重试';
       return false;
     }
   }
@@ -1370,14 +1373,13 @@ export class SyncStore {
   }
 
   #persistToStorage(): void {
-    if (!this.#storage) return;
+    this.#persistDirty = true;
     // In browser sessions, yield past the current input paint frame and coalesce rapid updates
     // (e.g. grading + resume anchor) into a single localStorage write; flush synchronously on hide/pagehide.
     if (this.#win === null) {
       this.#persistToStorageNow();
       return;
     }
-    this.#persistDirty = true;
     if (this.#persistTimer !== null) return;
     this.#persistTimer = setTimeout(() => {
       this.#persistTimer = null;
@@ -1391,13 +1393,12 @@ export class SyncStore {
       this.#persistTimer = null;
     }
     if (!this.#persistDirty) return;
-    this.#persistDirty = false;
     this.#persistToStorageNow();
   }
 
   #persistToStorageNow(): void {
-    if (!this.#storage) return;
     try {
+      if (!this.#storage) throw new Error('Storage unavailable');
       const pendingChangesObj: Record<string, QuestionStateRecord> = {};
       for (const [key, value] of this.#pendingChanges.entries()) {
         pendingChangesObj[key] = value;
@@ -1414,8 +1415,10 @@ export class SyncStore {
         pendingChanges: pendingChangesObj,
       };
       this.#storage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
+      this.#persistDirty = false;
+      this.storageError = null;
     } catch {
-      // Swallow QuotaExceededError / private-browsing storage errors to keep UI responsive.
+      this.storageError = '学习记录未保存到本机，未同步的更改在刷新后会丢失。';
     }
   }
 }

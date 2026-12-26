@@ -63,23 +63,25 @@ export function buildSessionCookieHeader(
   return attrs.join('; ');
 }
 
+/** 重置密码时会话必须与改密同批写入，提交成功后才下发 cookie。 */
+export function prepareSession(userId: number, request: Request) {
+  const token = randomHex(SESSION_TOKEN_BYTES);
+  const now = Date.now();
+  const expiresAt = now + SESSION_MAX_AGE_SECONDS * 1000;
+  return {
+    values: { token, userId, expiresAt, createdAt: new Date(now).toISOString() },
+    cookie: buildSessionCookieHeader(token, SESSION_MAX_AGE_SECONDS, request),
+  };
+}
+
 export async function createSessionCookie(
   db: DrizzleD1Database,
   userId: number,
   request: Request
 ): Promise<string> {
-  const token = randomHex(SESSION_TOKEN_BYTES);
-  const now = Date.now();
-  const expiresAt = now + SESSION_MAX_AGE_SECONDS * 1000;
-
-  await db.insert(sessions).values({
-    token,
-    userId,
-    expiresAt,
-    createdAt: new Date(now).toISOString(),
-  });
-
-  return buildSessionCookieHeader(token, SESSION_MAX_AGE_SECONDS, request);
+  const session = prepareSession(userId, request);
+  await db.insert(sessions).values(session.values);
+  return session.cookie;
 }
 
 export async function deleteSession(d1: D1Database, token: string): Promise<void> {

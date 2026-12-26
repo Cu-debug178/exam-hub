@@ -28,7 +28,7 @@ export const sessions = sqliteTable('sessions', {
     .references(() => users.id, { onDelete: 'cascade' }),
   expiresAt: integer('expires_at').notNull(),
   createdAt: text('created_at').notNull(),
-});
+}, (table) => [index('idx_sessions_user_expires').on(table.userId, table.expiresAt)]);
 
 // 新增：用户全局偏好与多端断点恢复锚点（解决后台挂起恢复最新进度 + 答案展示形式设置）
 export const userSettings = sqliteTable('user_settings', {
@@ -238,7 +238,7 @@ export const bankLoadMetrics = sqliteTable(
   ]
 );
 
-// 密码重置码：管理员生成、用户一次性使用；只保存摘要，不保存明文
+// 有效码只存摘要，重置成功后 code_hash 改存本次批量操作的随机标记。
 export const passwordResetCodes = sqliteTable(
   'password_reset_codes',
   {

@@ -62,15 +62,11 @@ export async function getAiDefaults(env: WorkerBindings): Promise<AiLimits> {
 
 export async function setAiDefaults(env: WorkerBindings, limits: AiLimits): Promise<void> {
   const db = drizzle(env.DB);
-  for (const kind of ['ask', 'grade', 'explain'] as AiKind[]) {
-    await db
-      .insert(aiSettings)
-      .values({ key: SETTING_KEYS[kind], value: String(clampLimit(limits[kind], 0)) })
-      .onConflictDoUpdate({
-        target: aiSettings.key,
-        set: { value: String(clampLimit(limits[kind], 0)) },
-      });
-  }
+  const rows = (['ask', 'grade', 'explain'] as const).map((kind) => ({
+    key: SETTING_KEYS[kind], value: String(clampLimit(limits[kind], 0)),
+  }));
+  await db.insert(aiSettings).values(rows)
+    .onConflictDoUpdate({ target: aiSettings.key, set: { value: sql`excluded.value` } });
   aiDefaultsCache = null;
 }
 
@@ -110,20 +106,25 @@ export async function getAiUsageToday(
 export async function consumeAiQuota(
   env: WorkerBindings,
   userId: number,
-  kind: AiKind
+  kind: AiKind,
+  signal?: AbortSignal
 ): Promise<boolean> {
-  const [limits, used] = await Promise.all([
-    getAiLimits(env, userId),
-    getAiUsageToday(env, userId),
-  ]);
-  if (used[kind] >= limits[kind]) return false;
+  const limit = (await getAiLimits(env, userId))[kind];
+  if (signal?.aborted) return false;
+  const day = todayUtc8();
   const db = drizzle(env.DB);
-  await db
-    .insert(aiUsage)
-    .values({ userId, day: todayUtc8(), kind, count: 1 })
-    .onConflictDoUpdate({
-      target: [aiUsage.userId, aiUsage.day, aiUsage.kind],
-      set: { count: sql`${aiUsage.count} + 1` },
-    });
+  // 首次使用和并发争抢最后一次额度都由同一条语句裁决。
+  const granted = await db.get<{ count: number }>(sql`
+    INSERT INTO ai_usage (user_id, day, kind, count)
+    SELECT ${userId}, ${day}, ${kind}, 1 WHERE ${limit} > 0
+    ON CONFLICT (user_id, day, kind) DO UPDATE SET count = count + 1 WHERE count < ${limit}
+    RETURNING count`);
+  if (!granted) return false;
+  if (signal?.aborted) {
+    // 反馈分诊可能在等待 D1 写入时超时，尚未请求模型，退回同一天的这一次。
+    await db.run(sql`UPDATE ai_usage SET count = count - 1
+      WHERE user_id = ${userId} AND day = ${day} AND kind = ${kind} AND count > 0`);
+    return false;
+  }
   return true;
 }

@@ -1,3 +1,4 @@
+import { logWorkerError } from './error-log';
 import type { WorkerBindings } from '../types';
 
 /**
@@ -152,12 +153,7 @@ export async function aiChat(
     }
   }
 
-  console.error(
-    JSON.stringify({
-      message: 'ai provider chain exhausted',
-      error: lastError instanceof Error ? lastError.message : String(lastError),
-    })
-  );
+  logWorkerError('ai-completion', lastError);
   throw new AiUnavailableError();
 }
 
@@ -190,11 +186,6 @@ export async function aiChatStream(
     }
   }
 
-  console.error(
-    JSON.stringify({
-      message: 'ai stream provider chain exhausted',
-      error: lastError instanceof Error ? lastError.message : String(lastError),
-    })
-  );
+  logWorkerError('ai-stream', lastError);
   throw new AiUnavailableError();
 }

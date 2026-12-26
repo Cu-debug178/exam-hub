@@ -1,3 +1,4 @@
+import { logWorkerError } from './error-log';
 import type { WorkerBindings } from '../types';
 
 /**
@@ -110,7 +111,7 @@ export async function getD1BudgetState(env: WorkerBindings): Promise<D1BudgetSta
     const raw = (await env.OPS_KV?.get(D1_BUDGET_KV_KEY)) ?? null;
     state = parseBudgetPayload(raw, today);
   } catch (err) {
-    console.error('[d1-budget] Failed to read OPS_KV d1_budget_level, falling back to level 0:', err);
+    logWorkerError('d1-budget-read', err);
     state = defaultBudgetState(today);
   }
 

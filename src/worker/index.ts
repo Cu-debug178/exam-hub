@@ -1,3 +1,5 @@
+import { routePath } from 'hono/route';
+import { logWorkerError } from './lib/error-log';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { KeyRateLimitError, SubjectKeyStoreUnavailableError } from './lib/key-store';
@@ -33,15 +35,7 @@ app.onError((err, c) => {
     return c.json({ error: message }, err.status, { 'Cache-Control': 'no-store' });
   }
 
-  const message = err instanceof Error ? err.message : 'Unknown error';
-  console.error(
-    JSON.stringify({
-      message: 'unhandled worker error',
-      error: message,
-      method: c.req.method,
-      path: c.req.path,
-    })
-  );
+  logWorkerError('worker-error', err, routePath(c), 500);
   return c.json({ error: '服务器内部错误' }, 500, { 'Cache-Control': 'no-store' });
 });
 

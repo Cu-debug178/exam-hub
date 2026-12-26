@@ -1,3 +1,4 @@
+import { logWorkerError } from './error-log';
 import { desc, eq, inArray } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { STATIC_BANK_HASHES } from '../../shared/bank-hashes.generated';
@@ -129,6 +130,21 @@ export function emptyAdminConfig(): AdminGlobalConfig {
     preloadBankId: DEFAULT_PRELOAD_BANK_ID,
     subjectNames: {},
   };
+}
+
+/** PUT 的四个集合必须显式提供，不能把漏传、类型错误当作清空。 */
+export function isAdminConfigWrite(raw: unknown): raw is AdminGlobalConfig {
+  const strings = (v: unknown) => Array.isArray(v) && v.every((s) => typeof s === 'string');
+  return isPlainObject(raw) && strings(raw.hiddenSubjects) && strings(raw.hiddenBanks) &&
+    isPlainObject(raw.hiddenTopics) && Object.values(raw.hiddenTopics).every(strings) &&
+    isPlainObject(raw.defaultMockSources) && Object.values(raw.defaultMockSources).every((source) =>
+      isPlainObject(source) &&
+      (source.enabledBankIds === undefined || strings(source.enabledBankIds)) &&
+      (source.disabledTopics === undefined || strings(source.disabledTopics))
+    ) &&
+    (raw.preloadBankId === undefined || raw.preloadBankId === null || typeof raw.preloadBankId === 'string') &&
+    (raw.subjectNames === undefined || (isPlainObject(raw.subjectNames) &&
+      Object.values(raw.subjectNames).every((name) => typeof name === 'string')));
 }
 
 export function sanitizeAdminConfig(raw: unknown): AdminGlobalConfig {
@@ -1164,10 +1180,11 @@ export async function ensureAdminTables(env: WorkerBindings): Promise<void> {
 }
 
 export async function loadAdminConfigWithMetaFromD1(
-  env: WorkerBindings
+  env: WorkerBindings,
+  fresh = false
 ): Promise<{ config: AdminGlobalConfig; updatedAt: number; readFailed?: boolean }> {
-  if (!env.DB) return { config: emptyAdminConfig(), updatedAt: 0 };
-  if (adminConfigCache && Date.now() - adminConfigCache.at < budgetCacheTtlMs(60_000)) {
+  if (!env.DB) return { config: emptyAdminConfig(), updatedAt: 0, readFailed: true };
+  if (!fresh && adminConfigCache && Date.now() - adminConfigCache.at < budgetCacheTtlMs(60_000)) {
     return {
       config: cloneAdminConfig(adminConfigCache.value.config),
       updatedAt: adminConfigCache.value.updatedAt,
@@ -1181,15 +1198,13 @@ export async function loadAdminConfigWithMetaFromD1(
       .where(eq(adminConfig.key, GLOBAL_CONFIG_KEY))
       .get();
     let result: { config: AdminGlobalConfig; updatedAt: number };
-    if (row?.valueJson) {
-      try {
-        result = {
-          config: sanitizeAdminConfig(JSON.parse(row.valueJson)),
-          updatedAt: Number(row.updatedAt || 0),
-        };
-      } catch {
-        result = { config: emptyAdminConfig(), updatedAt: 0 };
+    if (row) {
+      const raw: unknown = JSON.parse(row.valueJson);
+      // 旧记录可缺字段，但已存在的字段损坏时不能把默认值交给后台回写。
+      if (!isPlainObject(raw) || !isAdminConfigWrite({ ...emptyAdminConfig(), ...raw })) {
+        throw new Error('Invalid stored admin config');
       }
+      result = { config: sanitizeAdminConfig(raw), updatedAt: Number(row.updatedAt || 0) };
     } else {
       result = { config: emptyAdminConfig(), updatedAt: 0 };
     }
@@ -1202,11 +1217,11 @@ export async function loadAdminConfigWithMetaFromD1(
     };
     return result;
   } catch (err) {
-    if (isMissingTableError(err)) {
+    if (!fresh && isMissingTableError(err)) {
       // Gracefully fall back if D1 admin tables have not been migrated yet.
       return { config: emptyAdminConfig(), updatedAt: 0 };
     }
-    console.error('[bank-store] loadAdminConfigWithMetaFromD1 D1 error:', err);
+    logWorkerError('admin-config-read', err);
     return { config: emptyAdminConfig(), updatedAt: 0, readFailed: true };
   }
 }
@@ -1219,9 +1234,15 @@ export async function loadAdminConfigFromD1(env: WorkerBindings): Promise<AdminG
 export async function saveAdminConfigToD1(
   env: WorkerBindings,
   config: AdminGlobalConfig
-): Promise<AdminGlobalConfig> {
+): Promise<AdminGlobalConfig | null> {
   await ensureAdminTables(env);
-  const clean = sanitizeAdminConfig(config);
+  // 不以 isolate 中可能过期的缓存合并旧客户端未传的可选字段。
+  const current = await loadAdminConfigWithMetaFromD1(env, true);
+  if (current.readFailed) return null;
+  const defaultMockSources = Object.fromEntries(Object.entries(config.defaultMockSources).map(([id, source]) => [
+    id, Object.keys(source).length ? { ...current.config.defaultMockSources[id], ...source } : {},
+  ]));
+  const clean = sanitizeAdminConfig({ ...current.config, ...config, defaultMockSources });
   const db = drizzle(env.DB);
   const now = Date.now();
   await db
@@ -1278,7 +1299,7 @@ async function loadAllAdminBanksWithMetaFromD1(
       // Table may not exist before running 0002_admin_tables.sql.
       return { banks: out, readFailed: false };
     }
-    console.error('[bank-store] loadAllAdminBanksFromD1 D1 error:', err);
+    logWorkerError('admin-banks-read', err);
     return { banks: out, readFailed: true };
   }
 }
@@ -1325,7 +1346,7 @@ async function loadAdminBankWithMetaFromD1(
     };
   } catch (err) {
     if (isMissingTableError(err)) return { record: null, readFailed: false };
-    console.error('[bank-store] loadAdminBankFromD1 D1 error:', err);
+    logWorkerError('admin-bank-read', err);
     return { record: null, readFailed: true };
   }
 }
@@ -1596,10 +1617,7 @@ export async function resolvePublicCatalog(
     staticCatalog = fetchedStatic;
 
     if (configMeta.readFailed || allBanksMeta.readFailed) {
-      console.error(
-        '[bank-store] resolvePublicCatalog D1 read failed, falling back to degraded catalog',
-        { configFailed: Boolean(configMeta.readFailed), banksFailed: allBanksMeta.readFailed }
-      );
+      logWorkerError('catalog-fallback');
       return buildDegradedPublicCatalog(request, env, staticCatalog);
     }
 
@@ -1779,10 +1797,7 @@ export async function resolvePublicCatalog(
       degradedLevel: budget.level,
     };
   } catch (err) {
-    console.error(
-      '[bank-store] resolvePublicCatalog D1 error, falling back to degraded catalog:',
-      err
-    );
+    logWorkerError('catalog-fallback', err);
     return buildDegradedPublicCatalog(request, env, staticCatalog);
   }
 }
@@ -1807,10 +1822,7 @@ export async function resolvePublicBank(
     ]);
 
     if (configMeta.readFailed || overrideMeta.readFailed) {
-      console.error(
-        '[bank-store] resolvePublicBank D1 read failed, falling back to static whitelist',
-        { bankId, configFailed: Boolean(configMeta.readFailed), bankFailed: overrideMeta.readFailed }
-      );
+      logWorkerError('bank-fallback');
       return buildDegradedPublicBank(request, env, bankId);
     }
 
@@ -1841,10 +1853,7 @@ export async function resolvePublicBank(
     const hiddenTopics = getHiddenTopicSetForBank(config, bankId);
     return normalizeObjectiveQuestions(filterBankByHiddenTopics(bank, hiddenTopics));
   } catch (err) {
-    console.error(
-      '[bank-store] resolvePublicBank D1 error, falling back to static whitelist:',
-      err
-    );
+    logWorkerError('bank-fallback', err);
     return buildDegradedPublicBank(request, env, bankId);
   }
 }
@@ -1890,11 +1899,12 @@ export async function resolveAdminFullCatalog(
 }> {
   const [staticCatalog, configMeta, overrides, historyCounts, subjectKeyRecs] = await Promise.all([
     fetchStaticCatalog(request, env),
-    loadAdminConfigWithMetaFromD1(env),
+    loadAdminConfigWithMetaFromD1(env, true),
     loadAllAdminBanksFromD1(env),
     listAllBankHistoryCountsFromD1(env),
     listSubjectKeys(env),
   ]);
+  if (configMeta.readFailed) throw new Error('读取全局配置失败');
   const keyStatusBySubject = new Map(subjectKeyRecs.map((r) => [r.subjectId, r.updatedAt]));
   const { config, updatedAt: configUpdatedAt } = configMeta;
 
