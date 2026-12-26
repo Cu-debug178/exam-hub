@@ -156,7 +156,11 @@
   );
   // Suppress transient AnswerBox mount during the brief auto-next beat to avoid layout flash;
   // canceling auto-next or returning via "上一题" reveals the saved answer immediately.
-  let answerDisplayVisible = $derived(quizStore.isAnswerVisible && !autoNextPending);
+  let autoAnswer = $derived(quizStore.assistedPractice && syncStore.adminAutoAnswer);
+  let highlight = $derived(quizStore.assistedPractice && syncStore.adminHighlight);
+  let answerDisplayVisible = $derived(
+    quizStore.isAnswerVisible && !autoNextPending && !(autoAnswer && quizStore.canGoNext)
+  );
 
   // Progressive rendering in Recite mode: mount an initial 6-item viewport slice on the switch
   // frame so the mode-switch spring never stalls, then expand to 15 items on an idle frame and
@@ -644,6 +648,27 @@
     return fallbackOpenPanel !== null;
   }
 
+  // 每次只安排一次选答或翻页。切题、换组、撤权都销毁旧定时器，最后一题不自动换组。
+  $effect(() => {
+    if (!autoAnswer || loading || loadError) return;
+    const question = quizStore.currentQuestion;
+    const advance = quizStore.hasAnswered && !quizStore.isNextLocked;
+    if (!question || (advance && !quizStore.canGoNext)) return;
+    const step = () => {
+      if (!autoAnswer || quizStore.currentQuestion !== question) return;
+      if (document.hidden || isAnyOverlayOpen() || swipeTrack || swipeAnimating) {
+        timer = setTimeout(step, 250);
+        return;
+      }
+      if (advance) quizStore.nextQuestion();
+      else if (!quizStore.autoAnswerCurrent() && !quizStore.nextQuestion()) {
+        showToast('本题缺少有效答案');
+      }
+    };
+    let timer = setTimeout(step, advance ? 160 : 100);
+    return () => clearTimeout(timer);
+  });
+
   async function advanceQuestionAnimated(direction: 'forward' | 'backward') {
     cancelAutoNext();
     hidePopover(morePopoverEl);
@@ -663,7 +688,7 @@
    */
   function scheduleAutoNext(expectedQid: string) {
     cancelAutoNext();
-    if (quizStore.mode !== 'practice') return;
+    if (quizStore.mode !== 'practice' || autoAnswer) return;
     if (!syncStore.autoNextOnCorrect) return;
     if (!quizStore.canGoNext) return;
     if (quizStore.setProgressSummary.completed) return;
@@ -678,7 +703,7 @@
       autoNextTimer = null;
       autoNextPending = false;
 
-      if (quizStore.mode !== 'practice') return;
+      if (quizStore.mode !== 'practice' || autoAnswer) return;
       if (!syncStore.autoNextOnCorrect) return;
       if (quizStore.bank?.id !== expectedBankId) return;
       if (quizStore.currentQuestion?.id !== expectedQid) return;
@@ -736,7 +761,7 @@
     hidePopover(filterPopoverEl);
     hidePopover(sheetPopoverEl);
     hidePopover(morePopoverEl);
-    if (quizStore.isNextLocked && nextMode !== quizStore.mode) {
+    if (!quizStore.assistedPractice && quizStore.isNextLocked && nextMode !== quizStore.mode) {
       showToast('已记入错题并切换模式');
     }
     quizStore.setMode(nextMode);
@@ -862,7 +887,7 @@
 
   function checkMistakeThresholdTip() {
     const bank = quizStore.bank;
-    if (!bank) return;
+    if (!bank || quizStore.assistedPractice) return;
     if (syncStore.getExamStats(bank.id).mistakes >= 5) {
       maybeShowExportDiscoveryToast('mistakes-threshold', 2200);
     }
@@ -954,6 +979,7 @@
     const revealColors =
       quizStore.mode !== 'mock' && (quizStore.hasAnswered || quizStore.isAnswerVisible);
     if (!revealColors) {
+      if (highlight && isCorrectOpt) return isSelected ? 'opt-item opt-hint selected' : 'opt-item opt-hint';
       return isSelected ? 'opt-item selected' : 'opt-item';
     }
 
@@ -1024,7 +1050,7 @@
     const wasAnswerVisible = quizStore.isAnswerVisible;
     const res = quizStore.submitBlankAnswer();
     if (!res.ok) {
-      showToast('存在错误空位，已记入错题并锁定下一题');
+      showToast(quizStore.assistedPractice ? '请订正错误空位' : '存在错误空位，已记入错题并锁定下一题');
       checkMistakeThresholdTip();
     } else if (quizStore.blankFailedOnce) {
       showToast('订正通过，已解锁下一题');
@@ -1349,6 +1375,7 @@
   }
 
   function handleToggleMistake(qid?: string) {
+    if (quizStore.assistedPractice) return;
     if (!qid || qid === quizStore.currentQuestion?.id) {
       cancelAutoNext();
     }
@@ -1358,6 +1385,7 @@
   }
 
   function handleToggleMastered(qid?: string) {
+    if (quizStore.assistedPractice) return;
     if (!qid || qid === quizStore.currentQuestion?.id) {
       cancelAutoNext();
     }
@@ -1604,7 +1632,7 @@
       e.preventDefault();
       const res = quizStore.gradeCurrentResult(false);
       if (res) {
-        showToast('已记入错题');
+        showToast(quizStore.assistedPractice ? '已判错' : '已记入错题');
         checkMistakeThresholdTip();
       }
     }
@@ -1865,7 +1893,7 @@
         onclick={() => {
           cancelAutoNext();
           hidePopover(morePopoverEl);
-          onOpenSettings('practice');
+          onOpenSettings(quizStore.assistedPractice ? 'admin' : 'practice');
         }}
       >
         <svg
@@ -1963,6 +1991,7 @@
         <button
           type="button"
           class="btn more-sheet-toggle"
+          disabled={quizStore.assistedPractice}
           class:btn-active-mistake={quizStore.currentIsMistake}
           aria-pressed={quizStore.currentIsMistake}
           onclick={() => handleToggleMistake()}
@@ -1982,6 +2011,7 @@
         <button
           type="button"
           class="btn more-sheet-toggle"
+          disabled={quizStore.assistedPractice}
           class:btn-active-mastered={quizStore.currentIsMastered}
           aria-pressed={quizStore.currentIsMastered}
           onclick={() => handleToggleMastered()}
@@ -2539,6 +2569,12 @@
                 {/if}
               </div>
               <div class="drill-meta-right">
+                {#if quizStore.assistedPractice}
+                  <button type="button" class="btn btn-sm"
+                    onclick={() => syncStore.setAdminOption(autoAnswer ? 'autoAnswer' : 'highlight', false)}>
+                    {autoAnswer ? '停止自动答题' : '关闭高亮'}
+                  </button>
+                {/if}
                 {#if quizStore.mode !== 'mock'}
                   <button
                     type="button"
@@ -2673,6 +2709,7 @@
                           <button
                             type="button"
                             class="blank-letter-btn"
+                            class:opt-hint={highlight && !isRightBlank && blanks[bIdx].trim().toUpperCase() === letter}
                             class:selected={picked && !isWrongBlank && !isRightBlank}
                             class:is-wrong={picked && isWrongBlank}
                             class:is-correct={picked && isRightBlank}
@@ -2891,7 +2928,7 @@
                 class:btn-active-mistake={quizStore.currentIsMistake}
                 aria-pressed={quizStore.currentIsMistake}
                 title={`错题 (${formatShortcutKey(shortcuts.toggleMistake)})`}
-                disabled={!quizStore.currentQuestion}
+                disabled={!quizStore.currentQuestion || quizStore.assistedPractice}
                 onclick={() => handleToggleMistake()}
               >
                 错题
@@ -2902,7 +2939,7 @@
                 class:btn-active-mastered={quizStore.currentIsMastered}
                 aria-pressed={quizStore.currentIsMastered}
                 title={`掌握 (${formatShortcutKey(shortcuts.toggleMastered)})`}
-                disabled={!quizStore.currentQuestion}
+                disabled={!quizStore.currentQuestion || quizStore.assistedPractice}
                 onclick={() => handleToggleMastered()}
               >
                 掌握

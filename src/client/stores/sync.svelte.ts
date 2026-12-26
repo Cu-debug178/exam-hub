@@ -100,6 +100,8 @@ const KEEPALIVE_MAX_BYTES = 56 * 1024;
 const MAX_CHANGES_PER_SYNC = 2000;
 const STATE_KEY_SEPARATOR = '\u001f';
 const ADMIN_USERNAME = 'zhoushoutong';
+const ADMIN_OPTIONS_KEY = 'exam_hub_v2_admin_options_';
+type AdminOptions = { autoAnswer: boolean; highlight: boolean };
 
 const VALID_QUESTION_TYPES = new Set<FilterQuestionType>([
   'single',
@@ -425,6 +427,33 @@ export class SyncStore {
       this.user.role === 'admin' &&
       this.user.username.toLowerCase() === ADMIN_USERNAME
   );
+  // 与 settings / 同步快照完全分开。切换账号或撤权时即使本机有缓存也不能继续使用。
+  #localAdminOptions = $state<(AdminOptions & { userId: number }) | null>(null);
+  #adminOptions = $derived.by(() => {
+    if (!this.isAdmin || !this.user) return null;
+    const userId = this.user.id;
+    if (this.#localAdminOptions?.userId === userId) return this.#localAdminOptions;
+    try {
+      const saved = JSON.parse(this.#storage?.getItem(ADMIN_OPTIONS_KEY + userId) ?? 'null');
+      return { userId, autoAnswer: saved?.autoAnswer === true, highlight: saved?.highlight === true };
+    } catch {
+      return { userId, autoAnswer: false, highlight: false };
+    }
+  });
+  get adminAutoAnswer(): boolean { return this.#adminOptions?.autoAnswer === true; }
+  get adminHighlight(): boolean { return this.#adminOptions?.highlight === true; }
+
+  setAdminOption(option: keyof AdminOptions, enabled: boolean): void {
+    const current = this.#adminOptions;
+    if (!current) return;
+    const { userId, autoAnswer, highlight } = current;
+    const options = { autoAnswer, highlight, [option]: enabled };
+    this.#localAdminOptions = { userId, ...options };
+    try {
+      this.#storage?.setItem(ADMIN_OPTIONS_KEY + userId, JSON.stringify(options));
+    } catch { /* 禁用存储时只在本页生效。 */ }
+  }
+
   answerFormat = $derived<AnswerFormat>(this.settings.answerFormat);
   theme = $derived<UserSettingsRecord['theme']>(this.settings.theme);
   masteryThreshold = $derived<MasteryThreshold>(

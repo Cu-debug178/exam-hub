@@ -1504,6 +1504,8 @@
 {:else if view === 'pk' && activePkRoom}
   <PkRoom
     roomCode={activePkRoom}
+    {settingsOpen}
+    onOpenAdminOptions={() => openSettings('admin')}
     onExit={() => {
       // 从房间退回看台继续等人/申请；大厅没连着才回书架
       pkLobbyStore.setPresence({ status: 'idle', bankTitle: null, roomCode: null, room: null });

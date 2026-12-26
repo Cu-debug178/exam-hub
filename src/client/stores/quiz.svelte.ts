@@ -429,17 +429,30 @@ function createEmptyDraft(question: Question | null): QuestionDraft {
   };
 }
 
+function cloneDraft(d: QuestionDraft): QuestionDraft {
+  return {
+    ...d,
+    selectedOptions: [...d.selectedOptions],
+    blankInputs: [...d.blankInputs],
+    wrongBlankIndices: [...d.wrongBlankIndices],
+  };
+}
+
 function cloneDraftMap(source: Record<string, QuestionDraft>): Record<string, QuestionDraft> {
-  const copy: Record<string, QuestionDraft> = {};
-  for (const [qid, d] of Object.entries(source)) {
-    copy[qid] = {
-      ...d,
-      selectedOptions: [...d.selectedOptions],
-      blankInputs: [...d.blankInputs],
-      wrongBlankIndices: [...d.wrongBlankIndices],
-    };
+  return Object.fromEntries(Object.entries(source).map(([qid, d]) => [qid, cloneDraft(d)]));
+}
+
+/** 一次作答的游标、当前输入和答题卡。题序与选项洗牌仍由同一组题共享。 */
+class QuizAttempt {
+  index: number;
+  current: QuestionDraft;
+  drafts = $state<Record<string, QuestionDraft>>({});
+  assisted?: { userId: number; attempt: QuizAttempt };
+
+  constructor(index = 0, question: Question | null = null) {
+    this.index = $state(index);
+    this.current = $state(createEmptyDraft(question));
   }
-  return copy;
 }
 
 /** 本地持久化的刷题会话（仅 localStorage，不进 D1）：「继续上次」恢复整组题序+已答记录。 */
@@ -503,35 +516,31 @@ export class QuizStore {
 
   /** Active drawn set of question IDs (snapshot so marking mastered does not yank the current card mid-view). */
   currentSetIds = $state<string[]>([]);
-  currentIndex = $state(0);
-
+  #regular = $state(new QuizAttempt());
   /** Non-repeating cycle state for "再来一组". */
   #seenInCycleIds = $state<string[]>([]);
   cycleCount = $state(1);
   cycleJustReset = $state(false);
   cycleResetNotice = $state<string | null>(null);
 
-  /** Per-set drafts keyed by `qid`; answered ones persist to localStorage (never synced to D1). */
-  #setDrafts = $state<Record<string, QuestionDraft>>({});
   /** In-memory per-set shuffled option orders (`qid -> ordered canonical originKeys`), regenerated per attempt. */
   #optionOrders = $state<Record<string, string[]>>({});
   #optionOrderEpoch = $state(0);
-  #currentSetOutcome = $state<SetQuestionOutcome>('unanswered');
 
   /** LocalStorage-backed per-question consecutive-correct streak counter (`examId\u001fqid` -> count). */
   #correctStreaks = $state<Record<string, number>>({});
 
-  /** Active question transient UI/draft state (mirrored to `#setDrafts[qid]` on interaction). */
-  isAnswerVisible = $state(false);
-  hasPeeked = $state(false);
-  hasAnswered = $state(false);
-  lastSubmissionCorrect = $state<boolean | null>(null);
-  selectedOptions = $state<string[]>([]);
-  blankInputs = $state<string[]>([]);
-  wrongBlankIndices = $state<number[]>([]);
-  shortDraft = $state('');
-  isNextLocked = $state(false);
-  blankFailedOnce = $state(false);
+  get #draft() { return this.#attempt.current; }
+  get isAnswerVisible() { return this.#draft.isAnswerVisible; }
+  get hasPeeked() { return this.#draft.hasPeeked; }
+  get hasAnswered() { return this.#draft.hasAnswered; }
+  get lastSubmissionCorrect() { return this.#draft.lastSubmissionCorrect; }
+  get selectedOptions() { return this.#draft.selectedOptions; }
+  get blankInputs() { return this.#draft.blankInputs; }
+  get wrongBlankIndices() { return this.#draft.wrongBlankIndices; }
+  get shortDraft() { return this.#draft.shortDraft; }
+  get isNextLocked() { return this.#draft.isNextLocked; }
+  get blankFailedOnce() { return this.#draft.blankFailedOnce; }
 
   /** Recite mode (背题模式) eye-icon visibility controls: default revealed, with global + per-card overrides. */
   reciteAllRevealed = $state(true);
@@ -560,8 +569,6 @@ export class QuizStore {
   #mockPapers: MockPaperStore | null = null;
   #rng: () => number = () => Math.random();
   #storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null = null;
-  #markedMasteredOnCurrent = false;
-  #currentStreakBase: number | null = null;
   #autoClearMistakeNoticedInSession = false;
   #mockPersistTimer: ReturnType<typeof setTimeout> | null = null;
   #mockPersistDirty = false;
@@ -804,6 +811,24 @@ export class QuizStore {
     return list;
   });
 
+  assistedPractice = $derived(
+    this.mode === 'practice' && (this.#sync.adminAutoAnswer || this.#sync.adminHighlight)
+  );
+  // 临时答题卡的寿命跟随本组题，不能在派生值重新求值时丢失作答或重置游标。
+  get #attempt(): QuizAttempt {
+    const base = this.#regular;
+    if (!this.assistedPractice || !this.#sync.user) {
+      base.assisted = undefined;
+      return base;
+    }
+    const userId = this.#sync.user.id;
+    if (base.assisted?.userId !== userId) {
+      base.assisted = { userId, attempt: new QuizAttempt(base.index, this.currentSet[base.index]) };
+    }
+    return base.assisted.attempt;
+  }
+  get currentIndex() { return this.#attempt.index; }
+
   currentQuestion = $derived<Question | null>(this.currentSet[this.currentIndex] ?? null);
 
   currentMockItem = $derived<MockPaperItem | null>(
@@ -978,7 +1003,7 @@ export class QuizStore {
 
   /** True whenever the active set holds any in-memory temporary draft data. */
   hasSetDrafts = $derived(
-    Object.keys(this.#setDrafts).length > 0 ||
+    Object.keys(this.#attempt.drafts).length > 0 ||
       this.hasAnswered ||
       this.hasPeeked ||
       this.isAnswerVisible ||
@@ -1127,9 +1152,9 @@ export class QuizStore {
 
   getSetQuestionOutcome(qid: string): SetQuestionOutcome {
     if (this.currentQuestion?.id === qid) {
-      return this.#currentSetOutcome;
+      return this.#draft.setOutcome;
     }
-    return this.#setDrafts[qid]?.setOutcome ?? 'unanswered';
+    return this.#attempt.drafts[qid]?.setOutcome ?? 'unanswered';
   }
 
   getQuestionById(qid: string): Question | undefined {
@@ -1158,23 +1183,9 @@ export class QuizStore {
 
   getMockDraft(qid: string): QuestionDraft | null {
     if (this.currentQuestion?.id === qid) {
-      return {
-        isAnswerVisible: this.isAnswerVisible,
-        hasPeeked: this.hasPeeked,
-        hasAnswered: this.hasAnswered,
-        lastSubmissionCorrect: this.lastSubmissionCorrect,
-        selectedOptions: [...this.selectedOptions],
-        blankInputs: [...this.blankInputs],
-        wrongBlankIndices: [...this.wrongBlankIndices],
-        shortDraft: this.shortDraft,
-        isNextLocked: this.isNextLocked,
-        blankFailedOnce: this.blankFailedOnce,
-        markedMasteredOnVisit: this.#markedMasteredOnCurrent,
-        streakBase: this.#currentStreakBase,
-        setOutcome: this.#currentSetOutcome,
-      };
+      return cloneDraft(this.#draft);
     }
-    return this.#setDrafts[qid] ?? null;
+    return this.#attempt.drafts[qid] ?? null;
   }
 
   isMockQuestionAnswered(qid: string): boolean {
@@ -1196,8 +1207,9 @@ export class QuizStore {
    * Cloud-synced question states (`result`, `isMistake`, `isMastered`) are untouched.
    */
   clearSetDrafts(): void {
-    this.#setDrafts = {};
-    this.#clearDraft();
+    this.#attempt.drafts = {};
+    this.#attempt.current = createEmptyDraft(this.currentQuestion);
+    if (this.assistedPractice) return;
     this.#optionOrderEpoch += 1;
     if (this.mode !== 'recite' && this.shuffleOptions && this.currentSetIds.length > 0) {
       this.#rebuildOptionOrdersForIds(this.currentSetIds, false);
@@ -1211,7 +1223,6 @@ export class QuizStore {
       this.mockObjectiveFractions = {};
       this.#persistActiveMockPaper();
     }
-    this.#initDraftForCurrent();
     this.#persistQuizSession();
   }
 
@@ -1227,10 +1238,9 @@ export class QuizStore {
     this.flushPendingSessionPersist();
     const switchingBank = this.bank !== null && this.bank.id !== bank.id;
     this.#savedPracticeSession = null;
-    this.#setDrafts = {};
+    this.#regular = new QuizAttempt();
     this.#optionOrders = {};
     this.#optionOrderEpoch += 1;
-    this.#clearDraft();
     this.mockPaper = [];
     this.mockSubmitted = false;
     this.mockSelfScores = {};
@@ -1301,20 +1311,20 @@ export class QuizStore {
       (this.mode === 'practice' || this.mode === 'wrong') &&
       this.#tryRestorePersistedSession(options.startQid)
     ) {
-      this.#sync.recordResumeAnchor(bank.id, this.mode, options.startQid);
+      this.#recordResume(options.startQid);
       return;
     }
 
     const useOrdered = options.ordered ?? this.mode === 'recite';
     if (useOrdered) {
       this.currentSetIds = this.eligibleQuestions.map((q) => q.id);
-      this.currentIndex = 0;
+      this.#regular.index = 0;
       if (this.mode !== 'recite' && this.shuffleOptions) {
         this.#rebuildOptionOrdersForIds(this.currentSetIds, false);
       } else {
         this.#optionOrders = {};
       }
-      this.#initDraftForCurrent();
+      this.#restoreOrInitDraftForCurrent(this.#regular);
       this.#persistQuizSession();
     } else {
       this.nextSet({ force: true });
@@ -1323,7 +1333,7 @@ export class QuizStore {
     if (options.startQid) {
       this.goToQuestion(options.startQid, { skipFinalize: true });
     } else if (this.currentQuestion) {
-      this.#sync.recordResumeAnchor(bank.id, this.mode, this.currentQuestion.id);
+      this.#recordResume(this.currentQuestion.id);
     }
   }
 
@@ -1334,7 +1344,7 @@ export class QuizStore {
     if (this.isNextLocked) {
       // Allow explicit mode switches only by clearing transient lock;
       // the wrong blank has already been recorded as a mistake on submission.
-      this.isNextLocked = false;
+      this.#draft.isNextLocked = false;
     }
     if (this.mode === 'mock') {
       this.flushPendingMockPersist();
@@ -1356,17 +1366,16 @@ export class QuizStore {
           bankId: this.bank.id,
           filterKey: this.#eligibleFilterSignature(this.filter),
           currentSetIds: [...this.currentSetIds],
-          currentIndex: this.currentIndex,
-          setDrafts: cloneDraftMap(this.#setDrafts),
+          currentIndex: this.#regular.index,
+          setDrafts: cloneDraftMap(this.#regular.drafts),
           optionOrders: cloneOptionOrders(this.#optionOrders),
         };
       }
       this.#rollbackUnansweredFromCycle();
     }
 
-    this.#setDrafts = {};
+    this.#regular = new QuizAttempt();
     this.#optionOrders = {};
-    this.#clearDraft();
 
     this.mode = nextMode;
     if (!this.bank) return;
@@ -1405,8 +1414,8 @@ export class QuizStore {
       const validIds = saved.currentSetIds.filter((id) => this.#questionMap.has(id));
       if (validIds.length > 0) {
         this.currentSetIds = validIds;
-        this.currentIndex = Math.max(0, Math.min(saved.currentIndex, validIds.length - 1));
-        this.#setDrafts = cloneDraftMap(saved.setDrafts);
+        this.#regular.index = Math.max(0, Math.min(saved.currentIndex, validIds.length - 1));
+        this.#regular.drafts = cloneDraftMap(saved.setDrafts);
         this.#optionOrders = cloneOptionOrders(saved.optionOrders);
         if (this.shuffleOptions) {
           this.#rebuildOptionOrdersForIds(validIds, true);
@@ -1414,9 +1423,9 @@ export class QuizStore {
         const seenSet = new Set(this.#seenInCycleIds);
         for (const id of validIds) seenSet.add(id);
         this.#seenInCycleIds = Array.from(seenSet);
-        this.#restoreOrInitDraftForCurrent();
+        this.#restoreOrInitDraftForCurrent(this.#regular);
         this.#persistQuizSession();
-        this.#sync.recordResumeAnchor(this.bank.id, this.mode, this.currentQuestion?.id ?? null);
+        this.#recordResume(this.currentQuestion?.id ?? null);
         return;
       }
     }
@@ -1424,16 +1433,16 @@ export class QuizStore {
     const useOrdered = options?.ordered ?? nextMode === 'recite';
     if (useOrdered) {
       this.currentSetIds = this.eligibleQuestions.map((q) => q.id);
-      this.currentIndex = 0;
+      this.#regular.index = 0;
       if (nextMode !== 'recite' && this.shuffleOptions) {
         this.#optionOrderEpoch += 1;
         this.#rebuildOptionOrdersForIds(this.currentSetIds, false);
       } else {
         this.#optionOrders = {};
       }
-      this.#initDraftForCurrent();
+      this.#restoreOrInitDraftForCurrent(this.#regular);
       this.#persistQuizSession();
-      this.#sync.recordResumeAnchor(this.bank.id, this.mode, this.currentQuestion?.id ?? null);
+      this.#recordResume(this.currentQuestion?.id ?? null);
     } else {
       this.nextSet({ force: true });
     }
@@ -1503,6 +1512,7 @@ export class QuizStore {
     const prevQid = this.currentQuestion?.id ?? null;
 
     const currentQuestions = this.currentSet;
+    const regularQid = this.currentSetIds[this.#regular.index];
     const reordered =
       order === 'by-type-topic'
         ? sortQuestionsByType(currentQuestions, this.#bankIndexMap)
@@ -1511,16 +1521,17 @@ export class QuizStore {
           : shuffleItems(currentQuestions, this.#rng);
 
     this.currentSetIds = reordered.map((q) => q.id);
+    if (this.assistedPractice) this.#regular.index = Math.max(0, this.currentSetIds.indexOf(regularQid));
     if (hadProgress && prevQid) {
       const nextIdx = this.currentSetIds.indexOf(prevQid);
-      this.currentIndex = nextIdx >= 0 ? nextIdx : 0;
+      this.#attempt.index = nextIdx >= 0 ? nextIdx : 0;
     } else {
-      this.currentIndex = 0;
+      this.#regular.index = 0;
     }
     this.#restoreOrInitDraftForCurrent();
     this.#persistQuizSession();
     if (this.currentQuestion) {
-      this.#sync.recordResumeAnchor(this.bank.id, this.mode, this.currentQuestion.id);
+      this.#recordResume(this.currentQuestion.id);
     }
   }
 
@@ -1536,10 +1547,9 @@ export class QuizStore {
    * - Refuses empty or under-supplied draws when `strict !== false` so missing pools never produce broken papers.
    */
   drawMockPaper(options: MockDrawOptions = {}): MockPaperItem[] {
-    this.#setDrafts = {};
+    this.#regular = new QuizAttempt();
     this.#optionOrders = {};
     this.#optionOrderEpoch += 1;
-    this.#clearDraft();
     this.mockSubmitted = false;
     this.mockSelfScores = {};
     this.mockObjectiveResults = {};
@@ -1552,7 +1562,7 @@ export class QuizStore {
     if (!bank || !blueprint || blueprint.sections.length === 0) {
       this.mockPaper = [];
       this.currentSetIds = [];
-      this.currentIndex = 0;
+      this.#regular.index = 0;
       return [];
     }
 
@@ -1570,7 +1580,7 @@ export class QuizStore {
     if (strict && !evaluation.canGenerate) {
       this.mockPaper = [];
       this.currentSetIds = [];
-      this.currentIndex = 0;
+      this.#regular.index = 0;
       return [];
     }
 
@@ -1641,17 +1651,17 @@ export class QuizStore {
     if (items.length === 0) {
       this.mockPaper = [];
       this.currentSetIds = [];
-      this.currentIndex = 0;
+      this.#regular.index = 0;
       return [];
     }
 
     this.mockPaper = items;
     this.currentSetIds = items.map((item) => item.qid);
-    this.currentIndex = 0;
+    this.#regular.index = 0;
     if (this.shuffleOptions) {
       this.#rebuildOptionOrdersForIds(this.currentSetIds, false);
     }
-    this.#initDraftForCurrent();
+    this.#restoreOrInitDraftForCurrent(this.#regular);
 
     if (this.currentQuestion) {
       this.#sync.recordResumeAnchor(bank.id, 'mock', this.currentQuestion.id);
@@ -1740,10 +1750,9 @@ export class QuizStore {
     }
     if (items.length === 0) return null;
 
-    this.#setDrafts = {};
+    this.#regular = new QuizAttempt();
     this.#optionOrders = {};
     this.#optionOrderEpoch += 1;
-    this.#clearDraft();
     this.mode = 'mock';
     this.mockSubmitted = false;
     this.mockSelfScores = {};
@@ -1752,11 +1761,11 @@ export class QuizStore {
     this.#mockExtraBanks = [];
     this.mockPaper = items;
     this.currentSetIds = items.map((item) => item.qid);
-    this.currentIndex = 0;
+    this.#regular.index = 0;
     if (this.shuffleOptions) {
       this.#rebuildOptionOrdersForIds(this.currentSetIds, false);
     }
-    this.#initDraftForCurrent();
+    this.#restoreOrInitDraftForCurrent(this.#regular);
 
     if (!this.#mockPapers) return null;
     const saved = this.#mockPapers.createFromDrawn({
@@ -1794,7 +1803,6 @@ export class QuizStore {
     if (validItems.length === 0) return false;
 
     this.mode = 'mock';
-    this.#clearDraft();
     this.mockPaper = validItems.map((item, idx) => ({ ...item, globalIndex: idx }));
     this.mockSubmitted = paper.submitted;
     this.mockSelfScores = { ...paper.selfScores };
@@ -1827,13 +1835,13 @@ export class QuizStore {
       };
     }
 
-    this.#setDrafts = restoredDrafts;
+    this.#regular.drafts = restoredDrafts;
     this.#optionOrders = paper.optionOrders ? cloneOptionOrders(paper.optionOrders) : {};
     this.currentSetIds = this.mockPaper.map((item) => item.qid);
     if (this.shuffleOptions) {
       this.#rebuildOptionOrdersForIds(this.currentSetIds, true);
     }
-    this.currentIndex = 0;
+    this.#regular.index = 0;
     this.#restoreOrInitDraftForCurrent();
 
     if (this.currentQuestion) {
@@ -1861,7 +1869,7 @@ export class QuizStore {
 
     const nextResults: Record<string, boolean> = {};
     const nextFractions: Record<string, number> = {};
-    const nextDrafts: Record<string, QuestionDraft> = { ...this.#setDrafts };
+    const nextDrafts: Record<string, QuestionDraft> = { ...this.#attempt.drafts };
     let notifyAutoClearedMistake = false;
 
     for (const item of this.mockPaper) {
@@ -1907,7 +1915,7 @@ export class QuizStore {
       };
     }
 
-    this.#setDrafts = nextDrafts;
+    this.#regular.drafts = nextDrafts;
     this.mockObjectiveResults = nextResults;
     this.mockObjectiveFractions = nextFractions;
     this.mockSubmitted = true;
@@ -2094,7 +2102,7 @@ export class QuizStore {
       const previousQid = this.currentQuestion?.id ?? null;
       this.currentSetIds = this.eligibleQuestions.map((q) => q.id);
       const preservedIdx = previousQid ? this.currentSetIds.indexOf(previousQid) : -1;
-      this.currentIndex = preservedIdx >= 0 ? preservedIdx : 0;
+      this.#attempt.index = preservedIdx >= 0 ? preservedIdx : 0;
     }
   }
 
@@ -2112,7 +2120,7 @@ export class QuizStore {
     if (this.currentSetIds.length === 0 || this.#seenInCycleIds.length === 0) return;
     const toRemove = new Set<string>();
     for (const qid of this.currentSetIds) {
-      const draft = this.#setDrafts[qid];
+      const draft = this.#regular.drafts[qid];
       const untouched =
         !draft || (draft.setOutcome === 'unanswered' && !draft.hasAnswered && !draft.hasPeeked);
       if (untouched) {
@@ -2156,15 +2164,14 @@ export class QuizStore {
 
     this.#savedPracticeSession = null;
     this.#finalizeCurrentQuestionBeforeLeave();
-    this.#setDrafts = {};
+    this.#regular = new QuizAttempt();
     this.#optionOrders = {};
     this.#optionOrderEpoch += 1;
-    this.#clearDraft();
 
     const eligible = this.eligibleQuestions;
     if (!this.bank || eligible.length === 0) {
       this.currentSetIds = [];
-      this.currentIndex = 0;
+      this.#regular.index = 0;
       this.cycleJustReset = false;
       this.cycleResetNotice = null;
       return {
@@ -2214,15 +2221,15 @@ export class QuizStore {
     this.cycleJustReset = cycleReset;
     this.cycleResetNotice = notice;
     this.currentSetIds = drawn.map((q) => q.id);
-    this.currentIndex = 0;
+    this.#regular.index = 0;
     if (this.mode !== 'recite' && this.shuffleOptions) {
       this.#rebuildOptionOrdersForIds(this.currentSetIds, false);
     }
-    this.#initDraftForCurrent();
+    this.#restoreOrInitDraftForCurrent(this.#regular);
     this.#persistQuizSession();
 
     if (this.currentQuestion) {
-      this.#sync.recordResumeAnchor(this.bank.id, this.mode, this.currentQuestion.id);
+      this.#recordResume(this.currentQuestion.id);
     }
 
     return {
@@ -2240,16 +2247,16 @@ export class QuizStore {
   showAnswer(): void {
     if (!this.currentQuestion) return;
     if (this.mode === 'mock' && !this.mockSubmitted) return;
-    this.isAnswerVisible = true;
+    this.#draft.isAnswerVisible = true;
     // Only count as peeking if the user reveals the answer before submitting an answer.
-    if (this.mode !== 'recite' && this.mode !== 'mock' && !this.hasAnswered) {
-      this.hasPeeked = true;
+    if (!this.assistedPractice && this.mode !== 'recite' && this.mode !== 'mock' && !this.hasAnswered) {
+      this.#draft.hasPeeked = true;
     }
     this.#saveCurrentDraftToSet();
   }
 
   hideAnswer(): void {
-    this.isAnswerVisible = false;
+    this.#draft.isAnswerVisible = false;
     this.#saveCurrentDraftToSet();
   }
 
@@ -2280,15 +2287,15 @@ export class QuizStore {
       if (this.mockSubmitted) return null;
       if (qType === 'multi') {
         if (this.selectedOptions.includes(normalizedKey)) {
-          this.selectedOptions = this.selectedOptions.filter((k) => k !== normalizedKey);
+          this.#draft.selectedOptions = this.selectedOptions.filter((k) => k !== normalizedKey);
         } else {
-          this.selectedOptions = [...this.selectedOptions, normalizedKey];
+          this.#draft.selectedOptions = [...this.selectedOptions, normalizedKey];
         }
         this.#saveCurrentDraftToSet();
         return null;
       }
       if (qType === 'single' || qType === 'judge') {
-        this.selectedOptions = [normalizedKey];
+        this.#draft.selectedOptions = [normalizedKey];
         this.#saveCurrentDraftToSet();
         return null;
       }
@@ -2299,9 +2306,9 @@ export class QuizStore {
 
     if (qType === 'multi') {
       if (this.selectedOptions.includes(normalizedKey)) {
-        this.selectedOptions = this.selectedOptions.filter((k) => k !== normalizedKey);
+        this.#draft.selectedOptions = this.selectedOptions.filter((k) => k !== normalizedKey);
       } else {
-        this.selectedOptions = [...this.selectedOptions, normalizedKey];
+        this.#draft.selectedOptions = [...this.selectedOptions, normalizedKey];
       }
       this.#saveCurrentDraftToSet();
       return null;
@@ -2311,7 +2318,7 @@ export class QuizStore {
       return null;
     }
 
-    this.selectedOptions = [normalizedKey];
+    this.#draft.selectedOptions = [normalizedKey];
     const expected = normalizeOptionKey(
       Array.isArray(question.correctAnswer)
         ? (question.correctAnswer[0] ?? '')
@@ -2319,10 +2326,10 @@ export class QuizStore {
     );
     const isCorrect = normalizedKey === expected;
 
-    this.hasAnswered = true;
-    this.lastSubmissionCorrect = isCorrect;
-    this.isAnswerVisible = true;
-    this.#currentSetOutcome = isCorrect ? 'correct' : 'other';
+    this.#draft.hasAnswered = true;
+    this.#draft.lastSubmissionCorrect = isCorrect;
+    this.#draft.isAnswerVisible = true;
+    this.#draft.setOutcome = isCorrect ? 'correct' : 'other';
 
     const outcome = this.#applyGradedOutcome(bank.id, question.id, isCorrect);
     this.#saveCurrentDraftToSet();
@@ -2344,7 +2351,7 @@ export class QuizStore {
     }
 
     if (keys !== undefined) {
-      this.selectedOptions = Array.from(new Set(keys.map(normalizeOptionKey)));
+      this.#draft.selectedOptions = Array.from(new Set(keys.map(normalizeOptionKey)));
     }
 
     const expectedList = Array.isArray(question.correctAnswer)
@@ -2360,10 +2367,10 @@ export class QuizStore {
       expectedSet.size === chosenSet.size &&
       Array.from(expectedSet).every((key) => chosenSet.has(key));
 
-    this.hasAnswered = true;
-    this.lastSubmissionCorrect = isCorrect;
-    this.isAnswerVisible = true;
-    this.#currentSetOutcome = isCorrect ? 'correct' : 'other';
+    this.#draft.hasAnswered = true;
+    this.#draft.lastSubmissionCorrect = isCorrect;
+    this.#draft.isAnswerVisible = true;
+    this.#draft.setOutcome = isCorrect ? 'correct' : 'other';
 
     const outcome = this.#applyGradedOutcome(bank.id, question.id, isCorrect);
     this.#saveCurrentDraftToSet();
@@ -2379,7 +2386,7 @@ export class QuizStore {
       next.push('');
     }
     next[index] = value;
-    this.blankInputs = next;
+    this.#draft.blankInputs = next;
     this.#saveCurrentDraftToSet('debounced');
   }
 
@@ -2389,7 +2396,7 @@ export class QuizStore {
     for (let i = 0; i < Math.max(count, values.length); i++) {
       next.push(values[i] ?? '');
     }
-    this.blankInputs = next;
+    this.#draft.blankInputs = next;
     this.#saveCurrentDraftToSet();
   }
 
@@ -2432,37 +2439,32 @@ export class QuizStore {
       }
     }
 
-    this.wrongBlankIndices = wrongIndices;
-    this.hasAnswered = true;
+    this.#draft.wrongBlankIndices = wrongIndices;
+    this.#draft.hasAnswered = true;
 
     if (wrongIndices.length > 0) {
-      this.blankFailedOnce = true;
-      this.isNextLocked = true;
-      this.lastSubmissionCorrect = false;
-      this.#currentSetOutcome = 'other';
+      this.#draft.blankFailedOnce = true;
+      this.#draft.isNextLocked = true;
+      this.#draft.lastSubmissionCorrect = false;
+      this.#draft.setOutcome = 'other';
       this.#applyGradedOutcome(bank.id, question.id, false);
       this.#saveCurrentDraftToSet();
       return { ok: false, wrongIndices, locked: true, autoMastered: false };
     }
 
-    this.isNextLocked = false;
-    this.lastSubmissionCorrect = true;
+    this.#draft.isNextLocked = false;
+    this.#draft.lastSubmissionCorrect = true;
 
     if (this.blankFailedOnce) {
       // Preserve the mistake-book status and zero streak after forced correction so the
       // question stays tracked for spaced review while unlocking "下一题".
-      this.#currentSetOutcome = 'other';
-      this.#setCorrectStreak(bank.id, question.id, 0);
-      this.#sync.updateQuestionState(bank.id, question.id, {
-        result: 'other',
-        isMistake: true,
-        isMastered: false,
-      });
+      this.#draft.setOutcome = 'other';
+      this.#applyGradedOutcome(bank.id, question.id, false);
       this.#saveCurrentDraftToSet();
       return { ok: true, wrongIndices: [], locked: false, autoMastered: false };
     }
 
-    this.#currentSetOutcome = 'correct';
+    this.#draft.setOutcome = 'correct';
     const outcome = this.#applyGradedOutcome(bank.id, question.id, true);
     this.#saveCurrentDraftToSet();
 
@@ -2471,7 +2473,7 @@ export class QuizStore {
 
   setShortDraft(text: string): void {
     if (this.mode === 'mock' && this.mockSubmitted) return;
-    this.shortDraft = text;
+    this.#draft.shortDraft = text;
     this.#saveCurrentDraftToSet('debounced');
   }
 
@@ -2484,10 +2486,10 @@ export class QuizStore {
       return { ok: false };
     }
 
-    this.hasAnswered = true;
-    this.lastSubmissionCorrect = isCorrect;
-    this.isAnswerVisible = true;
-    this.#currentSetOutcome = isCorrect ? 'correct' : 'other';
+    this.#draft.hasAnswered = true;
+    this.#draft.lastSubmissionCorrect = isCorrect;
+    this.#draft.isAnswerVisible = true;
+    this.#draft.setOutcome = isCorrect ? 'correct' : 'other';
 
     const outcome = this.#applyGradedOutcome(bank.id, question.id, isCorrect);
     this.#saveCurrentDraftToSet();
@@ -2512,10 +2514,10 @@ export class QuizStore {
       return null;
     }
 
-    this.hasAnswered = true;
-    this.lastSubmissionCorrect = isCorrect;
-    this.isAnswerVisible = true;
-    this.#currentSetOutcome = isCorrect ? 'correct' : 'other';
+    this.#draft.hasAnswered = true;
+    this.#draft.lastSubmissionCorrect = isCorrect;
+    this.#draft.isAnswerVisible = true;
+    this.#draft.setOutcome = isCorrect ? 'correct' : 'other';
 
     const outcome = this.#applyGradedOutcome(bank.id, question.id, isCorrect);
     this.#saveCurrentDraftToSet();
@@ -2535,6 +2537,32 @@ export class QuizStore {
     return null;
   }
 
+  /** 只对当前题操作一次。走原判分流程，选项使用题库原键，不受展示顺序影响。 */
+  autoAnswerCurrent(): boolean {
+    const q = this.currentQuestion;
+    if (!this.assistedPractice || !this.#sync.adminAutoAnswer || !q ||
+        (this.hasAnswered && !this.isNextLocked)) return false;
+
+    const type = normalizeQuestionType(q.type);
+    if (type === 'blank') {
+      const inputs = getExpectedBlanks(q);
+      return inputs.length > 0 && inputs.every(normalizeBlankText) && this.submitBlankAnswer(inputs).ok;
+    }
+    if (isSubjectiveType(type)) {
+      const text = q.answerFormats.brief?.trim() || q.answerFormats.points?.join('\n') ||
+        q.answerFormats.detail?.trim() || getExpectedBlanks(q).join('\n');
+      if (!text.trim()) return false;
+      this.setShortDraft(text);
+      return this.selfGradeShort(true).ok;
+    }
+    const keys = getExpectedBlanks(q).map(normalizeOptionKey);
+    const choices = type === 'multi' ? keys : keys.slice(0, 1);
+    if (!choices.length || choices.some((key) => !key || !q.options?.some((o) => normalizeOptionKey(o.key) === key))) {
+      return false;
+    }
+    return type === 'multi' ? this.submitMultiAnswer(choices).ok : this.selectOption(choices[0])?.ok === true;
+  }
+
   /**
    * Toggles `isMastered` for the target question (defaults to current).
    * Always allows manual override on top of automatic mastery:
@@ -2544,7 +2572,7 @@ export class QuizStore {
   toggleMastered(qid?: string): boolean {
     const bank = this.bank;
     const targetQid = qid ?? this.currentQuestion?.id;
-    if (!bank || !targetQid) return false;
+    if (!bank || !targetQid || this.assistedPractice) return false;
 
     const ownerBankId = this.getOwnerBankId(targetQid) || bank.id;
     const existing = this.#sync.getQuestionState(ownerBankId, targetQid);
@@ -2554,8 +2582,8 @@ export class QuizStore {
     if (nextMastered) {
       if (isCurrent && !(this.mode === 'mock' && !this.mockSubmitted)) {
         // Reveal answer BEFORE persisting mastered flag; do not mark `hasPeeked = true`.
-        this.isAnswerVisible = true;
-        this.#markedMasteredOnCurrent = true;
+        this.#draft.isAnswerVisible = true;
+        this.#draft.markedMasteredOnVisit = true;
       }
       if (this.mode === 'recite') {
         this.reciteRevealOverrides[targetQid] = true;
@@ -2570,7 +2598,7 @@ export class QuizStore {
       );
     } else {
       if (isCurrent) {
-        this.#markedMasteredOnCurrent = false;
+        this.#draft.markedMasteredOnVisit = false;
       }
       this.#setCorrectStreak(ownerBankId, targetQid, 0);
       this.#sync.updateQuestionState(ownerBankId, targetQid, { isMastered: false });
@@ -2586,7 +2614,7 @@ export class QuizStore {
   toggleMistake(qid?: string): boolean {
     const bank = this.bank;
     const targetQid = qid ?? this.currentQuestion?.id;
-    if (!bank || !targetQid) return false;
+    if (!bank || !targetQid || this.assistedPractice) return false;
 
     const ownerBankId = this.getOwnerBankId(targetQid) || bank.id;
     const nextMistake = !this.#sync.isMistake(ownerBankId, targetQid);
@@ -2702,15 +2730,16 @@ export class QuizStore {
 
     let idx = this.currentSetIds.indexOf(qid);
     if (idx === -1) {
+      if (this.assistedPractice && this.currentSetIds.length) this.#regular.index += 1;
       this.currentSetIds = [qid, ...this.currentSetIds];
       idx = 0;
     }
 
-    this.currentIndex = idx;
+    this.#attempt.index = idx;
     this.#ensureOptionOrderForQuestion(qid);
     this.#restoreOrInitDraftForCurrent();
     this.#persistQuizSession();
-    this.#sync.recordResumeAnchor(this.bank.id, this.mode, qid);
+    this.#recordResume(qid);
     return true;
   }
 
@@ -2801,10 +2830,13 @@ export class QuizStore {
     autoClearedMistake: boolean;
     notifyAutoClearedMistake: boolean;
   } {
-    if (this.#currentStreakBase === null) {
-      this.#currentStreakBase = this.getCorrectStreak(bankId, qid);
+    if (this.assistedPractice) {
+      return { autoMastered: false, autoClearedMistake: false, notifyAutoClearedMistake: false };
     }
-    return this.#applyGradedOutcomeWithBase(bankId, qid, isCorrect, this.#currentStreakBase);
+    if (this.#draft.streakBase === null) {
+      this.#draft.streakBase = this.getCorrectStreak(bankId, qid);
+    }
+    return this.#applyGradedOutcomeWithBase(bankId, qid, isCorrect, this.#draft.streakBase);
   }
 
   #applyGradedOutcomeForQid(
@@ -2926,16 +2958,20 @@ export class QuizStore {
     }
   }
 
+  #recordResume(qid: string | null): void {
+    if (this.bank && !this.assistedPractice) this.#sync.recordResumeAnchor(this.bank.id, this.mode, qid);
+  }
+
   #moveToIndex(targetIndex: number): boolean {
     this.#finalizeCurrentQuestionBeforeLeave();
     this.#saveCurrentDraftToSet();
 
-    this.currentIndex = targetIndex;
+    this.#attempt.index = targetIndex;
     this.#restoreOrInitDraftForCurrent();
     this.#persistQuizSession();
 
     if (this.bank && this.currentQuestion) {
-      this.#sync.recordResumeAnchor(this.bank.id, this.mode, this.currentQuestion.id);
+      this.#recordResume(this.currentQuestion.id);
     }
     return true;
   }
@@ -2943,20 +2979,15 @@ export class QuizStore {
   #finalizeCurrentQuestionBeforeLeave(): void {
     const bank = this.bank;
     const question = this.currentQuestion;
-    if (!bank || !question || this.mode === 'recite' || this.mode === 'mock') {
+    if (!bank || !question || this.assistedPractice || this.mode === 'recite' || this.mode === 'mock') {
       return;
     }
 
     // If the learner peeked at the answer and skipped without answering (and without explicitly
     // marking Mastered on this visit), auto-record it as a mistake and reset streak.
-    if (this.hasPeeked && !this.hasAnswered && !this.#markedMasteredOnCurrent) {
-      this.#currentSetOutcome = 'other';
-      this.#setCorrectStreak(bank.id, question.id, 0);
-      this.#sync.updateQuestionState(bank.id, question.id, {
-        result: 'other',
-        isMistake: true,
-        isMastered: false,
-      });
+    if (this.hasPeeked && !this.hasAnswered && !this.#draft.markedMasteredOnVisit) {
+      this.#draft.setOutcome = 'other';
+      this.#applyGradedOutcome(bank.id, question.id, false);
     }
   }
 
@@ -2984,29 +3015,15 @@ export class QuizStore {
       this.wrongBlankIndices.length > 0 ||
       this.isNextLocked ||
       this.blankFailedOnce ||
-      this.#markedMasteredOnCurrent ||
-      this.#currentSetOutcome !== 'unanswered';
+      this.#draft.markedMasteredOnVisit ||
+      this.#draft.setOutcome !== 'unanswered';
 
-    if (!hasActivity && !(question.id in this.#setDrafts)) {
+    if (!hasActivity && !(question.id in this.#attempt.drafts)) {
       return;
     }
 
     // Mutate only the active question slot instead of shallow-cloning the whole draft map on every keystroke.
-    this.#setDrafts[question.id] = {
-      isAnswerVisible: this.isAnswerVisible,
-      hasPeeked: this.hasPeeked,
-      hasAnswered: this.hasAnswered,
-      lastSubmissionCorrect: this.lastSubmissionCorrect,
-      selectedOptions: [...this.selectedOptions],
-      blankInputs: [...this.blankInputs],
-      wrongBlankIndices: [...this.wrongBlankIndices],
-      shortDraft: this.shortDraft,
-      isNextLocked: this.isNextLocked,
-      blankFailedOnce: this.blankFailedOnce,
-      markedMasteredOnVisit: this.#markedMasteredOnCurrent,
-      streakBase: this.#currentStreakBase,
-      setOutcome: this.#currentSetOutcome,
-    };
+    this.#attempt.drafts[question.id] = cloneDraft(this.#draft);
 
     if (this.mode === 'mock') {
       if (persistMode === 'debounced') {
@@ -3069,7 +3086,7 @@ export class QuizStore {
    * 纯本地写，零 D1 读写，不影响同步增量与额度。
    */
   #persistQuizSession(debounced = false): void {
-    if (!this.#storage || !this.bank) return;
+    if (!this.#storage || !this.bank || this.assistedPractice) return;
     if (this.mode !== 'practice' && this.mode !== 'wrong') return;
     if (debounced) {
       this.#sessionPersistDirty = true;
@@ -3082,7 +3099,7 @@ export class QuizStore {
     }
     this.#sessionPersistDirty = false;
     const drafts: Record<string, QuestionDraft> = {};
-    for (const [qid, d] of Object.entries(this.#setDrafts)) {
+    for (const [qid, d] of Object.entries(this.#regular.drafts)) {
       if (!d.hasAnswered && d.setOutcome === 'unanswered' && !d.hasPeeked && !d.markedMasteredOnVisit) continue;
       drafts[qid] = {
         ...d,
@@ -3098,7 +3115,7 @@ export class QuizStore {
       bankId: this.bank.id,
       mode: this.mode,
       currentSetIds: [...this.currentSetIds],
-      currentIndex: this.currentIndex,
+      currentIndex: this.#regular.index,
       drafts,
       optionOrders: cloneOptionOrders(this.#optionOrders),
       seenInCycleIds: [...this.#seenInCycleIds],
@@ -3180,11 +3197,11 @@ export class QuizStore {
     if (validIds.length === 0 || !validIds.includes(startQid)) return false;
     this.currentSetIds = validIds;
     const anchorIdx = validIds.indexOf(startQid);
-    this.currentIndex = anchorIdx >= 0 ? anchorIdx : Math.max(0, Math.min(saved.currentIndex, validIds.length - 1));
+    this.#regular.index = anchorIdx >= 0 ? anchorIdx : Math.max(0, Math.min(saved.currentIndex, validIds.length - 1));
     const validSet = new Set(validIds);
     // 草稿按当前题库的题型清洗：题型/空数在两次访问间被改过时，残留的
     // isNextLocked 会把非填空题的前进永久锁死，blankInputs 长度也会与空数错位。
-    this.#setDrafts = Object.fromEntries(
+    this.#regular.drafts = Object.fromEntries(
       Object.entries(saved.drafts)
         .filter(([qid]) => validSet.has(qid))
         .map(([qid, draft]) => {
@@ -3234,59 +3251,14 @@ export class QuizStore {
       new Set(saved.seenInCycleIds.filter((id) => this.#questionMap.has(id)))
     );
     this.cycleCount = saved.cycleCount;
-    this.#restoreOrInitDraftForCurrent();
+    this.#restoreOrInitDraftForCurrent(this.#regular);
     return true;
   }
 
-  #restoreOrInitDraftForCurrent(): void {
-    const question = this.currentQuestion;
-    const saved = question && this.mode !== 'recite' ? this.#setDrafts[question.id] : undefined;
-
-    if (saved) {
-      this.isAnswerVisible = saved.isAnswerVisible;
-      this.hasPeeked = saved.hasPeeked;
-      this.hasAnswered = saved.hasAnswered;
-      this.lastSubmissionCorrect = saved.lastSubmissionCorrect;
-      this.selectedOptions = [...saved.selectedOptions];
-      this.blankInputs = [...saved.blankInputs];
-      this.wrongBlankIndices = [...saved.wrongBlankIndices];
-      this.shortDraft = saved.shortDraft;
-      this.isNextLocked = saved.isNextLocked;
-      this.blankFailedOnce = saved.blankFailedOnce;
-      this.#markedMasteredOnCurrent = saved.markedMasteredOnVisit;
-      this.#currentStreakBase = saved.streakBase;
-      this.#currentSetOutcome = saved.setOutcome;
-      return;
-    }
-
-    this.#clearDraft();
-    this.#initDraftForCurrent();
-  }
-
-  #clearDraft(): void {
-    this.isAnswerVisible = false;
-    this.hasPeeked = false;
-    this.hasAnswered = false;
-    this.lastSubmissionCorrect = null;
-    this.selectedOptions = [];
-    this.blankInputs = [];
-    this.wrongBlankIndices = [];
-    this.shortDraft = '';
-    this.isNextLocked = false;
-    this.blankFailedOnce = false;
-    this.#markedMasteredOnCurrent = false;
-    this.#currentStreakBase = null;
-    this.#currentSetOutcome = 'unanswered';
-  }
-
-  #initDraftForCurrent(): void {
-    const question = this.currentQuestion;
-    if (question && normalizeQuestionType(question.type) === 'blank') {
-      const count = getExpectedBlanks(question).length;
-      this.blankInputs = Array.from({ length: count }, () => '');
-    } else {
-      this.blankInputs = [];
-    }
+  #restoreOrInitDraftForCurrent(attempt = this.#attempt): void {
+    const question = this.currentSet[attempt.index] ?? null;
+    const saved = question && this.mode !== 'recite' ? attempt.drafts[question.id] : undefined;
+    attempt.current = saved ? cloneDraft(saved) : createEmptyDraft(question);
   }
 }
 

@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import type {
   AnswerFormats,
+  PkAnswerKey,
   PkAnswerRecord,
   PkClientMessage,
   PkDuelPlayerState,
@@ -67,6 +68,8 @@ interface PkStoredRoom {
   players: PkPlayer[];
   questions: PkStoredQuestion[];
   duel: PkStoredDuel | null;
+  /** 只标记本局已获取答案的席位，保留局内计分，不进入公开玩家对象。 */
+  assistedPlayers?: string[];
   rematchRequestedBy: string | null;
 }
 
@@ -361,6 +364,10 @@ export class PkRoom extends DurableObject<WorkerBindings> {
       return this.handleMeta(request, url.searchParams.get('connect') === '1');
     }
 
+    if (request.method === 'POST' && url.pathname === '/answer-key') {
+      return this.handleAnswerKey(request);
+    }
+
     if (url.pathname === '/ws') {
       return this.handleWebSocketUpgrade(request, url);
     }
@@ -644,6 +651,36 @@ export class PkRoom extends DurableObject<WorkerBindings> {
       socket.close(PK_WS_CLOSE_LOCKED, 'Subject access changed');
     }
     return ready;
+  }
+
+  /** 外层路由已校验管理员。这里只给持凭证的在线席位返回当前可见题的选项键。 */
+  private async handleAnswerKey(request: Request): Promise<Response> {
+    const { playerId, tokenHash } = await request.json() as { playerId: string; tokenHash: string };
+    const room = await this.loadRoom();
+    if (!room) return jsonResponse({ error: '房间不存在或已过期' }, 404);
+    if (!tokenHash || !room.players.some((p) => p.id === playerId) ||
+        !this.getConnectedPlayerIds().has(playerId) ||
+        await this.ctx.storage.get(TOKEN_KEY_PREFIX + playerId) !== tokenHash) {
+      return jsonResponse({ error: '房间凭证无效' }, 403);
+    }
+    const questions = room.status === 'playing' ? room.questions
+      : room.status === 'round' && room.duel ? [room.questions[room.duel.roundIndex]] : [];
+    if (room.startedAt === null || !questions.length) {
+      return jsonResponse({ error: '当前不在答题阶段' }, 409);
+    }
+    const choices: PkAnswerKey['choices'] = {};
+    for (const q of questions) {
+      const keys = normalizeChoiceList(q.correctAnswer);
+      const view = buildOptionView(q, playerId);
+      const display = mapChoiceToDisplay(view, q.type === 'multi' ? keys : keys.slice(0, 1));
+      const original = mapChoiceToOriginal(view, display);
+      if (original && evaluateAnswer(q, original)) choices[q.index] = display;
+    }
+    if (!room.assistedPlayers?.includes(playerId)) {
+      (room.assistedPlayers ??= []).push(playerId);
+      await this.saveRoom(room);
+    }
+    return jsonResponse({ startedAt: room.startedAt, choices } satisfies PkAnswerKey);
   }
 
   private async handleMeta(request: Request, connect: boolean): Promise<Response> {
@@ -1175,6 +1212,7 @@ export class PkRoom extends DurableObject<WorkerBindings> {
 
   /** 按模式起跑；决斗恰好 2 人，多于 2 人自动降级竞速（决斗引擎只有左右两个站位）。 */
   private launchMatch(room: PkStoredRoom, now: number): void {
+    delete room.assistedPlayers;
     if (room.mode === 'duel' && room.players.length > 2) {
       room.mode = 'race';
     }

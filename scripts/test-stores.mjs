@@ -2356,7 +2356,122 @@ async function runTests() {
       console.log('✓ Test 23 passed: shelf dynamic ordering');
     }
 
-    console.log('\nAll 23 store verification suites passed (Svelte 5 client signal mode)!');
+    // 本机选项只读当前管理员账号的值，无权用户不能继承、写入或调用自动作答。
+    const admin = { id: 7, username: 'ZhouShouTong', role: 'admin', displayName: 'Cu' };
+    {
+      const storage = new MemoryStorage();
+      const create = () => createSyncStore({ storage, autoAttachListeners: false });
+      const sync = create();
+      sync.user = admin;
+      assert.equal(sync.adminAutoAnswer, false);
+      assert.equal(sync.adminHighlight, false);
+      sync.setAdminOption('highlight', true);
+      assert.equal(sync.adminAutoAnswer, false);
+      assert.equal(sync.adminHighlight, true);
+      sync.setAdminOption('autoAnswer', true);
+      assert.equal(sync.hasPendingSync, false);
+      assert.equal(storage.getItem('exam_hub_v2_sync_store'), null);
+      assert.doesNotMatch(JSON.stringify(sync.settings), /highlight|autoAnswer/);
+      const restored = create();
+      restored.user = admin;
+      assert.equal(restored.adminAutoAnswer, true);
+      assert.equal(restored.adminHighlight, true);
+      const quiz = createQuizStore({ sync: restored, storage });
+      quiz.loadBank(mockBank, { ordered: true });
+      assert.equal(quiz.autoAnswerCurrent(), true);
+      for (const other of [null, { ...admin, role: 'user' }, { ...admin, username: 'other' }]) {
+        restored.user = other;
+        assert.equal(restored.isAdmin, false);
+        restored.setAdminOption('autoAnswer', true);
+        restored.setAdminOption('highlight', true);
+        assert.equal(restored.adminHighlight, false);
+        assert.equal(restored.adminAutoAnswer, false);
+        assert.equal(quiz.autoAnswerCurrent(), false);
+        assert.equal(quiz.hasAnswered, false);
+        assert.deepEqual(quiz.selectedOptions, []);
+      }
+      restored.user = { ...admin, id: 8 };
+      assert.equal(restored.adminAutoAnswer, false);
+      assert.equal(restored.adminHighlight, false);
+      restored.user = admin;
+      restored.setAdminOption('autoAnswer', false);
+      assert.equal(restored.adminHighlight, true);
+      assert.equal(quiz.autoAnswerCurrent(), false);
+      sync.destroy();
+      restored.destroy();
+      console.log('✓ Test 24 passed: admin permissions and device-only switches');
+    }
+
+    // 同一组题使用独立答题卡，覆盖洗牌、填空锁、主观题和高亮下手动判分。
+    {
+      const storage = new MemoryStorage();
+      const sync = createSyncStore({ storage, autoAttachListeners: false });
+      const quiz = createQuizStore({ sync, storage, rng: () => 0 });
+      const app = { ...mockBank.questions[4], id: 'demo-6', type: 'application', correctAnswer: '' };
+      quiz.loadBank({ ...mockBank, questions: [...mockBank.questions, app] }, { ordered: true });
+      quiz.setMasteryThreshold(1);
+      quiz.selectOption('B');
+      assert.equal(quiz.currentCorrectStreak, 1);
+      assert.equal(quiz.currentIsMastered, true);
+      quiz.nextQuestion();
+      quiz.selectOption('D');
+      const baseline = storage.dump();
+      const pending = sync.pendingChangeCount;
+      sync.user = admin;
+      sync.setAdminOption('autoAnswer', true);
+      assert.equal(quiz.currentIndex, 1);
+      assert.deepEqual(quiz.selectedOptions, []);
+      quiz.prevQuestion();
+      assert.ok(quiz.getDisplayOptions(quiz.currentQuestion).some((o) => o.displayKey !== o.originKey));
+      for (let i = 0; i < 6; i++) {
+        assert.equal(quiz.currentIndex, i);
+        assert.equal(quiz.autoAnswerCurrent(), true);
+        assert.equal(quiz.lastSubmissionCorrect, true);
+        assert.equal(quiz.autoAnswerCurrent(), false);
+        if (i < 3) assert.deepEqual(quiz.selectedOptions, [['B'], ['A', 'B', 'C'], ['T']][i]);
+        else if (i === 3) assert.deepEqual(quiz.blankInputs, ['错题集', '下一题']);
+        else assert.equal(quiz.shortDraft, quiz.currentQuestion.answerFormats.brief);
+        assert.equal(quiz.nextQuestion(), i < 5);
+      }
+      assert.equal(quiz.setProgressSummary.correct, 6);
+      sync.setAdminOption('highlight', true);
+      sync.setAdminOption('autoAnswer', false);
+      assert.equal(quiz.currentIndex, 5);
+      quiz.clearSetDrafts();
+      quiz.selfGradeShort(false);
+      quiz.goToIndex(0);
+      quiz.selectOption('A');
+      quiz.toggleMastered();
+      quiz.toggleMistake();
+      assert.equal(quiz.currentCorrectStreak, 1);
+      assert.equal(quiz.currentIsMastered, true);
+      quiz.nextQuestion();
+      quiz.showAnswer();
+      quiz.nextQuestion();
+      quiz.gradeCurrentResult(true);
+      quiz.nextQuestion();
+      assert.equal(quiz.submitBlankAnswer(['', '']).locked, true);
+      assert.equal(quiz.submitBlankAnswer(['错题集', '下一题']).locked, false);
+      quiz.flushPendingSessionPersist();
+      assert.equal(sync.pendingChangeCount, pending);
+      for (const [key, value] of Object.entries(baseline)) assert.equal(storage.getItem(key), value, key);
+      assert.equal(Object.keys(sync.questionStates).length, 1);
+      sync.setAdminOption('highlight', false);
+      assert.equal(quiz.currentIndex, 1);
+      assert.deepEqual(quiz.selectedOptions, ['D']);
+      assert.equal(quiz.setProgressSummary.correct, 1);
+      assert.equal(quiz.setProgressSummary.other, 0);
+      sync.setAdminOption('autoAnswer', true);
+      for (const mode of ['wrong', 'recite', 'mock']) {
+        quiz.loadBank(BLUEPRINT_FIXTURE_BANK, { mode });
+        assert.equal(quiz.assistedPractice, false);
+        assert.equal(quiz.autoAnswerCurrent(), false);
+      }
+      sync.destroy();
+      console.log('✓ Test 25 passed: auto answers and practice data isolation');
+    }
+
+    console.log('\nAll 25 store verification suites passed (Svelte 5 client signal mode)!');
   } finally {
     await server.close();
   }

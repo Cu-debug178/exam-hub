@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  export type SettingsSection = 'account' | 'practice' | 'shelf' | 'feedback' | 'shortcuts' | 'appearance' | 'data';
+  export type SettingsSection = 'account' | 'practice' | 'shelf' | 'feedback' | 'shortcuts' | 'appearance' | 'data' | 'admin';
 </script>
 
 <script lang="ts">
@@ -108,10 +108,13 @@
     { id: 'shortcuts', label: '快捷键' },
     { id: 'appearance', label: '外观与阅读' },
     { id: 'data', label: '数据与帮助' },
+    { id: 'admin', label: '管理员选项' },
   ];
 
   let feedbackEnabled = $derived(featureStore.flags.feedback_enabled);
-  let sections = $derived(allSections.filter((s) => s.id !== 'feedback' || feedbackEnabled));
+  let sections = $derived(allSections.filter((s) =>
+    (s.id !== 'feedback' || feedbackEnabled) && (s.id !== 'admin' || syncStore.isAdmin)
+  ));
   let feedbackLogin = $state(false);
   let feedbackLatest = $state(0);
   let feedbackSeen = $state(0);
@@ -138,7 +141,7 @@
   }
 
   $effect(() => {
-    if (!feedbackEnabled && activeSection === 'feedback') activeSection = 'account';
+    if (!sections.some((s) => s.id === activeSection)) activeSection = 'account';
     if (!open || activeSection !== 'account' || !feedbackEnabled) feedbackLogin = false;
     if (feedbackLogin && syncStore.isAuthenticated) activeSection = 'feedback';
   });
@@ -625,6 +628,11 @@
                   stroke="currentColor"
                   stroke-width="1.8"
                 />
+              </svg>
+            {:else if sec.id === 'admin'}
+              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 3 4 6v5c0 5 4 8 8 10 4-2 8-5 8-10V6Z" />
+                <path d="m9 12 2 2 4-5" />
               </svg>
             {:else if sec.id === 'feedback'}
               <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -1127,6 +1135,28 @@
               </div>
             </div>
           </div>
+        {:else if activeSection === 'admin' && syncStore.isAdmin}
+          <div class="settings-group">
+            <div class="settings-row">
+              <label class="settings-label" for="ehAdminAutoAnswer">自动光速答题</label>
+              <AppleSwitch
+                id="ehAdminAutoAnswer"
+                checked={syncStore.adminAutoAnswer}
+                onChange={(next) => syncStore.setAdminOption('autoAnswer', next)}
+              />
+            </div>
+            <div class="settings-row">
+              <label class="settings-label" for="ehAdminHighlight">答案高亮</label>
+              <AppleSwitch
+                id="ehAdminHighlight"
+                checked={syncStore.adminHighlight}
+                onChange={(next) => syncStore.setAdminOption('highlight', next)}
+              />
+            </div>
+          </div>
+          <p class="text-sm" style="color: var(--text-2)">
+            仅本机生效。刷题不计入学习记录，两个开关都关闭后恢复原进度。PK 正常计入本局比分。
+          </p>
         {:else if activeSection === 'feedback'}
           {#if open && feedbackEnabled && syncStore.user}
             {#key syncStore.user.id}

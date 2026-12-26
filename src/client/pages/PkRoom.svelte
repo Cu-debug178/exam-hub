@@ -1,5 +1,6 @@
 <script lang="ts">
   import type {
+    PkAnswerKey,
     PkAnswerRecord,
     PkClientMessage,
     PkDuelPlayerState,
@@ -15,6 +16,7 @@
   import RichText from '../components/RichText.svelte';
   import { featureStore } from '../lib/features.svelte';
   import { showToast } from '../lib/modern-ui';
+  import { requestJson } from '../lib/request-json';
   import {
     buildPkWsUrl,
     fetchPkRoomMeta,
@@ -41,6 +43,8 @@
 
   interface Props {
     roomCode: string;
+    settingsOpen: boolean;
+    onOpenAdminOptions: () => void;
     onExit: () => void;
     onCreateAgain: (bankId: string) => void;
   }
@@ -54,7 +58,7 @@
     answered: boolean;
   }
 
-  let { roomCode, onExit, onCreateAgain }: Props = $props();
+  let { roomCode, settingsOpen, onOpenAdminOptions, onExit, onCreateAgain }: Props = $props();
 
   const TERMINAL_CLOSE_CODES = new Set([4001, 4004, 4009]);
   const MAX_RECONNECT_ATTEMPTS = 8;
@@ -254,6 +258,61 @@
 
   let reviewQuestions = $derived<PkReviewQuestion[]>(roomState?.reviewQuestions ?? []);
 
+  // 竞速每局只取一次，决斗逐回合取。其他玩家触发的 state 广播不能重发请求或重置计时。
+  let receivedState = $state(false);
+  let answerScope = $derived.by(() => {
+    if (!syncStore.isAdmin || !(syncStore.adminAutoAnswer || syncStore.adminHighlight) ||
+        !receivedState || connStatus !== 'connected' || roomState?.roomCode !== normalizedCode ||
+        roomState.youId !== playerId || !roomState.startedAt) return null;
+    if (roomState.status !== 'playing' && roomState.status !== 'round') return null;
+    return [normalizedCode, roomState.startedAt, duelQuestion?.index ?? 'race', syncStore.user?.id].join('/');
+  });
+  let answerKey = $state<PkAnswerKey | null>(null);
+  let autoSent = $state<number | null>(null);
+
+  $effect(() => {
+    const scope = answerScope;
+    answerKey = null;
+    autoSent = null;
+    if (!scope) return;
+    const controller = new AbortController();
+    void requestJson<PkAnswerKey>('/api/pk/' + normalizedCode + '/answer-key', {
+      method: 'POST',
+      signal: controller.signal,
+      body: JSON.stringify({ playerId, sessionToken: getPkSessionToken(normalizedCode) }),
+    }).then((key) => {
+      if (!controller.signal.aborted && scope === answerScope && key.startedAt === roomState?.startedAt) {
+        answerKey = key;
+      }
+    }).catch(() => {
+      if (!controller.signal.aborted && scope === answerScope) showToast('本次未获取到答案，可手动作答');
+    });
+    return () => controller.abort();
+  });
+
+  let autoTarget = $derived.by(() => {
+    if (!answerScope || !syncStore.adminAutoAnswer || !answerKey || settingsOpen ||
+        submittingQuestion !== null) return null;
+    if (isDuel) return myDuelAnswered ? null : duelQuestion?.index ?? null;
+    if (allAnsweredByMe) return null;
+    return currentAnswerRecord ? findFirstUnansweredIndex(totalQuestions, myAnswersByIndex) : activeIndex;
+  });
+
+  $effect(() => {
+    const index = autoTarget;
+    // ACK 先于状态广播到达，不能在两帧之间重复提交。
+    if (index === null || index === autoSent) return;
+    const keys = answerKey?.choices[index];
+    if (!keys?.length) return;
+    const timer = setTimeout(() => {
+      if (autoTarget !== index || !answerScope) return;
+      if (!isDuel && activeIndex !== index) jumpToQuestion(index);
+      autoSent = index;
+      submitChoices(index, keys);
+    }, 180);
+    return () => clearTimeout(timer);
+  });
+
   let connLabel = $derived.by(() => {
     switch (connStatus) {
       case 'connected':
@@ -400,6 +459,7 @@
     }
 
     if (msg.type === 'state') {
+      receivedState = true;
       const prev = roomState;
       const next = msg.state;
 
@@ -463,6 +523,7 @@
       };
       // Brief non-blocking feedback, then advance to next unanswered question automatically.
       if (advanceTimer !== null) clearTimeout(advanceTimer);
+      if (syncStore.adminAutoAnswer && answerKey) return;
       advanceTimer = setTimeout(() => {
         advanceTimer = null;
         if (roomState?.status !== 'playing') return;
@@ -558,6 +619,8 @@
       }
 
       connStatus = isRetry ? 'reconnecting' : 'connecting';
+      receivedState = false;
+      submittingQuestion = null;
       const attempt = ++generation;
       try {
         await fetchPkRoomMeta(code, true);
@@ -694,20 +757,24 @@
     sendWs({ type: 'rematch_decline' });
   }
 
-  function handleSelectSingleOrJudge(key: string) {
-    if (!currentQuestion || currentAnswerRecord || submittingQuestion !== null) return;
-    unlockPkSfx();
-    triggerSfx('select');
+  function submitChoices(index: number, keys: string[]) {
+    if (submittingQuestion !== null || !keys.length) return;
     if (advanceTimer !== null) {
       clearTimeout(advanceTimer);
       advanceTimer = null;
     }
-    const norm = normKey(key);
-    localDisplayChoices = { ...localDisplayChoices, [currentQuestion.index]: [norm] };
-    submittingQuestion = currentQuestion.index;
-    if (!sendWs({ type: 'answer', questionIndex: currentQuestion.index, choice: norm })) {
+    localDisplayChoices = { ...localDisplayChoices, [index]: [...keys] };
+    submittingQuestion = index;
+    if (!sendWs({ type: 'answer', questionIndex: index, choice: keys })) {
       submittingQuestion = null;
     }
+  }
+
+  function handleSelectSingleOrJudge(key: string) {
+    if (!currentQuestion || currentAnswerRecord || submittingQuestion !== null) return;
+    unlockPkSfx();
+    triggerSfx('select');
+    submitChoices(currentQuestion.index, [normKey(key)]);
   }
 
   function handleToggleMulti(key: string) {
@@ -726,15 +793,7 @@
     const choice = multiDraft[currentQuestion.index] ?? [];
     if (choice.length === 0) return;
     unlockPkSfx();
-    if (advanceTimer !== null) {
-      clearTimeout(advanceTimer);
-      advanceTimer = null;
-    }
-    localDisplayChoices = { ...localDisplayChoices, [currentQuestion.index]: [...choice] };
-    submittingQuestion = currentQuestion.index;
-    if (!sendWs({ type: 'answer', questionIndex: currentQuestion.index, choice })) {
-      submittingQuestion = null;
-    }
+    submitChoices(currentQuestion.index, choice);
   }
 
   function handleDuelSelectSingleOrJudge(key: string) {
@@ -748,12 +807,7 @@
     }
     unlockPkSfx();
     triggerSfx('select');
-    const norm = normKey(key);
-    localDisplayChoices = { ...localDisplayChoices, [duelQuestion.index]: [norm] };
-    submittingQuestion = duelQuestion.index;
-    if (!sendWs({ type: 'answer', questionIndex: duelQuestion.index, choice: norm })) {
-      submittingQuestion = null;
-    }
+    submitChoices(duelQuestion.index, [normKey(key)]);
   }
 
   function handleDuelToggleMulti(key: string) {
@@ -786,11 +840,7 @@
     const choice = multiDraft[duelQuestion.index] ?? [];
     if (choice.length === 0) return;
     unlockPkSfx();
-    localDisplayChoices = { ...localDisplayChoices, [duelQuestion.index]: [...choice] };
-    submittingQuestion = duelQuestion.index;
-    if (!sendWs({ type: 'answer', questionIndex: duelQuestion.index, choice })) {
-      submittingQuestion = null;
-    }
+    submitChoices(duelQuestion.index, choice);
   }
 
   function jumpToQuestion(idx: number) {
@@ -821,6 +871,11 @@
     }
   }
 
+  function liveOptionClass(index: number, key: string, selected: boolean): string {
+    const hint = answerScope && syncStore.adminHighlight && answerKey?.choices[index]?.includes(key);
+    return 'opt-item' + (selected ? ' selected' : '') + (hint ? ' opt-hint' : '');
+  }
+
   function getOptionClass(
     question: PkPublicQuestion,
     optKey: string,
@@ -835,10 +890,7 @@
       }
       return 'opt-item is-readonly opt-dim';
     }
-    if (question.type === 'multi') {
-      return selectedMultiKeys.includes(norm) ? 'opt-item selected' : 'opt-item';
-    }
-    return 'opt-item';
+    return liveOptionClass(question.index, norm, question.type === 'multi' && selectedMultiKeys.includes(norm));
   }
 
   function getDuelOptionClass(question: PkPublicQuestion, optKey: string): string {
@@ -872,10 +924,7 @@
         : 'opt-item is-readonly opt-dim';
     }
 
-    if (question.type === 'multi') {
-      return duelSelectedMultiKeys.includes(norm) ? 'opt-item selected' : 'opt-item';
-    }
-    return 'opt-item';
+    return liveOptionClass(question.index, norm, question.type === 'multi' && duelSelectedMultiKeys.includes(norm));
   }
 
   function getReviewOptionClass(
@@ -936,6 +985,9 @@
     </div>
 
     <div class="pk-topbar-right">
+      {#if syncStore.isAdmin}
+        <button type="button" class="btn btn-sm" onclick={onOpenAdminOptions}>管理员选项</button>
+      {/if}
       {#if featureStore.flags.pk_sfx}
         <button
           type="button"

@@ -815,6 +815,12 @@ export interface PkPublicQuestion {
   options: { key: string; text: string }[];
 }
 
+/** 仅经管理员专用请求返回，不属于房间广播。选项为当前席位洗牌后的展示键。 */
+export interface PkAnswerKey {
+  startedAt: number;
+  choices: Record<number, string[]>;
+}
+
 /** 仅比赛结算阶段下发的题目解析与标准答案 */
 export interface PkReviewQuestion extends PkPublicQuestion {
   correctAnswer: string | string[];

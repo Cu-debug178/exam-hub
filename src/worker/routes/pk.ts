@@ -8,6 +8,7 @@ import type {
   Question,
 } from '../../shared/types';
 import { resolvePublicBank } from '../lib/bank-store';
+import { requireAdminRole, requireAuth } from '../lib/auth';
 import { isFeatureEnabled } from '../lib/feature-flags';
 import { randomHex } from '../lib/crypto';
 import { sha256 } from '../lib/key-store';
@@ -231,6 +232,21 @@ export const pkRoutes = new Hono<WorkerAppEnv>()
     }
 
     return c.json({ error: '房间码生成繁忙，请重试' }, 503);
+  })
+  // PK 的公开连接仍允许游客。只有单独取答案才查站内登录态，不能用房主身份替代管理员。
+  .post('/:room/answer-key', requireAuth, requireAdminRole, async (c) => {
+    const roomCode = c.req.param('room').trim().toUpperCase();
+    if (!ROOM_CODE_RE.test(roomCode)) return c.json({ error: '房间码格式错误' }, 400);
+    const body = await c.req.json<{ playerId?: unknown; sessionToken?: unknown }>().catch(() => null);
+    if (typeof body?.playerId !== 'string' || !VALID_PLAYER_ID_RE.test(body.playerId) ||
+        typeof body.sessionToken !== 'string' || !/^[a-f0-9]{64}$/.test(body.sessionToken)) {
+      return c.json({ error: '房间凭证无效' }, 403);
+    }
+    const stub = c.env.PK_ROOM.get(c.env.PK_ROOM.idFromName(roomCode));
+    return stub.fetch('http://pk-room/answer-key', {
+      method: 'POST',
+      body: JSON.stringify({ playerId: body.playerId, tokenHash: await sha256(body.sessionToken) }),
+    });
   })
   .get('/:room/meta', async (c) => {
     const roomCode = c.req.param('room').trim().toUpperCase();

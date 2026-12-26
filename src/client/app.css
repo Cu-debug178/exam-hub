@@ -2831,6 +2831,23 @@
     background: var(--red-soft);
   }
 
+  /* 答前提示保留多选的选中态，答后仍由原有红绿判分样式接管。 */
+  :is(.opt-item, .blank-letter-btn).opt-hint:not(.selected) {
+    border-color: var(--amber);
+    background: var(--amber-soft);
+  }
+
+  .opt-hint:not(.selected) .opt-key,
+  .blank-letter-btn.opt-hint:not(.selected) {
+    color: var(--amber);
+    border-color: var(--amber);
+  }
+
+  .opt-hint .opt-text, .blank-letter-btn.opt-hint {
+    text-decoration: underline dotted;
+    text-underline-offset: 0.24em;
+  }
+
   .blank-letter-btn:focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
