@@ -1,58 +1,19 @@
 import assert from 'node:assert/strict';
-import { randomUUID, timingSafeEqual } from 'node:crypto';
-import { readFileSync, readdirSync } from 'node:fs';
-import { registerHooks, stripTypeScriptTypes } from 'node:module';
-import { DatabaseSync } from 'node:sqlite';
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import { after, before, test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { getTableConfig } from 'drizzle-orm/sqlite-core';
 import { createServer } from 'vite';
 
-// Node 24 离线运行真实 Hono / Drizzle 路由。SQLite 逐句准备并在同一事务中执行 D1 batch。
-registerHooks({
-  resolve(specifier, context, next) {
-    if (specifier === 'cloudflare:workers') return { shortCircuit: true, url: 'data:text/javascript,export class DurableObject {}' };
-    if (specifier.startsWith('.') && context.parentURL?.endsWith('.ts')) {
-      if (specifier.endsWith('.sql')) {
-        const sql = readFileSync(new URL(specifier, context.parentURL), 'utf8');
-        return { shortCircuit: true, url: 'data:text/javascript,export default ' + encodeURIComponent(JSON.stringify(sql)) };
-      }
-      if (!specifier.endsWith('.ts')) return next(specifier + '.ts', context);
-    }
-    return next(specifier, context);
-  },
-});
-crypto.subtle.timingSafeEqual ??= timingSafeEqual;
+import { db, sqlite, migrate } from './worker-sqlite.mjs';
 const { default: worker, PkRoom } = await import('../src/worker/index.ts');
 const { sessions } = await import('../src/worker/db/schema.ts');
 const { consumeAiQuota, setAiDefaults, getAiDefaults } = await import('../src/worker/lib/ai-quota.ts');
 const { verifyPassword } = await import('../src/worker/lib/crypto.ts');
 const { notifyNewFeedback } = await import('../src/worker/lib/feedback-notify.ts');
-const sqlite = new DatabaseSync(':memory:');
-const db = {
-  prepare(sql) {
-    let args = [];
-    return {
-      bind(...params) { args = params; return this; },
-      run() { return sqlite.prepare(sql).run(...args); },
-      execute() { return { results: sqlite.prepare(sql).all(...args) }; },
-      async all() { return this.execute(); },
-      raw() { const stmt = sqlite.prepare(sql); stmt.setReturnArrays(true); return stmt.all(...args); },
-    };
-  },
-  async batch(queries) {
-    sqlite.exec('BEGIN');
-    try {
-      const result = queries.map((query) => query.execute());
-      sqlite.exec('COMMIT');
-      return result;
-    } catch (error) {
-      sqlite.exec('ROLLBACK');
-      throw error;
-    }
-  },
-};
 const env = { DB: db, WORKBUDDY_KEY: randomUUID() };
 const request = (path, cookie, body, method = body === undefined ? 'GET' : 'POST', bindings = env) =>
   worker.request(path, { method, headers: { Cookie: cookie, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, bindings);
@@ -63,6 +24,7 @@ async function register(username) {
   return { cookie: cookieOf(res), id: (await res.json()).user.id };
 }
 const server = await createServer({
+  cacheDir: process.env.EXAM_HUB_VITE_CACHE ?? '.tmp-local/vite-audit',
   configFile: false, logLevel: 'error', appType: 'custom',
   server: { middlewareMode: true, hmr: false, watch: null, ws: false },
   plugins: [svelte({ compilerOptions: { generate: 'client' } })],
@@ -76,9 +38,7 @@ after(() => server.close());
 
 let admin, student;
 before(async () => {
-  for (const file of readdirSync('drizzle/migrations').filter((f) => f.endsWith('.sql')).sort()) {
-    sqlite.exec(readFileSync('drizzle/migrations/' + file, 'utf8'));
-  }
+  migrate();
   admin = await register('Reviewer');
   sqlite.prepare("UPDATE users SET username = 'zhoushoutong', role = 'admin' WHERE id = ?").run(admin.id);
   student = await register('Student');
@@ -137,7 +97,13 @@ test('改卷校验失败和讲解缓存命中都不扣量，反馈在 D1 返回�
 });
 
 test('配置 PUT 拒绝缺字段和错误类型，保留旧客户端未传项，允许显式清空，损坏时拒绝覆盖', async () => {
-  const put = (body) => request('/api/admin/config', admin.cookie, body, 'PUT');
+  let baseVersion = 0;
+  const put = async (body) => {
+    const payload = body && !Array.isArray(body) ? { ...body, baseVersion } : body;
+    const response = await request('/api/admin/config', admin.cookie, payload, 'PUT');
+    if (response.ok) baseVersion = (await response.json()).configVersion;
+    return response;
+  };
   const read = () => sqlite.prepare("SELECT value_json FROM admin_config WHERE key = 'global'").get().value_json;
   const required = { hiddenSubjects: ['one'], hiddenBanks: ['bank'], hiddenTopics: { bank: ['topic'] },
     defaultMockSources: { one: { enabledBankIds: ['bank'], disabledTopics: ['legacy'] } } };
@@ -161,13 +127,13 @@ test('配置 PUT 拒绝缺字段和错误类型，保留旧客户端未传项，
     return db.prepare(sql);
   } };
   const beforeFailure = read();
-  assert.equal((await request('/api/admin/config', admin.cookie, full, 'PUT', { DB: unavailable })).status, 503);
+  assert.equal((await request('/api/admin/config', admin.cookie, { ...full, baseVersion }, 'PUT', { DB: unavailable })).status, 503);
   assert.equal(read(), beforeFailure);
   for (const broken of ['null', '{', '{"hiddenBanks":false}']) {
     sqlite.prepare("UPDATE admin_config SET value_json = ? WHERE key = 'global'").run(broken);
     assert.equal((await put(full)).status, 503);
     assert.equal(read(), broken);
-    assert.equal((await request('/api/admin/catalog', admin.cookie)).status, 500);
+    assert.equal((await request('/api/admin/catalog', admin.cookie)).status, 503);
   }
   sqlite.prepare("UPDATE admin_config SET value_json = ? WHERE key = 'global'").run(original);
   assert.equal((await put(empty)).status, 200);

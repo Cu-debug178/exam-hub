@@ -535,6 +535,8 @@
   let syncStatusText = $derived.by(() => {
     if (!syncStore.isAuthenticated) return '未登录';
     if (syncStore.syncStatus === 'syncing' || syncingNow) return '同步中…';
+    if (syncStore.storageError) return '本机未保存';
+    if (syncStore.pendingChangeCount) return `${syncStore.pendingChangeCount} 题待同步`;
     if (syncStore.syncStatus === 'error') return '同步异常';
     if (syncStore.lastSyncedAt) {
       const diffSec = Math.max(0, Math.floor((nowTs - syncStore.lastSyncedAt) / 1000));

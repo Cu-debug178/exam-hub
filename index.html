@@ -27,7 +27,9 @@
         var hasExplicit = false;
         var cursorGlowOff = false;
         try {
-          var raw = localStorage.getItem('exam_hub_v2_sync_store');
+          var owner = localStorage.getItem('exam_hub_v3_active');
+          var raw = localStorage.getItem('exam_hub_v3_preview_' + (owner || '0'));
+          if (!raw && owner === null) raw = localStorage.getItem('exam_hub_v2_sync_store');
           if (raw) {
             var parsed = JSON.parse(raw);
             var t = parsed && parsed.settings && parsed.settings.theme;

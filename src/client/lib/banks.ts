@@ -11,8 +11,9 @@ import type {
   SubjectActivation,
   StudyMode,
 } from '../../shared/types';
+import { ACTIVE_USER_KEY, LEGACY_SYNC_KEY, PREVIEW_PREFIX } from './sync-storage';
 import { normalizeOptionKey, toDisplayKeys, type OptionKeys } from '../../shared/option-mapping';
-import { normalizeQuestionType, questionFilterType } from '../stores/quiz.svelte';
+import { FILTER_QUESTION_TYPES, normalizeQuestionType, questionFilterType } from './question-types';
 import { deleteCachedBank, readCachedBank, writeCachedBank } from './bank-cache';
 import { activationHeaders, applyRenewedActivations, readSubjectActivations } from './subject-activation';
 import { correctOptionKeys, normalizeObjectiveQuestions } from '../../shared/judge';
@@ -45,7 +46,6 @@ export const STUDY_MODE_LABELS: Record<StudyMode, string> = {
   practice: '刷题',
   recite: '背题',
   wrong: '错题',
-  undone: '未做过',
   mock: '期末模拟卷',
 };
 
@@ -71,15 +71,7 @@ export const QUESTION_TYPE_BOOK_COLORS: Record<FilterQuestionType, string> = {
   application: 'terracotta',
 };
 
-export const QUESTION_TYPE_BOOK_ORDER: readonly FilterQuestionType[] = [
-  'single',
-  'multi',
-  'judge',
-  'blank',
-  'matching',
-  'short',
-  'application',
-];
+export const QUESTION_TYPE_BOOK_ORDER: readonly FilterQuestionType[] = FILTER_QUESTION_TYPES;
 
 /** 原始题型顺序（导出分组、后台统计、模拟卷蓝图）：连线归 blank，不单列。 */
 export { STANDARD_QUESTION_TYPES as QUESTION_TYPE_RAW_ORDER } from '../../shared/types';
@@ -236,7 +228,6 @@ interface InFlightLoad {
   startedByPreload: boolean;
 }
 
-const SYNC_STORE_STORAGE_KEY = 'exam_hub_v2_sync_store';
 const HOVER_PREFETCH_DEBOUNCE_MS = 80;
 /** D1 宕机降级时允许公开显示的静态科目白名单（与 Worker 端保持一致，绝不暴露 dip）。 */
 const DEGRADED_PUBLIC_SUBJECT_IDS: ReadonlySet<string> = new Set([
@@ -832,12 +823,14 @@ export async function loadExamBankById(
 // ---------------------------------------------------------------------------
 
 /**
- * Reads `lastExamId` recorded in the SyncStore localStorage snapshot (`exam_hub_v2_sync_store`).
+ * 预加载只读当前账号的预绘缓存，首次迁移前兼容旧快照。
  */
 export function readLastExamIdFromStorage(): string | null {
   if (typeof window === 'undefined') return null;
   try {
-    const raw = window.localStorage.getItem(SYNC_STORE_STORAGE_KEY);
+    const owner = window.localStorage.getItem(ACTIVE_USER_KEY);
+    const raw = window.localStorage.getItem(PREVIEW_PREFIX + (owner ?? '0')) ??
+      (owner === null ? window.localStorage.getItem(LEGACY_SYNC_KEY) : null);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as { settings?: { lastExamId?: unknown } } | null;
     const id = typeof parsed?.settings?.lastExamId === 'string' ? parsed.settings.lastExamId.trim() : '';

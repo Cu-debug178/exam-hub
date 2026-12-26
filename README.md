@@ -1,66 +1,60 @@
-# Exam Hub
+# Exam Hub v2
 
-**Live: https://exam.zhoushoutong.us.ci**
+[Open Exam Hub](https://exam.zhoushoutong.us.ci/) · [中文说明](#中文说明) · [维护与发布手册](HANDOVER.md)
 
-Exam Hub is a multi-subject exam review platform with mock exams and a cloud-synced mistake notebook. Students across five classes use it to prepare for finals. It currently serves **623 questions** across software quality testing and computer organization, and ships new features weekly.
+Exam Hub is a multi-subject review app with a cloud-synced mistake notebook, mock exams and live PK matches. The [static catalog](public/banks/catalog.json) lists **2,750 questions in 6 banks across 6 subjects** as of December 26, 2026. The table below uses the catalog IDs. Admin overrides, visibility rules and subject activation can change what a student sees.
+
+| Subject | 科目 | Bank ID | Questions / 题数 |
+| --- | --- | --- | ---: |
+| Software Quality Testing | 软件质量测试 | `sqt-401` | 489 |
+| Computer Organization | 计算机组成原理 | `coa-exam` | 656 |
+| JavaEE | JavaEE | `javaee-exam` | 683 |
+| Introduction to Mao Zedong Thought and the Theory of Socialism with Chinese Characteristics | 毛泽东思想和中国特色社会主义理论体系概论 | `maogai-exam` | 486 |
+| Cloud Computing | 云计算 | `dip-exam` | 230 |
+| Cloud Computing Technology | 云计算技术 | `cloud-exam` | 206 |
 
 ## Highlights
 
-- **Interactive diagrams, not just text** — questions can embed step-by-step widgets: control-flow graphs for CPU datapaths, multi-module memory addressing grids, and interrupt-mask matrices, with mode switching, step highlighting, and dark/light themes.
-- **Three study modes** — practice (answer first, reveal after), recite (answers expanded for memorization), and mock exams (blueprint-based random papers with auto-scored objective items and live 100-point self-scoring for subjective ones).
-- **Mistake notebook with cloud sync** — per-question mastery tracking, mistake collection, and progress sync across phone and desktop (Cloudflare D1, local-first).
-- **Fast bank loading** — question banks are static JSON assets with content-hash caching. An admin-configurable preload scheduler loads the entry bank immediately and the rest during browser idle time, so opening a bank feels instant even as banks grow.
-- **Built for real exam prep** — full keyboard operation on desktop, thumb-friendly layout on mobile, e-ink friendly theme, and zero external CDN dependencies for fast direct access.
-
-## Tech stack
-
-- **Frontend**: Svelte 5 (Runes) + TypeScript + Vite + Tailwind CSS v4
-- **Backend**: Hono + Drizzle ORM on Cloudflare Workers, Cloudflare D1 for accounts and sync
-- **Content**: static question-bank JSON under `public/banks/`, validated and hash-manifested at build time (`npm run verify:banks`)
-- **Auth**: PBKDF2-SHA256 salted hashing, HttpOnly session cookies, `user` / `admin` roles
-
-## Repository layout
-
-```text
-exam-hub/
-├── src/
-│   ├── client/          # Svelte 5 app: pages, components, stores, widget renderers
-│   ├── worker/          # Hono API: auth, sync, admin, bank store (D1)
-│   └── shared/          # Shared domain types
-├── public/
-│   ├── banks/           # Static question-bank JSON + catalog
-│   └── images/          # Question figures
-├── scripts/             # Bank validation & hash-manifest tooling
-├── drizzle/             # D1 migrations
-└── wrangler.jsonc       # Cloudflare Workers + D1 configuration
-```
+- Practice, recite, review mistakes or take a mock exam. Banks can supply fixed papers or a blueprint for randomized papers. Objective questions are scored automatically, with self-scoring for written answers.
+- Track mistakes, mastery and resume points across devices. Study with interactive diagrams, customizable shortcuts and an e-ink theme. Export study material to Word, Markdown or Anki.
+- Play live matches over WebSockets. Cloudflare Durable Objects coordinate the lobby and rooms.
+- The Svelte 5 app uses Runes, TypeScript, Vite and Tailwind CSS v4. Hono and Drizzle ORM run on Cloudflare Workers with D1. Static Assets serves the client and public banks. All browser assets are self-hosted.
 
 ## Development
 
+Use Node.js 24 and the committed npm lockfile. On a machine that permits local listeners, prepare the assets and local database first.
+
 ```bash
-npm run check         # svelte-check + TypeScript, zero errors expected
-npm run verify:banks  # validate bank JSON, widget references, hash manifest
-npm run build         # production build
+npm ci
+npm run build
+npm run db:migrate:local
 ```
 
-Pushes to `main` deploy automatically to Cloudflare.
+Start `npm run dev:worker` and `npm run dev` in separate terminals. Open the Vite URL. Vite forwards `/api/*` to the local Worker on port 8787.
 
----
+| Command | Purpose |
+| --- | --- |
+| `npm run verify:release` | Run checks, build, all `scripts/test-*.mjs` groups and a Wrangler dry-run. Report all failed groups and exit nonzero on failure. |
+| `npm run check` | Check Svelte and TypeScript, including the Worker. |
+| `npm run verify:banks` | Validate catalog banks and refresh the tracked hash manifest after an intentional bank change. |
+| `npm run build` | Validate banks and emit the SPA and static assets to `dist/client/`. |
+| `npm run verify:worker` | Check Worker packaging after the client build with `wrangler deploy --dry-run`. |
+
+The release check defaults to in-memory SQLite for Worker route tests so it runs without opening ports. Use `EXAM_HUB_OFFLINE=0 npm run verify:release` for the local Wrangler harness where listeners are available. Neither mode deploys or applies remote migrations.
+
+The IndexedDB group runs Firefox with all page and API requests handled locally. Install Playwright with its Firefox build, or set `PLAYWRIGHT_MODULE` to the absolute path of `playwright-core/index.mjs` and `FIREFOX_BIN` to the matching executable. Without these optional dependencies the summary shows **SKIP**. Use `EXAM_HUB_REQUIRE_BROWSER=1 npm run verify:release` to require browser coverage. Invalid explicit paths, launch errors and failed assertions always fail the run.
 
 ## 中文说明
 
-Exam Hub 是多科目复习刷题与云端错题本平台，五个班的同学在用它备考期末。当前题库共 **623 题**（软件质量测试 + 计算机组成原理），支持做题 / 背题 / 模拟卷三种模式、错题本云同步、交互式图解（流程图、交叉编址网格、屏蔽字矩阵等步进组件）、全键盘操作与墨水屏主题。
+Exam Hub 支持刷题、背题、错题和期末模拟卷四种模式，也支持 PK 对战和跨设备续学。2026 年 12 月 26 日的[静态目录](public/banks/catalog.json)共 **6 科、6 库、2,750 题**。上表分别列出云计算和云计算技术。计组连线题已包含在主库内，目录外的旧文件不重复计数。实际可见范围以 `/api/catalog` 返回的目录为准。
 
-技术栈：Svelte 5 + TypeScript + Hono + Drizzle ORM，部署于 Cloudflare Workers + D1；题库为静态 JSON 资产，带内容 hash 缓存与管理员可配置的预加载调度（入口题库优先、其余空闲加载），题库变大也不拖慢打开速度。推送 `main` 分支即自动部署。
+`src/client/` 存放页面、组件、Store 和导出工具，`src/worker/` 存放 API、D1 访问和 PK 房间，`src/shared/` 存放共享类型与判题逻辑。静态题库在 `public/banks/`，数据库迁移在 `drizzle/migrations/`，部署配置见 [wrangler.jsonc](wrangler.jsonc)。
 
-访问地址：https://exam.zhoushoutong.us.ci/
+发布前运行 `npm run verify:release`。**先核对并执行缺失的 D1 迁移，再推送 `main` 触发 Cloudflare 构建，最后按清单冒烟。** 生产迁移登记只到 0001，后续有手工执行历史。核对方式、回滚边界与冒烟步骤见 [v2 交接手册](HANDOVER.md#发布顺序)。
 
 ## Contributing
 
-Issues and pull requests are welcome. Question-bank corrections are especially
-appreciated — please cite the source (textbook chapter or exam paper) so the
-fix can be verified. Run `npm run check` and `npm run verify:banks` before
-opening a PR.
+Issues and pull requests are welcome. For question corrections, cite the source chapter or exam paper. Run `npm run verify:release` before opening a pull request.
 
 ## License
 

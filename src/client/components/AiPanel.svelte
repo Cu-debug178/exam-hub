@@ -29,6 +29,7 @@
 
 <script lang="ts">
   import { tick } from 'svelte';
+  import { aiQuestionSessionKey } from '../../shared/ai';
   import type { AiQuotaInfo, Question } from '../../shared/types';
   import {
     AiClientError,
@@ -88,7 +89,7 @@
 
   let isLoggedIn = $derived(loggedIn ?? syncStore.isAuthenticated);
   // 同一题的不同排列下「为什么不选 A」指向不同内容，讲解和对话历史都要隔离。
-  let questionKey = $derived(JSON.stringify([bankId, question.id, optionOrder]));
+  let questionKey = $derived(aiQuestionSessionKey(bankId, question, optionOrder));
   let activeSelection = $derived((selection ?? '').trim());
 
   let drawerEl = $state<HTMLElement | null>(null);

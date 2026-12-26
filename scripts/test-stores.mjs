@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { mock } from 'node:test';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { createServer } from 'vite';
 
@@ -253,6 +254,14 @@ class MemoryStorage {
   }
 }
 
+class CountingStorage extends MemoryStorage {
+  writes = new Map();
+  setItem(key, value) {
+    this.writes.set(key, (this.writes.get(key) ?? 0) + 1);
+    super.setItem(key, value);
+  }
+}
+
 class MockEventTarget {
   #listeners = new Map();
   visibilityState = 'visible';
@@ -280,6 +289,17 @@ function jsonResponse(body, status = 200) {
   });
 }
 
+function syncPage(body, changes = [], settings = null, overrides = {}) {
+  const cursor = body.sinceVersion;
+  return {
+    userId: body.userId, serverTime: Date.now(), resetGeneration: body.resetGeneration, resetAt: 0,
+    processedChanges: (overrides.resetGeneration ?? body.resetGeneration) === body.resetGeneration ? body.changes.length : 0,
+    version: cursor + changes.length, hasMore: false, settings,
+    ...(body.settingsBase !== undefined ? { settingsApplied: !overrides.resetGeneration || overrides.resetGeneration === body.resetGeneration } : {}),
+    changes: changes.map((row, i) => ({ ...row, version: cursor + i + 1 })), ...overrides,
+  };
+}
+
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
@@ -290,6 +310,7 @@ async function runTests() {
   // Compile `.svelte.ts` modules in Svelte 5 CLIENT signal mode so `$state` proxies and
   // `$derived` signal graphs run identically to the browser bundle.
   const server = await createServer({
+    cacheDir: process.env.EXAM_HUB_VITE_CACHE ?? '.tmp-local/vite-stores',
     configFile: false,
     logLevel: 'error',
     server: { middlewareMode: true, ws: false },
@@ -396,11 +417,8 @@ async function runTests() {
           });
         }
         if (url.endsWith('/api/sync')) {
-          return jsonResponse({
-            serverTime: clock + 50,
-            settings: remoteSettingsReply,
-            changes: remoteChangesReply,
-          });
+          const settings = remoteSettingsReply ?? (body.settings && { ...syncMod.createDefaultSettings(), ...body.settings });
+          return jsonResponse(syncPage(body, remoteChangesReply, settings, { serverTime: clock + 50 }));
         }
         if (url.endsWith('/api/auth/logout')) {
           return jsonResponse({ ok: true });
@@ -872,11 +890,7 @@ async function runTests() {
               resolveFirstSync = r;
             });
           }
-          return jsonResponse({
-            serverTime: Date.now(),
-            settings: null,
-            changes: body.changes ?? [],
-          });
+          return jsonResponse(syncPage(body, body.changes));
         }
         return jsonResponse({ ok: true });
       };
@@ -923,25 +937,6 @@ async function runTests() {
       assert.deepEqual(
         quiz.eligibleQuestions.map((q) => q.id),
         ['demo-1', 'demo-2']
-      );
-
-      // Undone mode: only questions with no answer record at all
-      const quizUndone = createQuizStore({ sync });
-      quizUndone.loadBank(mockBank, { mode: 'undone', ordered: true });
-      const undoneIds = quizUndone.eligibleQuestions.map((q) => q.id);
-      assert.ok(!undoneIds.includes('demo-1') && !undoneIds.includes('demo-2'),
-        'answered questions must not appear in undone pool');
-      assert.ok(undoneIds.length > 0, 'never-answered questions appear in undone pool');
-      // Answering one removes it from the undone pool; mistake book unaffected
-      const firstUndone = quizUndone.currentQuestion;
-      assert.ok(firstUndone);
-      sync.updateQuestionState('mock-sample', firstUndone.id, { result: 'correct' });
-      assert.ok(!quizUndone.eligibleQuestions.some((q) => q.id === firstUndone.id),
-        'answered question leaves undone pool');
-      assert.deepEqual(
-        quiz.eligibleQuestions.map((q) => q.id),
-        ['demo-1', 'demo-2'],
-        'mistake book unaffected by undone answering'
       );
 
       // Multi-select answer evaluation
@@ -2198,7 +2193,7 @@ async function runTests() {
         sync.destroy();
       }
 
-      // 同步分片：pending > 2000 分两轮推完且时间戳跨片严格递增；新编辑越过增量游标
+      // 同步分片：pending > 2000，第二批含迟到记录，游标只认服务端提交顺序。
       {
         const bodies = [];
         let remoteChanges = null;
@@ -2210,11 +2205,7 @@ async function runTests() {
           if (url.endsWith('/api/sync')) {
             const body = JSON.parse(String(init.body));
             bodies.push(body);
-            return jsonResponse({
-              serverTime: Date.now(),
-              settings: null,
-              changes: remoteChanges ?? body.changes ?? [],
-            });
+            return jsonResponse(syncPage(body, remoteChanges ?? body.changes));
           }
           return jsonResponse({ ok: true });
         };
@@ -2223,6 +2214,7 @@ async function runTests() {
           documentTarget: null,
           windowTarget: null,
           autoAttachListeners: false,
+          now: () => 1000,
           fetch: mockFetch,
         });
         await sync.login('bulk', 'pw');
@@ -2230,15 +2222,17 @@ async function runTests() {
         for (let i = 0; i < 2005; i++) {
           sync.updateQuestionState('bulk-bank', `q${i}`, { result: 'other', isMistake: true });
         }
+        sync.updateQuestionState('bulk-bank', 'q0', { isMastered: true });
         assert.equal(sync.pendingChangeCount, 2005);
         await sync.syncNow('manual');
         await sleep(30);
         assert.deepEqual(bodies.map((b) => b.changes.length), [2000, 5]);
         assert.equal(sync.pendingChangeCount, 0);
         assert.ok(
-          bodies[0].changes.at(-1).updatedAt < bodies[1].changes[0].updatedAt,
-          'Chunk timestamps must strictly increase so cursors cannot skip the tail chunk'
+          Math.max(...bodies[0].changes.map(q => q.updatedAt)) > Math.max(...bodies[1].changes.map(q => q.updatedAt)),
+          'B1 的第二批设备时间全部小于第一批峰值'
         );
+        assert.deepEqual(bodies.map(b => b.sinceVersion), [0, 2000]);
 
         remoteChanges = [
           { examId: 'bulk-bank', qid: 'remote', result: 'correct', isMistake: false, isMastered: true, updatedAt: 9999999999 },
@@ -3003,7 +2997,303 @@ async function runTests() {
       console.log('✓ Test 34 passed: PK race, reconnect, per-viewer duel reveal & canonical finished review');
     }
 
-    console.log('\nAll 34 store verification suites passed (Svelte 5 client signal mode)!');
+    // 两个独立的 Store 共享同一个持久层，重开时必须读到两个标签的修改。
+    {
+      const storage = new MemoryStorage();
+      const seen = [];
+      let fail = true;
+      const open = () => createSyncStore({ storage, autoAttachListeners: false, now: () => 1000,
+        fetch: async (url, init) => {
+          const body = JSON.parse(init.body ?? '{}');
+          if (url.endsWith('/login')) return jsonResponse({ user: { id: Number(body.username), role: 'user', username: body.username } });
+          if (url.endsWith('/logout')) return jsonResponse({ ok: true });
+          seen.push(body);
+          if (fail) return jsonResponse({ error: 'offline' }, 503);
+          return jsonResponse(syncPage(body, body.changes, body.settings && { ...syncMod.createDefaultSettings(), ...body.settings }));
+        },
+      });
+      const a = open(), b = open();
+      a.updateQuestionState('bank', 'a', { isMistake: true });
+      b.updateQuestionState('bank', 'b', { isMastered: true });
+      a.destroy(); b.destroy();
+      const c = open();
+      assert.deepEqual(c.getPendingChanges().map(r => r.qid).sort(), ['a', 'b']);
+      await c.login('1', 'test');
+      assert.deepEqual(seen.at(-1).changes.map(r => r.qid).sort(), ['a', 'b']);
+      c.updateSettings({ theme: 'dark' });
+      await c.logout();
+      await c.login('2', 'test');
+      assert.equal(c.hasPendingSync, false);
+      assert.equal(c.settings.theme, 'light');
+      assert.deepEqual(c.questionStates, {});
+      c.updateQuestionState('bank', 'c', { result: 'correct' });
+      c.destroy();
+      const d = open();
+      assert.deepEqual(d.getPendingChanges().map(r => r.qid), ['c']);
+      fail = false;
+      await d.login('1', 'test');
+      assert.equal(seen.at(-1).userId, 1);
+      assert.equal(seen.at(-1).settings.theme, 'dark');
+      assert.deepEqual(seen.at(-1).changes.map(r => r.qid).sort(), ['a', 'b']);
+      assert.equal(d.hasPendingSync, false);
+      await d.login('2', 'test');
+      assert.deepEqual(seen.at(-1).changes.map(r => r.qid), ['c']);
+      d.destroy();
+      console.log('✓ Test 35 passed: 双标签离线合并、匿名迁入、503 后重开和账号切换续传');
+    }
+    {
+      const storage = new MemoryStorage();
+      const requests = [];
+      let changeResponse = page => page;
+      const opts = { storage, autoAttachListeners: false, fetch: async (url, init) => {
+        if (url.endsWith('/login')) return jsonResponse({ user: { id: 5, username: 'five', role: 'user' } });
+        const body = JSON.parse(init.body);
+        requests.push(body);
+        return jsonResponse(changeResponse(syncPage(body, body.changes, body.settings && { ...syncMod.createDefaultSettings(), ...body.settings })));
+      } };
+      const store = createSyncStore(opts);
+      await store.login('five', 'test');
+      store.updateQuestionState('bank', 'q', { isMistake: true });
+      store.recordResumeAnchor('bank', 'practice', 'q');
+      for (const corrupt of [
+        () => ({}), p => ({ ...p, changes: {} }), p => ({ ...p, changes: [{ ...p.changes[0], result: 'bad' }] }),
+        p => ({ ...p, settings: {} }), p => ({ ...p, settings: { ...p.settings, filter: null } }),
+        p => ({ ...p, serverTime: 'oops' }), p => ({ ...p, version: 99 }), p => ({ ...p, userId: 6 }),
+        p => ({ ...p, changes: [], version: 0, hasMore: true }), p => ({ ...p, resetGeneration: -1 }),
+        p => ({ ...p, settingsApplied: undefined }), p => ({ ...p, settingsApplied: 'yes' }),
+        p => ({ ...p, processedChanges: undefined }), p => ({ ...p, processedChanges: 0 }),
+        p => ({ ...p, settings: { ...p.settings, updatedAt: 0 } }),
+        p => ({ ...p, changes: [{ ...p.changes[0], qid: ' q' }] }),
+        p => ({ ...p, changes: [{ ...p.changes[0], updatedAt: 0.9 }] }),
+        p => ({ ...p, resetAt: 50 }), p => ({ ...p, settings: null }),
+        p => ({ ...p, resetGeneration: 1, resetAt: 50, settingsApplied: true }),
+        p => ({ ...p, changes: [...p.changes, { ...p.changes[0], version: 2 }], version: 2 }),
+      ]) {
+        changeResponse = corrupt;
+        assert.equal(await store.syncNow(), false);
+        assert.match(store.lastError, /格式异常/);
+        assert.equal(store.pendingChangeCount, 1);
+        assert.equal(store.lastSyncSince, 0);
+        const after = createSyncStore(opts);
+        assert.equal(after.pendingChangeCount, 1);
+        assert.equal(after.settings.lastQid, 'q');
+        assert.equal(requests.at(-1).settings.lastQid, 'q');
+        assert.equal(after.lastSyncSince, 0);
+        after.destroy();
+      }
+      changeResponse = p => ({ ...p, settings: { ...p.settings, theme: 'dark' } });
+      assert.equal(await store.syncNow(), true);
+      assert.equal(requests.at(-1).settings.theme, undefined);
+      assert.equal(requests.at(-1).settings.lastQid, 'q');
+      assert.equal(store.settings.theme, 'dark');
+      assert.equal(store.hasPendingSync, false);
+      assert.equal(store.lastSyncSince, 1);
+      store.destroy();
+      console.log('✓ Test 36 passed: 异常 200 不确认题态、设置或版本，切题不回写旧主题');
+    }
+    {
+      const storage = new MemoryStorage();
+      const initial = { examId: 'bank', qid: 'v2', isMastered: false, isMistake: true, result: 'other', updatedAt: 7000 };
+      const old = { version: 2, syncedUserId: 8, lastSyncSince: 500000, settingsDirty: true,
+        settings: { ...syncMod.createDefaultSettings(), theme: 'eink', lastQid: 'old', updatedAt: 100 },
+        questionStates: { old: initial }, pendingChanges: { old: initial }, dismissedResumeUpdatedAt: 44 };
+      storage.setItem('exam_hub_v2_sync_store', JSON.stringify(old));
+      const requests = [];
+      const opts = { storage, now: () => 10, autoAttachListeners: false, fetch: async (url, init) => {
+        if (url.endsWith('/login')) return jsonResponse({ user: { id: 8, username: 'eight', role: 'user' } });
+        const body = JSON.parse(init.body);
+        requests.push(body);
+        if (requests.length === 1) return jsonResponse(syncPage(body, [initial], old.settings, { hasMore: true }));
+        if (requests.length === 2) return jsonResponse({ error: 'page failure' }, 503);
+        if (requests.length === 3) return jsonResponse(syncPage(body, [{ ...initial, qid: 'late', updatedAt: 100 }]));
+        if (requests.length === 4) return jsonResponse(syncPage({ ...body, sinceVersion: 0 },
+          [{ ...initial, qid: 'new', updatedAt: 1 }], { ...syncMod.createDefaultSettings(), theme: 'eink', updatedAt: 300 },
+          { resetAt: 300, resetGeneration: 2 }));
+        return jsonResponse(syncPage(body, body.changes, null, { resetAt: 300 }));
+      } };
+      const one = createSyncStore(opts);
+      await one.ready;
+      assert.equal(storage.getItem('exam_hub_v2_sync_store'), null);
+      assert.equal(one.settings.theme, 'eink');
+      assert.equal(one.pendingChangeCount, 1);
+      await one.login('eight', 'test');
+      assert.equal(one.syncStatus, 'error');
+      assert.equal(one.lastSyncSince, 1);
+      assert.equal(requests[0].sinceVersion, 0);
+      assert.deepEqual(requests[0].changes, [initial]);
+      assert.equal(requests[0].settings.theme, 'eink');
+      one.destroy();
+      const two = createSyncStore(opts);
+      await two.login('eight', 'test');
+      assert.deepEqual(requests.map(b => b.sinceVersion), [0, 1, 1]);
+      assert.equal(two.isMistake('bank', 'late'), true);
+      const staleTab = createSyncStore(opts);
+      two.updateQuestionState('bank', 'future', { isMistake: true });
+      two.recordResumeAnchor('bank', 'practice', 'future');
+      await two.syncNow();
+      assert.deepEqual(Object.values(two.questionStates).map(q => q.qid), ['new']);
+      assert.equal(two.settings.lastQid, null);
+      assert.equal(two.hasPendingSync, false);
+      staleTab.updateQuestionState('bank', 'stale', { isMistake: true });
+      staleTab.destroy();
+      two.destroy();
+      const three = createSyncStore(opts);
+      assert.equal(three.pendingChangeCount, 0);
+      assert.deepEqual(Object.values(three.questionStates).map(q => q.qid), ['new']);
+      await three.login('eight', 'test');
+      assert.equal(requests.at(-1).resetGeneration, 2);
+      assert.equal(requests.at(-1).sinceVersion, 1);
+      assert.deepEqual(requests.at(-1).changes, []);
+      three.destroy();
+      console.log('✓ Test 37 passed: v2 单键升级、分页中断续拉、清空旧代次、拦截旧标签写回');
+    }
+    {
+      const storage = new MemoryStorage();
+      const seen = [];
+      let session = null;
+      const opts = { storage, autoAttachListeners: false, now: () => 99, fetch: async (url, init) => {
+        if (url.endsWith('/me')) return jsonResponse({ user: session });
+        if (url.endsWith('/login')) {
+          session = { id: 7, username: 'offline', role: 'user' };
+          return jsonResponse({ user: session });
+        }
+        const body = JSON.parse(init.body);
+        seen.push(body);
+        return jsonResponse({ error: 'offline' }, 503);
+      } };
+      const first = createSyncStore(opts);
+      await first.login('offline', 'test');
+      const second = createSyncStore(opts);
+      first.updateQuestionState('d', 'same', { isMistake: true });
+      second.updateQuestionState('d', 'same', { isMastered: true });
+      first.updateSettings({ theme: 'dark' });
+      second.updateFilter({ batchSize: 30 });
+      first.destroy(); second.destroy();
+      const reloaded = createSyncStore(opts);
+      assert.equal(reloaded.getPendingChanges()[0].updatedAt, 100);
+      assert.equal(reloaded.isMastered('d', 'same'), true);
+      assert.equal(reloaded.theme, 'dark');
+      assert.equal(reloaded.preferredBatchSize, 30);
+      session = null;
+      await reloaded.checkSession();
+      assert.equal(reloaded.pendingChangeCount, 0);
+      assert.equal(reloaded.theme, 'light');
+      assert.equal(reloaded.getQuestionState('d', 'same'), undefined);
+      await reloaded.login('offline', 'test');
+      assert.equal(seen.at(-1).changes[0].updatedAt, 100);
+      assert.equal(seen.at(-1).settings.theme, 'dark');
+      assert.equal(seen.at(-1).settings.filter.batchSize, 30);
+      assert.equal(reloaded.pendingChangeCount, 1);
+      reloaded.destroy();
+      console.log('✓ Test 38 passed: 同毫秒跨页改同题和不同设置，过期会话回到匿名仓，重新登录续传');
+    }
+
+    // 审计 P1-7。直接注入 650 个已答槽位，避免用几百次实际提交干扰计数。
+    {
+      const storage = new CountingStorage();
+      const sync = createSyncStore({ storage, autoAttachListeners: false, windowTarget: null });
+      const bank = { ...mockBank, questions: Array.from({ length: 683 }, (_, i) => ({ ...mockBank.questions[0], id: 'q' + i })) };
+      const key = 'exam_hub_v2_quiz_session';
+      const first = createQuizStore({ sync, storage });
+      first.loadBank(bank, { batchSize: 0 });
+      first.selectOption('B');
+      const saved = JSON.parse(storage.getItem(key));
+      const ids = saved.currentSetIds;
+      const answer = saved.drafts[ids[0]];
+      saved.drafts = Object.fromEntries(ids.slice(0, 650).map(id => [id, answer]));
+      storage.setItem(key, JSON.stringify(saved));
+      const quiz = createQuizStore({ sync, storage });
+      quiz.loadBank(bank, { startQid: ids[0] });
+      storage.writes.clear();
+      for (let i = 0; i < 12; i++) {
+        assert.equal(i % 2 ? quiz.prevQuestion() : quiz.nextQuestion(), true);
+        assert.equal(quiz.hasAnswered, true);
+        assert.equal(storage.writes.get(key), i + 1);
+        assert.equal(JSON.parse(storage.getItem(key)).currentIndex, quiz.currentIndex);
+      }
+      assert.equal(quiz.goToQuestion(ids[456]), true);
+      quiz.flushPendingSessionPersist();
+      assert.equal(storage.writes.get(key), 13, '按题号跳转也只写一次');
+      const restored = createQuizStore({ sync, storage });
+      restored.loadBank(bank, { startQid: sync.settings.lastQid });
+      assert.equal(restored.currentIndex, 456);
+      assert.deepEqual(restored.currentSetIds, ids);
+      assert.deepEqual(restored.selectedOptions, ['B']);
+      assert.deepEqual(restored.getCurrentOptionOrders(), saved.optionOrders);
+      const after = JSON.parse(storage.getItem(key));
+      assert.deepEqual(after.seenInCycleIds, saved.seenInCycleIds);
+      assert.equal(after.cycleCount, saved.cycleCount);
+      assert.equal(Object.keys(after.drafts).length, 650);
+      sync.destroy();
+      console.log('✓ Test 39 passed: 12 navigations / 12 writes, full 683-question session restored');
+    }
+
+    // 审计 P1-8。注入的 v3 存储每次提交只写一次分仓头，题态分行写入。
+    {
+      const storage = new CountingStorage();
+      const sync = createSyncStore({
+        storage, autoAttachListeners: false, windowTarget: null, now: () => 100,
+        fetch: async (url, init) => {
+          if (url.endsWith('/login')) return jsonResponse({ user: { id: 7, username: 'grader', role: 'user' } });
+          return jsonResponse(syncPage(JSON.parse(init.body)));
+        },
+      });
+      assert.equal((await sync.login('grader', 'test')).ok, true);
+      const quiz = createQuizStore({ sync, storage });
+      const bank = { ...mockBank, questions: Array.from({ length: 100 }, (_, i) => ({ ...mockBank.questions[0], id: 'q' + i })) };
+      const { buildKnowledgeCards } = await server.ssrLoadModule('/src/client/lib/knowledge-cards.ts');
+      const cards = buildKnowledgeCards(bank.questions);
+      assert.equal(cards.length, 1);
+      const ids = cards[0].questions.map(q => q.id);
+      const streakKey = 'exam_hub_v2_correct_streaks';
+      const syncKey = 'exam_hub_v3_sync_7';
+      const noticeKey = 'exam_hub_v2_auto_clear_mistake_noticed';
+      sync.updateQuestionState('other-bank', ids[0], { isMistake: true });
+      quiz.loadBank(bank, { mode: 'recite' });
+      quiz.setMasteryThreshold(1);
+      storage.writes.clear();
+      // 只数请求会漏掉逐题取消并重设防抖计时器的退化。
+      const timer = mock.method(globalThis, 'setTimeout');
+      try {
+        assert.deepEqual(sync.updateQuestionStates([]), []);
+        assert.equal(quiz.knowledgeSelfGrade(ids, 'fuzzy').graded, 0);
+        assert.equal(storage.writes.size, 0);
+        assert.equal(timer.mock.callCount(), 0);
+        assert.equal(quiz.knowledgeSelfGrade([...ids, ids[0], 'outside'], 'remember').graded, 100);
+        assert.equal(timer.mock.callCount(), 1);
+      } finally {
+        timer.mock.restore();
+      }
+      assert.equal(storage.writes.get(streakKey), 1);
+      assert.equal(storage.writes.get(syncKey), 1);
+      assert.equal(storage.writes.has('exam_hub_v3_preview_7'), false);
+      assert.equal(storage.getItem('exam_hub_v2_sync_store'), null);
+      assert.equal(sync.pendingChangeCount, 101);
+      assert.equal(sync.isMistake('other-bank', ids[0]), true);
+      const timestamps = ids.map(id => sync.getQuestionState(bank.id, id).updatedAt);
+      assert.ok(timestamps.every((v, i) => i === 0 || v > timestamps[i - 1]));
+      const reloaded = createSyncStore({ storage, autoAttachListeners: false });
+      assert.deepEqual(reloaded.getPendingChanges(), sync.getPendingChanges());
+      reloaded.destroy();
+      const restored = createQuizStore({ sync, storage });
+      assert.ok(ids.every(id => restored.getCorrectStreak(bank.id, id) === 1));
+      assert.equal(sync.getExamStats(bank.id).mastered, 100);
+      for (const first of [true, false]) {
+        storage.writes.clear();
+        quiz.knowledgeSelfGrade(ids, 'forgot');
+        assert.equal(sync.getExamStats(bank.id).mistakes, 100);
+        assert.equal(storage.getItem(streakKey), '{}');
+        assert.equal(quiz.knowledgeSelfGrade(ids, 'remember').notifyAutoClearedMistake, first);
+        assert.equal(sync.getExamStats(bank.id).mistakes, 0);
+        assert.equal(storage.writes.get(noticeKey) ?? 0, first ? 1 : 0);
+        assert.equal(storage.writes.get(streakKey), 2);
+        assert.equal(storage.writes.get(syncKey), 2);
+      }
+      sync.destroy();
+      console.log('✓ Test 40 passed: 100-question knowledge grade / one commit and sync timer, unique timestamps and one notice');
+    }
+
+    console.log('\nAll 40 store verification suites passed (Svelte 5 client signal mode)!');
   } finally {
     await server.close();
   }

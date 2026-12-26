@@ -240,6 +240,7 @@ export function buildPkWsUrl(
   const params = new URLSearchParams({
     name: normalizePkName(name),
     playerId,
+    cap: 'delta',
   });
   const trimmedToken = token?.trim();
   if (trimmedToken) {

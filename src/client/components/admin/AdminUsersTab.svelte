@@ -581,7 +581,7 @@
 
     {#if resetTarget}
       <p class="adm-dialog-lead">
-        即将清空用户 <code class="adm-mono">{resetTarget.username}</code> 的全部云端答题记录（共 <strong>{resetTarget.questionStates}</strong> 条）与断点恢复锚点。此操作不可撤销。
+        即将清空用户 <code class="adm-mono">{resetTarget.username}</code> 的全部云端答题记录（共 <strong>{resetTarget.questionStates}</strong> 条）与断点恢复锚点。设备下次同步时会丢弃旧进度，包括尚未上传的答题记录。此操作不可撤销。
       </p>
 
       <label class="adm-field">

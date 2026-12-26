@@ -7,8 +7,10 @@
     "dev": "vite",
     "dev:worker": "wrangler dev",
     "verify:banks": "node scripts/verify-and-hash-banks.mjs",
-    "build": "npm run verify:banks && vite build",
-    "check": "svelte-check --tsconfig ./tsconfig.json && tsc -p tsconfig.worker.json --noEmit",
+    "verify:release": "node scripts/verify-release.mjs",
+    "verify:worker": "wrangler deploy --dry-run",
+    "build": "npm run verify:banks && vite build --configLoader native",
+    "check": "svelte-check --config ./svelte.config.js --tsconfig ./tsconfig.json && tsc -p tsconfig.worker.json --noEmit",
     "cf-typegen": "wrangler types",
     "db:migrate:local": "wrangler d1 migrations apply exam-hub-db --local"
   },
@@ -17,17 +19,17 @@
     "docx": "^9.16.2",
     "drizzle-orm": "^0.45.4",
     "hono": "^4.13.23",
+    "jszip": "3.10.2",
     "katex": "^0.19.1",
-    "latex-to-docx": "^0.1.1"
+    "latex-to-docx": "^0.1.1",
+    "sql.js": "1.17.0"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@tailwindcss/vite": "^4.3.5",
-    "drizzle-kit": "^0.31.11",
     "svelte": "^5.60.0",
     "svelte-check": "^4.7.9",
     "tailwindcss": "^4.3.5",
-    "tslib": "^2.9.1",
     "typescript": "^5.9.3",
     "vite": "^8.4.1",
     "wrangler": "^4.170.0"

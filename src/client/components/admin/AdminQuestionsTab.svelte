@@ -1,5 +1,6 @@
 <script lang="ts">
-  import type { Question, QuestionType } from '../../../shared/types';
+  import VersionConflictDialog from './VersionConflictDialog.svelte';
+  import type { AdminBankBaseVersion, Question, QuestionType } from '../../../shared/types';
   import {
     bulkUpdateAdminQuestions,
     createAdminQuestion,
@@ -60,6 +61,13 @@
 
   // Bulk selection state (key = `${bankId}\u001f${qid}`)
   let selectedKeys = $state<string[]>([]);
+  // 选择时固定每个库的版本，避免异步搜索返回后用新版本提交旧选择。
+  const selectionVersions = new Map<string, AdminBankBaseVersion>();
+  function rememberSelection(item: AdminQuestionSearchItem) {
+    if (!selectedKeys.some((key) => key.startsWith(item.bankId + '\u001f'))) {
+      selectionVersions.set(item.bankId, item.baseVersion);
+    }
+  }
   let bulkPanel = $state<'none' | 'examTag' | 'topic'>('none');
   let bulkInputValue = $state('');
   let bulkBusy = $state(false);
@@ -68,6 +76,7 @@
   // Editor modal state
   let editorOpen = $state(false);
   let editorMode = $state<'create' | 'edit'>('edit');
+  let editorVersions = new Map<string, AdminBankBaseVersion>();
   let editorBankId = $state('');
   let editorOriginalQid = $state('');
   let saving = $state(false);
@@ -144,10 +153,10 @@
   );
 
   let allBanksList = $derived.by(() => {
-    const out: Array<{ id: string; title: string }> = [];
+    const out: Array<{ id: string; title: string; baseVersion: AdminBankBaseVersion }> = [];
     for (const subj of catalogData?.subjects ?? []) {
       for (const b of subj.banks) {
-        out.push({ id: b.id, title: `${subj.shortName} · ${b.title}` });
+        out.push({ id: b.id, baseVersion: b.baseVersion, title: `${subj.shortName} · ${b.title}` });
       }
     }
     return out;
@@ -308,6 +317,7 @@
     if (selectedKeySet.has(k)) {
       selectedKeys = selectedKeys.filter((x) => x !== k);
     } else {
+      rememberSelection(item);
       selectedKeys = [...selectedKeys, k];
     }
   }
@@ -318,7 +328,10 @@
       selectedKeys = selectedKeys.filter((k) => !pageKeys.has(k));
     } else {
       const merged = new Set(selectedKeys);
-      for (const it of results) merged.add(rowKey(it));
+      for (const it of results) {
+        rememberSelection(it);
+        merged.add(rowKey(it));
+      }
       selectedKeys = Array.from(merged);
     }
   }
@@ -344,6 +357,7 @@
       return;
     }
     const grouped = groupSelectedByBank();
+    const versions = new Map(selectionVersions);
     if (grouped.size === 0) return;
 
     bulkBusy = true;
@@ -352,19 +366,20 @@
       for (const [bId, qids] of grouped.entries()) {
         const res =
           kind === 'delete'
-            ? await bulkUpdateAdminQuestions(bId, { action: 'delete', qids })
+            ? await bulkUpdateAdminQuestions(bId, versions.get(bId)!, { action: 'delete', qids })
             : kind === 'set_exam_tag'
-              ? await bulkUpdateAdminQuestions(bId, {
+              ? await bulkUpdateAdminQuestions(bId, versions.get(bId)!, {
                   action: 'set_exam_tag',
                   qids,
                   examTag: bulkInputValue.trim(),
                 })
-              : await bulkUpdateAdminQuestions(bId, {
+              : await bulkUpdateAdminQuestions(bId, versions.get(bId)!, {
                   action: 'set_topic',
                   qids,
                   topic: bulkInputValue.trim(),
                 });
         totalAffected += res.affected;
+        selectedKeys = selectedKeys.filter((key) => !key.startsWith(bId + '\u001f'));
       }
 
       const label =
@@ -383,6 +398,7 @@
       bulkDeleteConfirmOpen = false;
       await Promise.all([runSearch(page), onMutated()]);
     } catch (err) {
+      if (conflictDialog.show(err, totalAffected)) return;
       showToast(err instanceof Error ? err.message : '批量操作失败', 3400);
     } finally {
       bulkBusy = false;
@@ -397,6 +413,7 @@
     }
     formErrors = {};
     editorMode = 'create';
+    editorVersions = new Map(allBanksList.map((b) => [b.id, b.baseVersion]));
     editorBankId = defaultBank;
     editorOriginalQid = '';
     formId = `${defaultBank}-${Date.now().toString(36).slice(-4)}`;
@@ -430,6 +447,8 @@
     const q = item.question;
     formErrors = {};
     editorMode = 'edit';
+    editorVersions = new Map(allBanksList.map((b) => [b.id, b.baseVersion]));
+    editorVersions.set(item.bankId, item.baseVersion);
     editorBankId = item.bankId;
     editorOriginalQid = q.id;
     formId = q.id;
@@ -583,21 +602,24 @@
 
   async function saveQuestionInternal() {
     if (saving || !editorBankId) return;
+    const baseVersion = editorVersions.get(editorBankId);
+    if (baseVersion === undefined) return showToast('请重新加载题库后再编辑');
     if (!validateForm()) return;
     const payload = buildQuestionFromForm();
 
     saving = true;
     try {
       if (editorMode === 'create') {
-        await createAdminQuestion(editorBankId, payload);
+        await createAdminQuestion(editorBankId, baseVersion, payload);
         showToast(`已新增题目 ${payload.id} 并立即生效`);
       } else {
-        await updateAdminQuestion(editorBankId, editorOriginalQid, payload);
+        await updateAdminQuestion(editorBankId, baseVersion, editorOriginalQid, payload);
         showToast(`已保存题目 ${payload.id} 并立即生效`);
       }
       closeEditorModal();
       await Promise.all([runSearch(page), onMutated()]);
     } catch (err) {
+      if (conflictDialog.show(err)) return;
       showToast(err instanceof Error ? err.message : '保存题目失败', 3400);
     } finally {
       saving = false;
@@ -621,12 +643,13 @@
     deleting = true;
     const target = deleteTarget;
     try {
-      await deleteAdminQuestion(target.bankId, target.question.id);
+      await deleteAdminQuestion(target.bankId, target.baseVersion, target.question.id);
       deleteTarget = null;
       if (deleteDialogEl?.open) void closeDialog(deleteDialogEl);
       showToast(`已删除题目 ${target.question.id}`);
       await Promise.all([runSearch(page), onMutated()]);
     } catch (err) {
+      if (conflictDialog.show(err)) return;
       showToast(err instanceof Error ? err.message : '删除失败', 3200);
     } finally {
       deleting = false;
@@ -694,7 +717,10 @@
       .map((s) => s.trim())
       .filter(Boolean)
   );
+  let conflictDialog: VersionConflictDialog;
 </script>
+
+<VersionConflictDialog bind:this={conflictDialog} />
 
 <datalist id="adm-q-topics-list">
   {#each facetTopics as t (t)}

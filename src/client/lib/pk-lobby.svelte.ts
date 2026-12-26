@@ -4,6 +4,7 @@ import type {
   PkLobbyServerMessage,
   PkLobbyStatus,
 } from '../../shared/types';
+import { mergeLobbyDelta } from '../../shared/pk-delta';
 import { showToast } from './modern-ui';
 import { getOrCreatePkPlayerId, getSavedPkName, savePkName } from './pk';
 
@@ -35,6 +36,8 @@ let hidden = $state(false);
 let name = $state('');
 
 let ws: WebSocket | null = null;
+let lobbySeq: number | undefined;
+let awaitingResync = false;
 let intentionalClose = false;
 let reconnectCount = 0;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -74,6 +77,20 @@ function handleMessage(msg: PkLobbyServerMessage): void {
     case 'lobby_state':
       entries = msg.entries;
       youId = msg.youId;
+      lobbySeq = msg.seq;
+      awaitingResync = false;
+      break;
+    case 'lobby_delta':
+      if (awaitingResync || (lobbySeq !== undefined && msg.seq <= lobbySeq)) break;
+      if (lobbySeq === undefined || msg.seq !== lobbySeq + 1) {
+        if (ws?.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'resync' }));
+          awaitingResync = true;
+        }
+        break;
+      }
+      entries = mergeLobbyDelta(entries, msg);
+      lobbySeq = msg.seq;
       break;
     case 'join_request':
       if (!incomingRequests.some((r) => r.requestId === msg.requestId)) {
@@ -114,7 +131,10 @@ function openSocket(): void {
   const params = new URLSearchParams({
     playerId: getOrCreatePkPlayerId(),
     name: name || '同学',
+    cap: 'delta',
   });
+  lobbySeq = undefined;
+  awaitingResync = false;
   connStatus = 'connecting';
   const socket = new WebSocket(`${proto}//${window.location.host}/api/pk/lobby/ws?${params}`);
 

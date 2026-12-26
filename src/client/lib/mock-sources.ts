@@ -7,7 +7,7 @@ import type {
   Question,
   QuestionType,
 } from '../../shared/types';
-import { STANDARD_QUESTION_TYPES } from '../../shared/types';
+import { normalizeQuestionType } from './question-types';
 
 export interface SubjectMockSourcePref {
   enabledBankIds: string[];
@@ -49,11 +49,6 @@ export interface MockTopicStat {
 
 const STORAGE_KEY = 'exam_hub_v2_mock_sources';
 const STORAGE_VERSION = 1;
-const VALID_TYPES = new Set<string>(STANDARD_QUESTION_TYPES);
-
-function normalizeType(raw: string): QuestionType {
-  return VALID_TYPES.has(raw) ? (raw as QuestionType) : 'short';
-}
 
 function getStorage(): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null {
   if (typeof window === 'undefined') return null;
@@ -211,7 +206,7 @@ export function collectTopicsFromBanks(banks: readonly ExamBank[]): MockTopicSta
  * whose single/judge pools share one `examTag` (e.g. COA `客观高频考点`) stay strictly separated.
  */
 export function matchesBlueprintSection(question: Question, sec: ExamBlueprintSection): boolean {
-  if (normalizeType(question.type) !== normalizeType(sec.type)) {
+  if (normalizeQuestionType(question.type) !== normalizeQuestionType(sec.type)) {
     return false;
   }
   const targetTag = (sec.examTag ?? '').trim();
@@ -253,7 +248,7 @@ export function evaluateMockPool(
       const topic = (q.topic ?? '').trim() || '未分类章节';
       if (disabledSet.has(topic)) continue;
       mergedEntries.push({ question: q, bankId: bank.id });
-      typeCounts[normalizeType(q.type)] += 1;
+      typeCounts[normalizeQuestionType(q.type)] += 1;
     }
   }
 
@@ -278,14 +273,14 @@ export function evaluateMockPool(
   const remainingByType = new Map<QuestionType, number>();
   const remainingByBucket = new Map<string, number>();
   for (const entry of mergedEntries) {
-    const t = normalizeType(entry.question.type);
+    const t = normalizeQuestionType(entry.question.type);
     remainingByType.set(t, (remainingByType.get(t) ?? 0) + 1);
     const bucketKey = `${t}\u001f${(entry.question.examTag ?? '').trim()}`;
     remainingByBucket.set(bucketKey, (remainingByBucket.get(bucketKey) ?? 0) + 1);
   }
 
   const sectionMeta = blueprint.sections.map((sec, index) => {
-    const secType = normalizeType(sec.type);
+    const secType = normalizeQuestionType(sec.type);
     const targetTag = (sec.examTag ?? '').trim();
     let rawAvailable = 0;
     for (const entry of mergedEntries) {

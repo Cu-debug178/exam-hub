@@ -1,6 +1,6 @@
 <script lang="ts">
   import { parseInlineSegments } from '../../lib/text-blocks';
-  import { isSubjectiveType } from '../../stores/quiz.svelte';
+  import { isSubjectiveType } from '../../lib/question-types';
   import type { ExportIR, ExportQuestionItem, ExportSection } from '../../lib/export/types';
   import ExportRichContent from './ExportRichContent.svelte';
 

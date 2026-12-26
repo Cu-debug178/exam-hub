@@ -1,5 +1,6 @@
 <script lang="ts">
-  import type { AdminGlobalConfig, ExamBank, FilterQuestionType } from '../../../shared/types';
+  import VersionConflictDialog from './VersionConflictDialog.svelte';
+  import type { AdminBankBaseVersion, AdminGlobalConfig, ExamBank, FilterQuestionType } from '../../../shared/types';
   import {
     fetchAdminBankDetail,
     restoreStaticAdminBank,
@@ -42,6 +43,11 @@
     defaultMockSources: {},
     preloadBankId: null,
   });
+  // 草稿与基线一起冻结，其他操作刷新目录时不能顺带升级本地编辑的版本。
+  let configVersion = $state(0);
+  let widgetsVersion = $state<AdminBankBaseVersion | null>(null);
+  let historyVersion = $state<AdminBankBaseVersion | null>(null);
+  let uploadVersion: AdminBankBaseVersion = 0;
   let configDirty = $state(false);
   let savingConfig = $state(false);
 
@@ -81,6 +87,7 @@
 
   $effect(() => {
     if (catalogData?.config && !configDirty) {
+      configVersion = catalogData.configVersion;
       const snap = structuredClone($state.snapshot(catalogData.config));
       draftConfig = {
         ...snap,
@@ -226,18 +233,20 @@
   async function handleSaveConfig() {
     savingConfig = true;
     try {
-      await saveAdminConfig(draftConfig);
+      await saveAdminConfig(draftConfig, configVersion);
       configDirty = false;
       await onReload();
       showToast('全局目录与默认模拟卷配置已生效');
     } catch (err) {
+      if (conflictDialog.show(err)) return;
       showToast(err instanceof Error ? err.message : '保存配置失败', 3200);
     } finally {
       savingConfig = false;
     }
   }
 
-  function triggerUploadForBank(bankId: string) {
+  function triggerUploadForBank(bankId: string, baseVersion: AdminBankBaseVersion = 0) {
+    uploadVersion = baseVersion;
     uploadTargetBankId = bankId;
     uploadError = null;
     if (fileInputEl) {
@@ -318,13 +327,15 @@
       }
 
       const targetId = uploadTargetBankId || checked.bank.id;
-      const res = await uploadAdminBank(targetId, checked.bank, `上传文件 ${file.name}`);
+      const res = await uploadAdminBank(targetId, uploadVersion, checked.bank, `上传文件 ${file.name}`);
       showToast(`题库 ${targetId} 已覆盖并生效（v${res.version}，共 ${checked.bank.questions.length} 题）`, 3200);
       await onReload();
       if (historyBankId === targetId) {
+        historyVersion = res.version;
         historyList = res.history;
       }
     } catch (err) {
+      if (conflictDialog.show(err)) return;
       uploadError = err instanceof Error ? err.message : '上传失败';
       showToast(uploadError, 3600);
     } finally {
@@ -372,14 +383,18 @@
     widgetsBankId = null;
     historyBankId = bankId;
     historyLoading = true;
+    historyVersion = null;
     try {
       const detail = await fetchAdminBankDetail(bankId);
+      if (historyBankId !== bankId) return;
+      historyVersion = detail.baseVersion;
       historyList = detail.history;
     } catch (err) {
+      if (historyBankId !== bankId) return;
       historyList = [];
       showToast(err instanceof Error ? err.message : '加载历史版本失败', 3200);
     } finally {
-      historyLoading = false;
+      if (historyBankId === bankId) historyLoading = false;
     }
   }
 
@@ -396,17 +411,21 @@
     historyBankId = null;
     widgetsBankId = bankId;
     widgetsLoading = true;
+    widgetsVersion = null;
     widgetsJsonDraft = '{}';
     try {
       const detail = await fetchAdminBankDetail(bankId);
+      if (widgetsBankId !== bankId) return;
+      widgetsVersion = detail.baseVersion;
       widgetsJsonDraft = detail.bank.widgets
         ? JSON.stringify(detail.bank.widgets, null, 2)
         : '{}';
     } catch (err) {
-      widgetsJsonDraft = '{}';
+      if (widgetsBankId !== bankId) return;
+      widgetsBankId = null;
       showToast(err instanceof Error ? err.message : '加载图解模板失败', 3200);
     } finally {
-      widgetsLoading = false;
+      if (!widgetsBankId || widgetsBankId === bankId) widgetsLoading = false;
     }
   }
 
@@ -471,7 +490,7 @@
   }
 
   async function handleSaveBankWidgets(bankId: string) {
-    if (widgetsSaving) return;
+    if (widgetsSaving || widgetsVersion === null) return;
     if (parsedWidgetsPreview.parseError) {
       showToast(parsedWidgetsPreview.parseError, 3400);
       return;
@@ -487,7 +506,8 @@
         parsedWidgetsPreview.value && Object.keys(parsedWidgetsPreview.value).length > 0
           ? parsedWidgetsPreview.value
           : null;
-      const res = await saveAdminBankWidgets(bankId, payload);
+      const res = await saveAdminBankWidgets(bankId, widgetsVersion, payload);
+      if (widgetsBankId === bankId) widgetsVersion = res.version;
       await onReload();
       showToast(
         payload
@@ -496,6 +516,7 @@
         3200
       );
     } catch (err) {
+      if (conflictDialog.show(err)) return;
       showToast(err instanceof Error ? err.message : '保存图解模板失败', 3400);
     } finally {
       widgetsSaving = false;
@@ -505,11 +526,16 @@
   async function handleRollback(bankId: string, item: AdminBankHistoryItem) {
     busyBankId = bankId;
     try {
-      const res = await rollbackAdminBank(bankId, item.id);
-      historyList = res.history;
+      if (historyVersion === null) return;
+      const res = await rollbackAdminBank(bankId, historyVersion, item.id);
+      if (historyBankId === bankId) {
+        historyVersion = res.version;
+        historyList = res.history;
+      }
       await onReload();
       showToast(`已回滚 ${bankId} 至 v${item.version}（现生效 v${res.version}）`, 3200);
     } catch (err) {
+      if (conflictDialog.show(err)) return;
       showToast(err instanceof Error ? err.message : '回滚失败', 3200);
     } finally {
       busyBankId = null;
@@ -523,11 +549,12 @@
     if (restoreDialogEl?.open) void closeDialog(restoreDialogEl);
     busyBankId = bank.id;
     try {
-      await restoreStaticAdminBank(bank.id);
+      await restoreStaticAdminBank(bank.id, bank.baseVersion);
       if (historyBankId === bank.id) historyBankId = null;
       await onReload();
       showToast(`已清除 ${bank.id} 的 D1 覆盖，恢复静态默认`);
     } catch (err) {
+      if (conflictDialog.show(err)) return;
       showToast(err instanceof Error ? err.message : '恢复静态默认失败', 3200);
     } finally {
       busyBankId = null;
@@ -540,7 +567,10 @@
       (e) => e.count > 0
     );
   }
+  let conflictDialog: VersionConflictDialog;
 </script>
+
+<VersionConflictDialog bind:this={conflictDialog} />
 
 <input
   bind:this={fileInputEl}
@@ -873,7 +903,7 @@
                           type="button"
                           class="adm-btn adm-btn-xs"
                           disabled={uploading || busyBankId === bank.id}
-                          onclick={() => triggerUploadForBank(bank.id)}
+                          onclick={() => triggerUploadForBank(bank.id, bank.baseVersion)}
                           title="上传 JSON 覆盖此题库"
                         >
                           <AdminIcon name="upload" size={13} />

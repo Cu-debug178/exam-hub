@@ -1,5 +1,6 @@
 import type {
   AdminAiOverview,
+  AdminBankBaseVersion,
   SubjectKeyOverview,
   LimitedKeyView,
   AdminFeatureFlagsResponse,
@@ -115,6 +116,7 @@ export interface AdminOverviewResponse {
 }
 
 export interface AdminCatalogBankItem {
+  baseVersion: AdminBankBaseVersion;
   id: string;
   subjectId: string;
   title: string;
@@ -150,6 +152,7 @@ export interface AdminCatalogSubjectItem {
 }
 
 export interface AdminCatalogResponse {
+  configVersion: number;
   subjects: AdminCatalogSubjectItem[];
   config: AdminGlobalConfig;
 }
@@ -164,6 +167,7 @@ export interface AdminBankHistoryItem {
 }
 
 export interface AdminBankDetailResponse {
+  baseVersion: AdminBankBaseVersion;
   bank: ExamBank;
   isOverridden: boolean;
   version: number;
@@ -174,6 +178,7 @@ export interface AdminBankDetailResponse {
 }
 
 export interface AdminQuestionSearchItem {
+  baseVersion: AdminBankBaseVersion;
   bankId: string;
   bankTitle: string;
   subjectId: string;
@@ -213,10 +218,10 @@ export function fetchAdminCatalog(): Promise<AdminCatalogResponse> {
   return requestJson<AdminCatalogResponse>('/api/admin/catalog');
 }
 
-export async function saveAdminConfig(config: AdminGlobalConfig): Promise<{ ok: boolean; config: AdminGlobalConfig }> {
-  const res = await requestJson<{ ok: boolean; config: AdminGlobalConfig }>('/api/admin/config', {
+export async function saveAdminConfig(config: AdminGlobalConfig, baseVersion: number) {
+  const res = await requestJson<{ ok: boolean; config: AdminGlobalConfig; configVersion: number }>('/api/admin/config', {
     method: 'PUT',
-    body: JSON.stringify(config),
+    body: JSON.stringify({ ...config, baseVersion }),
   });
   invalidateBankCache();
   return res;
@@ -249,6 +254,7 @@ export function fetchAdminBankDetail(bankId: string): Promise<AdminBankDetailRes
 
 export async function uploadAdminBank(
   bankId: string,
+  baseVersion: AdminBankBaseVersion,
   bank: ExamBank,
   summary = '后台上传覆盖题库'
 ): Promise<{ ok: boolean; bank: ExamBank; version: number; history: AdminBankHistoryItem[] }> {
@@ -259,7 +265,7 @@ export async function uploadAdminBank(
     history: AdminBankHistoryItem[];
   }>(`/api/admin/banks/${encodeURIComponent(bankId)}`, {
     method: 'PUT',
-    body: JSON.stringify({ bank, summary }),
+    body: JSON.stringify({ baseVersion, bank, summary }),
   });
   invalidateBankCache(bankId);
   return res;
@@ -267,6 +273,7 @@ export async function uploadAdminBank(
 
 export async function rollbackAdminBank(
   bankId: string,
+  baseVersion: AdminBankBaseVersion,
   historyId: number
 ): Promise<{ ok: boolean; bank: ExamBank; version: number; history: AdminBankHistoryItem[] }> {
   const res = await requestJson<{
@@ -276,18 +283,19 @@ export async function rollbackAdminBank(
     history: AdminBankHistoryItem[];
   }>(`/api/admin/banks/${encodeURIComponent(bankId)}/rollback`, {
     method: 'POST',
-    body: JSON.stringify({ historyId }),
+    body: JSON.stringify({ baseVersion, historyId }),
   });
   invalidateBankCache(bankId);
   return res;
 }
 
 export async function restoreStaticAdminBank(
-  bankId: string
+  bankId: string,
+  baseVersion: AdminBankBaseVersion
 ): Promise<{ ok: boolean; restoredStatic: boolean }> {
   const res = await requestJson<{ ok: boolean; restoredStatic: boolean }>(
     `/api/admin/banks/${encodeURIComponent(bankId)}/override`,
-    { method: 'DELETE' }
+    { method: 'DELETE', body: JSON.stringify({ baseVersion }) }
   );
   invalidateBankCache(bankId);
   return res;
@@ -323,13 +331,14 @@ export type AdminQuestionBulkAction =
 
 export async function bulkUpdateAdminQuestions(
   bankId: string,
+  baseVersion: AdminBankBaseVersion,
   payload: AdminQuestionBulkAction
 ): Promise<{ ok: boolean; affected: number; version: number }> {
   const res = await requestJson<{ ok: boolean; affected: number; version: number }>(
     `/api/admin/banks/${encodeURIComponent(bankId)}/questions/bulk`,
     {
       method: 'POST',
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ ...payload, baseVersion }),
     }
   );
   invalidateBankCache(bankId);
@@ -338,13 +347,14 @@ export async function bulkUpdateAdminQuestions(
 
 export async function createAdminQuestion(
   bankId: string,
+  baseVersion: AdminBankBaseVersion,
   question: Question
 ): Promise<{ ok: boolean; question: Question; version: number }> {
   const res = await requestJson<{ ok: boolean; question: Question; version: number }>(
     `/api/admin/banks/${encodeURIComponent(bankId)}/questions`,
     {
       method: 'POST',
-      body: JSON.stringify(question),
+      body: JSON.stringify({ ...question, baseVersion }),
     }
   );
   invalidateBankCache(bankId);
@@ -353,6 +363,7 @@ export async function createAdminQuestion(
 
 export async function updateAdminQuestion(
   bankId: string,
+  baseVersion: AdminBankBaseVersion,
   originalQid: string,
   question: Question
 ): Promise<{ ok: boolean; question: Question; version: number }> {
@@ -360,7 +371,7 @@ export async function updateAdminQuestion(
     `/api/admin/banks/${encodeURIComponent(bankId)}/questions/${encodeURIComponent(originalQid)}`,
     {
       method: 'PUT',
-      body: JSON.stringify(question),
+      body: JSON.stringify({ ...question, baseVersion }),
     }
   );
   invalidateBankCache(bankId);
@@ -369,11 +380,12 @@ export async function updateAdminQuestion(
 
 export async function deleteAdminQuestion(
   bankId: string,
+  baseVersion: AdminBankBaseVersion,
   qid: string
 ): Promise<{ ok: boolean; deletedQid: string; version: number }> {
   const res = await requestJson<{ ok: boolean; deletedQid: string; version: number }>(
     `/api/admin/banks/${encodeURIComponent(bankId)}/questions/${encodeURIComponent(qid)}`,
-    { method: 'DELETE' }
+    { method: 'DELETE', body: JSON.stringify({ baseVersion }) }
   );
   invalidateBankCache(bankId);
   return res;
@@ -381,13 +393,14 @@ export async function deleteAdminQuestion(
 
 export async function saveAdminBlueprint(
   bankId: string,
+  baseVersion: AdminBankBaseVersion,
   examBlueprint: ExamBlueprint | null
 ): Promise<{ ok: boolean; examBlueprint: ExamBlueprint | null; version: number }> {
   const res = await requestJson<{ ok: boolean; examBlueprint: ExamBlueprint | null; version: number }>(
     `/api/admin/banks/${encodeURIComponent(bankId)}/blueprint`,
     {
       method: 'PUT',
-      body: JSON.stringify({ examBlueprint }),
+      body: JSON.stringify({ baseVersion, examBlueprint }),
     }
   );
   invalidateBankCache(bankId);
@@ -396,13 +409,14 @@ export async function saveAdminBlueprint(
 
 export async function saveAdminBankWidgets(
   bankId: string,
+  baseVersion: AdminBankBaseVersion,
   widgets: Record<string, unknown> | null
 ): Promise<{ ok: boolean; widgets: Record<string, unknown> | null; version: number }> {
   const res = await requestJson<{ ok: boolean; widgets: Record<string, unknown> | null; version: number }>(
     `/api/admin/banks/${encodeURIComponent(bankId)}/widgets`,
     {
       method: 'PUT',
-      body: JSON.stringify({ widgets }),
+      body: JSON.stringify({ baseVersion, widgets }),
     }
   );
   invalidateBankCache(bankId);

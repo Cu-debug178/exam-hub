@@ -32,7 +32,7 @@ import {
 } from 'docx';
 import { latexToWordMath } from 'latex-to-docx';
 import { parseInlineSegments, parseRichBlocks } from '../../text-blocks';
-import { isSubjectiveType } from '../../../stores/quiz.svelte';
+import { isSubjectiveType } from '../../question-types';
 import { describeWidgetAsText, splitMathSegments } from '../text-utils';
 import type { ExportFontSize, ExportIR, ExportQuestionItem } from '../types';
 

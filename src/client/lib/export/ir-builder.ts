@@ -21,7 +21,7 @@ import {
   getExpectedBlanks,
   isSubjectiveType,
   normalizeQuestionType,
-} from '../../stores/quiz.svelte';
+} from '../question-types';
 import { formatDateStamp, sanitizeFilePart } from './text-utils';
 import type {
   ExportContext,

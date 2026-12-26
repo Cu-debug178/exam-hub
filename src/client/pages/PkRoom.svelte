@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import { correctOptionKeys } from '../../shared/judge';
   import { normalizeOptionKey as normKey } from '../../shared/option-mapping';
+  import { mergeRaceDelta } from '../../shared/pk-delta';
   import type {
     PkAnswerKey,
     PkAnswerRecord,
@@ -15,7 +16,6 @@
     PkServerMessage,
   } from '../../shared/types';
   import AiMathText from '../components/AiMathText.svelte';
-  import PkArena from '../components/PkArena.svelte';
   import RichText from '../components/RichText.svelte';
   import { featureStore } from '../lib/features.svelte';
   import { showToast } from '../lib/modern-ui';
@@ -100,6 +100,7 @@
   let nowTickMs = $state(Date.now());
 
   let wsRef: WebSocket | null = null;
+  let awaitingResync = false;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let advanceTimer: ReturnType<typeof setTimeout> | null = null;
   let copyTimer: ReturnType<typeof setTimeout> | null = null;
@@ -127,6 +128,9 @@
   let duelState = $derived(roomState?.duel ?? null);
   let duelMaxHp = $derived(duelState?.maxHp ?? defaultDuelMaxHp(roomState?.questionCount ?? 10));
 
+  // 只订阅对战模式，房间快照与倒计时更新不重复请求绘制器。
+  const loadArena = () => import('../components/PkArena.svelte').then((m) => m.default);
+  let arenaComponent = $derived(isDuel ? loadArena() : null);
   let arenaPhase = $derived<'lobby' | 'countdown' | 'round' | 'reveal' | 'finished' | null>(
     !roomState || !isDuel || roomState.status === 'playing' ? null : roomState.status
   );
@@ -435,6 +439,22 @@
   }
 
   function handleIncomingMessage(msg: PkServerMessage) {
+    if (msg.type === 'race_delta') {
+      if (awaitingResync) return;
+      const next = mergeRaceDelta(roomState, msg);
+      if (!next) {
+        // 等个人快照覆盖缺口，期间不叠加后续帧，也不重复请求。
+        awaitingResync = sendWs({ type: 'resync' });
+        return;
+      }
+      if (next === roomState) return;
+      roomState = next;
+      if (msg.myAnswer && msg.myAnswer.questionIndex === submittingQuestion) {
+        handleRaceResult(msg.myAnswer);
+      }
+      return;
+    }
+
     if (msg.type === 'answer_ack') {
       if (submittingQuestion === msg.questionIndex) {
         submittingQuestion = null;
@@ -443,6 +463,7 @@
     }
 
     if (msg.type === 'state') {
+      awaitingResync = false;
       const prev = roomState;
       const next = msg.state;
 
@@ -468,9 +489,23 @@
 
       roomState = next;
       connError = null;
+
+      if (submittingQuestion !== null) {
+        const answer = next.myAnswers.find((a) => a.questionIndex === submittingQuestion);
+        const doneInDuel = next.mode === 'duel' && next.duel?.roundIndex === submittingQuestion &&
+          next.duel.players.find((p) => p.id === next.youId)?.answeredThisRound;
+        // 丢失的个人回执也可能直接被终局快照补齐。先反馈本题，再播胜负，重连不补播历史题。
+        if (answer && next.mode === 'race' && prev?.seq !== undefined &&
+            prev.startedAt === next.startedAt && prev.youId === next.youId) {
+          handleRaceResult(answer);
+        } else if (answer || doneInDuel) {
+          submittingQuestion = null;
+        }
+      }
       handleStateTransitionSfx(prev, next);
 
-      if (next.status !== prev?.status && pkLobbyStore.connected) {
+      // 大厅断线重试期间也记住开赛或结算，避免重连又挂牌。邀请直达时大厅仍为 idle。
+      if (next.status !== prev?.status && pkLobbyStore.connStatus !== 'idle') {
         if (next.status === 'finished') {
           pkLobbyStore.setPresence({ status: 'idle', roomCode: null, room: null, bankTitle: null });
         } else if (isActiveBattleStatus(next.status) && !isActiveBattleStatus(prev?.status)) {
@@ -485,46 +520,11 @@
         hasInitializedQuestionCursor = true;
       }
 
-      if (submittingQuestion !== null) {
-        const doneInRace = next.myAnswers.some((a) => a.questionIndex === submittingQuestion);
-        const doneInDuel =
-          next.mode === 'duel' &&
-          next.duel?.roundIndex === submittingQuestion &&
-          Boolean(next.duel.players.find((p) => p.id === next.youId)?.answeredThisRound);
-        if (doneInRace || doneInDuel) submittingQuestion = null;
-      }
       return;
     }
 
     if (msg.type === 'result') {
-      submittingQuestion = null;
-      triggerSfx(msg.correct ? 'hit' : 'wrong');
-      lastResult = {
-        questionIndex: msg.questionIndex,
-        correct: msg.correct,
-        points: msg.points,
-      };
-      // Brief non-blocking feedback, then advance to next unanswered question automatically.
-      if (advanceTimer !== null) clearTimeout(advanceTimer);
-      if (syncStore.adminAutoAnswer && answerKey) return;
-      advanceTimer = setTimeout(() => {
-        advanceTimer = null;
-        if (roomState?.status !== 'playing') return;
-        const map: Record<number, PkAnswerRecord> = {};
-        for (const rec of roomState.myAnswers) map[rec.questionIndex] = rec;
-        map[msg.questionIndex] = {
-          questionIndex: msg.questionIndex,
-          choice: msg.choice,
-          correct: msg.correct,
-          points: msg.points,
-          elapsedMs: 0,
-          answeredAt: Date.now(),
-        };
-        const nextIdx = findFirstUnansweredIndex(roomState.questionCount, map);
-        if (nextIdx !== activeIndex && !map[nextIdx]) {
-          activeIndex = nextIdx;
-        }
-      }, 900);
+      handleRaceResult(msg);
       return;
     }
 
@@ -535,6 +535,23 @@
       }
       showToast(msg.message);
     }
+  }
+
+  function handleRaceResult(msg: Pick<PkAnswerRecord, 'questionIndex' | 'choice' | 'correct' | 'points'>) {
+    submittingQuestion = null;
+    triggerSfx(msg.correct ? 'hit' : 'wrong');
+    lastResult = { questionIndex: msg.questionIndex, correct: msg.correct, points: msg.points };
+    if (advanceTimer !== null) clearTimeout(advanceTimer);
+    if (roomState?.status !== 'playing' || (syncStore.adminAutoAnswer && answerKey)) return;
+    advanceTimer = setTimeout(() => {
+      advanceTimer = null;
+      if (roomState?.status !== 'playing') return;
+      // 旧服务端的 result 可能先于 state 到达，跳题时也要排除刚交的题。
+      const map = { ...myAnswersByIndex };
+      map[msg.questionIndex] ??= { ...msg, elapsedMs: 0, answeredAt: Date.now() };
+      const nextIdx = findFirstUnansweredIndex(roomState.questionCount, map);
+      if (nextIdx !== activeIndex && !map[nextIdx]) activeIndex = nextIdx;
+    }, 900);
   }
 
   // 仅在决斗计时阶段启动 100ms 轻量时钟，用于驱动剩余秒数展示与最后 3 秒滴答音效。
@@ -608,6 +625,7 @@
 
       connStatus = isRetry ? 'reconnecting' : 'connecting';
       confirmedSession = null;
+      awaitingResync = false;
       submittingQuestion = null;
       const attempt = ++generation;
       try {
@@ -964,6 +982,37 @@
   }
 </script>
 
+{#snippet duelArena()}
+  {#if roomState && arenaPhase && arenaSides.left && arenaComponent}
+    {#await arenaComponent}
+      <div class="pk-arena arena-placeholder" role="status">正在加载擂台…</div>
+    {:then PkArena}
+      {@const waiting = arenaPhase === 'lobby'}
+      <PkArena
+        left={arenaSides.left}
+        right={arenaSides.right}
+        maxHp={duelMaxHp}
+        phase={arenaPhase}
+        phaseEndsAt={waiting || arenaPhase === 'finished' ? null : duelState?.phaseEndsAt ?? null}
+        serverNow={waiting ? Date.now() : duelState?.serverNow ?? Date.now()}
+        roundIndex={waiting ? 0 : duelState?.roundIndex ?? 0}
+        questionCount={roomState.questionCount}
+        lastResult={waiting ? null : duelLastResult}
+        winnerId={waiting ? null : duelState?.winnerId ?? null}
+        ko={!waiting && Boolean(duelState?.ko)}
+        youId={roomState.youId}
+        muted={sfxMuted}
+        onToggleMute={toggleMute}
+      />
+    {:catch}
+      <div class="pk-arena arena-placeholder">
+        <span role="alert">擂台加载失败，可继续答题</span>
+        <button type="button" class="btn btn-sm" onclick={() => (arenaComponent = loadArena())}>重试</button>
+      </div>
+    {/await}
+  {/if}
+{/snippet}
+
 <header class="topbar">
   <div class="topbar-inner">
     <div class="brand-group">
@@ -1078,24 +1127,7 @@
         </div>
       </div>
 
-      {#if arenaPhase === 'lobby' && arenaSides.left}
-        <PkArena
-          left={arenaSides.left}
-          right={arenaSides.right}
-          maxHp={duelMaxHp}
-          phase="lobby"
-          phaseEndsAt={null}
-          serverNow={Date.now()}
-          roundIndex={0}
-          questionCount={roomState.questionCount}
-          lastResult={null}
-          winnerId={null}
-          ko={false}
-          youId={roomState.youId}
-          muted={sfxMuted}
-          onToggleMute={toggleMute}
-        />
-      {/if}
+      {@render duelArena()}
 
       <section class="settings-group pk-player-panel" aria-label="房间成员">
         <div class="pk-panel-head">
@@ -1155,24 +1187,7 @@
   {:else if isDuel && (roomState.status === 'countdown' || roomState.status === 'round' || roomState.status === 'reveal')}
     <!-- ==================== 同步决斗阶段 ==================== -->
     <div class="pk-duel-wrap">
-      {#if arenaPhase && arenaSides.left}
-        <PkArena
-          left={arenaSides.left}
-          right={arenaSides.right}
-          maxHp={duelMaxHp}
-          phase={arenaPhase}
-          phaseEndsAt={duelState?.phaseEndsAt ?? null}
-          serverNow={duelState?.serverNow ?? Date.now()}
-          roundIndex={duelState?.roundIndex ?? 0}
-          questionCount={roomState.questionCount}
-          lastResult={duelLastResult}
-          winnerId={duelState?.winnerId ?? null}
-          ko={Boolean(duelState?.ko)}
-          youId={roomState.youId}
-          muted={sfxMuted}
-          onToggleMute={toggleMute}
-        />
-      {/if}
+      {@render duelArena()}
 
       {#if roomState.status === 'countdown'}
         <section class="pk-wait-card" role="status" aria-live="polite">
@@ -1558,24 +1573,7 @@
   {:else}
     <!-- ==================== 结算阶段 ==================== -->
     <div class="pk-finish-wrap">
-      {#if arenaPhase === 'finished' && arenaSides.left}
-        <PkArena
-          left={arenaSides.left}
-          right={arenaSides.right}
-          maxHp={duelMaxHp}
-          phase="finished"
-          phaseEndsAt={null}
-          serverNow={duelState?.serverNow ?? Date.now()}
-          roundIndex={duelState?.roundIndex ?? 0}
-          questionCount={roomState.questionCount}
-          lastResult={duelLastResult}
-          winnerId={duelState?.winnerId ?? null}
-          ko={Boolean(duelState?.ko)}
-          youId={roomState.youId}
-          muted={sfxMuted}
-          onToggleMute={toggleMute}
-        />
-      {/if}
+      {@render duelArena()}
 
       {#if hasIncomingRematch}
         <section class="pk-rematch-banner" role="status" aria-live="polite">
@@ -1745,6 +1743,19 @@
 </main>
 
 <style>
+  .arena-placeholder {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-block-size: 160px;
+    color: var(--text-2);
+  }
+
+  @media (min-width: 640px) {
+    .arena-placeholder { min-block-size: 220px; }
+  }
+
   .pk-topbar-right {
     display: inline-flex;
     align-items: center;

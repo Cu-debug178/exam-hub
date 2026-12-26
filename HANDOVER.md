@@ -1,146 +1,145 @@
-# Exam Hub · 项目交接手册（HANDOVER）
+# Exam Hub v2 交接手册
 
-> 本文件供你在 **Antigravity** 中将本目录 `/home/cudebug/workspaces/exam-hub` 独立建为专属项目后，快速交接给新对话中的 AI 助手与后续维护使用。
-> 配套的自动上下文规则文件见根目录 `AGENTS.md`（打开本项目后 Antigravity 会自动加载）。
+维护基准为 2026 年 12 月 26 日。[正式站点](https://exam.zhoushoutong.us.ci/) 由 Cloudflare Workers 与 Static Assets 提供，生产分支为 `main`。旧版 Pages、`functions/`、根目录多页 HTML 与整卷进度写入流程已停用。历史操作记录可从 Git 历史查阅。
 
----
+当前代码包含题库版本化和迁移 0000–0016。**决定发布范围时，逐一核对候选提交中的代码、SQL 和目标库实际结构。** 仓库中的文件不能证明生产已执行。
 
-## 1. 项目定位与当前线上状态
+## 从哪里开始
 
-- **项目名称**：Exam Hub（多科目复习刷题与云端错题本平台）
-- **正式访问地址**：https://exam.zhoushoutong.us.ci/
-- **备用 Pages 地址**：https://exam-hub-8y7.pages.dev/
-- **本地工作目录**：`/home/cudebug/workspaces/exam-hub`
-- **GitHub 公开仓库**：https://github.com/Cu-debug178/exam-hub （默认分支 `main`）
-- **自动部署机制**：已安装并授权 Cloudflare Pages GitHub App，每次执行 `git push origin main` 后约 **10–20 秒**自动完成构建、Pages Functions 打包并上线（无需构建命令，输出目录为仓库根目录）。
+| 路径 | 职责 |
+| --- | --- |
+| `index.html`、`src/client/main.ts`、`src/client/App.svelte` | Vite 单页入口、导航、题库加载和续学提示。`/guide` 与 `/admin` 是页面，科目、题库和 PK 用查询参数定位。 |
+| `src/client/pages/`、`components/` | 首页、科目书架、答题、指南、管理后台、PK 大厅和房间。视觉修改先读 [DESIGN.md](DESIGN.md)。 |
+| `src/client/stores/` | Svelte 5 Runes。`quiz.svelte.ts` 控制作答和判分，`mock-papers.svelte.ts` 保存本机模拟卷，`sync.svelte.ts` 管理本地进度、待发队列和云端合并。 |
+| `src/client/lib/` | `question-types.ts` 处理题型与填空，`banks.ts` 和 `bank-cache.ts` 处理目录及缓存，`mock-sources.ts` 统计组卷题池，`export/` 生成导出内容。 |
+| `src/shared/` | `types.ts` 定义跨端契约，`judge.ts`、`option-*.ts` 与 `shuffle.ts` 处理判题、选项映射与随机顺序，`bank-hashes.generated.ts` 是静态内容版本表。 |
+| `src/worker/index.ts`、`routes/`、`lib/`、`sync/` | Hono API 入口、鉴权、题库、同步、反馈、AI、管理和监测。`pk-room.ts`、`pk-lobby.ts` 由入口导出。 |
+| `src/worker/db/schema.ts`、`drizzle/migrations/` | Drizzle ORM 表映射与 D1 SQL。改表时同步检查映射、SQL、运行时建表兼容和回归测试。 |
+| `public/`、`scripts/`、`vite.config.ts`、`wrangler.jsonc` | 静态资源、验收脚本、Vite 构建及 Worker 绑定。客户端使用 TypeScript 和 Tailwind CSS v4，输出 `dist/client/`。 |
 
----
+工程约束见 [AGENTS.md](AGENTS.md)。[界面报告](docs/ui-refine-report-2026-12-12.md)与[导出报告](REPORT-export.md)保留了当时的题数、组件与包体积，当前统计见 [README](README.md) 和本次构建日志。
 
-## 2. 云基础设施清单（Cloudflare）
+## 开发环境与验收
 
-- **Cloudflare 账号**：`1738202484@qq.com`（Account ID: `16148d372c6dfb7724fcb2c92b2f24e5`）
-- **Cloudflare Pages 项目**：`exam-hub`
-  - 绑定自定义域名：`exam.zhoushoutong.us.ci`（Zone: `zhoushoutong.us.ci`，Zone ID: `be14859f2971ed11c1d78e97f696c919`，状态 `active`）
-- **Cloudflare D1 数据库**：`exam-hub-db`（Database ID: `b5cfe2ba-02e9-4c0b-853d-b1aa6347b540`，位置提示 `apac`）
-  - 已同时绑定到 `exam-hub` 的 `production` 与 `preview` 环境，绑定变量名：`DB`
-- **免费额度优化（`_routes.json`）**：
-  - `_routes.json` 严格限定仅 `["/api/*"]` 走 Pages Functions，所有 HTML / JS / 题库 / SVG 思维导图静态资源均走 Cloudflare 无限免费静态流量。
-- **同账号下其他无关项目（维护本项目时请勿动）**：
-  - `zhoushoutong-site`（`zhoushoutong.us.ci`）
-  - `llm-exam`（`llm.zhoushoutong.us.ci`，早期单页版）
-  - `cudebug`（`zhoushoutong.cc.cd`）
+推荐 Node.js 24，本批使用 `24.22.1` 和 npm `10.9.4`。测试用到 Node 的 SQLite、模块钩子和 TypeScript 加载能力。用锁文件安装，构建出静态目录后再启动依赖该目录的本地 Worker。
 
----
-
-## 3. 数据库表结构与管理员权限体系
-
-### 3.1 D1 数据表（`exam-hub-db`）
-
-1. `users`
-   - `id INTEGER PRIMARY KEY AUTOINCREMENT`
-   - `username TEXT NOT NULL UNIQUE COLLATE NOCASE`
-   - `display_name TEXT NOT NULL`
-   - `role TEXT NOT NULL DEFAULT 'user'`（普通用户为 `'user'`，管理员为 `'admin'`）
-   - `password_hash TEXT NOT NULL`（PBKDF2-SHA256，100,000 次迭代）
-   - `password_salt TEXT NOT NULL`（16 字节随机盐）
-   - `created_at TEXT NOT NULL`
-2. `sessions`
-   - `token TEXT PRIMARY KEY`（32 字节随机 hex，经 `HttpOnly; Secure; SameSite=Lax` Cookie `exam_sid` 下发，30 天有效）
-   - `user_id INTEGER NOT NULL`
-   - `expires_at INTEGER NOT NULL`
-   - `created_at TEXT NOT NULL`
-3. `user_progress`
-   - `user_id INTEGER NOT NULL`
-   - `exam_id TEXT NOT NULL`
-   - `payload TEXT NOT NULL`（JSON：`answers / flags / mistakes / mastered / selfScores / graded / updatedAt`）
-   - `updated_at INTEGER NOT NULL`
-   - `PRIMARY KEY (user_id, exam_id)`
-
-### 3.2 管理员账号与扩展接口
-
-- **管理员账号用户名**：`zhoushoutong`（`role = 'admin'`）
-  > 安全提醒：本仓库为**公开仓库**，切勿将管理员密码或任何密钥明文写入仓库文件。如需重置密码，可通过 Cloudflare D1 控制台操作或后续在管理员后台增加改密接口。
-- **权限校验封装**：`functions/_auth.js` 已导出 `isAdmin(user)` 与 `requireAdmin(request, env)`。
-- **现有管理员接口**：
-  - `GET /api/admin/overview`（`functions/api/admin/overview.js`）：返回全站注册用户数、活跃会话数、云端进度条数及用户清单（自动过滤密码字段），前端登录后在右上角账号弹窗中自动展示「管理员概览」面板。
-- **后续扩展管理员功能建议**：
-  - 在 `functions/api/admin/` 下新增接口（如重置同学密码、管理公告、在线新增/编辑题库或导入试卷、清理过期 session），统一首行调用 `const auth = await requireAdmin(request, env); if (!auth.ok) return auth.response;` 即可安全鉴权。
-
----
-
-## 4. 目录结构与核心模块说明
-
-```text
-exam-hub/
-├── index.html                     # 平台主页：总览统计、同步状态与课程入口列表
-├── course.html                    # 课程复习大厅：按优先级展示 ①模拟卷 ②721+109简答+综合练习 ③错题本 ④导图手册
-├── guide.html                     # 在线 PDF 思维导图与考点手册阅读器（431 + 290 双手册）
-├── exam.html                      # 通用三模式刷题引擎（做题模式 / 背题模式 / 刷题模式，支持 ?concept=&random=1）
-├── mistakes.html                  # 跨题库云端错题集与重点标记本
-├── _routes.json                   # 仅路由 /api/* 到 Pages Functions
-├── ASSETS & CODE:
-│   ├── assets/tokens.css          # 共享设计变量（浅色/护眼/深色三套主题与大字号，纸张+墨色+赭石标注）
-│   └── assets/account.js          # 账号同步、mix 跨库路由（loadMixProgress/saveMixProgress）、emitChange(kind) 与判分引擎
-├── BACKEND (Cloudflare Pages Functions):
-│   └── functions/
-│       ├── _auth.js               # PBKDF2 加密、Session Cookie、getAuthUser / isAdmin / requireAdmin
-│       └── api/
-│           ├── auth/{register,login,logout,me}.js
-│           ├── sync.js            # GET/POST 云端进度同步（支持单套与 batch 批量）
-│           └── admin/overview.js  # 管理员全站概览统计接口
-├── DATA (零外部依赖纯前端数据):
-│   └── data/
-│       ├── catalog.js             # 科目与题库注册表（权威模拟卷排首位，含虚拟 mix 题库 llm-all）
-│       ├── llm-mock-01.js         # 大模型权威模拟卷（41 题 / 100 分，含简答与论述）
-│       ├── llm-721-bank.js        # 大模型 721 题全题型分类题库（M1–M7：单选257/多选124/填空112/判断178/论述50）
-│       ├── llm-short-109.js       # 大模型简答题 109 题（M1–M7，含参考答案与评分说明）
-│       └── llm-guide-data.js      # 两份 PDF 手册结构化数据（100 核心考点 + 16 张矢量 SVG 导图）
-├── COMPATIBILITY REDIRECTS:
-│   └── subjects/llm/{mock-01,bank}.html  # 旧链接保留参数无缝跳转到 exam.html
-├── HANDOVER.md                    # 本交接文档
-└── AGENTS.md                      # Antigravity 工作区自动加载规则
-```
-
----
-
-## 5. 产品设计规范与硬性约束（后续迭代务必保持）
-
-1. **内容优先级顺序**：**权威模拟卷永远排在第一位**（首页卡片、课程大厅 Step 1、导图底部跳转按钮、`catalog.js` 均优先呈现），其次为全量分类题库、PDF 知识导图手册。
-2. **通用三模式设计（全部题库/模拟卷共用）**：
-   - **做题模式（`do`，默认）**：整卷/成组作答，不剧透答案，配答题卡，点「交卷核对」统一判分并自动收错题，简答/论述支持分档自评。
-   - **背题模式（`study`）**：保持原汁原味，直接展开答案、解析与论述 3 步采分要点。
-   - **刷题模式（`drill`，继承 QuizDesk 理念）**：单题聚焦、即答即出解析；电脑端全键盘操作（`A-D`/`1-4`、`Enter`、`J`/`K`/`←`/`→`、`R`、`C`/`X`、`M`/`E`、`?`），手机端大按钮直点与底部拇指固定栏。
-3. **国内直连 & 零外部 CDN**：禁止引入 Google Fonts、unpkg、jsdelivr 等海外 CDN，全部字体使用系统字体栈，全部 SVG/CSS/JS 本地自托管。
-4. **旧课程清理状态**：上学期 Java Web 旧题库已彻底删除，当前仅保留大模型课程，首页与架构已预留多科目扩展能力。
-
----
-
-## 6. 常见维护操作速查
-
-### 6.1 新增一套模拟卷或题库
-1. 在 `data/` 下新增数据文件（参考 `data/llm-mock-01.js` 的 `paper` 格式或 `data/llm-721-bank.js` 的 `bank` 格式），挂载到 `window.EXAM_BANKS["<new-id>"]`。
-2. 在 `data/catalog.js` 的 `exams` 数组中注册该题库，并将其 ID 加入对应科目 `kind: "mix"` 综合题库（如 `llm-all`）的 `sources` 数组及 `questionCount` 中，使跨库练习与按考点联练自动纳入新题库。
-3. 在 `index.html`、`course.html`、`exam.html`、`mistakes.html` 中引入新数据 `<script src="data/<file>.js"></script>`，并在 `index.html` / `course.html` 增加入口行。
-
-### 6.2 核心前端约定（切勿破坏）
-- **事件分级（`ExamAccount.onChange`）**：回调接收 `{ user, syncStatus, kind }`。`saveProgress` 与 `pushProgressToCloud` 仅发 `kind: "status"`；`exam.html` 仅在 `kind === "data"` 时重载进度并 `rerenderPreservingFocus()`，防止打字或中文输入法组合期间销毁输入框导致丢焦点。
-- **跨库综合练习（`kind: "mix"`）**：`ExamAccount.buildMixBank` 聚合 `sources` 中各实体题库，并为模拟卷等无标签题目自动匹配 100 个核心考点与模块；`loadMixProgress` / `saveMixProgress` 按 `<srcId>::<qid>` 将进度拆回来源题库，`graded` 仅存内存不落盘。
-- **URL 参数**：`exam.html` 支持 `id`、`mode`、`module`、`type`、`concept`、`keyword`、`count`、`random=1`、`onlyMistakes=1`、`qid`。
-
-### 6.3 本地校验与发布上线
 ```bash
-cd /home/cudebug/workspaces/exam-hub
-# 1. 语法检查前端 JS 与 Functions ESM
-node --check assets/account.js data/catalog.js data/llm-mock-01.js data/llm-721-bank.js data/llm-short-109.js data/llm-guide-data.js
-for f in functions/_auth.js functions/api/sync.js functions/api/auth/*.js functions/api/admin/*.js; do
-  node --input-type=module --check < "$f"
-done
-# 2. 推送到 GitHub 自动触发 Cloudflare Pages 部署
-git add -A && git commit -m "feat: ..." && git push origin main
+npm ci
+npm run build
+npm run db:migrate:local
 ```
 
-### 6.4 原始资料来源（Google Drive 备份参考）
-- `大模型431题_分块思维导图与知识点手册.pdf`（已完整结构化入 `data/llm-721-bank.js` 与 `data/llm-guide-data.js`）
-- `大模型290题_填空判断分类与思维导图手册.pdf`（已完整结构化入 `data/llm-721-bank.js` 与 `data/llm-guide-data.js`）
-- `简答题.pdf`（109 道简答题，已完整结构化入 `data/llm-short-109.js`）
-- 模拟卷源 HTML 已结构化入 `data/llm-mock-01.js`
+允许监听端口时，在两个终端分别运行 `npm run dev:worker` 和 `npm run dev`。访问 Vite 打印的地址，`/api/*` 被代理到 `127.0.0.1:8787`。本地 D1 命令明确使用 `--local`。预览必须使用独立的测试资源和临时账号，先确认绑定不会访问生产。
+
+### 一键验收
+
+```bash
+npm run verify:release
+```
+
+1. `npm run check` 执行 Svelte 诊断和 Worker TypeScript 检查。
+2. `npm run build` 校验题库和组件引用，生成 `dist/client/`。验收模式下若题库版本表过期会报错并保留原文件。主动更新题库时先运行 `npm run verify:banks`，核对题库、目录和版本表的差异。常规构建仍可刷新该表。
+3. 脚本按文件名逐组运行全部 `scripts/test-*.mjs`，每组独立进程。构建放在测试前，供静态资源与缓存头断言读取本次产物。某组失败后仍继续其他组和打包，最后列出各项结果，任一失败退出码为 1。构建失败时不能用残留产物判断可发布性。
+4. `npm run verify:worker` 调用项目锁定的 Wrangler 执行 `deploy --dry-run`，验收使用独立临时输出目录。核对 Worker 入口、SQL 文本模块和两个 Durable Object 的类名与绑定。新绑定还需运行 `npm run cf-typegen` 并审查 `worker-configuration.d.ts`、`src/worker/types.ts` 和客户端类型适配。
+
+默认使用 `EXAM_HUB_OFFLINE=1`，后台、科目激活和同步测试在 Node 内运行真实 Hono 路由与内存 SQLite，按文件名顺序执行当前分支 SQL，模拟 D1 批事务和所需静态响应，无需监听。单独重跑示例为 `EXAM_HUB_OFFLINE=1 node scripts/test-worker-admin.mjs`。能监听的 CI 或开发机可用 `EXAM_HUB_OFFLINE=0 npm run verify:release` 补测 Wrangler 临时 D1。测试和 dry-run 均不负责远程迁移、发布或线上冒烟。预览环境仍要验证实际绑定、WebSocket、资源路由和升级路径。
+
+`test-sync-indexeddb.mjs` 使用真实 Firefox，在本机拦截页面和 API 请求，无需监听端口。安装 Playwright 及配套 Firefox，或用 `PLAYWRIGHT_MODULE` 和 `FIREFOX_BIN` 指定本机 `playwright-core/index.mjs` 和配套浏览器的绝对路径。未指定路径且缺少依赖时，该组单独返回 77，验收汇总标记 **SKIP** 并单列跳过数。显式配置有误、启动失败或断言失败均计为失败。完整验收用 `EXAM_HUB_REQUIRE_BROWSER=1 npm run verify:release`，缺少浏览器依赖也会失败。
+
+### 依赖维护
+
+- `sql.js@1.17.0` 和 `jszip@3.10.2` 均取自变更前 `package-lock.json` 中 `anki-apkg-export@5.0.0` 已解析的版本，作为直接依赖精确固定。APKG 适配器从 `sql.js/dist/sql-wasm.wasm?url` 打包 WASM，升级时须保证与 JS 加载器匹配。导出与 Store 测试直接用 JSZip 解包 DOCX、APKG 等文件。
+- 仓内没有 `drizzle-kit` 配置或调用，迁移由 SQL 文件和 Wrangler 驱动。TypeScript 未开启 `importHelpers`，源码也没有直接导入 `tslib`。两者已从直接开发依赖移除，其他工具仍可传递依赖 `tslib`。保留运行时 `drizzle-orm`。
+
+## 运行链路
+
+### 绑定与鉴权
+
+`wrangler.jsonc` 的 `main` 指向 `src/worker/index.ts`，`/api/*` 优先进入 Worker，其余路径由 `ASSETS` 服务，未命中可回退 SPA。`DB` 绑定 `exam-hub-db`。`OPS_KV` 读取 D1 预算等级等运行配置，`FEEDBACK_MAIL` 用于反馈通知。`PK_ROOM` 和 `PK_LOBBY` 分别绑定房间和大厅。凭据只放在本地忽略的 `.dev.vars` 或对应环境的 Secret 中。公开仓库和验收日志都不得包含真实密钥、口令或会话值。
+
+- 普通用户沿用 PBKDF2-SHA256、`users`、`sessions` 和 HttpOnly `exam_sid`。`/api/sync` 需要有效登录态。
+- `/admin` 调用 `/api/admin/me` 判断状态。管理业务路由集中挂在 `protectedAdminRoutes`，由 `requireAdminAuth` 保护。当前实现接受独立管理员密钥会话 `eh_admin_sid`，也接受用户名 `zhoushoutong` 且 `role = 'admin'` 的用户会话。登录、登出、状态查询是会话入口。检查两条授权路径和未授权访问 401，扩展业务接口时沿用统一中间件。
+
+### 学习进度与同步协议
+
+刷题、背题、错题、模拟卷分别对应 `practice`、`recite`、`wrong`、`mock`。客户端先更新本地状态，防抖发送。`visibilitychange`、`pageshow` 触发增量拉取，页面隐藏或 `pagehide` 时尝试提交待发改动。更晚的异设备学习位置通过续学横幅提示。模拟卷草稿、选项顺序和整套答案留在本机。
+
+| 数据 | 协议与存储 |
+| --- | --- |
+| 题态 | `POST /api/sync` 中的 `changes` 每次最多 2,000 条。`question_states` 按 `(user_id, exam_id, qid)` 唯一，保存 `result`（`correct` 或 `other`）、`is_mistake`、`is_mastered`、`updated_at`。同题按较新编辑时间更新，重放同一时刻的记录保留库内值。 |
+| 设置 | `settings` 对应 `user_settings`，包括答案格式、主题、`last_exam_id / last_mode / last_qid` 续学位置和 `filter_json` 中的筛选、快捷键等设置。 |
+| 旧版兼容 | 设备从本地快照恢复，发送 `since` 和变更。服务端返回 `{ serverTime, settings, changes }`，按 `updated_at > since` 拉取。游标取收到的最大题态时间。`user_progress` 仅供兼容导入旧错题和掌握状态。 |
+| 当前协议（依赖 0015） | 新设备首次传 `sinceVersion=0`，用响应 `version` 续拉至 `hasMore=false`，无需把时间戳换算为版号。`userId` 和 `resetGeneration` 隔离账号及清空前的写入，`settingsBase` 和 `settingsApplied` 用于设置冲突处理。客户端按账号用 IndexedDB 持久化，确认账号、代次、处理条数和整页数据后才推进游标。旧版 `since` 请求保留兼容。仅执行 SQL 不会启用新协议。 |
+
+清空学习进度须校验指定管理员的账号会话，独立密钥会话不能执行清空。清空会使旧代次的待发作答失效。测试请在预览库进行，并让旧页面刷新到新协议后再作答。
+
+### 题库读取、保存与回滚
+
+1. [静态目录](public/banks/catalog.json)登记 6 科 6 库，共 2,750 题。`verify-and-hash-banks.mjs` 校验目录与题库，取内容 SHA-256 前 8 位写入版本表。`llm-mock-01` 当前不在目录，若恢复则优先排首位。
+2. `GET /api/catalog` 合并静态目录、`admin_banks` 覆盖和 `admin_config` 可见性设置。客户端按 `loadMode`、`file` 和 `contentVersion` 选择内存、IndexedDB 或网络。公开静态库走 `/banks/*.json?v=…`，覆盖库、隐藏章节和需激活的视图走 `/api/banks/:id`。带激活凭据的个性化响应不得进公共缓存。目录隐藏无法撤回已公开的静态文件。
+3. 后台由 `src/worker/lib/bank-store.ts` 管理覆盖，`admin_bank_history` 每库保留最近 3 份回滚快照。回滚以历史内容生成新版本。恢复静态默认后应同时核对公开目录的 `loadMode` 和单库实际内容。
+4. 题库版本化将历史归档、条件写和裁剪纳入同一 D1 批事务。题库写入携带读取时的 `baseVersion`，静态库取内容哈希，覆盖库取整数版本，新建库取 0。全局配置读取 `configVersion` 并作为 `baseVersion` 提交。409 时保留草稿并重新读取、核对差异，不要盲目覆盖。管理端和 Worker 同版发布。
+
+### PK
+
+`GET /api/features` 返回 `flags`。`pk_enabled` 控制总入口与服务端可用性，`pk_lobby` 控制大厅，`pk_duel` 控制决斗建房。首页 PK 按钮按开关打开 `/?lobby=1` 或建房、加房弹窗，房间链接为 `/?pk=<六位房间码>`。
+
+`POST /api/pk/create` 从可用题库抽取 5、10 或 20 道单选、多选或判断题。`/api/pk/:room/meta` 提供加房前检查，`/api/pk/:room/ws` 连接以房间码定位的 `PkRoom`，`/api/pk/lobby/ws` 连接全局 `PkLobby`。房间处理竞速、决斗、重连与结算。`wrangler.jsonc` 的 DO 类迁移 `v1`、`v2` 分别创建两个 SQLite 类，与 D1 的 SQL 编号分开管理。
+
+声明 `cap=delta` 的连接可接收竞速和大厅增量，漏帧时请求 `resync` 补全。旧客户端保留全量协议。`test-pk-delta.mjs` 离线回放真实房间和大厅消息处理逻辑。
+
+## 静态资源与旧链接
+
+| 资源 | 当前去向与维护决定 |
+| --- | --- |
+| `public/banks/catalog.json` 及其引用的 6 个 JSON | 进入目录、题数统计和静态哈希表。`public/_headers` 给目录设置 `no-cache`，题库使用带版本参数的长缓存。 |
+| `public/banks/coa-matching.json` | 目录外唯一题库 JSON，837,809 字节。Vite 仍会复制到发布目录，构建只提示，未纳入书架或哈希表。`coa-exam` 已含 24 道连线题。仓内没有现用加载入口，外部书签和访问量未知，保留待核。 |
+| `subjects/llm/bank.html`、`subjects/llm/mock-01.html` | 仓库根下的旧跳转分别指向 `exam.html?id=llm-721-bank` 和 `exam.html?id=llm-mock-01`。目标文件已不存在，两页均不在 `public/`，Vite 未声明额外 HTML 入口。当前没有对应静态库，保留源码，不承诺线上重定向。确认旧链接流量与替代内容后再决定映射或退役。 |
+| `public/history-atlas.html` | 毛概书架的「中国近现代史」资源，保留独立 HTML。冒烟时核对正文，避免把 SPA 回退误当作图谱。 |
+| `public/images/coa/`、`public/videos/` | 题图和三张封面按页面引用交付。构建时 `scripts/assemble-guide-videos.mjs` 校验并组装 `parts/` 下的 85 个分片，发布目录仅保留带哈希的 3 个 MP4 和原封面。`test-perf.mjs` 核对分片、视频内容和懒加载依赖。 |
+
+## D1 迁移清单
+
+**生产历史口径**（按交接记录）为 `d1_migrations` 只登记到 `0001`。从 0002 起，后续迁移曾按文件手工执行，未统一回填迁移记录，部分表还有运行时初始化逻辑。因此，未登记的对象可能已经存在，0014、0015、0016 的实际执行状态也要逐个核实。不能直接照搬空库的 `migrations apply` 到生产，也不要凭编号补写迁移登记。本手册没有对生产做实时查询。
+
+| 编号 | 结构变化与核验重点 |
+| --- | --- |
+| 0000–0001 | 空库补齐 `users`、`sessions`、旧 `user_progress`，再建 `question_states`、`user_settings` 及按用户和库的时间索引。 |
+| 0002–0004 | 题库覆盖、历史、全局配置，公告，设备与题库加载统计。 |
+| 0005–0008 | AI 缓存、用量、额度与配置，密码重置码，功能开关。 |
+| 0009–0011 | 科目密钥、反馈表、科目激活凭据与限次、撤销、限流。 |
+| 0012–0013 | 题态 `(user_id, updated_at)` 增量索引，`user_renames` 改名时间。 |
+| `0014_sessions_user_expires_index.sql` | 当前分支已包含。给 `sessions(user_id, expires_at)` 添加 `idx_sessions_user_expires`。核对两列顺序，可重复创建。 |
+| `0015_sync_versions.sql` | 事务内重建 `question_states`，回填 `version`，保留旧索引并增加 `idx_qstates_user_version` 唯一索引。`user_sync` 记录用户版本、清空代次和时间，`qstates_compat_insert` 和 `qstates_compat_update` 触发器兼容旧写入。升级前后比对题态总数、用户最大版本、外键和重置后旧写入。 |
+| `0016_admin_read_amplification.sql` | 为反馈新增 `idx_feedback_created`，用 `admin_bank_catalog_source` 视图回填 `admin_bank_catalog` 摘要，插入和更新触发器跟随 `admin_banks`。核对合法覆盖库的摘要覆盖率、章节与连线计数，试验更新及删除级联。 |
+
+核对目标库时可由有权限的发布人执行以下只读查询，再与候选版本的 SQL 逐项对照。对涉及回填的迁移还要核查数据，不能只看表名。
+
+```sql
+SELECT id, name, applied_at FROM d1_migrations ORDER BY id;
+SELECT type, name, tbl_name, sql FROM sqlite_schema
+WHERE type IN ('table', 'index', 'trigger', 'view') AND name NOT LIKE 'sqlite_%'
+ORDER BY type, name;
+PRAGMA index_info('idx_sessions_user_expires');
+PRAGMA table_info('question_states');
+```
+
+## 发布顺序
+
+1. **冻结候选版本。** 记录提交 SHA 及上一可用 Worker 与静态资产版本。用 `npm ci` 和 `npm run verify:release` 验收同一份源码。核对生成物、绑定、SQL 文本规则和 DO 迁移标签。检查 `git diff -- src/shared/bank-hashes.generated.ts worker-configuration.d.ts`，确认生成物与候选提交一致。
+2. **迁移先行。** 在隔离预览库分别演练空库全迁移和带旧数据的升级。针对生产，先核对上表与手工记录，检查恢复点，按编号执行确认缺少的迁移。含触发器的 SQL 要按文件与事务边界执行，不能按分号手拆。特别是 0015 的重建，先验证旧 Worker 在迁移后仍能读写。记录实际执行的文件、时间、执行结果和数据校验。若候选代码依赖的迁移缺失或核验失败，暂停推送。
+3. **再推送 `main`。** 按项目约定，推送触发 Cloudflare 的 Git 集成构建与部署。确认控制台的构建命令运行 `npm run build`，使用 `wrangler.jsonc` 打包 Worker 和 `dist/client/`。以平台显示的提交 SHA、部署状态和绑定为准。仓内验收不代替平台发布，也不额外执行一次正式部署。
+4. **逐项冒烟。** 预览环境先跑完整流程。生产发布后以无写入检查为主，记录版本、路径、开关状态和异常。不要为了冒烟去改生产开关、重置进度或发布题库。
+
+### 冒烟清单
+
+| 入口 | 预期结果 |
+| --- | --- |
+| 首页 `/` | 刷新能渲染科目书架。`/api/catalog` 返回 JSON，能打开可见库、题图和题型筛选。核对静态库与有覆盖或隐藏章节的 API 库。 |
+| 指南 `/guide` | 直接访问和刷新均显示指南，封面可见，视频能播放。毛概书架能打开 `/history-atlas.html` 的实际时间轴。 |
+| 功能开关 `/api/features` | 返回 JSON，`flags.pk_enabled`、`pk_lobby`、`pk_duel` 为布尔值，和界面一致。`/api/health` 核对预算等级和 `db`，等级 ≥ 2 时允许 `skipped`。未知 API 返回 404。 |
+| PK 入口 | 总开关开时点击「PK 对战」，按大厅开关显示大厅或房间弹窗。关闭时入口隐藏。预览环境用两个会话检查建房、加入、WebSocket 重连和结算。 |
+| 后台登录页 `/admin` | 无痕窗口应显示登录界面，`/api/admin/me` 为未登录，直接访问 `/api/admin/overview` 返回 401。预览环境再检验两种合法登录及退出。 |
+| 数据与导出 | 预览环境双端验证错题、掌握、设置和续学横幅。测试账号检查模拟卷恢复和导出，确保 APKG 获取本地 WASM，DOCX 可解包。 |
+
+检查资源时同时核对 Content-Type 和实际正文，SPA 回退可能以 HTTP 200 返回入口 HTML。若发布异常，先判断新结构是否兼容旧 Worker。兼容时回退配套的 Worker 和静态资源，再跑冒烟。不兼容时保留现场，按预演方案修复或恢复数据。代码回退不会撤销 D1 迁移、DO 持久化状态或后台题库操作。

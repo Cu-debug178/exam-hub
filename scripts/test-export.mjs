@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import JSZip from 'jszip';
@@ -142,7 +142,9 @@ const FIXTURE_BANK = {
 };
 
 const viteServer = await createServer({
+  cacheDir: process.env.EXAM_HUB_VITE_CACHE ?? '.tmp-local/vite-export',
   configFile: false,
+  server: { middlewareMode: true, ws: false, watch: null },
   logLevel: 'silent',
   plugins: [svelte()],
   ssr: {
@@ -311,7 +313,7 @@ try {
 
   // 6. Anki 原生牌组 (.apkg) 导出（验证与当前 sql.js 版本一致的 WASM 打包 Basic + Cloze + collection.anki2）
   const { default: AnkiExport } = await import('anki-apkg-export');
-  const wasmPath = path.resolve('node_modules/sql.js/dist/sql-wasm.wasm');
+  const wasmPath = fileURLToPath(import.meta.resolve('sql.js/dist/sql-wasm.wasm'));
   await fs.access(wasmPath);
   const exporter = await AnkiExport.create('软件工程::测试牌组', {
     kind: 'basic',

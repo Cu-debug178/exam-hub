@@ -1,5 +1,7 @@
 <script lang="ts">
+  import VersionConflictDialog from './VersionConflictDialog.svelte';
   import type {
+    AdminBankBaseVersion,
     ExamBank,
     ExamBlueprint,
     ExamBlueprintSection,
@@ -30,6 +32,7 @@
   let { catalogData, targetBank = null, onMutated, onInspectPool }: Props = $props();
 
   let selectedBankId = $state('');
+  let baseVersion = $state<AdminBankBaseVersion | null>(null);
   let loadedBank = $state<ExamBank | null>(null);
   let loadingBank = $state(false);
   let saving = $state(false);
@@ -124,16 +127,20 @@
   async function loadTargetBank(bankId: string) {
     if (!bankId) return;
     loadingBank = true;
+    baseVersion = null;
     loadError = null;
     try {
       const detail = await fetchAdminBankDetail(bankId);
+      if (selectedBankId !== bankId) return;
+      baseVersion = detail.baseVersion;
       loadedBank = detail.bank;
       applyBankToDraft(detail.bank);
     } catch (err) {
+      if (selectedBankId !== bankId) return;
       loadError = err instanceof Error ? err.message : '加载题库失败';
       loadedBank = null;
     } finally {
-      loadingBank = false;
+      if (selectedBankId === bankId) loadingBank = false;
     }
   }
 
@@ -265,7 +272,7 @@
   }
 
   async function handleSaveBlueprint() {
-    if (!selectedBankId || saving) return;
+    if (!selectedBankId || saving || loadedBank?.id !== selectedBankId || baseVersion === null) return;
     if (draftBlueprint && poolCheck && !poolCheck.canGenerate) {
       showToast('存在题池数量不足的大题，请调整抽题数或先补充题目', 3400);
       return;
@@ -273,7 +280,7 @@
 
     saving = true;
     try {
-      await saveAdminBlueprint(selectedBankId, draftBlueprint);
+      await saveAdminBlueprint(selectedBankId, baseVersion, draftBlueprint);
       showToast(
         draftBlueprint
           ? '模拟卷蓝图已保存，新生成的模拟卷将按此规则抽题'
@@ -282,12 +289,16 @@
       );
       await Promise.all([loadTargetBank(selectedBankId), onMutated()]);
     } catch (err) {
+      if (conflictDialog.show(err)) return;
       showToast(err instanceof Error ? err.message : '保存蓝图失败', 3600);
     } finally {
       saving = false;
     }
   }
+  let conflictDialog: VersionConflictDialog;
 </script>
+
+<VersionConflictDialog bind:this={conflictDialog} />
 
 <section class="adm-page" aria-labelledby="adm-bp-title">
   <header class="adm-page-head">
@@ -297,7 +308,7 @@
     </div>
 
     <div class="adm-head-actions adm-bp-head-actions">
-      <select class="adm-select adm-bp-bank-select" aria-label="选择题库" bind:value={selectedBankId}>
+      <select class="adm-select adm-bp-bank-select" aria-label="选择题库" disabled={saving} bind:value={selectedBankId}>
         {#each allBanksList as b (b.id)}
           <option value={b.id}>{b.title}</option>
         {/each}

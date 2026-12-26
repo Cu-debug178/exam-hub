@@ -1,5 +1,5 @@
 import { parseInlineSegments, parseRichBlocks } from '../../text-blocks';
-import { isSubjectiveType } from '../../../stores/quiz.svelte';
+import { isSubjectiveType } from '../../question-types';
 import {
   convertLatexForAnki,
   describeWidgetAsText,

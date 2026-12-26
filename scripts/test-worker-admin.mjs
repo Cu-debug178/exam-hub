@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { after, before, test } from 'node:test';
-import { createTestHarness } from 'wrangler';
+import { beforeEach, test } from 'node:test';
+import { startTestWorker } from './worker-harness.mjs';
 import staticCatalog from '../public/banks/catalog.json' with { type: 'json' };
 
 // 静态题库持续合并更新；用独立的构建目录核对 API，不能写死旧库题数。
@@ -11,24 +11,12 @@ const sqtCount = catalogBanks.find((b) => b.id === 'sqt-401').questionCount;
 
 const TEST_ADMIN_SECRET = 'exam-hub-test-secret-' + randomUUID();
 
-const server = createTestHarness({
-  workers: [
-    {
-      configPath: './wrangler.jsonc',
-      secrets: { ADMIN_SECRET: TEST_ADMIN_SECRET },
-    },
-  ],
+let worker, db;
+beforeEach(async (t) => {
+  const fixture = await startTestWorker({ ADMIN_SECRET: TEST_ADMIN_SECRET });
+  t.after(fixture.close);
+  ({ worker, db } = fixture);
 });
-const worker = server.getWorker();
-let db;
-
-before(async () => {
-  await server.listen();
-  await worker.applyD1Migrations('DB');
-  db = (await worker.getEnv()).DB;
-});
-
-after(() => server.close());
 
 function req(path, { method = 'GET', body, cookie = '' } = {}) {
   return worker.fetch(path, {
@@ -138,10 +126,12 @@ test('D1 bank override, duplicate ID rejection, 3-version history rollback, ques
   assert.match((await dupRes.json()).error, /重复题目 ID/);
 
   // 2. Single-question CRUD takes effect immediately on /api/banks/:id
+  const initial = await (await req('/api/admin/banks/coa-exam', { cookie: adminCookie })).json();
   const addQ = await req('/api/admin/banks/coa-exam/questions', {
     method: 'POST',
     cookie: adminCookie,
     body: {
+      baseVersion: initial.baseVersion,
       id: 'coa-custom-99',
       type: 'single',
       topic: '第1章 计算机系统概论',
@@ -163,12 +153,14 @@ test('D1 bank override, duplicate ID rejection, 3-version history rollback, ques
   assert.equal(afterAdd.questions.length, coaCount + 1);
   assert.ok(afterAdd.questions.some((q) => q.id === 'coa-custom-99'));
 
-  // Edit it twice + delete once to produce >3 history entries and verify pruning to 3
+  let version = (await addQ.json()).version;
+  // Edit it three times to produce >3 history entries and verify pruning to 3
   for (let i = 1; i <= 3; i++) {
     const upd = await req('/api/admin/banks/coa-exam/questions/coa-custom-99', {
       method: 'PUT',
       cookie: adminCookie,
       body: {
+        baseVersion: version,
         id: 'coa-custom-99',
         type: 'single',
         topic: '第1章 计算机系统概论',
@@ -180,6 +172,7 @@ test('D1 bank override, duplicate ID rejection, 3-version history rollback, ques
       },
     });
     assert.equal(upd.status, 200);
+    version = (await upd.json()).version;
   }
 
   const detail = await (await req('/api/admin/banks/coa-exam', { cookie: adminCookie })).json();
@@ -191,15 +184,17 @@ test('D1 bank override, duplicate ID rejection, 3-version history rollback, ques
   const rbRes = await req('/api/admin/banks/coa-exam/rollback', {
     method: 'POST',
     cookie: adminCookie,
-    body: { historyId: rollbackTarget.id },
+    body: { historyId: rollbackTarget.id, baseVersion: detail.baseVersion },
   });
   assert.equal(rbRes.status, 200);
 
+  const rollbackVersion = (await rbRes.json()).version;
   // Blueprint validation rejects over-sized count
   const badBp = await req('/api/admin/banks/coa-exam/blueprint', {
     method: 'PUT',
     cookie: adminCookie,
     body: {
+      baseVersion: rollbackVersion,
       examBlueprint: {
         title: '无效蓝图',
         totalScore: 100,
@@ -221,6 +216,7 @@ test('D1 bank override, duplicate ID rejection, 3-version history rollback, ques
     method: 'PUT',
     cookie: adminCookie,
     body: {
+      baseVersion: (await (await req('/api/admin/catalog', { cookie: adminCookie })).json()).configVersion,
       hiddenSubjects: [],
       hiddenBanks: ['javaee-exam'],
       hiddenTopics: { 'coa-exam': [hiddenTopic] },
@@ -240,13 +236,16 @@ test('D1 bank override, duplicate ID rejection, 3-version history rollback, ques
   await req('/api/admin/config', {
     method: 'PUT',
     cookie: adminCookie,
-    body: { hiddenSubjects: [], hiddenBanks: [], hiddenTopics: {}, defaultMockSources: {} },
+    body: { baseVersion: (await cfgRes.json()).configVersion, hiddenSubjects: [], hiddenBanks: [], hiddenTopics: {}, defaultMockSources: {} },
   });
   const restoreRes = await req('/api/admin/banks/coa-exam/override', {
     method: 'DELETE',
     cookie: adminCookie,
+    body: { baseVersion: rollbackVersion },
   });
   assert.equal(restoreRes.status, 200);
+  const restoredCat = await (await req('/api/catalog')).json();
+  assert.equal(restoredCat.subjects.flatMap((s) => s.banks).find((b) => b.id === 'coa-exam').loadMode, 'static');
   const coaRestored = await (await req('/api/banks/coa-exam')).json();
   assert.equal(coaRestored.questions.length, coaCount);
 });
@@ -280,11 +279,16 @@ test('overview top 10 mistakes and user progress reset work against D1', async (
   assert.ok(overview.stats.totalUsers >= 1);
   assert.ok(overview.topMistakes.some((m) => m.bankId === 'coa-exam' && m.qid === 'coa-47' && m.mistakeCount >= 1));
 
-  // Reset that user's learning data
-  const resetRes = await req(`/api/admin/users/${user.id}/reset`, {
-    method: 'POST',
-    cookie: adminCookie,
+  // 清空同时使离线队列失效，单独的后台密钥会话不能代替指定管理员账号。
+  const resetPath = `/api/admin/users/${user.id}/reset`;
+  assert.equal((await req(resetPath, { method: 'POST', cookie: adminCookie })).status, 401);
+  const reviewer = await req('/api/auth/register', {
+    method: 'POST', body: { username: 'reviewer', password: randomUUID() },
   });
+  const accountCookie = reviewer.headers.get('Set-Cookie').split(';')[0];
+  const reviewerId = (await reviewer.json()).user.id;
+  await db.prepare("UPDATE users SET username='zhoushoutong', role='admin' WHERE id=?").bind(reviewerId).run();
+  const resetRes = await req(resetPath, { method: 'POST', cookie: accountCookie });
   assert.equal(resetRes.status, 200);
   const resetBody = await resetRes.json();
   assert.equal(resetBody.clearedStates, 1);
@@ -322,6 +326,7 @@ test('static/api catalog routing, _headers caching, preloadBankId, and root widg
     method: 'PUT',
     cookie: adminCookie,
     body: {
+      baseVersion: (await (await req('/api/admin/catalog', { cookie: adminCookie })).json()).configVersion,
       hiddenSubjects: [],
       hiddenBanks: [],
       hiddenTopics: { 'coa-exam': ['第1章 计算机系统概论'] },
@@ -354,6 +359,7 @@ test('static/api catalog routing, _headers caching, preloadBankId, and root widg
     method: 'PUT',
     cookie: adminCookie,
     body: {
+      baseVersion: coa1.contentVersion,
       bank: {
         id: 'coa-exam',
         subjectId: 'coa',
@@ -384,6 +390,7 @@ test('static/api catalog routing, _headers caching, preloadBankId, and root widg
     method: 'PUT',
     cookie: adminCookie,
     body: {
+      baseVersion: (await uploadRes.json()).version,
       id: 'coa-w1',
       type: 'short',
       topic: '第2章 数据的表示和运算',
@@ -407,9 +414,9 @@ test('static/api catalog routing, _headers caching, preloadBankId, and root widg
   await req('/api/admin/config', {
     method: 'PUT',
     cookie: adminCookie,
-    body: { hiddenSubjects: [], hiddenBanks: [], hiddenTopics: {}, defaultMockSources: {}, preloadBankId: null },
+    body: { baseVersion: (await cfgSave.json()).configVersion, hiddenSubjects: [], hiddenBanks: [], hiddenTopics: {}, defaultMockSources: {}, preloadBankId: null },
   });
-  await req('/api/admin/banks/coa-exam/override', { method: 'DELETE', cookie: adminCookie });
+  await req('/api/admin/banks/coa-exam/override', { method: 'DELETE', cookie: adminCookie, body: { baseVersion: adminDetail.baseVersion } });
 });
 
 test('telemetry beacon collects anonymous/auth visitors, multi-account IP/device alerts, and load metrics', async () => {
@@ -549,7 +556,7 @@ test('admin widgets endpoint and question editor validate and persist kind: "gri
   const adminCookie = await loginAsAdmin();
 
   // COA 已有题目引用根组件，测试只增删自己的模板，保留现有引用。
-  const { bank } = await (await req('/api/admin/banks/coa-exam', { cookie: adminCookie })).json();
+  const { bank, baseVersion } = await (await req('/api/admin/banks/coa-exam', { cookie: adminCookie })).json();
   const existing = bank.widgets ?? {};
   const validGridWidget = {
     kind: 'grid-stepper',
@@ -577,7 +584,7 @@ test('admin widgets endpoint and question editor validate and persist kind: "gri
   const badRes = await req('/api/admin/banks/coa-exam/widgets', {
     method: 'PUT',
     cookie: adminCookie,
-    body: { widgets: { ...existing, 'mem-grid': badWidget } },
+    body: { baseVersion, widgets: { ...existing, 'mem-grid': badWidget } },
   });
   assert.equal(badRes.status, 400);
 
@@ -585,7 +592,7 @@ test('admin widgets endpoint and question editor validate and persist kind: "gri
   const saveWidgetsRes = await req('/api/admin/banks/coa-exam/widgets', {
     method: 'PUT',
     cookie: adminCookie,
-    body: { widgets: { ...existing, 'mem-grid': validGridWidget } },
+    body: { baseVersion, widgets: { ...existing, 'mem-grid': validGridWidget } },
   });
   assert.equal(saveWidgetsRes.status, 200);
 
@@ -599,6 +606,7 @@ test('admin widgets endpoint and question editor validate and persist kind: "gri
     method: 'POST',
     cookie: adminCookie,
     body: {
+      baseVersion: coaEntry.baseVersion,
       id: 'coa-gs-test',
       type: 'short',
       topic: '第3章 存储系统',
@@ -613,11 +621,13 @@ test('admin widgets endpoint and question editor validate and persist kind: "gri
   });
   assert.equal(addQOk.status, 201);
 
+  const editedVersion = (await addQOk.json()).version;
   // 4. Reject question with broken `activeStep` reference
   const addQBad = await req('/api/admin/banks/coa-exam/questions', {
     method: 'POST',
     cookie: adminCookie,
     body: {
+      baseVersion: editedVersion,
       id: 'coa-gs-bad',
       type: 'short',
       topic: '第3章 存储系统',
@@ -636,13 +646,14 @@ test('admin widgets endpoint and question editor validate and persist kind: "gri
   const removeInUse = await req('/api/admin/banks/coa-exam/widgets', {
     method: 'PUT',
     cookie: adminCookie,
-    body: { widgets: existing },
+    body: { baseVersion: editedVersion, widgets: existing },
   });
   assert.equal(removeInUse.status, 400);
 
   // Cleanup override
   const restoreRes = await req('/api/admin/banks/coa-exam/override', {
     method: 'DELETE',
+    body: { baseVersion: editedVersion },
     cookie: adminCookie,
   });
   assert.equal(restoreRes.status, 200);

@@ -1,17 +1,5 @@
-<script lang="ts" module>
-  export const GUIDE_DISMISSED_STORAGE_KEY = 'exam_hub_v2_guide_dismissed';
-
-  export function shouldAutoShowGuide(): boolean {
-    if (typeof window === 'undefined') return false;
-    try {
-      return window.localStorage.getItem(GUIDE_DISMISSED_STORAGE_KEY) !== '1';
-    } catch {
-      return false;
-    }
-  }
-</script>
-
 <script lang="ts">
+  import { GUIDE_DISMISSED_STORAGE_KEY } from '../lib/guide-preference';
   import { closeDialog, openDialog, wireDialog } from '../lib/modern-ui';
   import { formatOptionShortcutRange, formatShortcutKey } from '../lib/shortcuts';
   import { syncStore } from '../stores/sync.svelte';

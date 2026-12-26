@@ -1,4 +1,5 @@
 <script lang="ts">
+  import VersionConflictDialog from '../components/admin/VersionConflictDialog.svelte';
   import {
     cancelSubjectIntentPrefetch,
     computeSubjectStats,
@@ -21,24 +22,39 @@
     toggleShelfPinned,
   } from '../lib/shelf-order';
   import type { ShelfSortMode } from '../../shared/types';
+  import { showToast } from '../lib/modern-ui';
   import { fetchAdminCatalog, saveAdminConfig } from '../lib/admin-api';
 
   // 管理员 Shift+点击科目名 inline 改显示名；普通用户无此入口，接口另有管理员校验。
   let editingSubjectId = $state<string | null>(null);
   let editingName = $state('');
+  let renameBase: Awaited<ReturnType<typeof fetchAdminCatalog>> | null = null;
+  async function startRename(subject: CatalogSubject) {
+    if (renameSaving) return;
+    try {
+      renameBase = await fetchAdminCatalog();
+      editingSubjectId = subject.id;
+      editingName = renameBase.config.subjectNames?.[subject.id] ?? subject.name;
+      renameError = '';
+    } catch {
+      showToast('读取配置失败，请稍后重试');
+    }
+  }
   let renameSaving = $state(false);
   let renameError = $state('');
 
   async function commitRename(subject: CatalogSubject) {
     const name = editingName.trim();
-    if (!name || name === subject.name || renameSaving) { editingSubjectId = null; return; }
+    if (!renameBase || editingSubjectId !== subject.id || renameSaving) return;
+    if (!name || name === subject.name) { editingSubjectId = null; return; }
     renameSaving = true; renameError = '';
     try {
-      const { config } = await fetchAdminCatalog();
-      await saveAdminConfig({ ...config, subjectNames: { ...(config.subjectNames ?? {}), [subject.id]: name } });
+      const { config, configVersion } = renameBase;
+      await saveAdminConfig({ ...config, subjectNames: { ...(config.subjectNames ?? {}), [subject.id]: name } }, configVersion);
       subject.name = name;
       editingSubjectId = null;
     } catch (e) {
+      if (conflictDialog.show(e)) return;
       renameError = e instanceof Error ? e.message : '保存失败';
     } finally { renameSaving = false; }
   }
@@ -142,7 +158,10 @@
       mistakeCount,
     });
   }
+  let conflictDialog: VersionConflictDialog;
 </script>
+
+<VersionConflictDialog bind:this={conflictDialog} />
 
 <!-- 极简首页书架：仅展示考试科目实体书本及其下方进度条，剔除一切冗余浮条与模式胶囊 -->
 <main class="page-container page-home" id="main-content">
@@ -193,6 +212,7 @@
           {@const colorName = pickBookColor(idx)}
           <div
             class={`book-slot book-stagger book-c-${colorName}`}
+            role="listitem"
             class:is-dragging={dragSubjectId === subject.id}
             style={`--stagger-i: ${idx};`}
             draggable={editingOrder}
@@ -214,9 +234,7 @@
               onclick={(e) => {
                 if (e.shiftKey && syncStore.isAdmin) {
                   e.preventDefault();
-                  editingSubjectId = subject.id;
-                  editingName = subject.name;
-                  renameError = '';
+                  void startRename(subject);
                   return;
                 }
                 onOpenSubject(subject.id);

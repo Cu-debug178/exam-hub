@@ -1,14 +1,14 @@
 // npm run build && node --test scripts/test-subject-keys.mjs
-// Only Wrangler's ephemeral local D1; use real API responses, never a production session.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
-import { createTestHarness } from 'wrangler';
+import { startTestWorker } from './worker-harness.mjs';
 
 const secret = randomUUID();
-const server = createTestHarness({ workers: [{ configPath: './wrangler.jsonc', secrets: { ADMIN_SECRET: secret } }] });
-const worker = server.getWorker();
-let db, cookie, subject, bank, base;
+const { worker, db, close } = await startTestWorker({ ADMIN_SECRET: secret });
+after(close);
+
+let cookie, subject, bank, base;
 
 function request(path, { method = 'GET', body, token } = {}) {
   return worker.fetch(path, {
@@ -51,9 +51,6 @@ async function visible(token, allowed, locked = true) {
 }
 
 before(async () => {
-  await server.listen();
-  await worker.applyD1Migrations('DB');
-  db = (await worker.getEnv()).DB;
   const res = await request('/api/admin/login', { method: 'POST', body: { secret } });
   assert.equal(res.status, 200);
   cookie = res.headers.get('Set-Cookie').split(';')[0];
@@ -62,7 +59,6 @@ before(async () => {
   bank = first.banks.find((b) => b.typeCounts.single >= 5).id;
   base = '/api/admin/subjects/' + subject;
 });
-after(() => server.close());
 
 test('固定密钥、限次兑换、并发一次性兑换、保留及撤销', async () => {
   await visible(undefined, true, false);

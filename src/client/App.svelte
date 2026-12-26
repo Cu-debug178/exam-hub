@@ -1,12 +1,11 @@
 <script lang="ts">
-  import { tick, untrack } from 'svelte';
+  import { tick } from 'svelte';
   import type { AnnouncementRecord, FeedbackContext, FilterQuestionType, StudyMode, UserSettingsRecord } from '../shared/types';
   import AnnouncementModals from './components/AnnouncementModals.svelte';
   import CommandPaletteModal from './components/CommandPaletteModal.svelte';
   import ExportContextMenu from './components/export/ExportContextMenu.svelte';
-  import GuideModal, { shouldAutoShowGuide } from './components/GuideModal.svelte';
   import KeyboardHelpModal from './components/KeyboardHelpModal.svelte';
-  import PkEntryModal from './components/PkEntryModal.svelte';
+  import LazyView from './components/LazyView.svelte';
   import SettingsModal, { type SettingsSection } from './components/SettingsModal.svelte';
   import type ExportModalType from './components/ExportModal.svelte';
   import {
@@ -46,6 +45,7 @@
   import type { ExportContext } from './lib/export/types';
   import { normalizeRoomCode, PK_ROOM_CODE_RE } from './lib/pk';
   import { featureStore, loadFeatureFlags } from './lib/features.svelte';
+  import { shouldAutoShowGuide } from './lib/guide-preference';
   import { normalizeKeyEvent } from './lib/shortcuts';
   import { reportBankLoadMetric, reportVisitHeartbeat } from './lib/telemetry';
   import { applyCursorGlowToDom, applyThemeToDom, detectEinkDevice } from './lib/eink';
@@ -55,10 +55,7 @@
     runDirectionalViewTransition,
     showToast,
   } from './lib/modern-ui';
-  import Guide from './pages/Guide.svelte';
   import Home from './pages/Home.svelte';
-  import PkLobby from './pages/PkLobby.svelte';
-  import PkRoom from './pages/PkRoom.svelte';
   import { pkLobbyStore } from './lib/pk-lobby.svelte';
   import Quiz from './pages/Quiz.svelte';
   import SubjectSpace, { type GenerateMockPayload } from './pages/SubjectSpace.svelte';
@@ -648,7 +645,7 @@
     settingsOpen = true;
   }
 
-  function ensureExportModalLoaded(silent = false): void {
+  function ensureExportModalLoaded(): void {
     if (ExportModalComponent || exportLoadPromise) return;
     exportLoadPromise = import('./components/ExportModal.svelte')
       .then((m) => {
@@ -656,50 +653,18 @@
       })
       .catch((err) => {
         exportLoadPromise = null;
-        if (!silent) {
+        if (exportOpen) {
           exportOpen = false;
           showToast(err instanceof Error ? `导出模块加载失败：${err.message}` : '导出模块加载失败');
         }
       });
   }
 
-  function scheduleExportModalPrefetch(): () => void {
-    if (typeof window === 'undefined' || ExportModalComponent || exportLoadPromise) return () => {};
-    // Respect Save-Data preference so low-bandwidth users only fetch ExportModal on explicit trigger.
+  function openExportMenu(request: ExportContextMenuRequest) {
+    contextMenuReq = request;
+    // 仅在打开导出菜单时预热。省流模式等用户选定导出项再请求。
     const nav = navigator as Navigator & { connection?: { saveData?: boolean } };
-    if (nav.connection?.saveData) return () => {};
-
-    let cancelled = false;
-    let idleHandle: number | null = null;
-    let timerHandle: ReturnType<typeof setTimeout> | null = null;
-    const win = window as Window & {
-      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-      cancelIdleCallback?: (id: number) => void;
-    };
-
-    const run = () => {
-      if (cancelled || isAdminPathname()) return;
-      ensureExportModalLoaded(true);
-    };
-
-    // Wait until initial boot & bank preload settle before warming the ExportModal chunk.
-    timerHandle = setTimeout(() => {
-      timerHandle = null;
-      if (cancelled) return;
-      if (typeof win.requestIdleCallback === 'function') {
-        idleHandle = win.requestIdleCallback(run, { timeout: 3000 });
-      } else {
-        run();
-      }
-    }, 2400);
-
-    return () => {
-      cancelled = true;
-      if (timerHandle !== null) clearTimeout(timerHandle);
-      if (idleHandle !== null && typeof win.cancelIdleCallback === 'function') {
-        win.cancelIdleCallback(idleHandle);
-      }
-    };
+    if (!nav.connection?.saveData) ensureExportModalLoaded();
   }
 
   function openPkEntry(bankId: string | null = null) {
@@ -895,7 +860,7 @@
     const urlPaper = params.get('paper');
 
     const urlMode: StudyMode =
-      rawMode === 'recite' || rawMode === 'wrong' || rawMode === 'undone' || rawMode === 'mock' || rawMode === 'practice'
+      rawMode === 'recite' || rawMode === 'wrong' || rawMode === 'mock' || rawMode === 'practice'
         ? rawMode
         : 'practice';
     const typeParam =
@@ -936,10 +901,11 @@
     };
     const onPageHide = () => {
       quizStore.flushPendingMockPersist();
+      quizStore.flushPendingSessionPersist();
     };
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
-        quizStore.flushPendingMockPersist();
+        onPageHide();
       } else if (document.visibilityState === 'visible' && view !== 'admin') {
         void fetchAnnouncements(false);
         void loadFeatureFlags();
@@ -1043,8 +1009,6 @@
       guideOpen = true;
     }
 
-    const cancelExportPrefetch = isAdminPathname() ? () => {} : untrack(() => scheduleExportModalPrefetch());
-
     // Boot only: this effect must not re-apply the URL if it ever reruns,
     // because reopening the current bank writes state that can retrigger it.
     if (!bootRouteApplied) {
@@ -1053,7 +1017,6 @@
     }
 
     return () => {
-      cancelExportPrefetch();
       stopGlow();
       stopSticky();
       stopResume();
@@ -1091,7 +1054,7 @@
   let syncDotState = $derived.by<'none' | 'synced' | 'syncing' | 'error'>(() => {
     if (!syncStore.isAuthenticated) return 'none';
     if (syncStore.syncStatus === 'syncing') return 'syncing';
-    if (syncStore.syncStatus === 'error') return 'error';
+    if (syncStore.storageError || syncStore.syncStatus === 'error') return 'error';
     return 'synced';
   });
 
@@ -1160,6 +1123,15 @@
 </script>
 
 {#snippet resumeBanner()}
+  {#if syncStore.resetNotice}
+    <aside class="eh-ann-banner is-level-warning" role="status">
+      <div class="eh-ann-banner-inner">
+        <span>{syncStore.resetNotice}</span>
+        <button type="button" class="btn btn-ghost btn-sm eh-ann-dismiss-btn" aria-label="关闭进度重置提示"
+          onclick={() => (syncStore.resetNotice = null)}>×</button>
+      </div>
+    </aside>
+  {/if}
   {#if mockPaperStore.lastError || quizStore.sessionSaveError || syncStore.storageError}
     <aside class="eh-ann-banner is-level-warning" role="alert">
       <div class="eh-ann-banner-inner">
@@ -1422,7 +1394,7 @@
     {catalogError}
     onRetryCatalog={() => void fetchCatalog(true)}
     onOpenSubject={(subjectId) => void openSubject(subjectId)}
-    onOpenContextMenu={(req) => (contextMenuReq = req)}
+    onOpenContextMenu={openExportMenu}
   />
 {:else if view === 'guide'}
   <header class="topbar" bind:offsetHeight={guideTopbarHeight}>
@@ -1435,14 +1407,18 @@
     </div>
   </header>
 
-  <Guide
-    topbarHeight={guideTopbarHeight}
-    {announcements}
-    seenMap={seenAnnouncements}
-    onOpenPk={featureStore.flags.pk_enabled ? () => openPkEntry(null) : undefined}
-    onOpenFeedback={featureStore.flags.feedback_enabled ? () => openSettings('feedback') : undefined}
-    onOpenSettings={openSettings}
-  />
+  <LazyView label="使用指南" load={() => import('./pages/Guide.svelte')} onBack={() => void backToHome()}>
+    {#snippet children(Guide)}
+      <Guide
+        topbarHeight={guideTopbarHeight}
+        {announcements}
+        seenMap={seenAnnouncements}
+        onOpenPk={featureStore.flags.pk_enabled ? () => openPkEntry(null) : undefined}
+        onOpenFeedback={featureStore.flags.feedback_enabled ? () => openSettings('feedback') : undefined}
+        onOpenSettings={openSettings}
+      />
+    {/snippet}
+  </LazyView>
 {:else if view === 'subject'}
   <header class="topbar">
     <div class="topbar-inner">
@@ -1476,7 +1452,7 @@
       onResumeLast={(examId, mode, qid) =>
         void openBank(examId, mode, { startQid: qid, subjectId: activeSubject.id })}
       onOpenPk={(bankId) => openPkEntry(bankId)}
-      onOpenContextMenu={(req) => (contextMenuReq = req)}
+      onOpenContextMenu={openExportMenu}
     />
   {:else if catalogLoading}
     <main class="page-container" id="main-content">
@@ -1503,25 +1479,34 @@
     </main>
   {/if}
 {:else if view === 'pk-lobby'}
-  <PkLobby
-    {catalog}
-    initialBankId={pkInitialBankId}
-    onEnterRoom={(code) => void openPkRoom(code)}
-    onBack={() => void backToHome()}
-  />
+  <LazyView label="PK 大厅" load={() => import('./pages/PkLobby.svelte')} onBack={() => void backToHome()}>
+    {#snippet children(PkLobby)}
+      <PkLobby
+        {catalog}
+        initialBankId={pkInitialBankId}
+        onEnterRoom={(code) => void openPkRoom(code)}
+        onBack={() => void backToHome()}
+      />
+    {/snippet}
+  </LazyView>
 {:else if view === 'pk' && activePkRoom}
-  <PkRoom
-    roomCode={activePkRoom}
-    {settingsOpen}
-    onOpenAdminOptions={() => openSettings('admin')}
-    onExit={() => {
-      // 从房间退回看台继续等人/申请；大厅没连着才回书架
-      pkLobbyStore.setPresence({ status: 'idle', bankTitle: null, roomCode: null, room: null });
-      if (pkLobbyStore.connected) void openPkLobby();
-      else void backToHome();
-    }}
-    onCreateAgain={(bankId) => openPkEntry(bankId)}
-  />
+  {@const roomCode = activePkRoom}
+  <LazyView label="PK 房间" load={() => import('./pages/PkRoom.svelte')} onBack={() => void backToHome()}>
+    {#snippet children(PkRoom)}
+      <PkRoom
+        {roomCode}
+        {settingsOpen}
+        onOpenAdminOptions={() => openSettings('admin')}
+        onExit={() => {
+          // 从房间退回看台继续等人/申请；大厅没连着才回书架
+          pkLobbyStore.setPresence({ status: 'idle', bankTitle: null, roomCode: null, room: null });
+          if (pkLobbyStore.connected) void openPkLobby();
+          else void backToHome();
+        }}
+        onCreateAgain={(bankId) => openPkEntry(bankId)}
+      />
+    {/snippet}
+  </LazyView>
 {:else}
   <Quiz
     bind:this={quizView}
@@ -1543,7 +1528,7 @@
         false
       )}
     onOpenExport={(overrides) => openExport(overrides)}
-    onOpenContextMenu={(req) => (contextMenuReq = req)}
+    onOpenContextMenu={openExportMenu}
     externalJump={paletteJumpReq}
     {resumeBanner}
   />
@@ -1561,7 +1546,13 @@
   onCatalogChanged={() => void fetchCatalog(true)}
 />
 
-<GuideModal open={guideOpen} onClose={() => (guideOpen = false)} />
+{#if guideOpen}
+  <LazyView label="使用引导" load={() => import('./components/GuideModal.svelte')} onClose={() => (guideOpen = false)}>
+    {#snippet children(GuideModal)}
+      <GuideModal open={guideOpen} onClose={() => (guideOpen = false)} />
+    {/snippet}
+  </LazyView>
+{/if}
 
 <KeyboardHelpModal
   open={kbdHelpOpen}
@@ -1597,13 +1588,19 @@
   </div>
 {/if}
 
-<PkEntryModal
-  open={pkEntryOpen}
-  {catalog}
-  initialBankId={pkInitialBankId}
-  onClose={() => (pkEntryOpen = false)}
-  onEnterRoom={(code) => void openPkRoom(code)}
-/>
+{#if pkEntryOpen}
+  <LazyView label="联机 PK 对战" load={() => import('./components/PkEntryModal.svelte')} onClose={() => (pkEntryOpen = false)}>
+    {#snippet children(PkEntryModal)}
+      <PkEntryModal
+        open={pkEntryOpen}
+        {catalog}
+        initialBankId={pkInitialBankId}
+        onClose={() => (pkEntryOpen = false)}
+        onEnterRoom={(code) => void openPkRoom(code)}
+      />
+    {/snippet}
+  </LazyView>
+{/if}
 
 {#if view !== 'admin' && view !== 'pk' && view !== 'pk-lobby'}
   <CommandPaletteModal

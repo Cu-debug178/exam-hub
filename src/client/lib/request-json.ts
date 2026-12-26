@@ -22,7 +22,8 @@ export async function requestJson<T>(url: string, init: RequestInit = {}): Promi
       data && typeof data === 'object' && 'error' in data && typeof (data as { error: unknown }).error === 'string'
         ? (data as { error: string }).error
         : `请求失败 (HTTP ${res.status})`;
-    throw new Error(errMsg);
+    const code = data && typeof data === 'object' && 'code' in data ? data.code : undefined;
+    throw Object.assign(new Error(errMsg), { status: res.status, code });
   }
 
   return data as T;
