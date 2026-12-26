@@ -1,6 +1,7 @@
 import { hc } from 'hono/client';
 import type {
   AnswerFormat,
+  DisplayNameStatus,
   FilterConfig,
   FilterQuestionType,
   IncrementalSyncRequest,
@@ -24,6 +25,7 @@ import {
   saveLocalShortcuts,
 } from '../lib/shortcuts';
 import { reportAuthLink } from '../lib/telemetry';
+import { savePkName } from '../lib/pk';
 import { sanitizeShelfIds, sanitizeShelfSortMode } from '../lib/shelf-order';
 
 export interface AuthUser {
@@ -61,6 +63,10 @@ export interface QuestionStatePatch {
 export type AuthActionResult =
   | { ok: true; user: AuthUser }
   | { ok: false; error: string };
+
+type RenameResult =
+  | { ok: true; status: DisplayNameStatus }
+  | { ok: false; error: string; status?: DisplayNameStatus };
 
 export interface SyncStoreOptions {
   /** Base URL passed to Hono `hc<AppType>(baseUrl)`. Defaults to `'/'`. */
@@ -884,6 +890,45 @@ export class SyncStore {
       reportAuthLink();
       await this.syncNow('register');
       return { ok: true, user: data.user };
+    } catch {
+      return { ok: false, error: '网络连接失败，请稍后重试' };
+    }
+  }
+
+  #applyDisplayName(status: DisplayNameStatus): boolean {
+    if (this.user?.id !== status.userId) return false;
+    // 只在账号昵称变动时更新 PK 保存名，平时打开设置保留用户自选的 PK 昵称。
+    if (this.user.displayName !== status.displayName) {
+      this.user.displayName = status.displayName;
+      savePkName(status.displayName, this.#storage);
+    }
+    return true;
+  }
+
+  async getDisplayNameStatus(signal: AbortSignal): Promise<DisplayNameStatus | null> {
+    try {
+      const res = await this.#api.api.auth['display-name'].$get({}, { init: { signal } });
+      if (!res.ok) return null;
+      const status = await res.json();
+      return !signal.aborted && this.#applyDisplayName(status) ? status : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async renameDisplayName(displayName: string): Promise<RenameResult> {
+    if (!this.user) return { ok: false, error: '请先登录' };
+    try {
+      const res = await this.#api.api.auth['display-name'].$post({ json: { displayName } });
+      if (!res.ok && res.status !== 429) {
+        return { ok: false, error: await extractErrorMessage(res, '改名失败，请重试') };
+      }
+      const status = await res.json();
+      if (!this.#applyDisplayName(status)) return { ok: false, error: '账号已切换，请刷新' };
+      if ('error' in status && typeof status.error === 'string') {
+        return { ok: false, error: status.error, status };
+      }
+      return { ok: true, status };
     } catch {
       return { ok: false, error: '网络连接失败，请稍后重试' };
     }

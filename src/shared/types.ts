@@ -42,6 +42,13 @@ export interface AnswerFormats {
   detail: string;
 }
 
+/** 按屏幕从上到下排列。作答和存档使用 originKey，展示使用 displayKey。 */
+export interface DisplayOption {
+  originKey: string;
+  displayKey: string;
+  text: string;
+}
+
 export interface Question {
   id: string;
   /** 第一筛选层级：统一题型（单选 / 多选 / 判断 / 填空 / 简答 / 应用） */
@@ -272,6 +279,14 @@ export interface FilterConfig {
   shelfOrder?: string[];
   /** 置顶科目 id 列表（recent/custom 下排最前，按置顶先后）；随 filter_json 同步 */
   shelfPinned?: string[];
+}
+
+export interface DisplayNameStatus {
+  userId: number;
+  displayName: string;
+  remaining: 0 | 1;
+  /** 距离下一个上海零点的毫秒数，由服务端计算。 */
+  resetInMs: number;
 }
 
 export interface UserSettingsRecord {
@@ -923,7 +938,8 @@ export type PkServerMessage =
   | { type: 'session'; token: string }
   /** 决斗提交回执：只确认收到，不回对错（揭晓统一在 reveal） */
   | { type: 'answer_ack'; questionIndex: number }
-  | { type: 'error'; message: string };
+  /** 旧席位验证失败且房间仍可入座时，允许用新 ID 重新申请一次。 */
+  | { type: 'error'; message: string; canJoinAsNew?: boolean };
 
 
 // ---------------------------------------------------------------------------

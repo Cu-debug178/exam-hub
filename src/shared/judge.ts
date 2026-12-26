@@ -5,6 +5,8 @@
  * 在客户端加载与服务端下发两处都调用，旧缓存/D1 覆盖里的旧格式也能纠正。
  */
 import type { Question } from './types';
+import { normalizeChoiceList, normalizeOptionKey } from './option-mapping';
+import { displayAnswerFormats } from './option-references';
 
 const TRUE_TOKENS = new Set(['T', 'TRUE', '对', '正确', '√', 'YES', 'Y', '是']);
 const FALSE_TOKENS = new Set(['F', 'FALSE', '错', '错误', '×', 'X', 'NO', 'N', '否']);
@@ -32,7 +34,7 @@ export function normalizeJudgeQuestion(q: Question): Question {
   if (truth === null && raw != null && q.options?.length) {
     // correctAnswer 是选项 key（如 A/B），按该选项文案判断真值
     const opt = q.options.find(
-      (o) => o.key.trim().toUpperCase() === String(raw).trim().toUpperCase()
+      (o) => normalizeOptionKey(o.key) === normalizeOptionKey(String(raw))
     );
     if (opt) truth = tokenTruth(opt.text);
   }
@@ -46,6 +48,11 @@ export function normalizeJudgeQuestion(q: Question): Question {
     q.options[1].key === 'F' &&
     q.options[1].text === '错误';
   if (already) return q;
+  // 旧题库可能是 A=错、B=对。丢弃旧键之前按文案同步修正解析中的引用。
+  const labels = (q.options ?? []).map(({ key, text }) => {
+    const value = tokenTruth(text);
+    return { originKey: key, displayKey: value === null ? key : value ? 'T' : 'F' };
+  });
   return {
     ...q,
     options: [
@@ -53,6 +60,7 @@ export function normalizeJudgeQuestion(q: Question): Question {
       { key: 'F', text: '错误' },
     ],
     correctAnswer: canonical,
+    answerFormats: q.answerFormats && displayAnswerFormats(q.answerFormats, labels),
   };
 }
 
@@ -89,7 +97,7 @@ function normalizeObjectiveQuestion(q: Question): Question {
 
   const keyByUpper = new Map<string, string>();
   for (const option of q.options) {
-    const upper = option.key.trim().toUpperCase();
+    const upper = normalizeOptionKey(option.key);
     // 两个选项 key 仅大小写不同时大小写不敏感拆分会歧义，放弃拆分保原样。
     if (keyByUpper.has(upper) && keyByUpper.get(upper) !== option.key) return q;
     keyByUpper.set(upper, option.key);
@@ -107,14 +115,14 @@ function normalizeObjectiveQuestion(q: Question): Question {
     for (const item of raw) {
       const text = String(item);
       const split =
-        keyByUpper.has(text.trim().toUpperCase()) && text.trim().length === 1
+        keyByUpper.has(normalizeOptionKey(text)) && text.trim().length === 1
           ? null
           : splitMultiAnswer(text, keyByUpper);
       if (split) {
         changed = true;
         for (const key of split) if (!out.includes(key)) out.push(key);
       } else {
-        const key = keyByUpper.get(text.trim().toUpperCase()) ?? text;
+        const key = keyByUpper.get(normalizeOptionKey(text)) ?? text;
         if (!out.includes(key)) out.push(key);
         if (key !== text) changed = true;
       }
@@ -127,4 +135,17 @@ function normalizeObjectiveQuestion(q: Question): Question {
 export function normalizeObjectiveQuestions<T extends { questions: Question[] }>(bank: T): T {
   if (!bank?.questions?.some((q) => q.type === 'judge' || q.type === 'multi')) return bank;
   return { ...bank, questions: bank.questions.map(normalizeObjectiveQuestion) };
+}
+
+/** 判分、高亮与展示共用同一份原始键。直接传入的试题和旧 PK 房间也可能保留连写多选。 */
+export function correctOptionKeys(q: Question): string[] {
+  if (q.type === 'multi') return normalizeChoiceList(normalizeObjectiveQuestion(q).correctAnswer);
+  if (q.type !== 'single' && q.type !== 'judge') return [];
+  return normalizeChoiceList(Array.isArray(q.correctAnswer) ? q.correctAnswer[0] : q.correctAnswer);
+}
+
+export function isCorrectChoice(q: Question, originKeys: readonly string[]): boolean {
+  const expected = correctOptionKeys(q);
+  const chosen = new Set(normalizeChoiceList(originKeys));
+  return expected.length > 0 && expected.length === chosen.size && expected.every((k) => chosen.has(k));
 }

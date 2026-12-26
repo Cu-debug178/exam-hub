@@ -12,6 +12,14 @@ export const users = sqliteTable('users', {
   createdAt: text('created_at').notNull(),
 });
 
+// 只保留最后一次成功改名的时间，不随客户端 user_settings 覆盖。
+export const userRenames = sqliteTable('user_renames', {
+  userId: integer('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  changedAt: integer('changed_at').notNull(),
+});
+
 // 保留现有 sessions 表
 export const sessions = sqliteTable('sessions', {
   token: text('token').primaryKey(),

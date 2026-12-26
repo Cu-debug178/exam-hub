@@ -2,6 +2,8 @@
 // 冒充站长/管理员、脏话昵称则拦截并提示改名。
 // 允许字间夹空格/标点等分隔符，避免「周 之 父」「管 理 员」绕过。
 
+export const DISPLAY_NAME_MAX_LENGTH = 24;
+
 const FATHER_RE = /周[\s·._\-]*之[\s·._\-]*父/g;
 
 export function sanitizeNickname(name: string): string {
@@ -63,3 +65,19 @@ return null;
 }
 
 export const IMPERSONATION_ERROR = '这个昵称与站长重名，请换一个昵称';
+
+/** 大厅、建房和重连统一先归一化再截断。昵称只用于展示。 */
+export function normalizePkName(value: unknown): string {
+  if (typeof value !== 'string') return '同学';
+  const name = sanitizeNickname(value.replace(/\s+/g, ' ').trim()).slice(0, 20);
+  return !name || nicknameBlockError(name) ? '同学' : name;
+}
+
+// 注册和改名都按昵称规则处理，登录用户名有单独的字符限制。
+export function parseDisplayName(input: unknown) {
+  const name = typeof input === 'string' ? input.trim() : '';
+  if (!name) return { ok: false, error: '请输入昵称' } as const;
+  const error = nicknameBlockError(name);
+  if (error) return { ok: false, error } as const;
+  return { ok: true, value: sanitizeNickname(name).slice(0, DISPLAY_NAME_MAX_LENGTH) } as const;
+}
