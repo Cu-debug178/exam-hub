@@ -1,6 +1,7 @@
 <script lang="ts">
   import AdminAiTab from '../components/admin/AdminAiTab.svelte';
   import AdminAnnouncementsTab from '../components/admin/AdminAnnouncementsTab.svelte';
+  import AdminBackupTab from '../components/admin/AdminBackupTab.svelte';
   import AdminKeysTab from '../components/admin/AdminKeysTab.svelte';
   import AdminBanksTab from '../components/admin/AdminBanksTab.svelte';
   import AdminBlueprintTab from '../components/admin/AdminBlueprintTab.svelte';
@@ -46,6 +47,7 @@
     | 'telemetry'
     | 'ai'
     | 'features'
+    | 'backup'
     | 'feedback';
 
   const NAV_ITEMS: Array<{ id: AdminTab; label: string; icon: AdminIconName; key: string }> = [
@@ -59,6 +61,7 @@
     { id: 'telemetry', label: '访客与加载统计', icon: 'activity', key: '7' },
     { id: 'ai', label: 'AI 用量', icon: 'sparkles', key: '8' },
     { id: 'features', label: '功能开关', icon: 'sliders', key: '9' },
+    { id: 'backup', label: '备份/暂存', icon: 'layers', key: 'b' },
     { id: 'feedback', label: '反馈', icon: 'send', key: '0' },
   ];
 
@@ -291,7 +294,7 @@
       </div>
 
       <nav class="adm-topbar-right" aria-label="后台顶部操作">
-        {#if me?.authenticated && activeTab !== 'keys'}
+        {#if me?.authenticated && activeTab !== 'keys' && activeTab !== 'backup'}
           <button
             type="button"
             class="adm-btn adm-btn-ghost"
@@ -424,7 +427,8 @@
           </div>
 
           <div class="adm-rail-foot adm-hide-sm">
-            <span class="adm-kbd-hint">快捷键 <kbd>1</kbd>–<kbd>9</kbd>{#if featureStore.flags.feedback_enabled}、<kbd>0</kbd>{/if} 切换模块，<kbd>K</kbd> 密钥</span>
+            <span class="adm-kbd-hint"><kbd>1</kbd>–<kbd>9</kbd>{#if featureStore.flags.feedback_enabled}、<kbd>0</kbd>{/if} 切换模块</span>
+            <span class="adm-kbd-hint"><kbd>K</kbd> 密钥　<kbd>B</kbd> 备份</span>
           </div>
         </aside>
 
@@ -478,6 +482,8 @@
             <AdminAiTab />
           {:else if activeTab === 'features'}
             <AdminFeaturesTab />
+          {:else if activeTab === 'backup'}
+            <AdminBackupTab />
           {:else if activeTab === 'feedback'}
             {#if featureStore.flags.feedback_enabled}
               <AdminFeedbackTab />

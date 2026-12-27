@@ -8446,11 +8446,11 @@
     flex-shrink: 0;
   }
 
-  /* Equal outer grid tracks keep the mode switcher centered over the viewport and stage card */
+  /* 居中显示四个模式，右侧工具较宽时为答题卡进度留足空间。 */
   @media (min-width: 780px) {
     .quiz-topbar-inner {
       display: grid;
-      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+      grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr);
       align-items: center;
       gap: 8px;
     }
@@ -8511,7 +8511,19 @@
     }
   }
 
-  /* Mobile single-row topbar (<=600px): icon pills keep 模式切换 + 筛选/答题卡/搜索/设置 in one ~50px row */
+  /* 四个模式均分剩余宽度，窄屏先收缩标签留白，避免挤出右侧工具。 */
+  @media (max-width: 779px) {
+    .quiz-topbar-inner .mode-switch {
+      flex: 0 1 192px;
+    }
+
+    .quiz-topbar-inner .mode-btn {
+      flex: 1;
+      padding-inline: 0;
+    }
+  }
+
+  /* Mobile single-row topbar (<=600px) */
   @media (max-width: 600px) {
     .quiz-topbar-inner {
       min-block-size: 50px;
@@ -8551,7 +8563,6 @@
 
     .quiz-topbar-inner .mode-btn {
       min-block-size: 30px;
-      padding: 0 9.5px;
       font-size: 13px;
     }
 
@@ -8619,21 +8630,24 @@
     }
   }
 
-  @media (max-width: 379px) {
-    .quiz-topbar-inner {
-      padding-inline: max(10px, env(safe-area-inset-left, 0px)) max(10px, env(safe-area-inset-right, 0px));
-      gap: 4px;
+  @media (max-width: 399px) {
+    .quiz-topbar-inner:has(.mode-switch) {
+      padding-inline: max(6px, env(safe-area-inset-left, 0px)) max(6px, env(safe-area-inset-right, 0px));
+      gap: 3px;
+    }
+
+    .quiz-topbar-inner:has(.mode-switch) .quiz-topbar-right {
+      gap: 2px;
     }
 
     .quiz-topbar-inner:has(.mode-switch) .quiz-back-btn,
     .quiz-topbar-inner:has(.mode-switch) .quiz-tool-iconable {
-      min-inline-size: 34px;
+      min-inline-size: clamp(30px, 9.4vw, 34px);
       min-block-size: 34px;
     }
 
     .quiz-topbar-inner .mode-btn {
-      padding: 0 8px;
-      font-size: 12.5px;
+      font-size: 12px;
     }
   }
 

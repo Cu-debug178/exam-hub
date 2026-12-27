@@ -50,6 +50,8 @@ Exam Hub 支持刷题、背题、错题和期末模拟卷四种模式，也支�
 
 `src/client/` 存放页面、组件、Store 和导出工具，`src/worker/` 存放 API、D1 访问和 PK 房间，`src/shared/` 存放共享类型与判题逻辑。静态题库在 `public/banks/`，数据库迁移在 `drizzle/migrations/`，部署配置见 [wrangler.jsonc](wrangler.jsonc)。
 
+D1 写入失败时，原设备会保留待传记录并自动重试。管理员可在「备份/暂存」配置 KV 和 HTTP 副本。部署、接收端示例与手动恢复步骤见[答题记录暂存与恢复](docs/backup-stash.md)。
+
 发布前运行 `npm run verify:release`。**先核对并执行缺失的 D1 迁移，再推送 `main` 触发 Cloudflare 构建，最后按清单冒烟。** 生产迁移登记只到 0001，后续有手工执行历史。核对方式、回滚边界与冒烟步骤见 [v2 交接手册](HANDOVER.md#发布顺序)。
 
 ## Contributing

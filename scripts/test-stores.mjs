@@ -3011,10 +3011,13 @@ async function runTests() {
       assert.equal(slot1.paused, true);
       assert.deepEqual(slot1.flaggedIds, ['demo-3']);
       // 保存后继续做题污染当前状态
+      quiz.selectOption('T');
+      assert.equal(sync.hasQuestionRecord(mockBank.id, 'demo-3'), true);
       quiz.setTimerPaused(false); quiz.toggleFlag(); quiz.goToIndex(0);
       quiz.selectOption('A'); quiz.nextSet({ force: true });
       const missing = quiz.restoreCheckpoint(mockBank, slot1);
       assert.equal(missing, 0);
+      assert.equal(sync.hasQuestionRecord(mockBank.id, 'demo-3'), false, '节点未答题遮住后来的记录');
       assert.deepEqual(quiz.currentSetIds, slot1.currentSetIds);
       assert.equal(quiz.currentIndex, 2);
       assert.deepEqual(quiz.flaggedIds, ['demo-3']);
@@ -3028,6 +3031,8 @@ async function runTests() {
       const imported = quiz.importLastSession(mockBank, '导入', '演示科目');
       assert.equal(imported.v, 2);
       assert.deepEqual(imported.currentSetIds, slot1.currentSetIds);
+      quiz.setMode('undone', { ordered: true });
+      assert.deepEqual(quiz.currentSetIds, ['demo-2', 'demo-3', 'demo-4', 'demo-5']);
       sync.destroy();
       console.log('✓ Test 41 passed: checkpoint seed restore, slot isolation, legacy v1 import');
     }
@@ -3328,7 +3333,223 @@ async function runTests() {
       console.log('✓ Test 40 passed: 100-question knowledge grade / one commit and sync timer, unique timestamps and one notice');
     }
 
-    console.log('\nAll 41 store verification suites passed (Svelte 5 client signal mode)!');
+    // Test 42: 未做书、标签和继续上次都以本地可见记录为准，无需等云同步。
+    {
+      const storage = new MemoryStorage();
+      const sync = createSyncStore({ storage, autoAttachListeners: false });
+      const quiz = createQuizStore({ sync, storage });
+      const bankId = mockBank.id;
+      const remaining = () => mockBank.questions.length - sync.getExamStats(bankId).answered;
+      const eligibleIds = () => quiz.eligibleQuestions.map(q => q.id);
+      sync.updateQuestionState(bankId, 'demo-1', { result: 'correct' });
+      sync.updateQuestionState(bankId, 'demo-2', { result: 'other', isMistake: true });
+      quiz.loadBank(mockBank, { mode: 'undone', ordered: true, filterPreset: {} });
+      assert.deepEqual({
+        recorded: sync.hasQuestionRecord(bankId, 'demo-1'),
+        untouched: sync.hasQuestionRecord(bankId, 'demo-3'),
+        eligible: eligibleIds(),
+      }, { recorded: true, untouched: false, eligible: ['demo-3', 'demo-4', 'demo-5'] });
+      assert.equal(quiz.typeCounts.single, 0);
+      assert.equal(quiz.typeCounts.judge, 1);
+      assert.equal(quiz.examTagCounts.get('判断'), 1);
+      assert.deepEqual(quiz.availableTopics, ['同步与错题', '记忆强化', '展示与背题']);
+      const before = remaining();
+      assert.equal(quiz.selectOption('T')?.ok, true);
+      assert.equal(sync.pendingChangeCount, 3);
+      assert.equal(sync.hasQuestionRecord(bankId, 'demo-3'), true);
+      assert.equal(remaining(), before - 1);
+      assert.deepEqual(eligibleIds(), ['demo-4', 'demo-5']);
+      assert.equal(quiz.typeCounts.judge, 0);
+      assert.equal(quiz.examTagCounts.has('判断'), false);
+      assert.deepEqual(quiz.availableTopics, ['记忆强化', '展示与背题']);
+
+      // 旧会话和最后停留的位置都可能包含已答题，重进不得插回本组。
+      storage.setItem('exam_hub_v2_quiz_session', JSON.stringify({
+        v: 1, bankId, mode: 'undone', currentSetIds: ['demo-3', 'demo-4'], currentIndex: 0,
+      }));
+      const restored = createSyncStore({ storage, autoAttachListeners: false });
+      await restored.ready;
+      const { lastMode, lastQid } = restored.settings;
+      assert.equal(lastMode, 'undone');
+      assert.equal(lastQid, 'demo-3');
+      const { validateSettings } = await server.ssrLoadModule('/src/shared/sync-validation.ts');
+      assert.equal(validateSettings({ lastMode }).ok, true);
+      const resumed = createQuizStore({ sync: restored, storage });
+      resumed.loadBank(mockBank, { mode: lastMode, startQid: lastQid, ordered: true });
+      assert.deepEqual(resumed.currentSetIds, ['demo-4', 'demo-5']);
+      assert.equal(restored.settings.lastQid, 'demo-4');
+      resumed.loadBank(mockBank, { mode: 'undone', startQid: 'demo-5', ordered: true });
+      assert.equal(resumed.currentQuestion.id, 'demo-5', '仍未做的定位题应继续可用');
+      restored.pendingRemoteResume = {
+        lastExamId: bankId, lastMode: 'undone', lastQid, updatedAt: restored.settings.updatedAt + 1,
+      };
+      resumed.applyRemoteResumeAndJump();
+      assert.deepEqual(resumed.currentSetIds, ['demo-4', 'demo-5']);
+      restored.destroy();
+
+      assert.deepEqual(quiz.nextSet().drawn.map(q => q.id).sort(), ['demo-4', 'demo-5']);
+      quiz.setMode('wrong', { ordered: true });
+      assert.deepEqual(eligibleIds(), ['demo-2'], '正确作答不改变错题池');
+      quiz.setMode('undone');
+      assert.deepEqual([...quiz.currentSetIds].sort(), ['demo-4', 'demo-5']);
+      quiz.goToQuestion('demo-5');
+      quiz.selfGradeShort(false);
+      quiz.loadBank(mockBank, { mode: 'undone', filterPreset: {} });
+      assert.deepEqual(quiz.currentSetIds, ['demo-4']);
+      quiz.submitBlankAnswer(['错题集', '下一题']);
+      quiz.loadBank(mockBank, { mode: 'undone', startQid: 'demo-4' });
+      assert.deepEqual(quiz.currentSetIds, []);
+      assert.equal(sync.settings.lastQid, null);
+      assert.equal(remaining(), 0);
+      quiz.setMode('wrong', { ordered: true });
+      assert.deepEqual(eligibleIds(), ['demo-2', 'demo-5']);
+      sync.destroy();
+      console.log('✓ Test 42 passed: local undone pool, counts, re-entry, resume and mistakes');
+    }
+
+    // Test 43: 跨库定位的题按归属写入，两个库的同名题号互不影响。
+    {
+      const sync = createSyncStore({ storage: new MemoryStorage(), autoAttachListeners: false });
+      const quiz = createQuizStore({ sync });
+      const extra = { ...mockBank, id: 'extra', questions: [
+        mockBank.questions[0], { ...mockBank.questions[2], id: 'extra-judge' },
+      ] };
+      quiz.loadBank(mockBank, { mode: 'practice', ordered: true, extraBanks: [extra] });
+      assert.equal(quiz.selectOption('B')?.ok, true);
+      assert.equal(quiz.goToQuestion('extra-judge'), true);
+      assert.equal(quiz.getOwnerBankId('extra-judge'), extra.id);
+      assert.equal(quiz.selectOption('T')?.ok, true);
+      assert.equal(sync.hasQuestionRecord(extra.id, 'extra-judge'), true);
+      assert.equal(sync.hasQuestionRecord(mockBank.id, 'extra-judge'), false);
+      quiz.loadBank(extra, { mode: 'undone', ordered: true, extraBanks: [mockBank] });
+      assert.deepEqual(quiz.currentSetIds, ['demo-1']);
+      assert.equal(quiz.selectOption('B')?.ok, true);
+      assert.equal(quiz.eligibleQuestions.length, 0);
+      assert.equal(sync.getExamStats(mockBank.id).answered, 1);
+      sync.destroy();
+      console.log('✓ Test 43 passed: owner bank grading and undone filtering');
+    }
+
+    {
+      const requests = [];
+      let offline = false;
+      const sync = createSyncStore({ storage: new MemoryStorage(), autoAttachListeners: false,
+        fetch: async (url, init) => {
+          const body = JSON.parse(init.body);
+          if (url.endsWith('/login')) return jsonResponse({ user: { id: Number(body.username), role: 'user', username: body.username } });
+          requests.push(body);
+          if (offline) return jsonResponse({ error: 'offline' }, 503);
+          return jsonResponse(syncPage(body, body.changes, body.settings && { ...syncMod.createDefaultSettings(), ...body.settings }));
+        },
+      });
+      mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 100_000 });
+      const tick = async ms => {
+        mock.timers.tick(ms);
+        await new Promise(resolve => setImmediate(resolve));
+      };
+      try {
+        await sync.login('1', 'test');
+        offline = true;
+        assert.equal(await sync.syncNow(), false);
+        await tick(60_000);
+        assert.equal(requests.length, 2, '纯拉取失败没有待传记录，不应定时轮询');
+        offline = false;
+        assert.equal(await sync.syncNow(), true);
+        offline = true;
+        sync.updateSettings({ theme: 'dark' });
+        assert.equal(await sync.syncNow(), false);
+        await tick(29_999);
+        assert.equal(requests.length, 4);
+        await tick(1);
+        assert.equal(requests.length, 5, '仅设置待传也要重试');
+        await tick(59_000);
+        sync.updateQuestionState('demo', 'late', { result: 'correct' });
+        await tick(999);
+        assert.equal(requests.length, 5);
+        await tick(1);
+        assert.equal(requests.length, 6, '退避期末的新编辑不能延后重试');
+        assert.equal(requests.at(-1).changes[0].qid, 'late');
+        for (const delay of [120_000, 240_000, 300_000, 300_000]) {
+          const before = requests.length;
+          await tick(delay - 1);
+          assert.equal(requests.length, before);
+          await tick(1);
+          assert.equal(requests.length, before + 1);
+        }
+        offline = false;
+        await tick(300_000);
+        assert.equal(sync.hasPendingSync, false);
+        const synced = requests.length;
+        await tick(600_000);
+        assert.equal(requests.length, synced);
+        offline = true;
+        sync.updateQuestionState('demo', 'switch', { isMistake: true });
+        assert.equal(await sync.syncNow(), false);
+        await tick(30_000);
+        assert.equal(requests.length, synced + 2, '成功后重新从 30 秒退避');
+        await sync.login('2', 'test');
+        await tick(300_000);
+        assert.equal(requests.length, synced + 3);
+        assert.equal(requests.at(-1).userId, 2);
+        assert.deepEqual(requests.at(-1).changes, []);
+      } finally {
+        sync.destroy();
+        mock.timers.reset();
+      }
+      console.log('✓ Test 44 passed: pending-only automatic retries, backoff cap, coalescing, recovery and account switch');
+    }
+
+    {
+      const storage = new MemoryStorage();
+      const win = new MockEventTarget();
+      const doc = new MockEventTarget();
+      const requests = [];
+      let offline = false;
+      const open = () => createSyncStore({ storage, documentTarget: doc, windowTarget: win,
+        fetch: async (url, init) => {
+          if (url.endsWith('/me')) return jsonResponse({ user: { id: 14, username: 'reopen', role: 'user' } });
+          const body = JSON.parse(init.body);
+          requests.push({ body, keepalive: init.keepalive });
+          if (offline) return jsonResponse({ error: 'offline' }, 503);
+          return jsonResponse(syncPage(body, body.changes, body.settings && { ...syncMod.createDefaultSettings(), ...body.settings }));
+        },
+      });
+      const first = open();
+      await first.checkSession();
+      await sleep(0);
+      win.dispatch('pagehide');
+      assert.equal(requests.length, 1);
+      first.updateQuestionState('demo', 'saved', { isMistake: true });
+      first.recordResumeAnchor('demo', 'undone', 'saved');
+      offline = true;
+      win.dispatch('pagehide');
+      assert.equal(requests.at(-1).keepalive, true);
+      await sleep(0);
+      assert.equal(first.hasPendingSync, true);
+      first.destroy();
+      const reopened = open();
+      assert.equal(reopened.pendingChangeCount, 1);
+      offline = false;
+      await reopened.checkSession();
+      await sleep(0);
+      assert.equal(requests.length, 3);
+      assert.deepEqual(requests.at(-1).body, requests[1].body);
+      assert.equal(requests.at(-1).body.settings.lastMode, 'undone');
+      assert.equal(reopened.hasPendingSync, false);
+      reopened.updateQuestionState('demo', 'extra', { result: 'correct' });
+      doc.visibilityState = 'hidden';
+      doc.dispatch('visibilitychange');
+      win.dispatch('pagehide');
+      await sleep(0);
+      assert.equal(requests.length, 4, 'hidden + pagehide 只提交一次');
+      reopened.destroy();
+      const verified = open();
+      assert.equal(verified.hasPendingSync, false);
+      verified.destroy();
+      console.log('✓ Test 45 passed: pagehide keepalive, 503, reopen and session-init upload');
+    }
+
+    console.log('\nAll 45 store verification suites passed (Svelte 5 client signal mode)!');
   } finally {
     await server.close();
   }

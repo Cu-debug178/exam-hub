@@ -4,10 +4,12 @@ import { Hono } from 'hono';
 import type { IncrementalSyncResponse } from '../../shared/types';
 import { userSettings, userSync } from '../db/schema';
 import { requireAuth } from '../lib/auth';
-import { migrateLegacyProgressIfNeeded } from '../sync/legacy';
-import { encodePage, questionPage, questionWrites } from '../sync/questions';
+import { stashFailedSync } from '../lib/backup-stash';
+import { logWorkerError } from '../lib/error-log';
+import { encodePage, questionPage } from '../sync/questions';
 import { validateSyncRequest } from '../sync/request';
-import { settingsWrite, toSettings } from '../sync/settings';
+import { toSettings } from '../sync/settings';
+import { applySyncWrites } from '../sync/write';
 import type { WorkerAppEnv } from '../types';
 
 export const syncRoutes = new Hono<WorkerAppEnv>().post(
@@ -21,16 +23,16 @@ export const syncRoutes = new Hono<WorkerAppEnv>().post(
       return c.json({ error: '登录账号已切换，请刷新后重试' }, 409);
     }
     const db = drizzle(c.env.DB);
-    await migrateLegacyProgressIfNeeded(db, userId);
     const generation = body.resetGeneration ?? 0;
-    const writes = questionWrites(db, userId, generation, body.changes);
-    let settingsApplied = false;
-    if (body.settings) {
-      const [saved] = await db.batch([
-        settingsWrite(db, userId, generation, body.settings, body.settingsBase), ...writes,
-      ]);
-      settingsApplied = saved.length === 1;
-    } else if (writes.length) await db.batch([writes[0], ...writes.slice(1)]);
+    let settingsApplied: boolean;
+    try {
+      settingsApplied = await applySyncWrites(db, userId, body);
+    } catch (err) {
+      logWorkerError('sync-write', err, '/api/sync', 503);
+      await stashFailedSync(c.env, userId, body).catch(error => logWorkerError('backup-stash', error));
+      // 只有 D1 提交和回读才能确认本地队列。云端副本无论成败都不发回执。
+      return c.json({ error: '云端写入失败，请稍后重试' }, 503, { 'Retry-After': '30' });
+    }
 
     // 三次读取共享快照。若清空发生在写批与读批之间，返回新代次的第一页及新锚点。
     const [[meta], [settings], rows] = await db.batch([

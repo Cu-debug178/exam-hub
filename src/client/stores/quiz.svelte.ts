@@ -403,6 +403,7 @@ function sanitizePersistedDraft(raw: unknown): QuestionDraft | null {
 export class QuizStore {
   bank = $state<ExamBank | null>(null);
   mode = $state<StudyMode>('practice');
+  isDrillMode = $derived(this.mode === 'practice' || this.mode === 'wrong' || this.mode === 'undone');
   #explicitBatchSize = $state<number | null>(null);
 
   /** Active drawn set of question IDs (snapshot so marking mastered does not yank the current card mid-view). */
@@ -586,6 +587,18 @@ export class QuizStore {
   /** Reactive Set view of QIDs already drawn in the current non-repeating cycle. */
   seenInCycle = $derived<ReadonlySet<string>>(new Set(this.#seenInCycleIds));
 
+  // 筛选计数和下次抽题共用实时题池，本组答题卡仍保留刚答过的题供回看。
+  modeQuestions = $derived.by(() => {
+    const questions = this.bank?.questions ?? [];
+    if (this.mode === 'undone') {
+      return questions.filter(q => !this.#sync.hasQuestionRecord(this.getOwnerBankId(q.id), q.id));
+    }
+    if (this.mode === 'wrong') {
+      return questions.filter(q => this.#sync.isMistake(this.getOwnerBankId(q.id), q.id));
+    }
+    return questions;
+  });
+
   /** Ordered unique `examTag` values present in the loaded bank. */
   availableExamTags = $derived.by(() => {
     if (!this.bank) return [] as string[];
@@ -599,12 +612,10 @@ export class QuizStore {
     return out;
   });
 
-  /** Per-examTag question counts in the current bank (or mistake pool in `wrong` mode). */
+  /** Per-examTag counts before applying the user's filters. */
   examTagCounts = $derived.by(() => {
     const map = new Map<string, number>();
-    if (!this.bank) return map;
-    for (const q of this.bank.questions) {
-      if (this.mode === 'wrong' && !this.#sync.isMistake(this.bank.id, q.id)) continue;
+    for (const q of this.modeQuestions) {
       for (const tag of questionFilterTags(q)) map.set(tag, (map.get(tag) ?? 0) + 1);
     }
     return map;
@@ -615,7 +626,7 @@ export class QuizStore {
     if (!this.bank) return [] as string[];
     const seen = new Set<string>();
     const out: string[] = [];
-    for (const q of this.bank.questions) {
+    for (const q of this.mode === 'undone' ? this.modeQuestions : this.bank.questions) {
       const topic = q.topic.trim();
       if (topic && !seen.has(topic)) {
         seen.add(topic);
@@ -625,7 +636,7 @@ export class QuizStore {
     return out;
   });
 
-  /** Per-standard-type total counts in the current bank (or mistake pool in `wrong` mode). */
+  /** Per-standard-type counts before applying the user's filters. */
   typeCounts = $derived.by(() => {
     const counts: Record<FilterQuestionType, number> = {
       single: 0,
@@ -636,18 +647,14 @@ export class QuizStore {
       short: 0,
       application: 0,
     };
-    if (!this.bank) return counts;
-    for (const q of this.bank.questions) {
-      if (this.mode === 'wrong' && !this.#sync.isMistake(this.bank.id, q.id)) {
-        continue;
-      }
+    for (const q of this.modeQuestions) {
       counts[questionFilterType(q)] += 1;
     }
     return counts;
   });
 
   /**
-   * 题型筛选栏实际显示的题型：按当前题库（错题模式按错题池）实际存在的题型动态生成，
+   * 题型筛选栏按当前模式题池实际存在的题型动态生成，
    * 每门学科只显示自己的题型（如计组无多选、JavaEE 只有单选/填空/判断）。
    * 已激活（仅看/排除）的题型即使当前库计数为 0 也保留显示，避免切库后筛选残留却无从取消。
    */
@@ -662,19 +669,13 @@ export class QuizStore {
 
   /** All questions passing current mode + Tier-1 type + examTag + topic + skipMastered filters. */
   eligibleQuestions = $derived.by(() => {
-    if (!this.bank) return [] as Question[];
-    const bankId = this.bank.id;
     const { includeTypes, excludeTypes, examTags = [], topics, skipMastered } = this.filter;
     const includeSet = includeTypes.length > 0 ? new Set(includeTypes) : null;
     const excludeSet = excludeTypes.length > 0 ? new Set(excludeTypes) : null;
     const examTagSet = examTags.length > 0 ? new Set(examTags) : null;
     const topicSet = topics.length > 0 ? new Set(topics) : null;
 
-    return this.bank.questions.filter((q) => {
-      if (this.mode === 'wrong' && !this.#sync.isMistake(bankId, q.id)) {
-        return false;
-      }
-
+    return this.modeQuestions.filter((q) => {
       const normalizedType = questionFilterType(q);
       if (includeSet && !includeSet.has(normalizedType)) {
         return false;
@@ -689,7 +690,7 @@ export class QuizStore {
       if (topicSet && !topicSet.has((q.topic ?? '').trim())) {
         return false;
       }
-      if (skipMastered && this.#sync.isMastered(bankId, q.id)) {
+      if (skipMastered && this.#sync.isMastered(this.getOwnerBankId(q.id), q.id)) {
         return false;
       }
       return true;
@@ -1229,7 +1230,7 @@ export class QuizStore {
     }
 
     // 「继续上次」：本地会话与锚点对得上时整组恢复（题序+已答记录），不再重新抽一组只跳位置。
-    // 带 filterPreset 的新书入口不恢复，避免旧组答案串到新范围。
+    // 新书和未做模式都重新抽题。未做模式只保留定位，整组恢复会带回已答题。
     if (
       options.startQid &&
       !options.filterPreset &&
@@ -1256,10 +1257,9 @@ export class QuizStore {
       this.nextSet({ force: true, seeds: options.seeds });
     }
 
-    if (options.startQid) {
-      this.goToQuestion(options.startQid, { skipFinalize: true });
-    } else if (this.currentQuestion) {
-      this.#recordResume(this.currentQuestion.id);
+    if (options.startQid && this.goToQuestion(options.startQid, { skipFinalize: true })) return;
+    if (this.currentQuestion || this.mode === 'undone') {
+      this.#recordResume(this.currentQuestion?.id ?? null);
     }
   }
 
@@ -1281,7 +1281,7 @@ export class QuizStore {
     // Preserve active practice batch across temporary switches (e.g. `刷题 -> 背题 -> 刷题`)
     // and roll back unanswered IDs from `#seenInCycleIds` so switching modes never falsely completes a round.
     if (
-      (this.mode === 'practice' || this.mode === 'wrong') &&
+      this.isDrillMode &&
       nextMode !== this.mode &&
       this.bank &&
       this.currentSetIds.length > 0
@@ -1390,7 +1390,7 @@ export class QuizStore {
     this.#sync.updateFilter({ batchSize: normalized });
     if (
       prevBatch !== normalized &&
-      (this.mode === 'practice' || this.mode === 'wrong') &&
+      this.isDrillMode &&
       this.currentSetIds.length > 0
     ) {
       this.#saveCurrentDraftToSet();
@@ -1414,7 +1414,7 @@ export class QuizStore {
     this.#savedPracticeSession = null;
     if (
       !this.bank ||
-      (this.mode !== 'practice' && this.mode !== 'wrong') ||
+      !this.isDrillMode ||
       this.currentSetIds.length === 0
     ) {
       return;
@@ -2021,11 +2021,11 @@ export class QuizStore {
 
     if (prevKey !== nextKey) {
       this.#savedPracticeSession = null;
-      // 错题模式与刷题共用 cycle 池：改筛选后未答题同样要回滚，
+      // 刷题、错题和未做模式共用 cycle 池：改筛选后未答题同样要回滚，
       // 否则新筛选下 nextSet 会被 seen 挡住、误报本轮刷完。
       if (
         this.bank &&
-        (this.mode === 'practice' || this.mode === 'wrong') &&
+        this.isDrillMode &&
         this.currentSetIds.length > 0
       ) {
         this.#saveCurrentDraftToSet();
@@ -2118,6 +2118,7 @@ export class QuizStore {
       this.#regular.index = 0;
       this.cycleJustReset = false;
       this.cycleResetNotice = null;
+      if (this.mode === 'undone') this.#recordResume(null);
       return {
         drawn: [],
         cycleReset: false,
@@ -2197,7 +2198,7 @@ export class QuizStore {
   /**
    * Selects an option for `single`, `judge`, or `multi` questions.
    * - In `mock` mode prior to submission: records choices silently without spoilers or immediate grading.
-   * - In `practice` / `wrong`: `single` and `judge` evaluate immediately; `multi` toggles until `submitMultiAnswer()`.
+   * - In drill modes: `single` and `judge` evaluate immediately; `multi` toggles until `submitMultiAnswer()`.
    */
   selectOption(key: string): ObjectiveSubmitResult | null {
     const bank = this.bank;
@@ -2250,7 +2251,7 @@ export class QuizStore {
     this.#draft.isAnswerVisible = true;
     this.#draft.setOutcome = isCorrect ? 'correct' : 'other';
 
-    const outcome = this.#applyGradedOutcome(bank.id, question.id, isCorrect);
+    const outcome = this.#applyGradedOutcome(question.id, isCorrect);
     this.#saveCurrentDraftToSet();
 
     return { ok: isCorrect, ...outcome };
@@ -2280,7 +2281,7 @@ export class QuizStore {
     this.#draft.isAnswerVisible = true;
     this.#draft.setOutcome = isCorrect ? 'correct' : 'other';
 
-    const outcome = this.#applyGradedOutcome(bank.id, question.id, isCorrect);
+    const outcome = this.#applyGradedOutcome(question.id, isCorrect);
     this.#saveCurrentDraftToSet();
 
     return { ok: isCorrect, ...outcome };
@@ -2355,7 +2356,7 @@ export class QuizStore {
       this.#draft.isNextLocked = true;
       this.#draft.lastSubmissionCorrect = false;
       this.#draft.setOutcome = 'other';
-      this.#applyGradedOutcome(bank.id, question.id, false);
+      this.#applyGradedOutcome(question.id, false);
       this.#saveCurrentDraftToSet();
       return { ok: false, wrongIndices, locked: true, autoMastered: false };
     }
@@ -2367,13 +2368,13 @@ export class QuizStore {
       // Preserve the mistake-book status and zero streak after forced correction so the
       // question stays tracked for spaced review while unlocking "下一题".
       this.#draft.setOutcome = 'other';
-      this.#applyGradedOutcome(bank.id, question.id, false);
+      this.#applyGradedOutcome(question.id, false);
       this.#saveCurrentDraftToSet();
       return { ok: true, wrongIndices: [], locked: false, autoMastered: false };
     }
 
     this.#draft.setOutcome = 'correct';
-    const outcome = this.#applyGradedOutcome(bank.id, question.id, true);
+    const outcome = this.#applyGradedOutcome(question.id, true);
     this.#saveCurrentDraftToSet();
 
     return { ok: true, wrongIndices: [], locked: false, ...outcome };
@@ -2399,7 +2400,7 @@ export class QuizStore {
     this.#draft.isAnswerVisible = true;
     this.#draft.setOutcome = isCorrect ? 'correct' : 'other';
 
-    const outcome = this.#applyGradedOutcome(bank.id, question.id, isCorrect);
+    const outcome = this.#applyGradedOutcome(question.id, isCorrect);
     this.#saveCurrentDraftToSet();
 
     return { ok: isCorrect, ...outcome };
@@ -2427,7 +2428,7 @@ export class QuizStore {
     this.#draft.isAnswerVisible = true;
     this.#draft.setOutcome = isCorrect ? 'correct' : 'other';
 
-    const outcome = this.#applyGradedOutcome(bank.id, question.id, isCorrect);
+    const outcome = this.#applyGradedOutcome(question.id, isCorrect);
     this.#saveCurrentDraftToSet();
 
     return { ok: isCorrect, ...outcome };
@@ -2629,12 +2630,17 @@ export class QuizStore {
       return false;
     }
 
+    // 允许本组回看，但旧的本机或跨设备锚点不能把已答题插进新组。
+    let idx = this.currentSetIds.indexOf(qid);
+    if (idx === -1 && this.mode === 'undone' && !this.eligibleQuestions.some(q => q.id === qid)) {
+      return false;
+    }
+
     if (!options.skipFinalize) {
       this.#finalizeCurrentQuestionBeforeLeave();
       this.#saveCurrentDraftToSet('navigation');
     }
 
-    let idx = this.currentSetIds.indexOf(qid);
     if (idx === -1) {
       if (this.assistedPractice && this.currentSetIds.length) this.#regular.index += 1;
       this.currentSetIds = [qid, ...this.currentSetIds];
@@ -2707,7 +2713,6 @@ export class QuizStore {
   }
 
   #applyGradedOutcome(
-    bankId: string,
     qid: string,
     isCorrect: boolean
   ): {
@@ -2718,6 +2723,7 @@ export class QuizStore {
     if (this.assistedPractice) {
       return { autoMastered: false, autoClearedMistake: false, notifyAutoClearedMistake: false };
     }
+    const bankId = this.getOwnerBankId(qid);
     if (this.#draft.streakBase === null) {
       this.#draft.streakBase = this.getCorrectStreak(bankId, qid);
     }
@@ -2846,7 +2852,7 @@ export class QuizStore {
     // marking Mastered on this visit), auto-record it as a mistake and reset streak.
     if (this.hasPeeked && !this.hasAnswered && !this.#draft.markedMasteredOnVisit) {
       this.#draft.setOutcome = 'other';
-      this.#applyGradedOutcome(bank.id, question.id, false);
+      this.#applyGradedOutcome(question.id, false);
     }
   }
 

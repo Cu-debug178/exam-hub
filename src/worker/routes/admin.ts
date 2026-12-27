@@ -70,6 +70,7 @@ import {
 import { randomKeyPart } from '../../shared/key-format';
 import { claimSlot, withKeyStore } from '../lib/key-store';
 import type { WorkerAppEnv } from '../types';
+import { adminBackupRoutes } from './backup';
 import { adminFeedbackRoutes } from './feedback';
 
 interface AdminUserSummaryRow {
@@ -125,6 +126,7 @@ interface TopMistakeRow {
 
 const protectedAdminRoutes = new Hono<WorkerAppEnv>()
   .use('*', requireAdminAuth)
+  .route('/backup', adminBackupRoutes)
   .route('/feedback', adminFeedbackRoutes)
   // -------------------------------------------------------------------------
   // 1. Overview Dashboard: Catalog stats + D1 user/state stats + Top 10 Mistakes

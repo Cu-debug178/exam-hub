@@ -31,8 +31,12 @@ interface D1Database {
 
 interface KVNamespace {
   get(key: string): Promise<string | null>;
-  put(key: string, value: string): Promise<void>;
+  get<T = unknown>(key: string, type: 'json'): Promise<T | null>;
+  put(key: string, value: string, options?: { expirationTtl: number }): Promise<void>;
   delete(key: string): Promise<void>;
+  list(options: { prefix: string; limit?: number; cursor?: string }): Promise<{
+    keys: { name: string }[];
+  } & ({ list_complete: true } | { list_complete: false; cursor: string })>;
 }
 
 interface Fetcher {

@@ -7,7 +7,7 @@ import { isMember, isPlainObject, MAX_ID_LENGTH, parseNonNegativeInt, type Valid
 
 export const ANSWER_FORMATS = new Set<AnswerFormat>(['points', 'brief', 'detail']);
 export const THEMES = new Set<UserSettingsRecord['theme']>(['light', 'dark', 'eink']);
-export const MODES = new Set<StudyMode>(['practice', 'recite', 'wrong', 'mock']);
+export const MODES = new Set<StudyMode>(['practice', 'recite', 'wrong', 'undone', 'mock']);
 
 function nullableId(value: unknown, field: string): ValidationResult<string | null> {
   if (value === null) return { ok: true, value: null };

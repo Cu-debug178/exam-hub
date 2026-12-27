@@ -223,6 +223,8 @@
   }
 
   .adm-rail-foot {
+    display: grid;
+    gap: 6px;
     padding: 12px 10px 0;
     border-block-start: 1px solid var(--border);
   }
@@ -2103,6 +2105,20 @@
 
 .adm-feature-row:last-child {
   border-block-end: 0;
+}
+
+.adm-backup-list .adm-feature-row {
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+
+.adm-backup-list .adm-feature-meta {
+  flex: 1 1 16rem;
+}
+
+.adm-backup-status,
+.adm-backup-list .adm-feature-meta {
+  overflow-wrap: anywhere;
 }
 
 .adm-feature-meta {

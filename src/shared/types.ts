@@ -781,6 +781,41 @@ export interface AdminFeatureFlagsResponse {
   updatedAt: Partial<Record<FeatureFlagKey, number>>;
 }
 
+/** 本地队列始终开启。只有后台可读写额外的云端配置。 */
+export const BACKUP_PROVIDER_LIMIT = 6;
+export type BackupProvider = { name: string; enabled: boolean } & (
+  | { type: 'kv' }
+  | { type: 'http'; url: string; secretEnv: string }
+);
+
+export interface BackupConfig {
+  providers: BackupProvider[];
+}
+
+export interface BackupProviderResult {
+  name: string;
+  ok: boolean;
+  status?: number;
+  error?: string;
+}
+
+export interface BackupReplayResult {
+  at: number;
+  succeeded: number;
+  failed: number;
+  /** 清空进度后作废的旧代次。 */
+  obsolete: number;
+}
+
+export interface AdminBackupStatus {
+  config: BackupConfig;
+  kvBound: boolean;
+  pendingCount: number;
+  oldestAt: number | null;
+  lastStash: { at: number; results: BackupProviderResult[] } | null;
+  lastReplay: BackupReplayResult | null;
+}
+
 export const FEEDBACK_TYPES = {
   bug: '功能异常',
   feature: '功能建议',

@@ -59,7 +59,7 @@ test('a failed legacy import rolls back and retries alongside pending device cha
   const incoming = { examId: 'new', qid: 'q1', result: 'correct', isMistake: false, isMastered: true, updatedAt: 20 };
   const body = { since: 0, changes: [incoming] };
   const failed = await post('/api/sync', body, cookie);
-  assert.equal(failed.status, 500);
+  assert.equal(failed.status, 503);
   assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM question_states WHERE user_id = ?').bind(userId).first('n'), 0);
 
   await db.prepare('DROP TRIGGER fail_import').run();
@@ -274,7 +274,7 @@ test('批尾失败回滚版本、题态和设置，重试从原版本继续', as
     settings: { theme: 'dark', updatedAt: 51 } };
   await db.prepare("CREATE TRIGGER reject_tail BEFORE INSERT ON question_states WHEN NEW.qid='chunk250' BEGIN SELECT RAISE(ABORT, 'tail'); END").run();
   try {
-    assert.equal((await post('/api/sync', batch, cookie)).status, 500);
+    assert.equal((await post('/api/sync', batch, cookie)).status, 503);
     assert.equal(await db.prepare('SELECT version FROM user_sync WHERE user_id=?').bind(userId).first('version'), start.version);
     const before = await sync(cookie);
     assert.deepEqual(before.changes, start.changes);

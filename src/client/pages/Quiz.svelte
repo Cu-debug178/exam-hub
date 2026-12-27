@@ -147,7 +147,7 @@
     return () => clearTimeout(timer);
   });
 
-  // Brief confirmation pause after a correct objective answer in Practice mode so the green
+  // Brief confirmation pause after a correct objective answer in drill modes so the green
   // state registers before advancing; shorter in reduced-motion / e-ink for an instant hard cut.
   const AUTO_NEXT_DELAY_MS = 400;
   const AUTO_NEXT_REDUCED_DELAY_MS = 240;
@@ -365,6 +365,7 @@
     { id: 'practice', label: '刷题' },
     { id: 'recite', label: '背题' },
     { id: 'wrong', label: '错题' },
+    { id: 'undone', label: '未做' },
   ];
 
   let shortcuts = $derived(syncStore.shortcuts);
@@ -689,16 +690,17 @@
   }
 
   /**
-   * Schedules automatic forward advance strictly for Practice-mode objective questions
+   * Schedules automatic forward advance for drill-mode objective questions
    * answered correctly on a non-final, non-completed item.
    */
   function scheduleAutoNext(expectedQid: string) {
     cancelAutoNext();
-    if (quizStore.mode !== 'practice' || autoAnswer) return;
+    if (!quizStore.isDrillMode || autoAnswer) return;
     if (!syncStore.autoNextOnCorrect) return;
     if (!quizStore.canGoNext) return;
     if (quizStore.setProgressSummary.completed) return;
 
+    const expectedMode = quizStore.mode;
     const expectedBankId = quizStore.bank?.id ?? null;
     const expectedIndex = quizStore.currentIndex;
     const delay =
@@ -709,7 +711,7 @@
       autoNextTimer = null;
       autoNextPending = false;
 
-      if (quizStore.mode !== 'practice' || autoAnswer) return;
+      if (quizStore.mode !== expectedMode || autoAnswer) return;
       if (!syncStore.autoNextOnCorrect) return;
       if (quizStore.bank?.id !== expectedBankId) return;
       if (quizStore.currentQuestion?.id !== expectedQid) return;
@@ -838,7 +840,10 @@
       onModeSync?.('practice');
     }
 
-    quizStore.goToQuestion(qid);
+    if (!quizStore.goToQuestion(qid) && quizStore.mode === 'undone') {
+      showToast('这道题不在当前未做题范围内');
+      return;
+    }
     if (quizStore.mode === 'recite') {
       const targetIdx = quizStore.currentSetIds.indexOf(qid);
       if (targetIdx >= reciteLimit) {
@@ -1010,8 +1015,7 @@
     const res = quizStore.selectOption(optKey);
     notifyGradeOutcome(res);
     if (res && !res.ok) checkMistakeThresholdTip();
-    // Auto-advance strictly in Practice mode when an unseen objective item is answered right.
-    if (!wasAnswered && !wasAnswerVisible && res?.ok && quizStore.mode === 'practice') {
+    if (!wasAnswered && !wasAnswerVisible && res?.ok) {
       scheduleAutoNext(q.id);
     }
   }
@@ -1024,7 +1028,7 @@
     const res = quizStore.submitMultiAnswer();
     notifyGradeOutcome(res);
     if (!res.ok) checkMistakeThresholdTip();
-    if (!wasAnswered && !wasAnswerVisible && res.ok && quizStore.mode === 'practice') {
+    if (!wasAnswered && !wasAnswerVisible && res.ok) {
       scheduleAutoNext(q.id);
     }
   }
@@ -1063,7 +1067,7 @@
       showToast('订正通过，已解锁下一题');
     } else {
       notifyGradeOutcome(res);
-      if (!wasCleanPass && !wasAnswerVisible && quizStore.mode === 'practice') {
+      if (!wasCleanPass && !wasAnswerVisible) {
         scheduleAutoNext(q.id);
       }
     }
@@ -2029,7 +2033,7 @@
         </button>
       </div>
 
-      {#if quizStore.mode === 'practice'}
+      {#if quizStore.isDrillMode}
         <div class="more-sheet-row">
           <label class="more-sheet-switch-label" for="ehMoreAutoNext">
             <span>做对自动下一题</span>
@@ -2524,6 +2528,11 @@
                     重置筛选
                   </button>
                 </div>
+              {:else if quizStore.mode === 'undone' && quizStore.modeQuestions.length === 0}
+                <p class="empty-state-title">本题库已全部做完</p>
+                <button type="button" class="btn btn-primary" onclick={() => handleModeSwitch('practice')}>
+                  去刷题
+                </button>
               {:else}
                 <div class="empty-state-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg></div>
                 <p class="empty-state-title">当前筛选下暂无题目</p>

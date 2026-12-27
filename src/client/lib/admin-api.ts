@@ -1,5 +1,6 @@
 import type {
   AdminAiOverview,
+  AdminBackupStatus,
   AdminBankBaseVersion,
   SubjectKeyOverview,
   LimitedKeyView,
@@ -13,6 +14,9 @@ import type {
   AnnouncementLevel,
   AnnouncementRecord,
   AnnouncementStatus,
+  BackupConfig,
+  BackupProviderResult,
+  BackupReplayResult,
   BankLoadMode,
   ExamBank,
   ExamBlueprint,
@@ -555,6 +559,29 @@ export function updateAdminAiUserQuota(
       body: JSON.stringify(overrides),
     }
   );
+}
+
+export function fetchAdminBackup() {
+  return requestJson<AdminBackupStatus>('/api/admin/backup');
+}
+
+export function saveAdminBackupConfig(config: BackupConfig) {
+  return requestJson<BackupConfig>('/api/admin/backup/config', {
+    method: 'PUT', body: JSON.stringify(config),
+  });
+}
+
+export function testAdminBackup(name: string) {
+  return requestJson<BackupProviderResult>('/api/admin/backup/test', {
+    method: 'POST', body: JSON.stringify({ name }),
+  });
+}
+
+export function replayAdminBackup(cursor: string | null) {
+  const query = cursor ? '?cursor=' + encodeURIComponent(cursor) : '';
+  return requestJson<BackupReplayResult & { cursor: string | null }>('/api/admin/backup/replay' + query, {
+    method: 'POST',
+  });
 }
 
 export function fetchAdminFeatureFlags(): Promise<AdminFeatureFlagsResponse> {

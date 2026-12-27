@@ -1,5 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
+  import { MODES } from '../shared/sync-validation';
+  import { isMember } from '../shared/validation';
   import type { AnnouncementRecord, FeedbackContext, FilterQuestionType, StudyMode, UserSettingsRecord } from '../shared/types';
   import AnnouncementModals from './components/AnnouncementModals.svelte';
   import CommandPaletteModal from './components/CommandPaletteModal.svelte';
@@ -859,10 +861,7 @@
     const rawType = params.get('type');
     const urlPaper = params.get('paper');
 
-    const urlMode: StudyMode =
-      rawMode === 'recite' || rawMode === 'wrong' || rawMode === 'mock' || rawMode === 'practice'
-        ? rawMode
-        : 'practice';
+    const urlMode: StudyMode = isMember(MODES, rawMode) ? rawMode : 'practice';
     const typeParam =
       rawType && VALID_TYPES.has(rawType) ? (rawType as FilterQuestionType) : null;
 

@@ -15,7 +15,7 @@ import type {
   StudyMode,
   UserSettingsRecord,
 } from '../../shared/types';
-import { validSyncPage, validateChangeRecord } from '../../shared/sync-validation';
+import { MODES as VALID_STUDY_MODES, validSyncPage, validateChangeRecord } from '../../shared/sync-validation';
 import {
   ACTIVE_USER_KEY, IndexedSyncStorage, InjectedSyncStorage, LEGACY_SYNC_KEY, PREVIEW_PREFIX,
   afterAck, applyPatch, mergePatches, preferencePatch, sameQuestion, type SettingsPatch,
@@ -125,7 +125,6 @@ const VALID_QUESTION_TYPES = new Set<FilterQuestionType>([
 ]);
 const VALID_ANSWER_FORMATS = new Set<AnswerFormat>(['points', 'brief', 'detail']);
 const VALID_THEMES = new Set<UserSettingsRecord['theme']>(['light', 'dark', 'eink']);
-const VALID_STUDY_MODES = new Set<StudyMode>(['practice', 'recite', 'wrong', 'mock']);
 const VALID_PRACTICE_ORDERS = new Set<PracticeOrder>(['by-type', 'by-type-topic', 'random']);
 const VALID_RESULTS = new Set<QuestionResult>(['correct', 'other']);
 const VALID_MASTERY_THRESHOLDS = new Set<MasteryThreshold>([0, 1, 2, 3]);
@@ -419,7 +418,7 @@ async function extractErrorMessage(response: Response, fallback: string): Promis
  *   when unauthenticated, the store stays 100% local without errors or network chatter.
  * - Local timestamps are strictly monotonic (`max(now, prev + 1)`) because the worker's
  *   LWW upsert uses strict `excluded.updated_at > existing.updated_at`.
- * - Page lifecycle listens only to `visibilitychange` and `pageshow` (never `unload` /
+ * - Page lifecycle uses `visibilitychange`, `pagehide` and `pageshow` (never `unload` /
  *   `beforeunload`) to preserve bfcache eligibility on mobile/Safari.
  */
 export class SyncStore {
@@ -512,7 +511,7 @@ export class SyncStore {
   #dirtyKeys = new Set<string>();
   #dirtySettings = false;
   #editCount = 0;
-  #debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  #syncTimer: ReturnType<typeof setTimeout> | null = null;
   #inFlightSync: Promise<boolean> | null = null;
   #queuedResync = false;
   #lastForegroundSyncAt = 0;
@@ -603,7 +602,7 @@ export class SyncStore {
   }
 
   hasQuestionRecord(examId: string, qid: string): boolean {
-    return this.getQuestionState(examId, qid) !== null;
+    return Boolean(this.getQuestionState(examId, qid));
   }
 
   #visibleStates = $derived.by(() => {
@@ -669,7 +668,7 @@ export class SyncStore {
     const records = changes.map(({ examId, qid, patch }) => this.#stageQuestionState(examId, qid, patch));
     this.pendingChangeCount = this.#pendingChanges.size;
     this.#persistToStorage(records);
-    this.#scheduleDebouncedSync();
+    this.#scheduleSync();
     return records;
   }
 
@@ -751,7 +750,7 @@ export class SyncStore {
     }
 
     this.#persistToStorage();
-    this.#scheduleDebouncedSync();
+    this.#scheduleSync();
     return next;
   }
 
@@ -1030,7 +1029,7 @@ export class SyncStore {
   }
 
   async logout(): Promise<void> {
-    this.#clearDebounceTimer();
+    this.#clearSyncTimer();
     this.#flushPendingPersist();
     if (this.user && this.hasPendingSync) {
       await this.syncNow('manual');
@@ -1059,10 +1058,11 @@ export class SyncStore {
       return false;
     }
 
-    this.#clearDebounceTimer();
+    this.#clearSyncTimer();
 
     if (this.#inFlightSync) {
-      this.#queuedResync = true;
+      // hidden 与 pagehide 常连续触发。复用在途请求，未确认的编辑由完成后的计时器接手。
+      if (trigger !== 'pagehide') this.#queuedResync = true;
       return this.#inFlightSync;
     }
 
@@ -1100,7 +1100,10 @@ export class SyncStore {
   }
 
   destroy(): void {
-    this.#clearDebounceTimer();
+    // 迟到的失败响应也不能重新挂上重试计时器。
+    this.#epoch++;
+    this.#queuedResync = false;
+    this.#clearSyncTimer();
     this.#flushPendingPersist();
     this.stopLifecycleListeners();
     this.#resumeListeners.clear();
@@ -1111,12 +1114,7 @@ export class SyncStore {
     if (this.#doc.visibilityState === 'visible') {
       this.#triggerForegroundPull('visibility');
     } else if (this.#doc.visibilityState === 'hidden') {
-      this.#flushPendingPersist();
-      if (this.user && this.hasPendingSync) {
-        // Flush dirty local edits on tab hide using keepalive so mobile/backgrounded tabs
-        // deliver changes without registering bfcache-breaking `unload` listeners.
-        void this.syncNow('pagehide');
-      }
+      this.#handlePageHide();
     }
   };
 
@@ -1125,7 +1123,8 @@ export class SyncStore {
   };
 
   #handlePageHide = (): void => {
-    this.#flushPendingPersist();
+    void this.#flushPendingPersist();
+    if (this.user && this.hasPendingSync) void this.syncNow('pagehide');
   };
 
   #triggerForegroundPull(trigger: 'visibility' | 'pageshow'): void {
@@ -1140,19 +1139,24 @@ export class SyncStore {
     void this.syncNow(trigger);
   }
 
-  #scheduleDebouncedSync(): void {
-    if (!this.user) return;
-    this.#clearDebounceTimer();
-    this.#debounceTimer = setTimeout(() => {
-      this.#debounceTimer = null;
-      void this.syncNow('debounce');
-    }, this.#debounceMs);
+  #scheduleSync(): void {
+    if (!this.user || !this.hasPendingSync) return;
+    // 退避与编辑防抖共用一个计时器。继续答题时不延后已排好的重试。
+    const remaining = this.#nextAutoSyncAllowedAt - this.#now();
+    if (remaining > 0 && this.#syncTimer !== null) return;
+    this.#clearSyncTimer();
+    this.#syncTimer = setTimeout(() => {
+      this.#syncTimer = null;
+      if (!this.user || !this.hasPendingSync) return;
+      if (this.#now() < this.#nextAutoSyncAllowedAt) this.#scheduleSync();
+      else void this.syncNow('debounce');
+    }, remaining > 0 ? remaining : this.#debounceMs);
   }
 
-  #clearDebounceTimer(): void {
-    if (this.#debounceTimer !== null) {
-      clearTimeout(this.#debounceTimer);
-      this.#debounceTimer = null;
+  #clearSyncTimer(): void {
+    if (this.#syncTimer !== null) {
+      clearTimeout(this.#syncTimer);
+      this.#syncTimer = null;
     }
   }
 
@@ -1164,9 +1168,12 @@ export class SyncStore {
       SYNC_BACKOFF_MAX_MS
     );
     this.#nextAutoSyncAllowedAt = this.#now() + backoffMs;
+    this.#clearSyncTimer();
+    this.#scheduleSync();
   }
 
   #resetSyncBackoff(): void {
+    this.#clearSyncTimer();
     this.#consecutiveSyncFailures = 0;
     this.#nextAutoSyncAllowedAt = 0;
   }
@@ -1246,6 +1253,7 @@ export class SyncStore {
         const res = await this.#api.api.sync.$post({ json: payload }, { init });
         if (!current()) return false;
         if ((res.status as number) === 401) {
+          this.#resetSyncBackoff();
           this.user = null;
           this.syncStatus = 'idle';
           this.#syncError = '登录已过期';
@@ -1329,7 +1337,7 @@ export class SyncStore {
         }
         more = data.hasMore || (capped && this.#pendingChanges.size > 0) || conflict || (reset && !!this.#pendingSettings);
       } while (more);
-      if (this.hasPendingSync) this.#scheduleDebouncedSync();
+      if (this.hasPendingSync) this.#scheduleSync();
       this.syncStatus = this.storageError ? 'error' : 'synced';
       return !this.storageError;
     } catch {
@@ -1403,7 +1411,6 @@ export class SyncStore {
     const owner = user?.id ?? 0;
     if (owner !== this.#owner) {
       const epoch = ++this.#epoch;
-      this.#clearDebounceTimer();
       this.#queuedResync = false;
       this.#inFlightSync = null;
       this.user = null;
