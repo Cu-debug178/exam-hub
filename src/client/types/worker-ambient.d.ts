@@ -31,8 +31,9 @@ interface D1Database {
 
 interface KVNamespace {
   get(key: string): Promise<string | null>;
+  get(key: string, type: 'arrayBuffer'): Promise<ArrayBuffer | null>;
   get<T = unknown>(key: string, type: 'json'): Promise<T | null>;
-  put(key: string, value: string, options?: { expirationTtl: number }): Promise<void>;
+  put(key: string, value: string | ArrayBuffer, options?: { expirationTtl: number }): Promise<void>;
   delete(key: string): Promise<void>;
   list(options: { prefix: string; limit?: number; cursor?: string }): Promise<{
     keys: { name: string }[];
@@ -74,6 +75,8 @@ declare module 'cloudflare:workers' {
       get<T>(key: string): Promise<T | undefined>;
       put(key: string, value: unknown): Promise<void>;
       delete(key: string): Promise<boolean>;
+      delete(keys: string[]): Promise<number>;
+      list<T>(options: { prefix: string; limit: number }): Promise<Map<string, T>>;
       deleteAll(): Promise<void>;
       setAlarm(time: number): Promise<void>;
     };

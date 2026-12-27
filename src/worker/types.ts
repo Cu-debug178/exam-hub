@@ -22,6 +22,7 @@ export interface WorkerBindings extends Env {
   PK_LOBBY: DurableObjectNamespace;
   /** Cloudflare KV namespace (`exam-hub-ops`) for ops switches such as `d1_budget_level` (D1 daily read budget tiering). */
   OPS_KV?: KVNamespace;
+  BACKUP_COORDINATOR?: DurableObjectNamespace;
   /** Cloudflare send_email binding: new-feedback instant notification to Ache's Muse Mail. */
   FEEDBACK_MAIL?: {
     send(message: { from: string; to: string; subject: string; text: string }): Promise<{ messageId?: string }>;

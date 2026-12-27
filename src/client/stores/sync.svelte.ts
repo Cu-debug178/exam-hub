@@ -98,6 +98,8 @@ export interface SyncStoreOptions {
 const SAVE_ERROR = '学习记录未保存到本机，未同步的更改在刷新后会丢失。';
 // 为降低 D1 行读取而降频至 8s；pagehide/visibilitychange 即时 flush 不受影响。
 const DEFAULT_DEBOUNCE_MS = 8000;
+// 连续答题时，独立的续做位置变更每分钟最多随自动同步发送一次。本地每次仍立即保存。
+const ANCHOR_INTERVAL_MS = 60_000;
 // 切回前台（visibilitychange/pageshow）拉取合并窗口，设为 30s 以减少切屏触发的 D1 行读取。
 const DEFAULT_FOREGROUND_COALESCE_MS = 30_000;
 // 同步失败指数退避参数（30s → 60s → 120s → 240s → 上限 300s），避免 D1 宕机时重试风暴刷额度。
@@ -515,6 +517,7 @@ export class SyncStore {
   #inFlightSync: Promise<boolean> | null = null;
   #queuedResync = false;
   #lastForegroundSyncAt = 0;
+  #nextAnchorAt = 0;
   // 连续同步失败计数与下次允许自动同步时间，用于 D1 宕机时指数退避，避免重试风暴刷额度。
   #consecutiveSyncFailures = 0;
   #nextAutoSyncAllowedAt = 0;
@@ -750,7 +753,7 @@ export class SyncStore {
     }
 
     this.#persistToStorage();
-    this.#scheduleSync();
+    this.#scheduleSync(!preferencePatch(edited));
     return next;
   }
 
@@ -1066,8 +1069,7 @@ export class SyncStore {
       return this.#inFlightSync;
     }
 
-    const useKeepalive = trigger === 'pagehide';
-    const promise = this.#performSync(useKeepalive);
+    const promise = this.#performSync(trigger);
     this.#inFlightSync = promise;
 
     try {
@@ -1139,18 +1141,24 @@ export class SyncStore {
     void this.syncNow(trigger);
   }
 
-  #scheduleSync(): void {
+  #anchorDelay(): number {
+    if (!this.#pendingSettings || preferencePatch(this.#pendingSettings)) return 0;
+    return Math.max(0, this.#nextAnchorAt - this.#now());
+  }
+
+  #scheduleSync(anchorEdit = false): void {
     if (!this.user || !this.hasPendingSync) return;
-    // 退避与编辑防抖共用一个计时器。继续答题时不延后已排好的重试。
+    // 共用原来的计时器。切题不能延后已排好的题态、偏好、锚点或故障重试。
     const remaining = this.#nextAutoSyncAllowedAt - this.#now();
-    if (remaining > 0 && this.#syncTimer !== null) return;
+    if ((remaining > 0 || anchorEdit) && this.#syncTimer !== null) return;
+    const anchorDelay = this.#pendingChanges.size ? 0 : this.#anchorDelay();
     this.#clearSyncTimer();
     this.#syncTimer = setTimeout(() => {
       this.#syncTimer = null;
       if (!this.user || !this.hasPendingSync) return;
       if (this.#now() < this.#nextAutoSyncAllowedAt) this.#scheduleSync();
       else void this.syncNow('debounce');
-    }, remaining > 0 ? remaining : this.#debounceMs);
+    }, remaining > 0 ? remaining : anchorDelay || this.#debounceMs);
   }
 
   #clearSyncTimer(): void {
@@ -1220,7 +1228,8 @@ export class SyncStore {
     saveLocalShortcuts(this.settings.filter.shortcuts ?? {}, this.#storage);
   }
 
-  async #performSync(useKeepalive: boolean): Promise<boolean> {
+  async #performSync(trigger: SyncTrigger): Promise<boolean> {
+    const useKeepalive = trigger === 'pagehide';
     const epoch = this.#epoch;
     const current = () => this.#epoch === epoch && this.user?.id === this.#owner;
     this.syncStatus = 'syncing';
@@ -1234,7 +1243,9 @@ export class SyncStore {
       do {
         const capped = this.#pendingChanges.size > MAX_CHANGES_PER_SYNC;
         const sent = this.getPendingChanges().slice(0, MAX_CHANGES_PER_SYNC);
-        const sentSettings = this.#pendingSettings;
+        // 题态继续正常提交。暂缓的锚点不参与本页确认，仍可在回读偏好后叠加到最新基版。
+        const deferAnchor = AUTO_SYNC_TRIGGERS.has(trigger) && !this.#consecutiveSyncFailures && this.#anchorDelay() > 0;
+        const sentSettings = deferAnchor ? null : this.#pendingSettings;
         const payload: IncrementalSyncRequest = {
           userId: this.#owner,
           since: 0,
@@ -1277,6 +1288,7 @@ export class SyncStore {
         const reset = data.resetGeneration !== this.#generation;
         const conflict = !reset && sentSettings !== null && data.settingsApplied === false;
         const confirmed = !reset && !conflict && sentSettings ? sentSettings : undefined;
+        if (confirmed?.lastQid !== undefined) this.#nextAnchorAt = this.#now() + ANCHOR_INTERVAL_MS;
         const touched = new Set<string>();
         if (reset) {
           // 清空进度作废题态和续做位置。偏好不属于学习记录，仍可套用到新代次。
@@ -1364,6 +1376,7 @@ export class SyncStore {
     this.pendingChangeCount = 0;
     this.questionStates = {};
     this.#settingsBase = 0;
+    this.#nextAnchorAt = 0;
     this.#pendingSettings = null;
     this.pendingRemoteResume = null;
     this.#dismissedResumeUpdatedAt = 0;

@@ -2717,6 +2717,40 @@ async function runTests() {
       assert.equal(remapOptionRefs('其余 A~E 均违反长度要求，故 A～E 均为无效等价类。', view),
         '其余 B、C、A、E、F 均违反长度要求，故 B、C、A、E、F 均为无效等价类。');
       assert.equal(remapOptionRefs('A~D均不选。', four.filter((o) => o.originKey !== 'C')), 'A~D均不选。');
+      // maogai-chapter-1-multi-8 的原文是 ABC。C/D 互换后，结论和紧接着的错项说明都要按原键重写一次。
+      const quoted = {
+        type: 'multi', correctAnswer: ['A', 'B', 'C'],
+        options: [...six.slice(0, 3), { key: 'D', text: '土地革命和工人起义' }],
+      };
+      const swapped = buildDisplayOptions(quoted, [...'ABDC']);
+      assert.equal(resolveDisplayedCorrectAnswer(quoted, swapped).displayText, 'A、B、D');
+      assert.deepEqual(displayAnswerFormats({
+        detail: '故ABC正确。D“土地革命和工人起义”表述错误',
+        brief: 'D表述错误', points: ['D土地革命和工人起义不符合题意。', '土地革命和工人起义（D）。'],
+      }, swapped), {
+        detail: '故ABD正确。C“土地革命和工人起义”表述错误',
+        brief: 'C表述错误', points: ['C土地革命和工人起义不符合题意。', '土地革命和工人起义（C）。'],
+      });
+      assert.equal(remapOptionRefs('故ABD正确。D“…”表述错误', swapped), '故ABC正确。C“…”表述错误');
+      assert.equal(remapOptionRefs('D土地革命不够全面，工人起义（D，后半句）。D无关内容，其他内容（D）。', swapped),
+        'C土地革命不够全面，工人起义（C，后半句）。D无关内容，其他内容（D）。');
+      for (const [source, expected] of [
+        ['A「甲」不妥，B的“乙”说法有误，Ｃ ‘丙’不准确。', 'B「甲」不妥，C的“乙”说法有误，D ‘丙’不准确。'],
+        ['比较A“甲”和B“乙”，再看C「丙」。', '比较B“甲”和C“乙”，再看D「丙」。'],
+        ['A"甲"、B『乙』，C 的 表述有误，D丁表述有误。', 'B"甲"、C『乙』，D 的 表述有误，A丁表述有误。'],
+        ['A中“关键词”有误，B说法不当，C（另一个说法）表述错误。', 'B中“关键词”有误，C说法不当，D（另一个说法）表述错误。'],
+        ['A、B的表述不严谨，C把顺序颠倒了，D认为两者相同。', 'B、C的表述不严谨，D把顺序颠倒了，A认为两者相同。'],
+        ['选A，n为正整数。选A，a为常数。选A，C++。选A，C语言。', '选B，n为正整数。选B，a为常数。选B，C++。选B，C语言。'],
+        ['选A, C 语言。选A，B=2。选A，B是变量。', '选B, C 语言。选B，B=2。选B，B是变量。'],
+        ['选A，C为2。选A，C₆H₁₂O₆。选项B对应1位寄存器。', '选B，C为2。选B，C₆H₁₂O₆。选项C对应1位寄存器。'],
+        ['选a、b。选a, b。选a、b、c。a项正确，a正确。', '选B、C。选B, C。选B、C、D。B项正确，B正确。'],
+        ['选A，B，C。A, B, D均正确。A，C++语言中的变量 B。', '选B，C，D。B, C, A均正确。A，C++语言中的变量 B。'],
+      ]) assert.equal(remapOptionRefs(source, four), expected, source);
+      const nonOptions = 'API“接口”、BCD“编码”、ABC是缩写。变量 D“默认值”，a为常数，b为正整数，C++、C 语言。' +
+        'C6H12O6、CaCO3、H₂O、CO₂、NaCl、元素 C“碳”。若 A 为常数，B 为变量。A + B 为两数之和。' +
+        '变量 D 表述错误。变量：A“输入值”。字母 B“示例”。Z“未列出”表述错误。C(OH)是结构片段，C是化学元素。' +
+        'ADD“加法”、Bad“单词”、ABC“缩写”。`D“引用”`、$D表述错误$。';
+      assert.equal(remapOptionRefs(nonOptions, four), nonOptions);
       const symbols = 'A对应变量B。A 对应变量 B。寄存器 A 是累加器，变量 B 为 1。A、B分别对应寄存器 C、D。' +
         'A是地址，B为数值，C是8位寄存器，形式地址 A 为数组首址。若 a 为 1 则 b 必为 0。' +
         'A为0，B是A的值。A + B 为两数之和。变量 A~D均为有效值。AC只是暂存部件，DB为32根，BCD是编码。' +
@@ -3549,7 +3583,90 @@ async function runTests() {
       console.log('✓ Test 45 passed: pagehide keepalive, 503, reopen and session-init upload');
     }
 
-    console.log('\nAll 45 store verification suites passed (Svelte 5 client signal mode)!');
+    {
+      const storage = new MemoryStorage();
+      const win = new MockEventTarget();
+      const requests = [];
+      let remote = null;
+      let fail = false;
+      const sync = createSyncStore({ storage, windowTarget: win, fetch: async (url, init) => {
+        const body = JSON.parse(init.body);
+        if (url.endsWith('/login')) {
+          remote = null;
+          return jsonResponse({ user: { id: Number(body.username), username: body.username, role: 'user' } });
+        }
+        requests.push(body);
+        if (fail) return jsonResponse({ error: 'offline' }, 503);
+        if (body.settings) remote = { ...syncMod.createDefaultSettings(), ...remote, ...body.settings };
+        return jsonResponse(syncPage(body, body.changes, remote));
+      } });
+      mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 100_000 });
+      const tick = async ms => {
+        mock.timers.tick(ms);
+        await new Promise(resolve => setImmediate(resolve));
+      };
+      const anchor = qid => sync.recordResumeAnchor('demo', 'practice', qid);
+      try {
+        await sync.login('20', 'test');
+        anchor('q1');
+        await tick(8000);
+        assert.equal(remote.lastQid, 'q1');
+        anchor('q2');
+        await tick(10000);
+        assert.equal(requests.length, 2, '锚点单独待传时不空拉取');
+        remote = { ...remote, theme: 'dark', updatedAt: Date.now() };
+        sync.updateQuestionState('demo', 'q2', { result: 'correct' });
+        await tick(7000);
+        anchor('q3');
+        await tick(1000);
+        assert.equal(requests.length, 3, '切题不能推迟原有题态防抖');
+        assert.equal(requests.at(-1).changes.length, 1);
+        assert.equal(requests.at(-1).settings, undefined);
+        assert.equal(requests.at(-1).settingsBase, undefined);
+        assert.equal(sync.settings.theme, 'dark');
+        assert.equal(sync.settings.lastQid, 'q3');
+        assert.ok(sync.hasPendingSync);
+        const reopened = createSyncStore({ storage, autoAttachListeners: false });
+        assert.equal(reopened.settings.lastQid, 'q3');
+        assert.ok(reopened.hasPendingSync);
+        reopened.destroy();
+        await tick(41_999);
+        anchor('q4');
+        assert.equal(requests.length, 3);
+        await tick(1);
+        assert.equal(requests.at(-1).settings.lastQid, 'q4');
+        assert.equal(requests.at(-1).settingsBase, 118_000);
+        assert.equal(sync.hasPendingSync, false);
+        anchor('q5');
+        sync.updateSettings({ theme: 'eink' });
+        await tick(8000);
+        assert.equal(remote.theme, 'eink');
+        assert.equal(remote.lastQid, 'q5');
+        anchor('q6');
+        await sync.syncNow('manual');
+        assert.equal(remote.lastQid, 'q6');
+        anchor('q7');
+        fail = true;
+        win.dispatch('pagehide');
+        await tick(0);
+        assert.equal(requests.at(-1).settings.lastQid, 'q7');
+        assert.ok(sync.hasPendingSync);
+        fail = false;
+        anchor('q8');
+        await tick(30_000);
+        assert.equal(remote.lastQid, 'q8', '重试不受一分钟窗口推迟');
+        await sync.login('21', 'test');
+        anchor('another');
+        await tick(8000);
+        assert.equal(remote.lastQid, 'another', '账号之间不共享节流窗口');
+      } finally {
+        sync.destroy();
+        mock.timers.reset();
+      }
+      console.log('✓ Test 46 passed: throttled anchors, independent questions, rebase, explicit flush, retry and switch');
+    }
+
+    console.log('\nAll 46 store verification suites passed (Svelte 5 client signal mode)!');
   } finally {
     await server.close();
   }

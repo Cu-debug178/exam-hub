@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { readFileSync, readdirSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { writeImportSql } from './full-backup-to-sql.mjs';
 import { localWorker } from './sync-sqlite.mjs';
 
 // 真正的 Hono 鉴权、请求校验、Drizzle SQL 和事务。只有 KV 与外部 HTTP 在内存中模拟。
@@ -38,7 +41,40 @@ const data = { resetGeneration: 0, changes: [change('q1')], settingsBase: 0,
 async function fixture(t, bound = true) {
   const kv = bound ? new MemoryKV() : undefined;
   const token = randomUUID();
-  const { db, worker, close } = await localWorker({ OPS_KV: kv, BACKUP_TOKEN: token });
+  const ns = { idFromName: name => name, get: () => ({ fetch: (url, init) => instance.fetch(new Request(url, init)) }) };
+  const env = { OPS_KV: kv, BACKUP_TOKEN: token, BACKUP_COORDINATOR: ns };
+  const { db, worker, close } = await localWorker(env);
+  const { BackupCoordinator, default: app } = await import('../src/worker/index.ts');
+  env.DB = db;
+  const storage = new Map();
+  let pending = false;
+  const instance = new BackupCoordinator();
+  instance.env = env;
+  instance.ctx = {
+    blockConcurrencyWhile: task => task(),
+    storage: {
+      async get(k) { return structuredClone(storage.get(k)); },
+      async put(k, v) {
+        if (k.startsWith('tmp:')) assert.ok(v.byteLength + 32 <= 128 * 1024, 'DO 单值还要留出序列化开销');
+        storage.set(k, structuredClone(v));
+      },
+      async list({ prefix, limit }) { return new Map([...storage].filter(([k]) => k.startsWith(prefix)).slice(0, limit)); },
+      async delete(keys) { for (const key of keys) storage.delete(key); },
+      async setAlarm() { pending = true; },
+    },
+  };
+  const scheduled = scheduledTime => app.scheduled({ scheduledTime }, env);
+  const tick = async () => {
+    assert.ok(pending, '任务必须安排后续 alarm');
+    pending = false;
+    await instance.alarm();
+  };
+  const finish = async () => {
+    for (let n = 0; n < 100 && pending; n++) await tick();
+    assert.equal(pending, false);
+    assert.deepEqual([...storage.keys()], ['state']);
+    return (await api('/full')).json();
+  };
   t.after(close);
   function request(path, method = 'GET', body, cookie = '') {
     return worker.fetch(path, { method, headers: { 'Content-Type': 'application/json', Cookie: cookie },
@@ -64,12 +100,13 @@ async function fixture(t, bound = true) {
   const block = (table = 'question_states') => db.prepare(`CREATE TRIGGER reject_write BEFORE INSERT ON ${table}
     BEGIN SELECT RAISE(ABORT, 'simulated D1 limit'); END`).run();
   const unblock = () => db.prepare('DROP TRIGGER reject_write').run();
-  return { api, kv, token, user, admin, db, request, sync, config, probe, replay, block, unblock };
+  return { api, kv, token, user, admin, db, request, sync, config, probe, replay, block, unblock, scheduled, tick, finish };
 }
 
 test('管理员鉴权、默认开启 KV、配置白名单、HTTPS 和密钥变量校验', async t => {
   const { api, request, user, kv, token, config, probe } = await fixture(t);
-  for (const [path, method] of [['', 'GET'], ['/config', 'PUT'], ['/test', 'POST'], ['/replay', 'POST']]) {
+  for (const [path, method] of [['', 'GET'], ['/config', 'PUT'], ['/test', 'POST'], ['/replay', 'POST'],
+    ['/full', 'GET'], ['/full', 'POST'], ['/full/' + randomUUID(), 'GET']]) {
     for (const cookie of ['', user.cookie]) assert.equal((await request(base + path, method, undefined, cookie)).status, 401);
   }
   assert.deepEqual(await (await api()).json(), { kvBound: true, config: { providers: [kvProvider] },
@@ -242,4 +279,177 @@ test('积压统计跨页取最早时间，游标搬回超出单批的记录，�
   assert.equal(last.cursor, null);
   assert.equal(kv.stash.length, 0);
   assert.equal(await kv.get('d1_budget_level'), '{}');
+});
+
+const fullConfig = { providers: [kvProvider, http], full: { targets: [kvProvider.name], keep: 1, intervalHours: 0 } };
+
+test('全量备份需单独选择目标，定时默认关闭，手动和 Cron 互斥，禁用后停止投递', async t => {
+  const { api, kv, scheduled, config, finish } = await fixture(t);
+  const info = async () => (await api('/full')).json();
+  const initial = { running: null, lastFullBackupAt: null, last: null, files: [], cleanupPending: false };
+  await config([kvProvider, http]);
+  await scheduled(Date.now());
+  assert.deepEqual(await info(), initial);
+  assert.equal((await api('/full', 'POST', { providers: [kvProvider, http] })).status, 400);
+  for (const bad of [{ targets: ['missing'] }, { targets: [http.name, http.name] }, { targets: [], intervalHours: 1 },
+    { keep: 31 }, { keep: 1.1 }, { keep: 0 }, { intervalHours: -1 }, { intervalHours: 0.5 }, { intervalHours: '1' }]) {
+    assert.equal((await api('/config', 'PUT', { ...fullConfig, full: { ...fullConfig.full, ...bad } })).status, 400);
+  }
+  assert.equal((await api('/config', 'PUT', { ...fullConfig, providers: [{ ...kvProvider, enabled: false }] })).status, 400);
+  await api('/config', 'PUT', fullConfig);
+  await scheduled(Date.now());
+  assert.deepEqual(await info(), initial);
+  assert.equal((await api('/full', 'POST', { ...fullConfig, providers: [kvProvider] })).status, 409);
+  assert.equal((await api('/full', 'POST', fullConfig)).status, 202);
+  assert.equal((await api('/full', 'POST', fullConfig)).status, 409);
+  const first = await finish();
+  assert.equal(first.last.trigger, 'manual');
+  assert.deepEqual(first.last.results, [{ name: kvProvider.name, ok: true }]);
+  const at = first.lastFullBackupAt;
+  const auto = { ...fullConfig, full: { ...fullConfig.full, intervalHours: 2 } };
+  await api('/config', 'PUT', auto);
+  await scheduled(at + 7_199_999);
+  assert.deepEqual(await info(), first);
+  await scheduled(at + 7_200_000);
+  const running = await info();
+  assert.equal(running.running.at, at + 7_200_000);
+  await scheduled(at + 7_200_000);
+  assert.deepEqual(await info(), running);
+  await config([]);
+  const failed = await finish();
+  assert.equal(failed.last.trigger, 'cron');
+  assert.equal(failed.last.results[0].ok, false);
+  assert.deepEqual(failed.files, first.files);
+  assert.equal(kv.stash.length, 0);
+});
+
+test('全库 JSON 复用 D1 读取，KV 与 HTTPS 内容一致，排除会话和重置码，可在空库重建', async t => {
+  const { db, api, user, token, sync, finish } = await fixture(t);
+  const plan = { ...fullConfig, full: { ...fullConfig.full, targets: [kvProvider.name, http.name] } };
+  await api('/config', 'PUT', plan);
+  assert.equal((await sync(data)).status, 200);
+  const text = '题目 ;\n\u0000 "😊\' '.repeat(16000);
+  const json = JSON.stringify({ title: text, questions: [] });
+  await db.prepare('INSERT INTO admin_banks (bank_id, subject_id, title, bank_json, question_count, updated_at) VALUES (?,?,?,?,0,0)')
+    .bind('demo', 'subj', '标题', json).run();
+  await db.prepare('INSERT INTO feature_flags (key, enabled, updated_at) VALUES (?, 1, 10)').bind('demo').run();
+  await db.prepare('INSERT INTO password_reset_codes (user_id, code_hash, created_at, expires_at) VALUES (?,?,?,?)')
+    .bind(user.id, token, 1, 2).run();
+  const sent = [];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    sent.push({ url, init, body: await new Response(init.body).text() });
+    return new Response(token, { status: 201 });
+  });
+  assert.equal((await api('/full', 'POST', plan)).status, 202);
+  const result = await finish();
+  assert.deepEqual(result.last.results.map(r => r.ok), [true, true]);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].url, http.url);
+  assert.equal(sent[0].init.redirect, 'manual');
+  assert.equal(sent[0].init.headers.Authorization, 'Bearer ' + token);
+  assert.ok(!JSON.stringify(result).includes('password_hash'));
+  const file = await api('/full/' + result.files[0].id);
+  assert.equal(file.status, 200);
+  assert.match(file.headers.get('Cache-Control'), /no-store/);
+  assert.match(file.headers.get('Content-Disposition'), /attachment/);
+  const raw = await file.text();
+  assert.equal(Buffer.byteLength(raw), result.last.bytes);
+  assert.equal(sent[0].body, raw);
+  assert.ok(!raw.includes(token));
+  const event = JSON.parse(raw);
+  assert.equal(event.keep, 1);
+  const { tables } = event;
+  assert.deepEqual(Object.keys(tables).sort(), (await db.prepare(`SELECT name FROM sqlite_master WHERE type='table'
+    AND name NOT IN ('sessions','password_reset_codes','activation_rate_limits','admin_bank_catalog','ai_cache','sqlite_sequence') ORDER BY name`)
+    .all()).results.map(r => r.name));
+  assert.ok(tables.users[0].password_hash && tables.users[0].password_salt);
+  assert.equal(tables.user_settings[0].last_qid, 'q2');
+  const restored = new DatabaseSync(':memory:');
+  t.after(() => restored.close());
+  for (const file of readdirSync('drizzle/migrations').filter(f => f.endsWith('.sql')).sort()) {
+    restored.exec(readFileSync('drizzle/migrations/' + file, 'utf8'));
+  }
+  writeImportSql(event, sql => {
+    assert.ok(Buffer.byteLength(sql) < 100_000);
+    restored.exec(sql);
+  });
+  assert.equal(restored.prepare('SELECT bank_json FROM admin_banks').get().bank_json, json);
+  assert.equal(restored.prepare('SELECT count(*) AS n FROM admin_bank_catalog').get().n, 1);
+  assert.equal(restored.prepare('SELECT qid FROM question_states').get().qid, 'q1');
+  assert.equal(restored.prepare('SELECT enabled FROM feature_flags').get().enabled, 1);
+  assert.deepEqual(restored.prepare('PRAGMA foreign_key_check').all(), []);
+  event.tables.user_sync[0].version = 0;
+  assert.throws(() => writeImportSql(event, () => {}), /同步版本/);
+});
+
+test('超过 25 MiB 时按字节分片，跨页题态完整，缺片和写失败保留旧份，清理失败可重试', async t => {
+  const { db, api, kv, user, tick, finish } = await fixture(t);
+  await api('/config', 'PUT', fullConfig);
+  await db.prepare('INSERT INTO user_sync(user_id, version) VALUES (?,3001)').bind(user.id).run();
+  await db.prepare(`WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<3001)
+    INSERT INTO question_states (user_id,exam_id,qid,updated_at,version) SELECT ?, 'bank', 'q'||x, 1, x FROM n`).bind(user.id).run();
+  const huge = '中'.repeat(460000);
+  for (let i = 0; i < 20; i++) {
+    await db.prepare('INSERT INTO admin_bank_history (bank_id, version, bank_json, question_count, created_at) VALUES (?, ?, ?, 0, 0)')
+      .bind('demo' + i, 1, huge).run();
+  }
+  await kv.put('backup_stash:unrelated', 'keep');
+  const start = () => api('/full', 'POST', fullConfig);
+  assert.equal((await start()).status, 202);
+  const first = await finish();
+  const id = first.files[0].id;
+  const keys = [...kv.rows.keys()].filter(key => key.startsWith('backup_full:' + id));
+  assert.ok(first.last.bytes > 25 * 1024 * 1024);
+  assert.ok(keys.length >= 5);
+  for (const key of keys) if (!key.endsWith('manifest')) assert.ok(kv.rows.get(key).byteLength <= 8 * 1024 * 1024);
+  const { tables } = await (await api('/full/' + id)).json();
+  assert.equal(tables.question_states.length, 3001);
+  assert.equal(tables.admin_bank_history[19].bank_json, huge);
+  const part = 'backup_full:' + id + ':0';
+  await kv.put(part, new ArrayBuffer(4));
+  assert.equal((await api('/full/' + id)).status, 503);
+  await db.prepare('DELETE FROM admin_bank_history').run();
+  await start();
+  kv.fail.add('put');
+  const failed = await finish();
+  assert.equal(failed.last.results[0].ok, false);
+  assert.deepEqual(failed.files, first.files);
+  kv.fail.clear();
+  await start();
+  kv.fail.add('delete');
+  while ((await (await api('/full')).json()).running) await tick();
+  await tick();
+  assert.equal((await (await api('/full')).json()).cleanupPending, true);
+  kv.fail.clear();
+  const next = await finish();
+  assert.equal(next.files.length, 1);
+  assert.notEqual(next.files[0].id, id);
+  assert.ok(keys.every(key => !kv.rows.has(key)));
+  assert.equal(kv.stash.length, 1);
+  assert.equal((await api('/full/' + id)).status, 404);
+});
+
+test('跨页清空进度中止发布，HTTP 单目标不向 KV 写入全库，单端失败不淘汰旧份', async t => {
+  const { api, kv, db, sync, tick, finish } = await fixture(t);
+  const plan = { ...fullConfig, full: { ...fullConfig.full, targets: [http.name] } };
+  await api('/config', 'PUT', plan);
+  await sync(data);
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async (_, init) => {
+    calls++;
+    await new Response(init.body).text();
+    return new Response(null, { status: 502 });
+  });
+  await api('/full', 'POST', plan);
+  await tick();
+  await db.prepare('UPDATE user_sync SET reset_generation=reset_generation+1').run();
+  const interrupted = await finish();
+  assert.equal(interrupted.last.results[0].ok, false);
+  assert.equal(calls, 0);
+  await api('/full', 'POST', plan);
+  const result = await finish();
+  assert.equal(calls, 1);
+  assert.equal(result.last.results[0].status, 502);
+  assert.deepEqual(result.files, []);
+  assert.deepEqual([...kv.rows.keys()], ['backup_config_v1']);
 });

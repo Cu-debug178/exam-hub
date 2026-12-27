@@ -28,7 +28,8 @@ export const telemetryRoutes = new Hono<WorkerAppEnv>().post('/beacon', async (c
   }
 
   try {
-    const authUser = await getAuthUser(c.req.raw, c.env);
+    // 题库加载按来源统计，无需读取登录会话或触碰访客记录。旧客户端的上报也走此路径。
+    const authUser = payload.type === 'bank_load' ? null : await getAuthUser(c.req.raw, c.env);
     await recordTelemetryBeacon(c.req.raw, c.env, payload, authUser?.id ?? null);
   } catch (err) {
     logWorkerError('telemetry-write', err, routePath(c), 200);

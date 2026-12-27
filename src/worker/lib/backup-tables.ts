@@ -1,0 +1,22 @@
+import { getTableColumns, getTableName } from 'drizzle-orm';
+import * as schema from '../db/schema.ts';
+
+// 导出与离线转换共用白名单。表名、列名和恢复顺序均来自代码，禁止从备份文件拼接标识符。
+// 登录会话、重置码、短期限流、AI 缓存和由 0016 触发器重建的目录摘要无需恢复。
+const tables = [
+  schema.users, schema.userRenames, schema.legacyProgress, schema.userSettings, schema.quizCheckpoints,
+  schema.questionStates, schema.userSync, schema.adminBanks, schema.adminBankHistory, schema.adminConfig,
+  schema.adminAnnouncements, schema.featureFlags, schema.feedback, schema.aiSettings, schema.aiQuota, schema.aiUsage,
+  schema.subjectKeys, schema.subjectKeyMeta, schema.subjectKeyLegacy, schema.subjectLimitedKeys,
+  schema.subjectActivations, schema.visitorDevices, schema.bankLoadMetrics,
+];
+
+export const backupTables = tables.map(table => ({
+  name: getTableName(table),
+  columns: Object.values(getTableColumns(table)).map(column => column.name),
+  // 题库和旧整卷可能单行就接近 D1 上限。小行大量读取时按 rowid 续页，避免 OFFSET 反复扫表。
+  limit: table === schema.questionStates ? 3000
+    : table === schema.adminBanks || table === schema.adminBankHistory || table === schema.legacyProgress ? 1
+    : table === schema.quizCheckpoints ? 4
+    : table === schema.adminConfig || table === schema.feedback || table === schema.userSettings ? 32 : 500,
+}));

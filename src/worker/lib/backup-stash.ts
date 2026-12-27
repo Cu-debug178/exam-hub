@@ -50,7 +50,19 @@ export function validateBackupConfig(raw: unknown): ValidationResult<BackupConfi
     // 始终重建白名单字段，配置和探针结果不保留任何额外的密钥或请求头。
     providers.push({ type: 'http', name, enabled, url, secretEnv: item.secretEnv });
   }
-  return { ok: true, value: { providers } };
+  const full = raw.full;
+  if (full === undefined) return { ok: true, value: { providers } };
+  if (!isPlainObject(full)) return { ok: false, error: '全量备份配置无效' };
+  const { intervalHours, keep, targets } = full;
+  if (typeof intervalHours !== 'number' || !Number.isSafeInteger(intervalHours) || intervalHours < 0 || intervalHours > 8760 ||
+      typeof keep !== 'number' || !Number.isSafeInteger(keep) || keep < 1 || keep > 30) {
+    return { ok: false, error: '间隔需为 0 至 8760 小时，保留份数需为 1 至 30 的整数' };
+  }
+  if (!Array.isArray(targets) || targets.length > providers.length || new Set(targets).size !== targets.length ||
+      targets.some(name => !providers.some(p => p.enabled && p.name === name)) || (intervalHours && !targets.length)) {
+    return { ok: false, error: '全量备份只能选择已启用且不重复的目标，定时任务至少需要一项' };
+  }
+  return { ok: true, value: { providers, full: { intervalHours, keep, targets } } };
 }
 
 export async function loadBackupConfig(kv: KVNamespace): Promise<BackupConfig> {
@@ -95,32 +107,41 @@ export async function getBackupStatus(kv?: KVNamespace): Promise<AdminBackupStat
   return { config, kvBound: true, pendingCount, oldestAt, lastStash, lastReplay };
 }
 
-/** 未传暂存键时只发无用户数据的探针。绝不跟随重定向，也不读取/转发对端返回的正文。 */
-async function deliver(env: WorkerBindings, provider: BackupProvider, json: string, key?: string): Promise<BackupProviderResult> {
+/** 密钥只在出站时读取。绝不跟随重定向或转发对端正文。 */
+export async function postBackup(env: WorkerBindings, provider: BackupProvider & { type: 'http' },
+  body: string | ReadableStream<Uint8Array>, timeoutMs: number): Promise<BackupProviderResult> {
   const { name } = provider;
+  const secret: unknown = Reflect.get(env, provider.secretEnv);
+  if (typeof secret !== 'string' || !secret.trim()) return { name, ok: false, error: '未配置服务端密钥' };
   try {
-    if (provider.type === 'kv') {
-      const kv = env.OPS_KV!;
-      if (key) await kv.put(key, json);
-      else {
-        const probeKey = 'backup_probe:' + crypto.randomUUID();
-        await kv.put(probeKey, json, { expirationTtl: 300 });
-        await kv.delete(probeKey);
-      }
-      return { name, ok: true };
-    }
-    const secret: unknown = Reflect.get(env, provider.secretEnv);
-    if (typeof secret !== 'string' || !secret.trim()) return { name, ok: false, error: '未配置服务端密钥' };
     const response = await fetch(provider.url, {
-      method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(4000),
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + secret.trim() },
-      body: json,
+      method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(timeoutMs),
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + secret.trim() }, body,
     });
     void response.body?.cancel().catch(() => {});
     return { name, ok: response.ok, status: response.status };
   } catch (err) {
     logWorkerError('backup-provider', err);
-    return { name, ok: false, error: provider.type === 'kv' ? 'KV 操作失败' : '请求失败或超时' };
+    return { name, ok: false, error: '请求失败或超时' };
+  }
+}
+
+/** 未传暂存键时只发无用户数据的探针。 */
+async function deliver(env: WorkerBindings, provider: BackupProvider, json: string, key?: string): Promise<BackupProviderResult> {
+  if (provider.type === 'http') return postBackup(env, provider, json, 4000);
+  const { name } = provider;
+  try {
+    const kv = env.OPS_KV!;
+    if (key) await kv.put(key, json);
+    else {
+      const probeKey = 'backup_probe:' + crypto.randomUUID();
+      await kv.put(probeKey, json, { expirationTtl: 300 });
+      await kv.delete(probeKey);
+    }
+    return { name, ok: true };
+  } catch (err) {
+    logWorkerError('backup-provider', err);
+    return { name, ok: false, error: 'KV 操作失败' };
   }
 }
 

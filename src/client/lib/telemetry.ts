@@ -12,6 +12,7 @@ import type { BankLoadSource, TelemetryBeaconPayload } from '../../shared/types'
 const CLIENT_ID_STORAGE_KEY = 'exam_hub_v2_client_id';
 const VISIT_SENT_SESSION_KEY = 'exam_hub_v2_visit_beacon_sent';
 const BEACON_ENDPOINT = '/api/telemetry/beacon';
+export const BANK_LOAD_SAMPLE_RATE = 0.2;
 const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 let memoryClientId: string | null = null;
@@ -126,7 +127,8 @@ export function reportBankLoadMetric(params: {
 }): void {
   if (typeof window === 'undefined') return;
   const cleanId = params.bankId.trim();
-  if (!cleanId) return;
+  // 各来源采用同一独立采样率，保留比例口径。访问、登录与答题同步不经过此分支。
+  if (!cleanId || Math.random() >= BANK_LOAD_SAMPLE_RATE) return;
   const clampedWait = Number.isFinite(params.waitMs)
     ? Math.max(0, Math.min(120_000, Math.round(params.waitMs)))
     : 0;

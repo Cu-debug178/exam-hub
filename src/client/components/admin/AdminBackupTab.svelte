@@ -2,9 +2,11 @@
   import { onMount } from 'svelte';
   import {
     BACKUP_PROVIDER_LIMIT, type AdminBackupStatus, type BackupProvider,
-    type BackupProviderResult, type BackupReplayResult,
+    type BackupProviderResult, type BackupReplayResult, type FullBackupConfig, type FullBackupStatus,
   } from '../../../shared/types';
-  import { fetchAdminBackup, replayAdminBackup, saveAdminBackupConfig, testAdminBackup } from '../../lib/admin-api';
+  import {
+    fetchAdminBackup, fetchFullBackup, replayAdminBackup, saveAdminBackupConfig, startFullBackup, testAdminBackup,
+  } from '../../lib/admin-api';
   import { showToast } from '../../lib/modern-ui';
   import AppleSwitch from '../AppleSwitch.svelte';
   import AdminIcon from './AdminIcon.svelte';
@@ -16,6 +18,11 @@
   let error = $state('');
   let probe = $state<BackupProviderResult | null>(null);
   let replay = $state<BackupReplayResult | null>(null);
+  const defaults: FullBackupConfig = { intervalHours: 0, keep: 3, targets: [] };
+  let draft = $state<FullBackupConfig>({ ...defaults });
+  let full = $state<FullBackupStatus | null>(null);
+  let changed = $derived(JSON.stringify(draft) !== JSON.stringify(data?.config.full ?? defaults));
+  let poll: ReturnType<typeof setTimeout> | undefined;
   let type = $state<BackupProvider['type']>('http');
   let name = $state('');
   let url = $state('');
@@ -25,7 +32,7 @@
   onMount(() => {
     mounted = true;
     void refresh();
-    return () => { mounted = false; };
+    return () => { mounted = false; clearTimeout(poll); };
   });
 
   async function run(action: string, task: () => Promise<void>) {
@@ -43,18 +50,58 @@
 
   function refresh() {
     return run('load', async () => {
+      clearTimeout(poll);
       data = await fetchAdminBackup();
       if (hasKV) type = 'http';
+      draft = { ...(data.config.full ?? defaults) };
+      if (data.kvBound) updateStatus(await fetchFullBackup());
     });
+  }
+
+  function updateStatus(status: FullBackupStatus) {
+    full = status;
+    clearTimeout(poll);
+    if (!mounted || (!status.running && !status.cleanupPending)) return;
+    // 仅轮询任务状态，避免每次翻遍暂存键或覆盖未保存的表单。
+    poll = setTimeout(async () => {
+      try { updateStatus(await fetchFullBackup()); }
+      catch { error = '无法获取任务进度，请稍后刷新'; }
+    }, status.running ? 3000 : 10_000);
+  }
+
+  function saveFull(e: SubmitEvent) {
+    e.preventDefault();
+    return run('save-full', async () => {
+      if (!data) return;
+      data.config = await saveAdminBackupConfig({ providers, full: draft });
+      showToast('已保存全量备份设置');
+    });
+  }
+
+  function backupNow() {
+    return run('full', async () => {
+      if (data) updateStatus(await startFullBackup(data.config));
+    });
+  }
+
+  function size(bytes: number) {
+    return bytes < 1024 ? bytes + ' B' : bytes < 1048576 ? (bytes / 1024).toFixed(1) + ' KiB' : (bytes / 1048576).toFixed(2) + ' MiB';
+  }
+
+  function activeTargets(config: FullBackupConfig, next: BackupProvider[]) {
+    // 删除或停用后撤销全量授权。重新添加的同名 HTTP 地址也必须重新勾选。
+    const targets = config.targets.filter(name => next.some(p => p.enabled && p.name === name));
+    return { ...config, targets, intervalHours: targets.length ? config.intervalHours : 0 };
   }
 
   function save(next: BackupProvider[], added = false) {
     return run('save', async () => {
       if (!data) return;
       const previous = data.config;
-      data.config = { providers: next };
+      data.config = { providers: next, full: previous.full && activeTargets(previous.full, next) };
       try {
         data.config = await saveAdminBackupConfig(data.config);
+        draft = activeTargets(draft, next);
       } catch (err) {
         data.config = previous;
         throw err;
@@ -131,6 +178,58 @@
 
   {#if data}
     {#if data.kvBound}
+      <form class="adm-section" onsubmit={saveFull}>
+        <div class="adm-section-head">
+          <h2 class="adm-section-title">全量备份
+            <span class="adm-pill">{data.config.full?.intervalHours ? '每 ' + data.config.full.intervalHours + ' 小时' : '定时关闭'}</span>
+          </h2>
+          <button type="button" class="adm-btn adm-btn-primary" onclick={backupNow}
+            disabled={!!busy || !full || !!full.running || changed || !draft.targets.length}>
+            {busy === 'full' || full?.running ? '备份中…' : '立即全量备份'}
+          </button>
+        </div>
+        <p class="adm-feature-desc">每次会扫描 D1 业务表。JSON 含账号密码哈希与盐、科目密钥摘要、学习记录、反馈和访客 IP。仅选择可信目标，妥善保管下载文件。</p>
+        <div class="adm-form-2">
+          <label class="adm-field">
+            <span class="adm-field-label">间隔小时数（0 关闭）</span>
+            <input class="adm-input" type="number" required min="0" max="8760" step="1" bind:value={draft.intervalHours} disabled={!!busy} />
+          </label>
+          <label class="adm-field">
+            <span class="adm-field-label">保留份数</span>
+            <input class="adm-input" type="number" required min="1" max="30" step="1" bind:value={draft.keep} disabled={!!busy} />
+          </label>
+        </div>
+        <div class="adm-head-actions adm-backup-status">
+          <span class="adm-field-label">全量目标</span>
+          {#each providers.filter(p => p.enabled) as p (p.name)}
+            <label class="adm-feature-desc"><input type="checkbox" value={p.name} bind:group={draft.targets} disabled={!!busy} /> {p.name}</label>
+          {:else}
+            <span class="adm-muted">请先启用云端备份方式</span>
+          {/each}
+          <button class="adm-btn adm-btn-sm" disabled={!!busy || !changed || !full} type="submit">保存全量设置</button>
+        </div>
+        <p class="adm-muted">KV 新备份成功后清理旧份。HTTP 由接收端保留和提供下载。</p>
+        <div class="adm-feature-meta adm-backup-status" aria-live="polite">
+          {#if full?.running}<span class="adm-feature-desc">正在导出　{time(full.running.at)} · {size(full.running.bytes)}</span>{/if}
+          {#if full?.last}
+            <span class="adm-feature-label">最近全量　{time(full.last.at)} · {full.last.trigger === 'manual' ? '手动' : '定时'} · {size(full.last.bytes)}</span>
+            {#each full.last.results as result}
+              <span class="adm-feature-desc" class:adm-txt-danger={!result.ok}>{result.name} · {resultText(result)}</span>
+            {/each}
+          {:else if full}<span class="adm-muted">暂无全量备份记录</span>{/if}
+          {#if full?.cleanupPending}<span class="adm-muted">正在清理临时分片或旧份，失败会自动重试</span>{/if}
+        </div>
+        {#if full?.files.length}
+          <div class="adm-feature-list adm-backup-list">
+            {#each full.files as file (file.id)}
+              <div class="adm-feature-row">
+                <span class="adm-feature-desc">KV · {time(file.at)} · {size(file.bytes)}</span>
+                <a class="adm-btn adm-btn-sm" href={'/api/admin/backup/full/' + file.id} download>下载 JSON</a>
+              </div>
+            {/each}
+          </div>
+        {/if}
+      </form>
       <section class="adm-section">
         <div class="adm-section-head">
           <div>

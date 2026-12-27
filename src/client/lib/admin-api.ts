@@ -25,6 +25,7 @@ import type {
   FeedbackPage,
   FeedbackStatus,
   FeedbackType,
+  FullBackupStatus,
   Question,
   QuestionType,
 } from '../../shared/types';
@@ -563,6 +564,16 @@ export function updateAdminAiUserQuota(
 
 export function fetchAdminBackup() {
   return requestJson<AdminBackupStatus>('/api/admin/backup');
+}
+
+export function fetchFullBackup() {
+  return requestJson<FullBackupStatus>('/api/admin/backup/full');
+}
+
+export function startFullBackup(config: BackupConfig) {
+  return requestJson<FullBackupStatus>('/api/admin/backup/full', {
+    method: 'POST', body: JSON.stringify(config),
+  });
 }
 
 export function saveAdminBackupConfig(config: BackupConfig) {

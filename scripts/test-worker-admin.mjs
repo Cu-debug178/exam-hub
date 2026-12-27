@@ -498,6 +498,7 @@ test('telemetry beacon collects anonymous/auth visitors, multi-account IP/device
   });
 
   // 3. Report bank load metrics across memory / idb / static / api
+  const deviceBefore = await db.prepare('SELECT * FROM visitor_devices WHERE client_id=?').bind(anonClient).first();
   const loads = [
     { bankId: 'sqt-401', loadSource: 'static', waitMs: 180, preloadHit: false },
     { bankId: 'sqt-401', loadSource: 'idb', waitMs: 12, preloadHit: true },
@@ -509,7 +510,8 @@ test('telemetry beacon collects anonymous/auth visitors, multi-account IP/device
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'CF-Connecting-IP': '203.0.113.10',
+        'CF-Connecting-IP': '203.0.113.11',
+        Cookie: cookieA,
       },
       body: JSON.stringify({ type: 'bank_load', clientId: anonClient, ...item }),
     });
@@ -517,6 +519,8 @@ test('telemetry beacon collects anonymous/auth visitors, multi-account IP/device
   }
 
   // 4. Inspect GET /api/admin/telemetry
+  assert.deepEqual(await db.prepare('SELECT * FROM visitor_devices WHERE client_id=?').bind(anonClient).first(),
+    deviceBefore, '加载样本不得刷新访客时间、账号或 IP 索引');
   const telRes = await req('/api/admin/telemetry?days=14', { cookie: adminCookie });
   assert.equal(telRes.status, 200);
   const tel = await telRes.json();

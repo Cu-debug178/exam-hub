@@ -790,6 +790,31 @@ export type BackupProvider = { name: string; enabled: boolean } & (
 
 export interface BackupConfig {
   providers: BackupProvider[];
+  /** 旧版仅配置失败暂存。投递全库需要独立的目标授权。 */
+  full?: FullBackupConfig;
+}
+
+export interface FullBackupConfig {
+  intervalHours: number;
+  keep: number;
+  targets: string[];
+}
+
+export interface FullBackupFile {
+  id: string;
+  at: number;
+  bytes: number;
+}
+
+export interface FullBackupStatus {
+  lastFullBackupAt: number | null;
+  running: FullBackupFile | null;
+  last: (FullBackupFile & {
+    trigger: 'manual' | 'cron';
+    results: BackupProviderResult[];
+  }) | null;
+  files: FullBackupFile[];
+  cleanupPending: boolean;
 }
 
 export interface BackupProviderResult {

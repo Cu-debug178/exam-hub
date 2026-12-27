@@ -2,6 +2,7 @@ import { AdminStoreError } from './lib/bank-store';
 import { routePath } from 'hono/route';
 import { logWorkerError } from './lib/error-log';
 import { Hono } from 'hono';
+import { scheduled } from './backup-coordinator';
 import { HTTPException } from 'hono/http-exception';
 import { KeyRateLimitError, SubjectKeyStoreUnavailableError } from './lib/key-store';
 import { adminRoutes } from './routes/admin';
@@ -98,5 +99,6 @@ app.all('*', (c) => c.env.ASSETS.fetch(c.req.raw));
 
 export { PkRoom } from './pk-room';
 export { PkLobby } from './pk-lobby';
+export { BackupCoordinator } from './backup-coordinator';
 export type AppType = typeof api;
-export default app;
+export default Object.assign(app, { scheduled });

@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { AdminTelemetryResponse, BankLoadSource } from '../../../shared/types';
   import { fetchAdminTelemetry } from '../../lib/admin-api';
+  import { BANK_LOAD_SAMPLE_RATE } from '../../lib/telemetry';
   import AdminIcon from './AdminIcon.svelte';
   import { formatDateTime, formatPercent, formatRelativeTime } from './admin-utils';
 
@@ -138,7 +139,7 @@
         <span class="adm-kpi-label">静态直连占比</span>
         <strong class="adm-kpi-val">{networkLoadTotal > 0 ? `${s.staticDirectRatio}%` : '—'}</strong>
         <span class="adm-kpi-sub">
-          静态 {s.sourceCounts.static} · API {s.sourceCounts.api}（共 {s.totalLoads} 次）
+          静态 {s.sourceCounts.static} · API {s.sourceCounts.api}（共 {s.totalLoads} 个样本）
         </span>
       </div>
     </div>
@@ -222,7 +223,7 @@
       <div class="adm-section-head">
         <div class="adm-section-title-group">
           <h2 class="adm-section-title">题库加载耗时与来源分布</h2>
-          <span class="adm-muted">近 {s.days} 天（北京时间按日聚合）</span>
+          <span class="adm-muted">近 {s.days} 天 · 北京时间按日聚合 · 新版客户端采样 {BANK_LOAD_SAMPLE_RATE * 100}%</span>
         </div>
 
         <div class="adm-legend-row" aria-label="加载来源图例">
@@ -243,7 +244,7 @@
             <thead>
               <tr>
                 <th>题库</th>
-                <th class="is-num">加载次数</th>
+                <th class="is-num">样本数</th>
                 <th class="is-num">平均 / 峰值等待</th>
                 <th class="is-num">缓存 / 预加载命中</th>
                 <th>来源分布</th>

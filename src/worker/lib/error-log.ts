@@ -2,7 +2,7 @@ import { DrizzleError, DrizzleQueryError } from 'drizzle-orm';
 
 type WorkerErrorEvent =
   | 'worker-error' | 'telemetry-write' | 'd1-budget-read' | 'feature-flags-read'
-  | 'sync-write' | 'backup-stash' | 'backup-meta' | 'backup-replay' | 'backup-provider'
+  | 'sync-write' | 'backup-stash' | 'backup-meta' | 'backup-replay' | 'backup-provider' | 'full-backup'
   | 'admin-config-read' | 'admin-banks-read' | 'admin-bank-read' | 'catalog-fallback' | 'bank-fallback'
   | 'feedback-state-read' | 'feedback-state-write' | 'feedback-mail-missing' | 'feedback-mail' | 'feedback-notify'
   | 'ai-completion' | 'ai-stream' | 'subject-key-store';

@@ -230,11 +230,30 @@ export async function recordTelemetryBeacon(
   await ensureTelemetryTables(env);
 
   const now = Date.now();
+  // 性能样本只更新当天的来源桶。访问和登录事件负责设备关联，打开题库无需刷新设备的两个索引。
+  if (payload.type === 'bank_load') {
+    const day = formatBeijingDay(now);
+    const preloadInc = payload.preloadHit ? 1 : 0;
+    await env.DB.prepare(
+      `INSERT INTO bank_load_metrics
+         (day, bank_id, load_source, load_count, total_wait_ms, max_wait_ms, preload_hit_count)
+       VALUES (?1, ?2, ?3, 1, ?4, ?4, ?5)
+       ON CONFLICT(day, bank_id, load_source) DO UPDATE SET
+         load_count = load_count + 1,
+         total_wait_ms = total_wait_ms + excluded.total_wait_ms,
+         max_wait_ms = MAX(max_wait_ms, excluded.max_wait_ms),
+         preload_hit_count = preload_hit_count + excluded.preload_hit_count`
+    )
+      .bind(day, payload.bankId, payload.loadSource, payload.waitMs, preloadInc)
+      .run();
+    return;
+  }
+
   const ip = extractClientIp(request);
   const uaSummary = summarizeUserAgent(request.headers.get('user-agent'));
   const db = drizzle(env.DB);
 
-  // 1. Upsert visitor device fingerprint with deduplicated user_ids & recent 10 IPs.
+  // 同设备最多保留最近 10 个 IP。
   const existing = await db
     .select()
     .from(visitorDevices)
@@ -286,24 +305,6 @@ export async function recordTelemetryBeacon(
           lastSeenAt: now,
         },
       });
-  }
-
-  // 2. Atomically aggregate bank load performance metrics.
-  if (payload.type === 'bank_load') {
-    const day = formatBeijingDay(now);
-    const preloadInc = payload.preloadHit ? 1 : 0;
-    await env.DB.prepare(
-      `INSERT INTO bank_load_metrics
-         (day, bank_id, load_source, load_count, total_wait_ms, max_wait_ms, preload_hit_count)
-       VALUES (?1, ?2, ?3, 1, ?4, ?4, ?5)
-       ON CONFLICT(day, bank_id, load_source) DO UPDATE SET
-         load_count = load_count + 1,
-         total_wait_ms = total_wait_ms + excluded.total_wait_ms,
-         max_wait_ms = MAX(max_wait_ms, excluded.max_wait_ms),
-         preload_hit_count = preload_hit_count + excluded.preload_hit_count`
-    )
-      .bind(day, payload.bankId, payload.loadSource, payload.waitMs, preloadInc)
-      .run();
   }
 }
 
