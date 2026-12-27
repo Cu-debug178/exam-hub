@@ -1,6 +1,7 @@
 import { hc } from 'hono/client';
 import type {
   AnswerFormat,
+  CheckpointFilter,
   DisplayNameStatus,
   FilterConfig,
   FilterQuestionType,
@@ -473,14 +474,20 @@ export class SyncStore {
 
   answerFormat = $derived<AnswerFormat>(this.settings.answerFormat);
   theme = $derived<UserSettingsRecord['theme']>(this.settings.theme);
-  masteryThreshold = $derived<MasteryThreshold>(
-    sanitizeMasteryThreshold(this.settings.filter.masteryThreshold)
+  // 节点筛选只在本机覆盖云端设置，恢复本身不产生同步写入；用户真实改动时才落账。
+  #checkpointFilter = $state<CheckpointFilter | null>(null);
+  #checkpointAnchor: { lastExamId: string | null; lastMode: StudyMode | null; lastQid: string | null } | null = null;
+  effectiveFilter = $derived<FilterConfig>(
+    this.#checkpointFilter ? { ...this.settings.filter, ...this.#checkpointFilter } : this.settings.filter
   );
-  preferredBatchSize = $derived<number>(sanitizeBatchSize(this.settings.filter.batchSize));
-  practiceOrder = $derived<PracticeOrder>(sanitizePracticeOrder(this.settings.filter.practiceOrder));
+  masteryThreshold = $derived<MasteryThreshold>(
+    sanitizeMasteryThreshold(this.effectiveFilter.masteryThreshold)
+  );
+  preferredBatchSize = $derived<number>(sanitizeBatchSize(this.effectiveFilter.batchSize));
+  practiceOrder = $derived<PracticeOrder>(sanitizePracticeOrder(this.effectiveFilter.practiceOrder));
   crossDeviceResumeEnabled = $derived<boolean>(this.settings.filter.crossDeviceResume !== false);
-  autoNextOnCorrect = $derived<boolean>(this.settings.filter.autoNextOnCorrect !== false);
-  shuffleOptions = $derived<boolean>(this.settings.filter.shuffleOptions !== false);
+  autoNextOnCorrect = $derived<boolean>(this.effectiveFilter.autoNextOnCorrect !== false);
+  shuffleOptions = $derived<boolean>(this.effectiveFilter.shuffleOptions !== false);
   cursorGlowEnabled = $derived<boolean>(this.settings.filter.cursorGlow !== false);
   widgetsEnabled = $derived<boolean>(this.settings.filter.widgetsEnabled === true);
   shortcuts = $derived<ShortcutMap>(resolveShortcutMap(this.settings.filter.shortcuts));
@@ -580,6 +587,7 @@ export class SyncStore {
 
   showCheckpointStates(snapshot: QuizCheckpoint, ids: string[]): void {
     const { bankId: examId, savedAt: updatedAt, states } = snapshot;
+    this.#checkpointFilter = { ...snapshot.filter };
     this.#checkpointStates = Object.fromEntries(ids.map((qid) => [
       makeQuestionStateKey(examId, qid),
       states[qid] ? { ...states[qid], examId, qid, updatedAt } : null,
@@ -588,6 +596,8 @@ export class SyncStore {
 
   clearCheckpointStates(): void {
     this.#checkpointStates = {};
+    this.#checkpointFilter = null;
+    this.#checkpointAnchor = null;
   }
 
   getQuestionState(examId: string, qid: string): QuestionStateRecord | undefined {
@@ -677,11 +687,11 @@ export class SyncStore {
 
   #stageQuestionState(examId: string, qid: string, patch: QuestionStatePatch): QuestionStateRecord {
     const key = makeQuestionStateKey(examId, qid);
-    const existing = this.questionStates[key];
-    // 设备时钟只参与 LWW，服务端版本号与毫秒时间没有换算关系。
+    // 只继承节点里可见的字段（包括未答）。写入时间仍须超过真实记录，才能通过 LWW。
+    const existing = this.getQuestionState(examId, qid);
     const updatedAt = Math.max(
       Math.floor(this.#now()),
-      (existing?.updatedAt ?? 0) + 1,
+      (this.questionStates[key]?.updatedAt ?? 0) + 1,
       this.#lastIssuedQuestionUpdatedAt + 1
     );
     this.#lastIssuedQuestionUpdatedAt = updatedAt;
@@ -731,6 +741,14 @@ export class SyncStore {
       updatedAt,
     };
     if (Object.keys(edited).length === 1) return this.settings;
+    if (this.#checkpointFilter && edited.filter) {
+      // 真实改动覆盖节点值；未改动的节点字段仍只在本机，不借机写回云端。
+      const overlay = { ...this.#checkpointFilter };
+      for (const key of Object.keys(overlay) as (keyof CheckpointFilter)[]) {
+        if (key in edited.filter) Object.assign(overlay, { [key]: edited.filter[key] });
+      }
+      this.#checkpointFilter = overlay;
+    }
     this.settings = next;
     this.#pendingSettings = mergePatches(this.#pendingSettings, edited);
     this.#editedSettings = mergePatches(this.#editedSettings, edited);
@@ -762,6 +780,14 @@ export class SyncStore {
    * without clobbering sibling fields (e.g. `masteryThreshold`, `batchSize`, `cursorGlow`, `shortcuts`).
    */
   updateFilter(patch: Partial<FilterConfig>): UserSettingsRecord {
+    if (this.#checkpointFilter) {
+      // 节点值与云端值相同时 updateSettings 会判为无改动，覆盖层仍须跟随用户操作。
+      const overlay = { ...this.#checkpointFilter };
+      for (const key of Object.keys(overlay) as (keyof CheckpointFilter)[]) {
+        if (key in patch) Object.assign(overlay, { [key]: patch[key] });
+      }
+      this.#checkpointFilter = overlay;
+    }
     return this.updateSettings({
       filter: {
         ...this.settings.filter,
@@ -831,6 +857,12 @@ export class SyncStore {
     mode: StudyMode | null,
     qid: string | null
   ): void {
+    if (this.#checkpointFilter) {
+      this.#checkpointAnchor = { lastExamId: examId, lastMode: mode, lastQid: qid };
+      this.settings = { ...this.settings, lastExamId: examId, lastMode: mode, lastQid: qid };
+      this.#persistToStorage();
+      return;
+    }
     if (
       this.settings.lastExamId === examId &&
       this.settings.lastMode === mode &&
@@ -1225,6 +1257,7 @@ export class SyncStore {
 
     this.pendingRemoteResume = null;
     this.settings = cloneSettings(remote);
+    if (this.#checkpointAnchor) this.settings = { ...this.settings, ...this.#checkpointAnchor };
     saveLocalShortcuts(this.settings.filter.shortcuts ?? {}, this.#storage);
   }
 

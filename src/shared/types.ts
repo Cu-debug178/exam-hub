@@ -333,10 +333,19 @@ export interface RecitePosition {
   grades: Record<string, 'remember' | 'fuzzy' | 'forgot'>;
 }
 
-export interface QuizCheckpoint {
+export interface CheckpointBatch {
+  seeds: QuizSeeds;
+  ordered: boolean;
+  currentSetIds: string[];
+  currentIndex: number;
+  flaggedIds: string[];
+  elapsedMs: number;
+  paused: boolean;
+}
+
+export interface QuizCheckpoint extends CheckpointBatch {
   v: 2;
   algorithmVersion: 1;
-  seeds: QuizSeeds;
   name: string;
   savedAt: number;
   subjectId: string;
@@ -346,19 +355,15 @@ export interface QuizCheckpoint {
   bookType: FilterQuestionType | null;
   mode: CheckpointMode;
   filter: CheckpointFilter;
-  ordered: boolean;
-  currentSetIds: string[];
-  currentIndex: number;
   seenInCycleIds: string[];
   cycleCount: number;
+  /** 背题时临时挂起的刷题组。答案和选项顺序仍只存一份，旧 v2 没有此字段。 */
+  practice?: CheckpointBatch;
   drafts: Record<string, QuestionDraft>;
   optionOrders: Record<string, string[]>;
   // 本组中没有记录的题在保存时未做过，不能沿用之后的错题/掌握标记。
   states: Record<string, Pick<QuestionStateRecord, 'result' | 'isMistake' | 'isMastered'>>;
   streaks: Record<string, number>;
-  flaggedIds: string[];
-  elapsedMs: number;
-  paused: boolean;
   reciteAllRevealed: boolean;
   reciteRevealOverrides: Record<string, boolean>;
   recitePosition?: RecitePosition;

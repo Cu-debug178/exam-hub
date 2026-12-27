@@ -1,4 +1,5 @@
 import type {
+  CheckpointBatch,
   CheckpointFilter,
   DisplayOption,
   QuestionDraft,
@@ -323,8 +324,29 @@ function cloneDraft(d: QuestionDraft): QuestionDraft {
   };
 }
 
-function cloneDraftMap(source: Record<string, QuestionDraft>): Record<string, QuestionDraft> {
-  return Object.fromEntries(Object.entries(source).map(([qid, d]) => [qid, cloneDraft(d)]));
+function cloneDraftMap(source: Record<string, QuestionDraft>, ids: readonly string[]): Record<string, QuestionDraft> {
+  const drafts: Record<string, QuestionDraft> = {};
+  for (const id of ids) {
+    if (Object.hasOwn(source, id)) drafts[id] = cloneDraft(source[id]);
+  }
+  return drafts;
+}
+
+/** 原题移除时顺延到下一道仍在组内的题，末尾缺失时回退到最后一道。 */
+function retainBatch(batch: CheckpointBatch, available: Set<string>): CheckpointBatch {
+  const currentSetIds = batch.currentSetIds.filter((id) => available.has(id));
+  const before = batch.currentSetIds.slice(0, batch.currentIndex).filter((id) => available.has(id)).length;
+  return {
+    currentSetIds, currentIndex: Math.min(currentSetIds.length - 1, before),
+    flaggedIds: batch.flaggedIds.filter((id) => available.has(id)),
+    seeds: { ...batch.seeds }, ordered: batch.ordered, elapsedMs: batch.elapsedMs, paused: batch.paused,
+  };
+}
+
+function checkedCheckpoint(snapshot: QuizCheckpoint): QuizCheckpoint {
+  // 写入前使用与本机读取、云端 PUT 相同的校验，避免覆盖完好槽位后才发现无法读取。
+  if (!isQuizCheckpoint(snapshot)) throw new Error('当前练习数据不完整，无法保存节点。');
+  return snapshot;
 }
 
 /** 一次作答的游标、当前输入和答题卡。题序与选项洗牌仍由同一组题共享。 */
@@ -411,6 +433,8 @@ export class QuizStore {
   #regular = $state(new QuizAttempt());
   /** Non-repeating cycle state for "再来一组". */
   #seenInCycleIds = $state<string[]>([]);
+  // 仅用于同轮搜索回看。换组时保留已提交的草稿引用，不把历史答案写进日常会话或同步队列。
+  #reviewDrafts = new Map<string, QuestionDraft>();
   cycleCount = $state(1);
   cycleJustReset = $state(false);
   cycleResetNotice = $state<string | null>(null);
@@ -478,22 +502,15 @@ export class QuizStore {
   #sessionPersistDirty = false;
   // Snapshot of an interrupted `practice` batch so switching `刷题 -> 背题 -> 刷题`
   // restores the user's active set instead of falsely consuming `#seenInCycleIds`.
-  #savedPracticeSession: {
+  #savedPracticeSession: CheckpointBatch & {
     bankId: string;
     filterKey: string;
-    seeds: QuizSeeds;
-    ordered: boolean;
-    elapsedMs: number;
-    paused: boolean;
-    flaggedIds: string[];
-    currentSetIds: string[];
-    currentIndex: number;
     setDrafts: Record<string, QuestionDraft>;
     optionOrders: Record<string, string[]>;
   } | null = null;
 
   /** Reactive view of the persisted/synced filter configuration. */
-  filter = $derived<FilterConfig>(this.#sync.settings.filter);
+  filter = $derived<FilterConfig>(this.#sync.effectiveFilter);
 
   /** Auto-mastery & auto-mistake-removal threshold (`0 | 1 | 2 | 3`, synced via `user_settings.filter_json`). */
   masteryThreshold = $derived<MasteryThreshold>(this.#sync.masteryThreshold);
@@ -1132,6 +1149,7 @@ export class QuizStore {
     this.#attempt.drafts = {};
     this.#attempt.current = createEmptyDraft(this.currentQuestion);
     if (this.assistedPractice) return;
+    this.#reviewDrafts.clear();
     this.#seeds.options = newSeed();
     if (this.mode !== 'recite' && this.shuffleOptions && this.currentSetIds.length > 0) {
       this.#rebuildOptionOrdersForIds(this.currentSetIds, false);
@@ -1156,6 +1174,7 @@ export class QuizStore {
     this.flushPendingMockPersist();
     this.flushPendingSessionPersist();
     this.#savedPracticeSession = null;
+    this.#reviewDrafts.clear();
     this.#regular = new QuizAttempt();
     this.#optionOrders = {};
     this.#sync.clearCheckpointStates();
@@ -1295,7 +1314,7 @@ export class QuizStore {
           flaggedIds: [...this.flaggedIds], elapsedMs: this.elapsedMs, paused: this.paused,
           currentSetIds: [...this.currentSetIds],
           currentIndex: this.#regular.index,
-          setDrafts: cloneDraftMap(this.#regular.drafts),
+          setDrafts: cloneDraftMap(this.#regular.drafts, this.currentSetIds),
           optionOrders: this.getCurrentOptionOrders(),
         };
       }
@@ -1346,7 +1365,7 @@ export class QuizStore {
         this.flaggedIds = saved.flaggedIds;
         this.currentSetIds = validIds;
         this.#regular.index = Math.max(0, Math.min(saved.currentIndex, validIds.length - 1));
-        this.#regular.drafts = cloneDraftMap(saved.setDrafts);
+        this.#regular.drafts = cloneDraftMap(saved.setDrafts, validIds);
         this.#optionOrders = cloneOptionOrders(saved.optionOrders);
         if (this.shuffleOptions) {
           this.#rebuildOptionOrdersForIds(validIds, true);
@@ -2081,6 +2100,7 @@ export class QuizStore {
 
   resetCycle(): void {
     this.#savedPracticeSession = null;
+    this.#reviewDrafts.clear();
     this.#seenInCycleIds = [];
     this.cycleCount = 1;
     this.cycleJustReset = false;
@@ -2108,6 +2128,11 @@ export class QuizStore {
 
     this.#savedPracticeSession = null;
     this.#finalizeCurrentQuestionBeforeLeave();
+    if (this.mode === 'practice' || this.mode === 'wrong') {
+      for (const [qid, draft] of Object.entries(this.#regular.drafts)) {
+        if (draft.hasAnswered) this.#reviewDrafts.set(qid, draft);
+      }
+    }
     this.#regular = new QuizAttempt();
     this.#optionOrders = {};
     this.#startBatch(false, options.seeds);
@@ -2136,6 +2161,7 @@ export class QuizStore {
     let notice: string | null = null;
     if (cycleReset) {
       seenSet.clear();
+      this.#reviewDrafts.clear();
       this.cycleCount += 1;
       notice = `本轮 ${eligible.length} 题已全部刷完，已开启第 ${this.cycleCount} 轮`;
     }
@@ -2642,6 +2668,11 @@ export class QuizStore {
     }
 
     if (idx === -1) {
+      // 只在主动插入组外题时恢复历史作答。正常抽到的新题和清空后的题仍可重新作答。
+      if (!options.skipFinalize && !this.assistedPractice && (this.mode === 'practice' || this.mode === 'wrong')) {
+        const review = this.#reviewDrafts.get(qid);
+        if (review) this.#regular.drafts[qid] = review;
+      }
       if (this.assistedPractice && this.currentSetIds.length) this.#regular.index += 1;
       this.currentSetIds = [qid, ...this.currentSetIds];
       idx = 0;
@@ -2738,7 +2769,9 @@ export class QuizStore {
     const changes = grades.map(({ examId, qid, isCorrect, streakBase }) => {
       const key = makeQuestionStateKey(examId, qid);
       const current = this.#correctStreaks[key] ?? 0;
-      const next = isCorrect ? (streakBase ?? current) + 1 : 0;
+      const next = isCorrect ? (streakBase ?? this.#restoredStreaks[key] ?? current) + 1 : 0;
+      // 恢复后首次判分接续节点。即使新值碰巧和本机相等，也要解除这道题的覆盖。
+      delete this.#restoredStreaks[key];
       // $state 的题级属性可直接更新。整张知识点卡或一次交卷只序列化一次连对表。
       if (next !== current) {
         if (next) this.#correctStreaks[key] = next;
@@ -2850,7 +2883,7 @@ export class QuizStore {
 
     // If the learner peeked at the answer and skipped without answering (and without explicitly
     // marking Mastered on this visit), auto-record it as a mistake and reset streak.
-    if (this.hasPeeked && !this.hasAnswered && !this.#draft.markedMasteredOnVisit) {
+    if (this.hasPeeked && !this.hasAnswered && !this.#draft.markedMasteredOnVisit && this.#draft.setOutcome === 'unanswered') {
       this.#draft.setOutcome = 'other';
       this.#applyGradedOutcome(question.id, false);
     }
@@ -2972,25 +3005,32 @@ export class QuizStore {
       throw new Error('当前没有可保存的练习。');
     }
     const ids = [...this.currentSetIds];
-    const drafts = cloneDraftMap(this.#regular.drafts);
+    const inSet = new Set(ids);
+    // 背题本身没有输入，作答在切换前挂起的刷题组里。搜索插入的组外题不能混入节点。
+    const suspended = this.mode === 'recite' ? this.#savedPracticeSession : null;
+    const practice = suspended && retainBatch(suspended, inSet);
+    const drafts = cloneDraftMap(suspended?.setDrafts ?? this.#regular.drafts, practice?.currentSetIds ?? ids);
+    const optionOrders = suspended
+      ? cloneOptionOrders(Object.fromEntries(Object.entries(suspended.optionOrders).filter(([id]) => inSet.has(id))))
+      : this.getCurrentOptionOrders();
     // 手动节点包含尚未提交的输入，不依赖「继续上次」的防抖或已提交筛选。
     if (this.mode !== 'recite') drafts[this.currentQuestion.id] = cloneDraft(this.#regular.current);
     const visible = this.mode === 'recite' && visibleQid ? ids.indexOf(visibleQid) : -1;
-    const inSet = new Set(ids);
-    return {
+    return checkedCheckpoint({
       v: 2, algorithmVersion: 1, seeds: { ...this.#seeds }, ordered: this.#ordered,
       savedAt: this.#now(), name: name.trim(), subjectName, subjectId: bank.subjectId,
       bankTitle: bank.title, bankId: bank.id, bookType: this.bookType, mode: this.mode,
       currentIndex: visible >= 0 ? visible : this.currentIndex, currentSetIds: ids,
       seenInCycleIds: [...this.#seenInCycleIds], cycleCount: this.cycleCount,
-      filter: this.#checkpointFilter(), drafts, optionOrders: this.getCurrentOptionOrders(),
+      filter: this.#checkpointFilter(), drafts, optionOrders,
+      ...(practice?.currentSetIds.length ? { practice } : {}),
       ...this.#marks(bank.id, ids), flaggedIds: this.flaggedIds.filter((id) => inSet.has(id)),
       elapsedMs: this.elapsedMs, paused: this.paused, reciteAllRevealed: this.reciteAllRevealed,
       reciteRevealOverrides: Object.fromEntries(Object.entries(this.reciteRevealOverrides).filter(([id]) => inSet.has(id))),
       ...(position && this.mode === 'recite' ? { recitePosition: {
         view: position.view, cardOrder: [...position.cardOrder], expanded: { ...position.expanded }, grades: { ...position.grades },
       } } : {}),
-    };
+    });
   }
 
   getLastSession() {
@@ -3003,9 +3043,8 @@ export class QuizStore {
     const ids = [...new Set(saved.currentSetIds)];
     const inSet = new Set(ids);
     const marks = this.#marks(bank.id, ids);
-    const drafts = cloneDraftMap(saved.drafts);
+    const drafts = cloneDraftMap(saved.drafts, ids);
     for (const [qid, draft] of Object.entries(drafts)) {
-      if (!inSet.has(qid)) { delete drafts[qid]; continue; }
       if (draft.streakBase !== null) draft.streakBase = Math.max(0, Math.floor(draft.streakBase));
       // 老会话没有全局标记。优先读本机已同步状态，缺记录时才从已判分草稿推断。
       if (!marks.states[qid] && draft.setOutcome !== 'unanswered') {
@@ -3016,7 +3055,7 @@ export class QuizStore {
       ...this.#checkpointFilter(), includeTypes: [], excludeTypes: [], topics: [], examTags: [],
       skipMastered: false, shuffleOptions: Object.keys(saved.optionOrders).length > 0,
     };
-    return {
+    return checkedCheckpoint({
       v: 2, algorithmVersion: 1, seeds: saved.seeds ?? freshSeeds(), ordered: saved.ordered ?? true,
       savedAt: this.#now(), name: name.trim(), subjectName, subjectId: bank.subjectId,
       bankTitle: bank.title, bankId: bank.id, bookType: saved.bookType ?? null, mode: saved.mode,
@@ -3026,7 +3065,7 @@ export class QuizStore {
       ...marks, flaggedIds: [...new Set(saved.flaggedIds?.filter((id) => inSet.has(id)))],
       elapsedMs: saved.elapsedMs ?? 0, paused: saved.paused ?? false,
       reciteAllRevealed: true, reciteRevealOverrides: {},
-    };
+    });
   }
 
   restoreCheckpoint(bank: ExamBank, snapshot: QuizCheckpoint): number {
@@ -3037,16 +3076,12 @@ export class QuizStore {
       throw new Error('请先关闭管理员辅助答题。');
     }
     const available = new Set(bank.questions.map((q) => q.id));
-    const ids = snapshot.currentSetIds.filter((id) => available.has(id));
+    const { currentSetIds: ids, currentIndex: index } = retainBatch(snapshot, available);
     const missing = snapshot.currentSetIds.length - ids.length;
     if (!ids.length) throw new Error('节点中的 ' + missing + ' 题均已移除，已保留当前进度。');
-    // 优先定位原题，原题被删时顺延至下一道仍存在的题，末尾缺失时回退到最后一道。
-    const before = snapshot.currentSetIds.slice(0, snapshot.currentIndex).filter((id) => available.has(id)).length;
-    const index = Math.min(ids.length - 1, before);
     this.#prepareBank(normalizeObjectiveQuestions(bank), { bookType: snapshot.bookType });
     this.mode = snapshot.mode;
     this.#explicitBatchSize = null;
-    this.#sync.updateFilter(snapshot.filter);
     this.#sync.showCheckpointStates(snapshot, ids);
     this.#restoredStreaks = Object.fromEntries(ids.map((id) => [makeQuestionStateKey(bank.id, id), snapshot.streaks[id] ?? 0]));
     this.#startBatch(snapshot.ordered, snapshot.seeds);
@@ -3062,6 +3097,18 @@ export class QuizStore {
       this.#draw(this.eligibleQuestions.filter((q) => !previous.has(q.id)), snapshot.currentSetIds.length)).map((q) => q.id);
     const match = replay.length === ids.length && replay.every((id, i) => id === ids[i]);
     this.#restoreSet(snapshot, match ? replay : ids, index);
+    if (snapshot.practice) {
+      // 复用 #restoreSet 按题库清洗过的答案，背题页面仍保持无输入。
+      const practice = retainBatch(snapshot.practice, available);
+      if (practice.currentSetIds.length) {
+        this.#savedPracticeSession = {
+          ...practice, bankId: bank.id, filterKey: this.#eligibleFilterSignature(this.filter),
+          setDrafts: this.#regular.drafts, optionOrders: this.#optionOrders,
+        };
+      }
+      this.#regular.drafts = {};
+      this.#optionOrders = {};
+    }
     this.#persistQuizSession();
     this.#recordResume(ids[index]);
     return missing;
