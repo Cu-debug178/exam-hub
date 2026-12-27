@@ -31,7 +31,8 @@ async function json<T>(res: Response): Promise<T> {
   return data as T;
 }
 export async function fetchRemoteSummaries(userId: number): Promise<CheckpointSummary[]> {
-  return (await json<{ slots: CheckpointSummary[] }>(await api(userId, '/'))).slots;
+  // 不能传 '/'：/api/checkpoints/ 带尾斜杠不匹配 worker 的 GET / 路由，会落到 404。
+  return (await json<{ slots: CheckpointSummary[] }>(await api(userId, ''))).slots;
 }
 export async function fetchRemoteSlot(userId: number, slot: CheckpointSlot): Promise<QuizCheckpoint> {
   const { snapshot } = await json<{ snapshot: unknown }>(await api(userId, `/${slot}`));
