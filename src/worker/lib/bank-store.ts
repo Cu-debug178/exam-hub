@@ -9,6 +9,8 @@ import type {
   BankCatalog,
   BankCatalogSummary,
   BankLoadMode,
+  BankManifest,
+  BankManifestEntry,
   CatalogBankEntry,
   CatalogSubject,
   ExamBank,
@@ -24,6 +26,7 @@ import type {
 import { adminBankCatalog, adminBankHistory, adminBanks, adminConfig } from '../db/schema';
 import type { WorkerBindings } from '../types';
 import { budgetCacheTtlMs, getD1BudgetState, type D1BudgetLevel } from './d1-budget';
+import { signBanksManifest } from './manifest-signing';
 import { listSubjectKeys, resolveSubjectActivations, resolveUnlockedSubjects } from './subject-keys';
 
 export const AUTHORITATIVE_MOCK_ID = 'llm-mock-01';
@@ -299,6 +302,19 @@ export class AdminStoreError extends Error {
   }
 }
 
+async function fetchStaticAsset(request: Request, env: WorkerBindings, assetPath: string) {
+  const res = await env.ASSETS.fetch(new Request(new URL(assetPath, request.url), {
+    headers: { Accept: 'application/json' },
+  }));
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error();
+  // SPA fallback can return index.html with status 200 for a missing file.
+  const ct = (res.headers.get('content-type') || '').toLowerCase();
+  if (ct.includes('text/html')) return null;
+  if (!ct.includes('json')) throw new Error();
+  return res;
+}
+
 async function fetchStaticJson<T>(
   request: Request,
   env: WorkerBindings,
@@ -306,22 +322,8 @@ async function fetchStaticJson<T>(
   strict = false
 ): Promise<T | null> {
   try {
-    if (!env.ASSETS) throw new Error();
-    const targetUrl = new URL(assetPath, request.url);
-    const res = await env.ASSETS.fetch(
-      new Request(targetUrl.toString(), {
-        method: 'GET',
-        headers: { Accept: 'application/json' },
-      })
-    );
-    if (res.status === 404) return null;
-    if (!res.ok) throw new Error();
-    // Guard against `not_found_handling: "single-page-application"` returning `index.html` with 200 OK.
-    const ct = (res.headers.get('content-type') || '').toLowerCase();
-    if (!ct.includes('json')) {
-      if (ct.includes('text/html')) return null;
-      throw new Error();
-    }
+    const res = await fetchStaticAsset(request, env, assetPath);
+    if (!res) return null;
     const value = (await res.json()) as T;
     if (!value) throw new Error();
     return value;
@@ -337,7 +339,7 @@ export async function fetchStaticCatalog(
   strict = false
 ): Promise<BankCatalog> {
   const raw = await fetchStaticJson<BankCatalog>(request, env, '/banks/catalog.json', strict);
-  if (!raw || !Array.isArray(raw.subjects)) {
+  if (!raw || !Array.isArray(raw.subjects) || (strict && raw.subjects.some((s) => !Array.isArray(s.banks)))) {
     if (strict) throw new AdminStoreError('admin_read_failed');
     return { version: 2, subjects: [] };
   }
@@ -1558,6 +1560,11 @@ function resolveBankChannelMeta(params: {
   };
 }
 
+// 清单只读且不能降级。保留这次目录读取的覆盖版本，防止正文缺失时误发同名静态库。
+interface ManifestSnapshot {
+  overrides?: ReadonlyMap<string, AdminBankOverrideMeta>;
+}
+
 /**
  * Resolves the public catalog for `/api/catalog`:
  * - Merges D1 `admin_banks` overrides on top of static `/banks/catalog.json`
@@ -1567,7 +1574,8 @@ function resolveBankChannelMeta(params: {
  */
 export async function resolvePublicCatalog(
   request: Request,
-  env: WorkerBindings
+  env: WorkerBindings,
+  manifest?: ManifestSnapshot
 ): Promise<
   BankCatalog & {
     renewedActivations?: SubjectActivation[];
@@ -1584,12 +1592,13 @@ export async function resolvePublicCatalog(
   let staticCatalog: BankCatalog | undefined;
   try {
     const [fetchedStatic, configMeta, overrides, subjectKeyRecs] = await Promise.all([
-      fetchStaticCatalog(request, env),
+      fetchStaticCatalog(request, env, !!manifest),
       loadAdminConfigWithMetaFromD1(env),
       loadAllAdminBankMetasFromD1(env),
       listSubjectKeys(env),
     ]);
     staticCatalog = fetchedStatic;
+    if (manifest) manifest.overrides = overrides;
 
     if (configMeta.readFailed) {
       logWorkerError('catalog-fallback');
@@ -1602,7 +1611,7 @@ export async function resolvePublicCatalog(
     const hiddenBanks = new Set(config.hiddenBanks);
     // 密钥隐藏：设了密钥且本机未激活（凭证校验不过）的科目，目录里直接不下发。
     const keyLockedSubjects = new Set(subjectKeyRecs.map((r) => r.subjectId));
-    const { unlocked: unlockedSubjects, renewed, activationIds } = await resolveSubjectActivations(request, env, subjectKeyRecs, true);
+    const { unlocked: unlockedSubjects, renewed, activationIds } = await resolveSubjectActivations(request, env, subjectKeyRecs, !manifest);
     const isKeyHidden = (id: string) => keyLockedSubjects.has(id) && !unlockedSubjects.has(id);
 
     const subjectMap = new Map<string, CatalogSubject>();
@@ -1739,23 +1748,26 @@ export async function resolvePublicCatalog(
 export async function resolvePublicBank(
   request: Request,
   env: WorkerBindings,
-  bankId: string
+  bankId: string,
+  manifest?: ManifestSnapshot
 ): Promise<ExamBank | null> {
   if (!SAFE_ID_RE.test(bankId)) return null;
 
   try {
     const [configMeta, overrideMeta] = await Promise.all([
       loadAdminConfigWithMetaFromD1(env),
-      loadAdminBankWithMetaFromD1(env, bankId),
+      loadAdminBankWithMetaFromD1(env, bankId, !!manifest),
     ]);
 
     if (configMeta.readFailed || overrideMeta.readFailed) {
+      if (manifest) return null;
       logWorkerError('bank-fallback');
       return buildDegradedPublicBank(request, env, bankId);
     }
 
     const { config } = configMeta;
     const override = overrideMeta.record;
+    if (manifest && manifest.overrides?.get(bankId)?.version !== override?.version) return null;
 
     if (config.hiddenBanks.includes(bankId)) {
       return null;
@@ -1782,15 +1794,59 @@ export async function resolvePublicBank(
     return normalizeObjectiveQuestions(filterBankByHiddenTopics(bank, hiddenTopics));
   } catch (err) {
     logWorkerError('bank-fallback', err);
+    if (manifest) return null;
     return buildDegradedPublicBank(request, env, bankId);
   }
 }
 
-async function staticBaseVersion(bank: ExamBank): Promise<string> {
-  if (Object.hasOwn(STATIC_BANK_HASHES, bank.id)) return STATIC_BANK_HASHES[bank.id];
-  const bytes = new TextEncoder().encode(JSON.stringify(bank));
+async function sha256Hex(bytes: BufferSource): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', bytes);
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function staticBaseVersion(bank: ExamBank): Promise<string> {
+  if (Object.hasOwn(STATIC_BANK_HASHES, bank.id)) return STATIC_BANK_HASHES[bank.id];
+  return sha256Hex(new TextEncoder().encode(JSON.stringify(bank)));
+}
+
+export async function resolveBanksManifest(request: Request, env: WorkerBindings): Promise<{
+  manifest: BankManifest;
+  etag: string;
+}> {
+  const snapshot: ManifestSnapshot = {};
+  const catalog = await resolvePublicCatalog(request, env, snapshot);
+  if (catalog.degraded || (catalog.degradedLevel ?? 0) >= 2) throw new AdminStoreError('admin_read_failed');
+
+  const encoder = new TextEncoder();
+  const entries = await Promise.all(catalog.subjects.flatMap((s) => s.banks).map(async (entry): Promise<BankManifestEntry> => {
+    const { id } = entry;
+    const source = entry.loadMode === 'static' ? 'static' : 'override';
+    const file = source === 'static' ? entry.file || '/banks/' + id + '.json' : '/api/banks/' + id;
+    let bank: ExamBank | null;
+    let bytes: BufferSource;
+    if (source === 'static') {
+      const res = await fetchStaticAsset(request, env, file);
+      if (!res) throw new AdminStoreError('admin_read_failed');
+      // 静态文件保留缩进、换行等原始字节，只有 API 才按 Hono c.json 的方式序列化。
+      bytes = new Uint8Array(await res.arrayBuffer());
+      bank = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes));
+    } else {
+      bank = await resolvePublicBank(request, env, id, snapshot);
+      bytes = encoder.encode(JSON.stringify(bank));
+    }
+    if (bank?.id !== id || !Array.isArray(bank.questions)) throw new AdminStoreError('admin_read_failed');
+    const sha256 = await sha256Hex(bytes);
+    return { id, source, file, sha256, bytes: bytes.byteLength, questionCount: bank.questions.length, version: sha256.slice(0, 12) };
+  }));
+
+  // 生成时间和书架排序不影响缓存，但下载通道或签名密钥变化须击穿 304。
+  entries.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const versions = entries.map((e) => e.id + ':' + e.sha256).sort().join('\n');
+  const catalogVersion = (await sha256Hex(encoder.encode(versions))).slice(0, 12);
+  const banks = Object.fromEntries(entries.map((e) => [e.id, e]));
+  const manifest = await signBanksManifest({ schema: 1, generatedAt: new Date().toISOString(), catalogVersion, banks }, env);
+  const etag = '"' + await sha256Hex(encoder.encode(JSON.stringify([manifest.signature?.keyId ?? '', entries]))) + '"';
+  return { manifest, etag };
 }
 
 /**

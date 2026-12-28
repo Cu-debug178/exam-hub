@@ -5,9 +5,11 @@ export interface PublicUser {
   role: string;
 }
 
-export interface AuthUser extends PublicUser {
-  token: string;
-}
+// 设备令牌不能用作 sessions.token，退出时只允许按所属设备 ID 吊销。
+export type AuthUser = PublicUser & (
+  | { authMethod: 'cookie'; token: string; deviceTokenId?: never }
+  | { authMethod: 'bearer'; token: ''; deviceTokenId: number }
+);
 
 export interface AdminPrincipal {
   mode: 'secret' | 'user';
@@ -31,6 +33,8 @@ export interface WorkerBindings extends Env {
   FEEDBACK_NOTIFY_TOKEN?: string;
   /** Cloudflare Workers secret for `/admin` portal authentication (`wrangler secret put ADMIN_SECRET`). */
   ADMIN_SECRET?: string;
+  /** Workers secret，值为 base64url 编码的 PKCS8 DER Ed25519 私钥，永不入库。 */
+  MANIFEST_SIGNING_KEY?: string;
   /** WorkBuddy gateway base URL (OpenAI-compatible), e.g. https://ai.zhoushoutong.us.ci/wb/v1 */
   WORKBUDDY_URL?: string;
   /** WorkBuddy model name, as listed by the gateway's /v1/models (default: deepseek-v4-flash). */

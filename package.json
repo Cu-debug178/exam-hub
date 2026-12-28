@@ -11,6 +11,10 @@
     "verify:worker": "wrangler deploy --dry-run",
     "build": "npm run verify:banks && vite build --configLoader native",
     "check": "svelte-check --config ./svelte.config.js --tsconfig ./tsconfig.json && tsc -p tsconfig.worker.json --noEmit",
+    "test:worker-device-auth": "node --test scripts/test-worker-device-auth.mjs",
+    "test:pk-ticket": "node --test scripts/test-pk-ticket.mjs",
+    "test:manifest-signature": "node --test scripts/test-manifest-signature.mjs",
+    "test:timetable": "node --test scripts/test-timetable.mjs",
     "cf-typegen": "wrangler types",
     "db:migrate:local": "wrangler d1 migrations apply exam-hub-db --local"
   },

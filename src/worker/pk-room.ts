@@ -1,4 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
+import { PK_WS_PROTOCOL } from '../shared/types';
 import type {
   AnswerFormats,
   PkAnswerKey,
@@ -117,6 +118,7 @@ interface RaceSubmission {
 const ROOM_STORAGE_KEY = 'room';
 const ANSWERS_KEY_PREFIX = 'ans:';
 const TOKEN_KEY_PREFIX = 'tok:';
+const TICKET_RE = /^[a-f0-9]{64}$/i;
 const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
 // 竞速给切网、后台挂起的玩家两分钟恢复，超过宽限仍未答完则按已有成绩结算。
 const RACE_OFFLINE_GRACE_MS = 120_000;
@@ -137,6 +139,7 @@ const DUEL_COMBO_MULTIPLIER = 1.2;
 const DUEL_FORFEIT_MISSED_ROUNDS = 2;
 /** 网络往返让「截止前一瞬」的提交晚到几百毫秒；宽限内仍收，用时按时限封顶 */
 const DUEL_SUBMIT_GRACE_MS = 300;
+const CLOCK_PING_MIN_INTERVAL_MS = 100;
 /** alarm 偶有提前几十毫秒触发；容差内视为到点，避免空转一次再排程 */
 const ALARM_EARLY_TOLERANCE_MS = 50;
 const OPTION_LABELS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -242,7 +245,7 @@ function cryptoShuffle<T>(input: readonly T[]): T[] {
   return arr;
 }
 
-function rejectSocket(message: string, code: number, reason: string, canJoinAsNew?: boolean): Response {
+function rejectSocket(headers: Headers, message: string, code: number, reason: string, canJoinAsNew?: boolean): Response {
   const pair = new WebSocketPair();
   const [client, server] = Object.values(pair);
   server.accept();
@@ -252,7 +255,7 @@ function rejectSocket(message: string, code: number, reason: string, canJoinAsNe
     // ignore
   }
   server.close(code, reason);
-  return new Response(null, { status: 101, webSocket: client });
+  return new Response(null, { status: 101, webSocket: client, headers });
 }
 
 /**
@@ -267,6 +270,9 @@ function rejectSocket(message: string, code: number, reason: string, canJoinAsNe
  * 同一个 alarm 取决斗阶段截止、竞速离线宽限和 24h TTL 中最近的时间。
  */
 export class PkRoom extends DurableObject<WorkerBindings> {
+  // 校时限频无需跨休眠延续。唤醒时允许一次新采样，避免为此读写存储。
+  private readonly lastClockPingAt = new WeakMap<WebSocket, number>();
+
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
 
@@ -449,6 +455,7 @@ export class PkRoom extends DurableObject<WorkerBindings> {
     }
 
     const payload: PkRoomStatePayload = {
+      clockSync: true,
       roomCode: room.roomCode,
       hostId: room.hostId,
       bankId: room.bankId,
@@ -653,14 +660,17 @@ export class PkRoom extends DurableObject<WorkerBindings> {
       status: room.status,
       playerCount: room.players.length,
     };
-    const response = jsonResponse(meta, 200);
-    if (key && connect) {
+    if (connect) {
       // 浏览器 WS 无法附加自定义请求头。长期激活凭证不进入 URL、Cookie 或房间存储。
       const ticket = randomHex(32);
-      const pass: RoomPass = { subjectId: key.subjectId, epoch: key.revokedAt, activationId: auth?.activationIds.get(key.subjectId) };
+      const pass: RoomPass | undefined = key && {
+        subjectId: key.subjectId, epoch: key.revokedAt, activationId: auth?.activationIds.get(key.subjectId),
+      };
       await this.ctx.storage.put('ticket:' + await sha256(ticket), { until: Date.now() + 30_000, pass });
-      response.headers.set('X-PK-Ticket', ticket);
+      meta.ticket = ticket;
     }
+    const response = jsonResponse(meta);
+    if (meta.ticket) response.headers.set('X-PK-Ticket', meta.ticket);
     return response;
   }
 
@@ -675,6 +685,13 @@ export class PkRoom extends DurableObject<WorkerBindings> {
       return jsonResponse({ error: '连接信息无效，请刷新后重试' }, 400);
     }
     const name = normalizePkName(url.searchParams.get('name'));
+    const protocols = request.headers.get('Sec-WebSocket-Protocol')?.split(',').map((p) => p.trim()) ?? [];
+    // 只回协商的协议名。拒绝席位时也会先发 101，否则浏览器收不到错误帧和终止码。
+    const headers = new Headers();
+    if (protocols.includes(PK_WS_PROTOCOL)) headers.set('Sec-WebSocket-Protocol', PK_WS_PROTOCOL);
+    // 保留空值和畸形票，不能让无效的高优先级凭证回退到 Cookie 或游客放行。
+    const ticket = protocols.find((p) => TICKET_RE.test(p)) ?? protocols.find((p) => p !== PK_WS_PROTOCOL) ??
+      url.searchParams.get('ticket') ?? /(?:^|;\s*)eh_pk=([^;]*)/.exec(request.headers.get('Cookie') ?? '')?.[1];
 
     // 哈希计算是非存储 await，可能让其他事件插队；放在最终 loadRoom 之前，
     // 保证之后「读房间 → 改 → 存」之间只有存储操作（受 input gate 保护）。
@@ -687,13 +704,14 @@ export class PkRoom extends DurableObject<WorkerBindings> {
     let room = await this.loadRoom();
     if (room) {
       const key = await this.roomProtection(request, room);
-      if (key) {
-        const ticket = /(?:^|;\s*)eh_pk=([a-f0-9]{64})(?:;|$)/.exec(request.headers.get('Cookie') ?? '')?.[1];
-        const id = ticket && 'ticket:' + await sha256(ticket);
-        const entry = id && await this.ctx.storage.get<{ until: number; pass: RoomPass }>(id);
+      // 保护房必须持有当前有效的科目授权。游客房仅兼容完全没带票的旧 Web 客户端，
+      // 有票就先焚后验，过期、重放或授权变更均不可复用。
+      if (key || ticket !== undefined) {
+        const id = ticket && TICKET_RE.test(ticket) ? 'ticket:' + await sha256(ticket) : null;
+        const entry = id && await this.ctx.storage.get<{ until: number; pass?: RoomPass }>(id);
         if (!id || !entry || !await this.ctx.storage.delete(id) || entry.until <= Date.now() ||
-          !(await this.passValidator(key, [entry.pass]))(entry.pass)) {
-          return jsonResponse({ error: '请重新验证科目激活状态' }, 403);
+          (key && !(await this.passValidator(key, [entry.pass]))(entry.pass))) {
+          return jsonResponse({ error: key ? '请重新验证科目激活状态' : '入场票无效或已过期' }, 403);
         }
         pass = entry.pass;
       }
@@ -701,7 +719,7 @@ export class PkRoom extends DurableObject<WorkerBindings> {
       room = await this.loadRoom();
     }
     if (!room) {
-      return rejectSocket('房间不存在或已过期', PK_WS_CLOSE_NOT_FOUND, 'Room not found');
+      return rejectSocket(headers, '房间不存在或已过期', PK_WS_CLOSE_NOT_FOUND, 'Room not found');
     }
 
     const tokenKey = `${TOKEN_KEY_PREFIX}${playerId}`;
@@ -709,10 +727,10 @@ export class PkRoom extends DurableObject<WorkerBindings> {
     let player = room.players.find((p) => p.id === playerId);
     if (!player) {
       if (room.status !== 'lobby') {
-        return rejectSocket('比赛已开始，无法中途加入', PK_WS_CLOSE_LOCKED, 'Match already started');
+        return rejectSocket(headers, '比赛已开始，无法中途加入', PK_WS_CLOSE_LOCKED, 'Match already started');
       }
       if (room.players.length >= MAX_PLAYERS) {
-        return rejectSocket(`房间人数已满（最多 ${MAX_PLAYERS} 人）`, PK_WS_CLOSE_LOCKED, 'Room is full');
+        return rejectSocket(headers, `房间人数已满（最多 ${MAX_PLAYERS} 人）`, PK_WS_CLOSE_LOCKED, 'Room is full');
       }
       player = {
         id: playerId,
@@ -735,7 +753,7 @@ export class PkRoom extends DurableObject<WorkerBindings> {
         if (!presentedHash || presentedHash !== storedHash) {
           // 拒绝接管原席位。只有还能接纳新玩家的房间，客户端才可另用新 ID 入座。
           return rejectSocket(
-            '房间连接已失效，请重新进入或创建新房间', PK_WS_CLOSE_LOCKED, 'Session expired',
+            headers, '房间连接已失效，请重新进入或创建新房间', PK_WS_CLOSE_LOCKED, 'Session expired',
             room.status === 'lobby' && room.players.length < MAX_PLAYERS
           );
         }
@@ -775,7 +793,7 @@ export class PkRoom extends DurableObject<WorkerBindings> {
     }
     await this.broadcastState(room);
 
-    return new Response(null, { status: 101, webSocket: client });
+    return new Response(null, { status: 101, webSocket: client, headers });
   }
 
   // ---------------------------------------------------------------------------
@@ -985,6 +1003,7 @@ export class PkRoom extends DurableObject<WorkerBindings> {
       this.sendMessage(ws, { type: 'error', message: '回合已切换，本次提交无效' });
       return;
     }
+    // 宽限与计分沿用服务端作答处理时刻。校时只供客户端展示和锁答，不能用自报 RTT 改写成绩。
     const now = Date.now();
     if (now > duel.phaseEndsAt + DUEL_SUBMIT_GRACE_MS) {
       this.sendMessage(ws, { type: 'error', message: '本回合已超时' });
@@ -1306,14 +1325,9 @@ export class PkRoom extends DurableObject<WorkerBindings> {
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    const receivedAt = Date.now();
     if (typeof message !== 'string') {
       this.sendMessage(ws, { type: 'error', message: '仅支持 JSON 文本消息' });
-      return;
-    }
-
-    const meta = ws.deserializeAttachment() as WsAttachment | null;
-    if (!meta?.playerId) {
-      this.sendMessage(ws, { type: 'error', message: '连接会话无效' });
       return;
     }
 
@@ -1326,6 +1340,22 @@ export class PkRoom extends DurableObject<WorkerBindings> {
     }
     if (!parsed || typeof parsed !== 'object') {
       this.sendMessage(ws, { type: 'error', message: '消息格式错误' });
+      return;
+    }
+
+    const meta = ws.deserializeAttachment() as WsAttachment | null;
+    if (parsed.type === 'clock_ping') {
+      const { id, t0 } = parsed;
+      if (!meta?.playerId || !Number.isInteger(id) || id < 0 || !Number.isFinite(t0)) return;
+      const lastAt = this.lastClockPingAt.get(ws);
+      if (lastAt !== undefined && receivedAt - lastAt < CLOCK_PING_MIN_INTERVAL_MS) return;
+      this.lastClockPingAt.set(ws, receivedAt);
+      // 只回本连接，读取房间或等待存储会把无关工作带进校时路径。
+      this.sendMessage(ws, { type: 'clock_pong', id, t0, t1: receivedAt, t2: Date.now() });
+      return;
+    }
+    if (!meta?.playerId) {
+      this.sendMessage(ws, { type: 'error', message: '连接会话无效' });
       return;
     }
 

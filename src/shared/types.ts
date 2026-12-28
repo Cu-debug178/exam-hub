@@ -1,5 +1,27 @@
 // 前后端共享的核心数据契约，避免字段命名不一致
 
+import type { ManifestSignature } from './manifest-signature';
+
+export interface BankManifestEntry {
+  id: string;
+  file: string;
+  /** 随包清单省略来源，与 static 相同。 */
+  source?: 'static' | 'override';
+  sha256: string;
+  bytes: number;
+  questionCount: number;
+  // 分发清单用 SHA-256 前 12 位标记版本，完整性校验仍需完整摘要。
+  version: string;
+}
+
+export interface BankManifest {
+  schema: 1;
+  generatedAt: string;
+  catalogVersion: string;
+  banks: Record<string, BankManifestEntry>;
+  signature?: ManifestSignature;
+}
+
 // 题库、刷题与组卷共用同一顺序，不能让组卷模块反向导入题库加载器形成初始化环。
 export const STANDARD_QUESTION_TYPES = ['single', 'multi', 'judge', 'blank', 'short', 'application'] as const;
 export type QuestionType = (typeof STANDARD_QUESTION_TYPES)[number];
@@ -977,8 +999,9 @@ export interface PkRoundResult {
 
 export interface PkDuelState {
   roundIndex: number;
-  /** 当前阶段截止时刻（服务端时钟）；客户端用 serverNow 校正本地时差 */
+  /** 服务端权威的阶段截止时刻，客户端预测到点只锁答，不切阶段。 */
   phaseEndsAt: number;
+  /** 生成快照时的服务端墙钟毫秒，供旧客户端和新客户端的未校时兜底使用。 */
   serverNow: number;
   /** 当前回合时限（判断 12s / 单选 20s / 多选 30s） */
   limitMs: number;
@@ -1035,6 +1058,8 @@ export interface PkAnswerRecord {
 export interface PkRoomStatePayload {
   /** 增量竞速连接的快照基线，同一 startedAt 内每次有效提交加一。 */
   seq?: number;
+  /** 本连接见到此标记后才可发 clock_ping。旧服务端会把未知消息回成 error。 */
+  clockSync?: true;
   roomCode: string;
   hostId: string;
   bankId: string;
@@ -1082,6 +1107,8 @@ export interface PkCreateRoomResponse {
   sessionToken: string;
 }
 
+export const PK_WS_PROTOCOL = 'eh-pk-v1';
+
 export interface PkRoomMetaResponse {
   roomCode: string;
   bankId: string;
@@ -1090,10 +1117,14 @@ export interface PkRoomMetaResponse {
   mode: PkMode;
   status: PkStatus;
   playerCount: number;
+  /** 仅 connect=1 时签发，30 秒内限本房间一次握手使用。 */
+  ticket?: string;
 }
 
 export type PkClientMessage =
   | { type: 'resync' }
+  /** t0 是客户端发送的墙钟纪元毫秒，id 用于匹配本连接的采样。 */
+  | { type: 'clock_ping'; id: number; t0: number }
   | { type: 'start' }
   | { type: 'finish' }
   | { type: 'answer'; questionIndex: number; choice: string | string[] }
@@ -1118,6 +1149,8 @@ export interface PkRaceDelta {
 
 export type PkServerMessage =
   | { type: 'state'; state: PkRoomStatePayload }
+  /** 回显 id/t0，t1 是服务端收件，t2 是回包前。客户端以 t0 加单调耗时得到 t3；旧客户端忽略此帧。 */
+  | { type: 'clock_pong'; id: number; t0: number; t1: number; t2: number }
   | PkRaceDelta
   | {
       type: 'result';

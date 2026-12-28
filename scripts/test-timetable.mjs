@@ -1,0 +1,214 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { after, before, test } from 'node:test';
+import { tableInitializer } from '../src/worker/db/ensure-tables.ts';
+import { startTestWorker } from './worker-harness.mjs';
+
+const { worker, db, close } = await startTestWorker();
+after(close);
+const base = '/api/timetable';
+const event = { id: 'personal_1', title: '自习', weekday: 2, start: 3, end: 4 };
+const shared = { ...event, id: 'course-1', title: '实践课', pools: ['2415'] };
+const bearer = token => ({ Authorization: 'Bearer ' + token });
+
+async function request(method, path, headers, body, status = 200) {
+  const response = await worker.fetch(path, {
+    method, headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
+    body: JSON.stringify(body),
+  });
+  assert.equal(response.status, status, method + ' ' + path + ' 返回 ' + response.status);
+  const data = await response.json();
+  if (status >= 400) assert.ok(data.error);
+  return data;
+}
+const list = (query = '', headers) => request('GET', base + '/events' + query, headers);
+const save = (body, headers, status) => request('POST', base + '/events', headers, body, status);
+const remove = (id, headers, status) => request('DELETE', base + '/events/' + id, headers, undefined, status);
+const setWeek = (week, headers, status) => request('POST', base + '/current-week', headers, { week }, status);
+const ids = data => data.events.map(row => row.id).sort();
+const stored = id => db.prepare('SELECT * FROM timetable_events WHERE id = ?').bind(id).first();
+
+let owner, cookie, other, admin, deviceId;
+before(async () => {
+  // 模拟生产只跑到 0017，设备登录、课表读取都必须能在旧库上直接工作。
+  for (const table of ['device_tokens', 'timetable_events', 'timetable_meta']) {
+    await db.prepare('DROP TABLE ' + table).run();
+  }
+  const credentials = { username: 'timetable-owner', password: randomUUID() };
+  const registration = await worker.fetch('/api/auth/register', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(credentials),
+  });
+  assert.equal(registration.status, 201);
+  cookie = { Cookie: registration.headers.get('Set-Cookie').split(';')[0] };
+  const login = await request('POST', '/api/auth/device-login', {}, credentials);
+  owner = bearer(login.token);
+  deviceId = login.device.id;
+  const register = username => request('POST', '/api/auth/register', {}, {
+    username, password: randomUUID(), deviceLabel: '课表测试',
+  }, 201);
+  other = bearer((await register('timetable-other')).token);
+  const manager = await register('timetable-manager');
+  await db.prepare("UPDATE users SET role = 'admin' WHERE id = ?").bind(manager.user.id).run();
+  admin = bearer(manager.token);
+});
+
+test('并发建表共享同一批语句，失败后重试，成功后不再写', async () => {
+  for (const migration of ['0018_device_tokens', '0019_timetable']) {
+    const ensure = tableInitializer(readFileSync('drizzle/migrations/' + migration + '.sql', 'utf8'));
+    let calls = 0;
+    const fake = {
+      prepare: sql => sql,
+      async batch(statements) {
+        assert.ok(statements.length >= 2);
+        if (++calls === 1) throw new Error('temporary failure');
+      },
+    };
+    await assert.rejects(Promise.all([ensure(fake), ensure(fake)]), /temporary failure/);
+    assert.equal(calls, 1);
+    await Promise.all([ensure(fake), ensure(fake)]);
+    await ensure(fake);
+    assert.equal(calls, 2);
+  }
+});
+
+test('静态号池无需建表，旧库设备登录已补齐索引', async () => {
+  assert.deepEqual((await request('GET', base + '/pools')).pools, [
+    { id: '2404', name: '软工2404', members: 41 }, { id: '2405', name: '软工2405', members: 42 },
+    { id: '2406', name: '软工2406', members: 42 }, { id: '2412', name: '软工2412', members: 40 },
+    { id: '2415', name: '软工2415', members: 39 },
+  ]);
+  const has = name => db.prepare('SELECT name FROM sqlite_master WHERE name = ?').bind(name).first('name');
+  assert.equal(await has('timetable_events'), null);
+  assert.equal(await has('idx_device_tokens_user'), 'idx_device_tokens_user');
+});
+
+test('并发首次读取仅播种一次，默认第 18 周，按号池交集去重', async () => {
+  const [all, subset] = await Promise.all([list(), list('?pools=2412,2415')]);
+  assert.equal(all.currentWeek, 18);
+  assert.equal(all.events.length, 10);
+  assert.equal((await list('?pools=2406,2412')).events.length, 10);
+  assert.deepEqual(ids(subset), ['seed-llm-wed', 'seed-se-fri', 'seed-se-mon', 'seed-se-tue']);
+  assert.deepEqual(ids(await list('?pools=2404')), ['seed-exam-sqt', 'seed-llm-wed', 'seed-mobile-wed', 'seed-sqt-fri', 'seed-sqt-tue']);
+  assert.deepEqual(ids(await list('?pools=')), []);
+  const exam = all.events.find(row => row.id === 'seed-exam-coa');
+  assert.deepEqual(exam, {
+    id: 'seed-exam-coa', title: '计算机组成原理A', room: '西苑11-103', weekday: 4, start: 3, end: 4,
+    kind: 'EXAM', pools: ['2406'], color: 3, teacher: '', weekStart: 18, weekEnd: 18, parity: 'ALL',
+    examDate: '', examStart: '', examEnd: '', classes: [], groupId: '', updatedBy: 'seed', updatedAt: exam.updatedAt,
+  });
+  assert.ok(exam.updatedAt > 1e12);
+  assert.equal((await stored(exam.id)).created_by_id, null);
+});
+
+test('未登录写操作均返回 401', async () => {
+  await save(event, undefined, 401);
+  await remove(event.id, undefined, 401);
+  await setWeek(7, undefined, 401);
+});
+
+test('Bearer 单条创建使用默认值，个人事件仅本人可读，失效凭据按匿名处理', async () => {
+  const result = await save({ ...event, createdById: 42, updatedBy: 'fake', updatedAt: 1 }, owner);
+  assert.equal(result.ok, true);
+  const [saved] = result.events;
+  assert.deepEqual(saved, {
+    ...event, room: '', kind: 'COURSE', pools: [], color: 0, teacher: '', weekStart: 1, weekEnd: 18,
+    parity: 'ALL', examDate: '', examStart: '', examEnd: '', classes: [], groupId: '',
+    updatedBy: 'timetable-owner', updatedAt: saved.updatedAt,
+  });
+  assert.ok(saved.updatedAt > 1e12);
+  for (const auth of [owner, cookie]) {
+    assert.deepEqual((await list('?pools=', auth)).events, [saved]);
+    assert.ok(ids(await list('?pools=2405', auth)).includes(event.id));
+    assert.ok(ids(await list('', auth)).includes(event.id));
+  }
+  for (const auth of [undefined, other, admin, { ...cookie, ...bearer(randomUUID()) }]) {
+    assert.deepEqual(ids(await list('?pools=', auth)), []);
+    assert.equal((await list('', auth)).events.length, 10);
+  }
+});
+
+test('批量更新和新增可回读，考试和单双周统一大写', async () => {
+  const exam = {
+    ...event, kind: 'eXaM', room: '机房', teacher: '周老师', groupId: 'group', color: 15,
+    parity: 'odd', weekStart: 25, weekEnd: 25, classes: ['一班', '二班'],
+    examDate: '2028-02-29', examStart: '09:00', examEnd: '11:00',
+  };
+  const { events } = await save({ events: [exam, shared] }, owner);
+  assert.equal(events.length, 2);
+  assert.equal(events[0].kind, 'EXAM');
+  assert.equal(events[0].parity, 'ODD');
+  assert.deepEqual((await list('?pools=', cookie)).events, [events[0]]);
+  assert.deepEqual((await list('?pools=2415')).events.find(row => row.id === shared.id), events[1]);
+  assert.ok(!ids(await list('?pools=2406')).includes(shared.id));
+});
+
+test('非创建者与普通用户无权修改或删除，混合权限的整批写入回滚', async () => {
+  const extra = { ...event, id: 'forbidden-batch' };
+  for (const id of [event.id, shared.id, 'seed-se-mon']) {
+    await save({ ...event, id }, other, 403);
+    await remove(id, other, 403);
+    await save({ events: [extra, { ...event, id }] }, other, 403);
+    assert.equal(await stored(extra.id), null);
+  }
+  const original = (await stored(shared.id)).created_by_id;
+  const { events: [edited] } = await save({ ...shared, title: '调整后的实践课' }, admin);
+  assert.equal(edited.updatedBy, 'timetable-manager');
+  assert.equal((await stored(shared.id)).created_by_id, original);
+  await save(shared, owner);
+  assert.deepEqual(await remove(shared.id, cookie), { ok: true });
+  await remove(shared.id, owner, 404);
+});
+
+test('仅管理员可设置 1–25 的整数周次，匿名 GET 反映修改', async () => {
+  await setWeek(9, owner, 403);
+  for (const week of [0, 26, 1.5, '2', null]) await setWeek(week, admin, 400);
+  assert.equal((await list()).currentWeek, 18);
+  assert.deepEqual(await setWeek(25, admin), { ok: true, currentWeek: 25 });
+  assert.equal((await list()).currentWeek, 25);
+  await setWeek(1, admin);
+  assert.equal((await list()).currentWeek, 1);
+});
+
+test('非法字段与批量边界先全量校验，不落部分数据', async () => {
+  const valid = { ...event, id: 'valid' };
+  const long = '长'.repeat(101);
+  for (const invalid of [
+    { id: '' }, { id: 3 }, { id: 'bad#' }, { id: 'a'.repeat(81) }, { title: '  ' }, { title: long },
+    { room: long }, { teacher: long }, { weekday: 0 }, { weekday: 8 }, { weekday: 1.5 }, { start: 0 },
+    { end: 13 }, { end: 2 }, { kind: 'class' }, { pools: '2404' }, { pools: [2404] }, { pools: ['2407'] },
+    { color: -1 }, { color: 16 }, { color: 1.5 }, { weekStart: 0 }, { weekEnd: 26 }, { weekStart: 19 },
+    { parity: 'bad' }, { examDate: '2027-02-29' }, { examDate: '5/11' }, { examStart: '24:00' },
+    { examEnd: '10:60' }, { examStart: null }, { classes: [42] }, { classes: [long] },
+    { classes: Array(21).fill('一班') }, { groupId: 'a'.repeat(81) },
+  ]) await save({ events: [valid, { ...event, ...invalid }] }, owner, 400);
+  assert.equal(await stored(valid.id), null);
+  const fifty = Array.from({ length: 50 }, (_, i) => ({ ...event, id: 'batch-' + i }));
+  for (const body of [null, [], {}, { events: null }, { events: [] }, { events: [valid, valid] },
+    { events: [...fifty, valid] }]) await save(body, owner, 400);
+  assert.equal(await stored(fifty[0].id), null);
+  assert.equal((await save({ events: fifty }, owner)).events.length, 50);
+});
+
+test('课表 GET 不刷新超过一天未使用的设备，也不清理过期会话', async () => {
+  const old = Date.now() - 2 * 86_400_000;
+  await db.prepare('UPDATE device_tokens SET last_seen_at = ? WHERE id = ?').bind(old, deviceId).run();
+  await db.prepare('UPDATE sessions SET expires_at = ?').bind(old).run();
+  assert.ok(ids(await list('?pools=', owner)).includes(event.id));
+  assert.deepEqual(ids(await list('?pools=', cookie)), []);
+  assert.equal(await db.prepare('SELECT last_seen_at FROM device_tokens WHERE id = ?').bind(deviceId).first('last_seen_at'), old);
+  assert.equal(await db.prepare('SELECT count(*) AS n FROM sessions').first('n'), 1);
+});
+
+test('管理员覆盖种子保留空创建者，删除后重读、清空后重放迁移均不复活', async () => {
+  const id = 'seed-se-mon';
+  await save({ ...shared, id }, admin);
+  assert.equal((await stored(id)).created_by_id, null);
+  await remove(id, admin);
+  assert.ok(!ids(await list()).includes(id));
+  await db.prepare('DELETE FROM timetable_events').run();
+  const sql = readFileSync('drizzle/migrations/0019_timetable.sql', 'utf8');
+  const statements = sql.replace(/^--.*$/gm, '').split(';').map(s => s.trim()).filter(Boolean);
+  await db.batch(statements.map(s => db.prepare(s)));
+  assert.deepEqual(await list('', owner), { events: [], currentWeek: 1 });
+});

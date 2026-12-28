@@ -15,6 +15,9 @@ export function writeImportSql(backup, emit) {
   }
   // 只从代码白名单生成标识符。十六进制文本避开 SQL 分隔符、换行和 NUL，留足 100 KB 语句上限。
   let staging = false;
+  // 新库跑完迁移已种入种子课表，先清空再导入备份行，避免同 id 冲突且不复活源库已删种子。
+  emit('DELETE FROM "timetable_events";');
+  emit('DELETE FROM "timetable_meta";');
   for (const { name, columns } of backupTables) {
     for (const row of tables[name]) {
       if (!row || Object.keys(row).length !== columns.length || !columns.every(k => Object.hasOwn(row, k))) {

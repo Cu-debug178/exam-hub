@@ -15,6 +15,7 @@ import { feedbackNotifyRoutes, feedbackRoutes } from './routes/feedback';
 import { pkRoutes } from './routes/pk';
 import { syncRoutes } from './routes/sync';
 import { telemetryRoutes } from './routes/telemetry';
+import { timetableRoutes } from './routes/timetable';
 import type { WorkerAppEnv } from './types';
 
 /**
@@ -25,6 +26,7 @@ import type { WorkerAppEnv } from './types';
  * generated via `npm run cf-typegen` (`wrangler types`).
  */
 const app = new Hono<WorkerAppEnv>();
+const appOrigins = new Set(['http://tauri.localhost', 'https://tauri.localhost', 'tauri://localhost']);
 
 app.onError((err, c) => {
   if (err instanceof AdminStoreError) {
@@ -52,7 +54,36 @@ const api = app
   .basePath('/api')
   .use('*', async (c, next) => {
     c.header('Cache-Control', 'no-store');
-    await next();
+    const origin = c.req.header('Origin');
+    // 后台和管理员答案仅供同源 Web 使用，预检和实际请求都跳过跨域处理。
+    if (!origin || !appOrigins.has(origin) || /^\/api\/admin(?:\/|$)/.test(c.req.path) ||
+        /^\/api\/pk\/[^/]+\/answer-key\/?$/.test(c.req.path)) return next();
+
+    // App 只用 Bearer，不放行跨源 cookie。预检必须在所有路由鉴权之前结束。
+    const preflight = c.req.method === 'OPTIONS' && c.req.header('Access-Control-Request-Method');
+    if (!preflight) {
+      await next();
+      // Hono 在修改响应头时会重建 Response，升级后的 WebSocket 必须原样返回。
+      if (c.res.status === 101) return;
+    }
+    c.header('Access-Control-Allow-Origin', origin);
+    if (c.req.path === '/api/banks-manifest') c.header('Access-Control-Expose-Headers', 'ETag');
+    // 题库接口已有 Vary: X-Subject-Activations，保留原有缓存分区。
+    c.header('Vary', 'Origin', { append: true });
+    if (preflight) {
+      c.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+      c.header('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Subject-Activations, X-Checkpoint-User, If-None-Match');
+      c.header('Access-Control-Max-Age', '86400');
+      return c.body(null, 204);
+    }
+  })
+  // 大厅和房间都要主动校验握手来源，WebSocket 不受浏览器 CORS 约束。
+  .use('/pk/:room/ws', async (c, next) => {
+    const origin = c.req.header('Origin');
+    if (origin !== undefined && !appOrigins.has(origin) && origin !== new URL(c.req.url).origin) {
+      return c.json({ error: '仅允许本站连接' }, 403);
+    }
+    return next();
   })
   .get('/health', async (c) => {
     // D1 额度分级状态只读 KV（模块缓存 60s），不打 D1；等级>=2 时跳过 DB 探活省行读取。
@@ -84,6 +115,7 @@ const api = app
   .route('/sync', syncRoutes)
   .route('/checkpoints', checkpointRoutes)
   .route('/telemetry', telemetryRoutes)
+  .route('/timetable', timetableRoutes)
   .route('/ai', aiRoutes)
   .route('/feedback', feedbackRoutes)
   .route('/feedback-notify', feedbackNotifyRoutes)
