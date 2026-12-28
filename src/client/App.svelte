@@ -1279,6 +1279,7 @@
     >
       指南
     </button>
+    <a class="btn btn-sm" href="/download.html">下载</a>
     {#if announcements.length > 0}
       <button
         type="button"
