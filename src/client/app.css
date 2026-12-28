@@ -12651,6 +12651,15 @@
     block-size: 100%;
   }
 
+  /* 胜利 confetti overlay：只覆盖擂台、不挡点击，像素方块与 in-loop 特效同层庆祝 */
+  .pk-arena-confetti-canvas {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    pointer-events: none;
+  }
+
   .pk-arena-countdown {
     position: absolute;
     inset: 0;

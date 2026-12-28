@@ -1,7 +1,9 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import type { PkRoundPlayerResult, PkRoundResult } from '../../shared/types';
+  import { setPixelFxReducedMotion, triggerPixelShake } from '../lib/pk-pixel-fx';
   import {
-    attackActionForStreak,
+    prepareStrike,
     createEffectsState,
     hashSeed,
     hitActionFor,
@@ -16,10 +18,9 @@
     spawnDust,
     spawnFloatingText,
     spawnImpactBurst,
-    spawnShockwave,
-    spawnSpeedLines,
+    spawnKnockout,
+    spawnDashTrail,
     stepEffects,
-    triggerShake,
     winActionFor,
     type ArenaPalette,
     type FighterRenderInput,
@@ -89,11 +90,14 @@
     /** 题序+玩家 id 的确定性种子：招式/受击轮换两端一致 */
     leftSeed: number;
     rightSeed: number;
+    leftStrike: ReturnType<typeof prepareStrike>;
+    rightStrike: ReturnType<typeof prepareStrike>;
   }
 
   interface FinishPlan {
     key: string;
     elapsedMs: number;
+    strike: ReturnType<typeof prepareStrike>;
     dustFired: boolean;
     stampShakeFired: boolean;
     confettiFired: boolean;
@@ -109,9 +113,48 @@
   let rootEl = $state<HTMLElement | null>(null);
   let stageEl = $state<HTMLElement | null>(null);
   let canvasEl = $state<HTMLCanvasElement | null>(null);
+  let confettiCanvasEl = $state<HTMLCanvasElement | null>(null);
+  // canvas-confetti 只做 KO/胜利庆祝（overlay 自有 loop 不与 hitstop 同步，打击特效全走 in-loop 像素层）。
+  // 决斗开始预载懒加载 chunk，别等 KO 帧；失败静默降级到 in-loop 像素 confetti。
+  type ConfettiFn = (opts: Record<string, unknown>) => Promise<unknown> | null;
+  let confettiFn: ConfettiFn | null = null;
+  let confettiLoading = false;
+  function preloadConfetti() {
+    if (confettiFn || confettiLoading || staticMode) return;
+    confettiLoading = true;
+    import('../lib/vendor/canvas-confetti.js')
+      .then((m) => {
+        const create = (m as { create?: unknown }).create;
+        if (typeof create === 'function' && confettiCanvasEl) {
+          confettiFn = (create as (c: HTMLCanvasElement, o: object) => ConfettiFn)(
+            confettiCanvasEl,
+            { resize: true, useWorker: false }
+          );
+        }
+      })
+      .catch(() => {})
+      .finally(() => { confettiLoading = false; });
+  }
+  function fireWinConfetti() {
+    preloadConfetti();
+    if (!confettiFn) return;
+    try {
+      void confettiFn({
+        particleCount: ko ? 90 : 60,
+        spread: 75,
+        startVelocity: 32,
+        scalar: 0.9,
+        shapes: ['square'],
+        colors: ['#f5b301', '#e5484d', '#ffffff', '#ff8a00'],
+        origin: { x: 0.5, y: 0.65 },
+        disableForReducedMotion: true,
+      });
+    } catch { /* 降级：in-loop 像素 confetti 已触发 */ }
+  }
 
-  let isEink = $state(false);
-  let reducedMotion = $state(false);
+  let palette: ArenaPalette = readArenaPalette(null);
+  let isEink = $state(palette.isEink);
+  let reducedMotion = $state(typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   let staticMode = $derived(isEink || reducedMotion);
 
   // DOM 驱动的轻量状态：与 60fps Canvas 动画状态分离，避免每帧触发响应式更新。
@@ -121,6 +164,9 @@
   let stampVisible = $state(false);
   let finishSkipped = $state(false);
   let finishSettled = $state(false);
+  // 服务端在揭晓开始时已扣血。先保留答题时的条长，到接触帧再更新，避免 K.O. 过量伤害反推错血量。
+  let roundHp = $state.raw<{ left: number; right: number } | null>(null);
+  let hpHit = $state.raw<{ left: boolean; right: boolean } | null>(null);
 
   // 非响应式动画与物理状态
   let clockOffsetMs = 0;
@@ -132,7 +178,6 @@
   let pixelCanvas: HTMLCanvasElement | null = null;
   let rafId: number | null = null;
   let lastRafMs = 0;
-  let palette: ArenaPalette = readArenaPalette(null);
   const effects = createEffectsState();
 
   let leftBlend: BlendTracker = {
@@ -171,8 +216,9 @@
     return 'low';
   }
 
-  let leftHpRatio = $derived(hpRatio(left.hp));
-  let rightHpRatio = $derived(right ? hpRatio(right.hp) : 0);
+  let heldHp = $derived(phase === 'reveal' && lastResult && !staticMode && !hpHit ? roundHp : null);
+  let leftHpRatio = $derived(hpRatio(heldHp?.left ?? left.hp));
+  let rightHpRatio = $derived(hpRatio(heldHp?.right ?? right?.hp ?? 0));
   let leftHpTone = $derived(hpTone(leftHpRatio));
   let rightHpTone = $derived(hpTone(rightHpRatio));
 
@@ -324,173 +370,130 @@
       rightAction = right?.answered ? 'charge' : 'idle';
     } else if (phase === 'reveal' && revealPlan) {
       const plan = revealPlan;
-      if (!staticMode) {
-        // hitstop：命中瞬间短暂冻结双方动作（粒子/震屏在 stepEffects 照常推进），
-        // 打击重量感来自这一停；静态模式本就定格，不叠加。
-        if (plan.hitstopSec > 0) {
-          plan.hitstopSec = Math.max(0, plan.hitstopSec - dtSec);
-        } else {
-          plan.elapsedSec += dtSec;
-        }
+      const { leftRes: lr, rightRes: rr, leftStrike, rightStrike, koFlag } = plan;
+      const clash = lr?.correct && rr?.correct;
+      const attack = lr?.correct ? lr : rr?.correct ? rr : null;
+      const strike = lr?.correct ? leftStrike : rightStrike;
+      const dir = lr?.correct ? 1 : -1;
+      const heavy = koFlag || (attack?.streakAfter ?? 0) >= 3;
+      const impactSec = clash ? Math.max(leftStrike.time, rightStrike.time) : strike.time;
+      if (staticMode) {
+        plan.elapsedSec = impactSec;
+        plan.hitstopSec = 0;
+      } else if (plan.hitstopSec > 0) {
+        // 只暂停动作。粒子、震屏和闪白仍由同一个 rAF 推进。
+        plan.hitstopSec = Math.max(0, plan.hitstopSec - dtSec);
+      } else {
+        plan.elapsedSec += dtSec;
+        // 低帧率也要准确落在拳脚接触的一帧，尤其是快速上升的升龙拳。
+        if (!plan.impactFired) plan.elapsedSec = Math.min(plan.elapsedSec, impactSec);
       }
-      // 静态模式下定格在招式发力顶点，让受击、格挡与伤害数字清晰可见。
-      const t = staticMode ? 0.34 : plan.elapsedSec;
-      const lr = plan.leftRes;
-      const rr = plan.rightRes;
-      const lHit = Boolean(lr?.correct);
-      const rHit = Boolean(rr?.correct);
+      const t = plan.elapsedSec;
+      const sinceHit = t - impactSec;
+      const approach = sinceHit < 0 ? (t / impactSec) ** 2 : 1 - clamp((sinceHit - 0.18) / 0.32, 0, 1);
+      const targetX = dir === 1 ? rightHomeX : leftHomeX;
+      const midX = (leftHomeX + rightHomeX) * 0.5;
+      const hitX = clash ? midX : targetX - dir * scale * 0.12;
+      const hitY = groundY - scale * (clash ? (leftStrike.height + rightStrike.height) / 2 : strike.height);
+      const leftKo = koFlag && lr?.hpAfter === 0;
+      const rightKo = koFlag && rr?.hpAfter === 0;
 
-      // 在命中瞬间一次性触发火花、震屏与伤害飘字（静态模式仅保留伤害文字，不生粒子不震屏）
-      if (!plan.impactFired && (staticMode || t >= 0.22)) {
-        plan.impactFired = true;
-        const midX = (leftHomeX + rightHomeX) * 0.5;
-        const hitY = groundY - scale * 0.62;
-        if (lHit && rHit) {
-          if (!staticMode && !palette.isEink) {
-            // 对拼格挡：双向锥形火花 + 中场冲击波，读出「互相挡住」
-            spawnBlockSparks(effects, midX - scale * 0.10, hitY, palette.amber, -1, 7);
-            spawnBlockSparks(effects, midX + scale * 0.10, hitY, palette.amber, 1, 7);
-            spawnShockwave(effects, midX, hitY, palette.amber);
-            triggerShake(effects, 4.2);
-            plan.hitstopSec = 0.06;
-          }
-          if (lr && lr.damage > 0) {
-            spawnFloatingText(effects, rightHomeX, groundY - scale * 1.05, `-${lr.damage}`, palette.red, lr.streakAfter >= 3);
-          }
-          if (rr && rr.damage > 0) {
-            spawnFloatingText(effects, leftHomeX, groundY - scale * 1.05, `-${rr.damage}`, palette.red, rr.streakAfter >= 3);
-          }
-        } else if (lHit && lr) {
-          const heavy = plan.koFlag || lr.streakAfter >= 3;
-          if (!staticMode && !palette.isEink) {
-            spawnImpactBurst(effects, rightHomeX - scale * 0.12, hitY, leftColor, 1, {
-              heavy,
-              ko: plan.koFlag,
-              slash: lr.streakAfter >= 3,
-            });
-            spawnDust(effects, leftHomeX + span * 0.2, groundY, palette.text3, 5, -1);
-            if (lr.streakAfter >= 2) spawnSpeedLines(effects, leftHomeX + span * 0.3, hitY, 1, leftColor, lr.streakAfter);
-            if (heavy) spawnDust(effects, rightHomeX, groundY, palette.text3, 6, 1);
-            triggerShake(effects, plan.koFlag ? 6 : heavy ? 4.5 : 3);
-            plan.hitstopSec = plan.koFlag ? 0.14 : heavy ? 0.11 : 0.07;
-          }
-          if (lr.streakAfter >= 3) {
-            spawnFloatingText(effects, leftHomeX + span * 0.18, groundY - scale * 1.12, `${lr.streakAfter}连击`, palette.amber, true);
-          }
-          if (lr.damage > 0) {
-            spawnFloatingText(
-              effects,
-              rightHomeX,
-              groundY - scale * 1.06,
-              lr.streakAfter >= 2 ? `-${lr.damage} · ${lr.streakAfter}连` : `-${lr.damage}`,
-              palette.red,
-              heavy
-            );
-          }
-        } else if (rHit && rr) {
-          const heavy = plan.koFlag || rr.streakAfter >= 3;
-          if (!staticMode && !palette.isEink) {
-            spawnImpactBurst(effects, leftHomeX + scale * 0.12, hitY, rightColor, -1, {
-              heavy,
-              ko: plan.koFlag,
-              slash: rr.streakAfter >= 3,
-            });
-            spawnDust(effects, rightHomeX - span * 0.2, groundY, palette.text3, 5, 1);
-            if (rr.streakAfter >= 2) spawnSpeedLines(effects, rightHomeX - span * 0.3, hitY, -1, rightColor, rr.streakAfter);
-            if (heavy) spawnDust(effects, leftHomeX, groundY, palette.text3, 6, -1);
-            triggerShake(effects, plan.koFlag ? 6 : heavy ? 4.5 : 3);
-            plan.hitstopSec = plan.koFlag ? 0.14 : heavy ? 0.11 : 0.07;
-          }
-          if (rr.streakAfter >= 3) {
-            spawnFloatingText(effects, rightHomeX - span * 0.18, groundY - scale * 1.12, `${rr.streakAfter}连击`, palette.amber, true);
-          }
-          if (rr.damage > 0) {
-            spawnFloatingText(
-              effects,
-              leftHomeX,
-              groundY - scale * 1.06,
-              rr.streakAfter >= 2 ? `-${rr.damage} · ${rr.streakAfter}连` : `-${rr.damage}`,
-              palette.red,
-              heavy
-            );
+      // 突进距离由实际拳脚的伸展量反推，宽屏下也能打到人。对拼时两招同时抵达中线。
+      if (clash) {
+        leftX += Math.max(0, span / 2 - scale * leftStrike.reach) * approach;
+        rightX -= Math.max(0, span / 2 - scale * rightStrike.reach) * approach;
+        if (!staticMode && sinceHit <= 0) {
+          leftAction = leftStrike.action;
+          rightAction = rightStrike.action;
+          leftActionTime = t * leftStrike.time / impactSec;
+          rightActionTime = t * rightStrike.time / impactSec;
+        } else {
+          leftAction = leftKo ? 'ko' : 'block';
+          rightAction = rightKo ? 'ko' : 'block';
+          leftActionTime = rightActionTime = sinceHit;
+        }
+      } else if (attack) {
+        const shift = Math.max(0, span - scale * (strike.reach + 0.12)) * approach;
+        const victim = dir === 1 ? rr : lr;
+        let reaction: StickmanAction = 'idle';
+        let reactionTime = Math.max(0, sinceHit);
+        if (victim?.timedOut && !koFlag) {
+          reaction = 'petrify';
+          reactionTime = t;
+        } else if (sinceHit >= 0) {
+          if (koFlag) reaction = 'ko';
+          else if (sinceHit < 0.42) reaction = hitActionFor(dir === 1 ? plan.leftSeed : plan.rightSeed, heavy);
+          else {
+            reaction = 'stagger';
+            reactionTime -= 0.42;
           }
         }
-      }
-
-      if (lHit && rHit) {
-        // 双方都对：中场对拼出招 → 互伤格挡
-        const lunge = t < 0.44 ? clamp(t / 0.18, 0, 1) : clamp(1 - (t - 0.44) / 0.26, 0, 1);
-        const shift = span * 0.18 * lunge;
-        leftX = leftHomeX + shift;
-        rightX = rightHomeX - shift;
-        if (staticMode) {
-          leftAction = plan.koFlag && lr && lr.hpAfter <= 0 ? 'ko' : 'block';
-          rightAction = plan.koFlag && rr && rr.hpAfter <= 0 ? 'ko' : 'block';
-        } else if (t < 0.42) {
-          leftAction = attackActionForStreak(lr?.streakAfter ?? 1, plan.leftSeed);
-          rightAction = attackActionForStreak(rr?.streakAfter ?? 1, plan.rightSeed);
+        const flash = !staticMode && !koFlag && sinceHit >= 0 && sinceHit < 0.32 ? 1 : 0;
+        if (dir === 1) {
+          leftX += shift;
+          leftAction = strike.action;
           leftActionTime = t;
+          rightAction = reaction;
+          rightActionTime = reactionTime;
+          rightInstant = reaction !== 'stagger';
+          rightFlash = flash;
+        } else {
+          rightX -= shift;
+          rightAction = strike.action;
           rightActionTime = t;
-        } else {
-          leftAction = plan.koFlag && lr && lr.hpAfter <= 0 ? 'ko' : 'block';
-          rightAction = plan.koFlag && rr && rr.hpAfter <= 0 ? 'ko' : 'block';
-          leftActionTime = t - 0.42;
-          rightActionTime = t - 0.42;
-        }
-      } else if (lHit) {
-        const approach = t < 0.54 ? clamp(t / 0.18, 0, 1) : clamp(1 - (t - 0.54) / 0.28, 0, 1);
-        leftX = leftHomeX + span * 0.36 * approach;
-        leftAction = attackActionForStreak(lr?.streakAfter ?? 1, plan.leftSeed);
-        leftActionTime = t;
-
-        if (plan.koFlag && rr && rr.hpAfter <= 0) {
-          rightAction = t < 0.20 && !staticMode ? 'idle' : 'ko';
-          rightActionTime = Math.max(0, t - 0.20);
-          rightInstant = true;
-        } else if (rr?.timedOut) {
-          rightAction = 'petrify';
-          rightActionTime = t;
-        } else if (!staticMode && t < 0.20) {
-          rightAction = 'idle';
-        } else if (staticMode || t < 0.62) {
-          rightAction = hitActionFor(plan.leftSeed, (lr?.streakAfter ?? 1) >= 3);
-          rightActionTime = Math.max(0, t - 0.20);
-          rightInstant = true;
-          if (!staticMode && rightActionTime < 0.32) rightFlash = 1;
-        } else {
-          rightAction = 'stagger';
-          rightActionTime = t - 0.62;
-        }
-      } else if (rHit) {
-        const approach = t < 0.54 ? clamp(t / 0.18, 0, 1) : clamp(1 - (t - 0.54) / 0.28, 0, 1);
-        rightX = rightHomeX - span * 0.36 * approach;
-        rightAction = attackActionForStreak(rr?.streakAfter ?? 1, plan.rightSeed);
-        rightActionTime = t;
-
-        if (plan.koFlag && lr && lr.hpAfter <= 0) {
-          leftAction = t < 0.20 && !staticMode ? 'idle' : 'ko';
-          leftActionTime = Math.max(0, t - 0.20);
-          leftInstant = true;
-        } else if (lr?.timedOut) {
-          leftAction = 'petrify';
-          leftActionTime = t;
-        } else if (!staticMode && t < 0.20) {
-          leftAction = 'idle';
-        } else if (staticMode || t < 0.62) {
-          leftAction = hitActionFor(plan.rightSeed, (rr?.streakAfter ?? 1) >= 3);
-          leftActionTime = Math.max(0, t - 0.20);
-          leftInstant = true;
-          if (!staticMode && leftActionTime < 0.32) leftFlash = 1;
-        } else {
-          leftAction = 'stagger';
-          leftActionTime = t - 0.62;
+          leftAction = reaction;
+          leftActionTime = reactionTime;
+          leftInstant = reaction !== 'stagger';
+          leftFlash = flash;
         }
       } else {
-        // 都错或超时：双双踉跄抱头（超时方呈现石化）
         leftAction = lr?.timedOut ? 'petrify' : 'stagger';
         rightAction = rr?.timedOut ? 'petrify' : 'stagger';
-        leftActionTime = t;
-        rightActionTime = t;
+        leftActionTime = rightActionTime = t;
+      }
+
+      if (!plan.impactFired && sinceHit >= 0) {
+        plan.impactFired = true;
+        hpHit = {
+          left: !staticMode && (rr?.damage ?? 0) > 0,
+          right: !staticMode && (lr?.damage ?? 0) > 0,
+        };
+        if (attack && !staticMode && !palette.isEink) {
+          if (attack.streakAfter >= 2 && !clash) {
+            spawnDashTrail(effects, hitX - dir * scale * 0.24, hitY, scale, dir,
+              dir === 1 ? leftColor : rightColor, attack.streakAfter);
+          }
+          if (clash) {
+            spawnBlockSparks(effects, hitX, hitY, scale, palette);
+          } else {
+            spawnImpactBurst(effects, hitX, hitY, scale, palette, {
+              dir, angle: strike.angle, streak: attack.streakAfter, ko: koFlag,
+              attacker: dir === 1 ? leftColor : rightColor,
+              victim: dir === 1 ? rightColor : leftColor,
+            });
+          }
+          if (koFlag) {
+            spawnKnockout(effects, leftKo ? leftX : null, rightKo ? rightX : null,
+              groundY - scale * 0.6, scale, palette);
+          }
+          plan.hitstopSec = koFlag ? 0.14 : clash ? 0.06 : heavy ? 0.11 : 0.07;
+        }
+
+        // 静态模式也保留两边伤害和连击数字。
+        if (clash) {
+          if (lr.damage > 0) spawnFloatingText(effects, rightHomeX, groundY - scale * 1.05, `-${lr.damage}`, palette.red, lr.streakAfter >= 3);
+          if (rr.damage > 0) spawnFloatingText(effects, leftHomeX, groundY - scale * 1.05, `-${rr.damage}`, palette.red, rr.streakAfter >= 3);
+        } else if (attack) {
+          const streak = attack.streakAfter;
+          if (streak >= 3) {
+            const comboX = dir === 1 ? leftHomeX + span * 0.18 : rightHomeX - span * 0.18;
+            spawnFloatingText(effects, comboX, groundY - scale * 1.12, `${streak}连击`, palette.amber, true);
+          }
+          if (attack.damage > 0) {
+            const text = streak >= 2 ? `-${attack.damage} · ${streak}连` : `-${attack.damage}`;
+            spawnFloatingText(effects, targetX, groundY - scale * 1.06, text, palette.red, heavy);
+          }
+        }
       }
     } else if (phase === 'finished' && finishPlan) {
       const fp = finishPlan;
@@ -513,11 +516,12 @@
       }
       if (ms >= FINISH_STAMP_MS && !fp.stampShakeFired && !staticMode && !palette.isEink) {
         fp.stampShakeFired = true;
-        triggerShake(effects, ko ? 5.5 : 3.5);
+        triggerPixelShake(effects.pixels, ko ? 5.5 : 3.5);
       }
-      if (ms >= FINISH_CONFETTI_MS && !fp.confettiFired && !staticMode && !palette.isEink) {
+      if (winnerId && ms >= FINISH_CONFETTI_MS && !fp.confettiFired && !staticMode && !palette.isEink) {
         fp.confettiFired = true;
-        spawnConfetti(effects, stageW, stageH, palette, 36);
+        spawnConfetti(effects, stageW, stageH, palette, stageH < 140 ? 30 : 44);
+        fireWinConfetti();
       }
       if (ms >= FINISH_TOTAL_MS && !finishSettled) {
         finishSettled = true;
@@ -529,22 +533,23 @@
 
       if (leftWon || rightWon) {
         const winnerIsLeft = leftWon;
-        const strikePose: StickmanAction = attackActionForStreak(ko ? 4 : 1, hashSeed(winnerId));
+        const strike = fp.strike;
         const loserHomeX = winnerIsLeft ? rightHomeX : leftHomeX;
 
         if (ms < FINISH_FREEZE_MS) {
           // 分镜 1：终结定格瞬间
-          freezeFocusX = (leftHomeX + rightHomeX) * 0.5;
+          freezeFocusX = loserHomeX - (winnerIsLeft ? 1 : -1) * scale * 0.12;
+          const shift = Math.max(0, span - scale * (strike.reach + 0.12));
           if (winnerIsLeft) {
-            leftX = leftHomeX + span * 0.24;
-            leftAction = strikePose;
-            leftActionTime = 0.30;
+            leftX = leftHomeX + shift;
+            leftAction = strike.action;
+            leftActionTime = strike.time;
             rightAction = hitActionFor(hashSeed(winnerId), ko);
             rightActionTime = 0.05;
           } else {
-            rightX = rightHomeX - span * 0.24;
-            rightAction = strikePose;
-            rightActionTime = 0.30;
+            rightX = rightHomeX - shift;
+            rightAction = strike.action;
+            rightActionTime = strike.time;
             leftAction = hitActionFor(hashSeed(winnerId), ko);
             leftActionTime = 0.05;
           }
@@ -559,9 +564,8 @@
               effects,
               loserHomeX + (winnerIsLeft ? scale * 0.35 : -scale * 0.35),
               groundY,
-              palette.text3,
-              7,
-              winnerIsLeft ? 1 : -1
+              palette,
+              7
             );
           }
           if (winnerIsLeft) {
@@ -609,6 +613,16 @@
           leftActionTime = simClockSec;
           rightActionTime = simClockSec;
         }
+      }
+    }
+
+    // 动作切入时只扬尘一次。受击后延迟抱头、超时石化和双方都错共用这条路径。
+    if (!staticMode && !palette.isEink) {
+      if (leftBlend.action !== leftAction && (leftAction === 'stagger' || leftAction === 'petrify')) {
+        spawnDust(effects, leftX, groundY, palette);
+      }
+      if (right && rightBlend.action !== rightAction && (rightAction === 'stagger' || rightAction === 'petrify')) {
+        spawnDust(effects, rightX, groundY, palette);
       }
     }
 
@@ -737,6 +751,9 @@
     drawCurrentFrame(0);
   }
 
+  // 决斗擂台挂载即预载胜利 confetti chunk（懒加载，不进首包）
+  $effect(() => { preloadConfetti(); });
+
   // 同步服务端时钟偏移与当前回合总时长（同一 phaseEndsAt 不因对手提前作答而重置进度条总长）
   $effect(() => {
     clockOffsetMs = serverNow - Date.now();
@@ -768,9 +785,12 @@
         .map((r) => `${r.playerId}:${r.damage}:${r.hpAfter}`)
         .join(',')}`;
       if (!revealPlan || revealPlan.key !== key) {
+        hpHit = null;
         resetEffects(effects, hashSeed(key));
         const lr = res.results.find((r) => r.playerId === leftId) ?? null;
         const rr = rightId ? res.results.find((r) => r.playerId === rightId) ?? null : null;
+        const leftSeed = hashSeed(`${res.questionIndex}:${leftId}`);
+        const rightSeed = hashSeed(`${res.questionIndex}:${rightId}`);
         revealPlan = {
           key,
           elapsedSec: 0,
@@ -779,8 +799,10 @@
           rightRes: rr,
           koFlag: res.ko,
           hitstopSec: 0,
-          leftSeed: hashSeed(`${res.questionIndex}:${leftId}`),
-          rightSeed: hashSeed(`${res.questionIndex}:${rightId}`),
+          leftSeed,
+          rightSeed,
+          leftStrike: prepareStrike(lr?.streakAfter ?? 1, leftSeed),
+          rightStrike: prepareStrike(rr?.streakAfter ?? 1, rightSeed),
         };
       }
       finishPlan = null;
@@ -788,6 +810,8 @@
       finishSkipped = false;
       finishSettled = false;
     } else if (curPhase === 'finished') {
+      hpHit = null;
+      roundHp = null;
       const key = `${winId ?? 'draw'}:${isKo}:${rIdx}:${left.hp}:${right?.hp ?? 0}`;
       if (!finishPlan || finishPlan.key !== key) {
         resetEffects(effects, hashSeed(key));
@@ -795,6 +819,7 @@
         finishPlan = {
           key,
           elapsedMs: immediate ? FINISH_TOTAL_MS : 0,
+          strike: prepareStrike(isKo ? 4 : 1, hashSeed(winId ?? 'draw')),
           dustFired: immediate,
           stampShakeFired: immediate,
           confettiFired: immediate,
@@ -805,6 +830,8 @@
       }
       revealPlan = null;
     } else {
+      hpHit = null;
+      roundHp = curPhase === 'round' ? { left: left.hp, right: right?.hp ?? 0 } : null;
       revealPlan = null;
       finishPlan = null;
       stampVisible = false;
@@ -853,10 +880,14 @@
       reducedMotion = mq.matches;
       isEink = document.documentElement.getAttribute('data-eink') === 'on';
       palette = readArenaPalette(el);
-      if (reducedMotion || isEink) {
+      setPixelFxReducedMotion(effects.pixels, staticMode);
+      if (staticMode) {
         resetEffects(effects);
+        // 保留静态伤害信息，用当前主题颜色重绘；退出静态模式时不补播打击和终局粒子。
+        if (revealPlan) revealPlan.impactFired = false;
         if (phase === 'finished' && finishPlan) {
           finishPlan.elapsedMs = FINISH_TOTAL_MS;
+          finishPlan.dustFired = finishPlan.stampShakeFired = finishPlan.confettiFired = true;
           stampVisible = true;
           finishSettled = true;
         }
@@ -864,7 +895,8 @@
       drawCurrentFrame(0);
     };
 
-    syncEnv();
+    // 初始化绘制会读取分镜状态，不能让这些读操作反复重建监听器、清空静态飘字。
+    untrack(syncEnv);
 
     const mo = new MutationObserver(syncEnv);
     mo.observe(document.documentElement, {
@@ -977,6 +1009,7 @@
       <div class="pk-arena-hp-row">
         <div
           class="pk-arena-hp-track"
+          class:is-hit={hpHit?.left && !staticMode}
           role="progressbar"
           aria-label={`${left.name} 血量`}
           aria-valuemin={0}
@@ -1048,6 +1081,7 @@
           <span class="pk-arena-hp-num">{right.hp}</span>
           <div
             class="pk-arena-hp-track"
+            class:is-hit={hpHit?.right && !staticMode}
             role="progressbar"
             aria-label={`${right.name} 血量`}
             aria-valuemin={0}
@@ -1097,6 +1131,11 @@
       style="image-rendering: pixelated"
       aria-hidden="true"
     ></canvas>
+    <canvas
+      bind:this={confettiCanvasEl}
+      class="pk-arena-confetti-canvas"
+      aria-hidden="true"
+    ></canvas>
 
     {#if phase === 'countdown'}
       <div class="pk-arena-countdown" role="status" aria-live="polite">
@@ -1134,3 +1173,36 @@
     {/if}
   </div>
 </section>
+
+<style>
+  @layer components {
+    @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+      .pk-arena-hp-track.is-hit {
+        --recoil-x: -2px;
+        animation: hp-kick 180ms steps(1, end);
+      }
+
+      .is-right .pk-arena-hp-track.is-hit {
+        --recoil-x: 2px;
+      }
+
+      .is-hit .pk-arena-hp-fill {
+        transition: transform 130ms var(--ease-out);
+      }
+
+      .is-hit .pk-arena-hp-ghost {
+        background: var(--red);
+        opacity: 0.55;
+        transition: transform 420ms steps(8, end) 240ms;
+      }
+    }
+
+    @keyframes hp-kick {
+      0% { transform: translate(var(--recoil-x), -1px); }
+      25% { transform: translate(calc(-1 * var(--recoil-x)), 1px); }
+      50% { transform: translateX(var(--recoil-x)); }
+      75% { transform: translateY(-1px); }
+      100% { transform: none; }
+    }
+  }
+</style>

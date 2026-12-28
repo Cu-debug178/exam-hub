@@ -206,12 +206,18 @@
     duelQuestion ? multiDraft[duelQuestion.index] ?? [] : []
   );
   let duelLastResult = $derived<PkRoundResult | null>(duelState?.lastResult ?? null);
+  // 新回合仍可能携带上一题的 lastResult。锁定与 ACK 都不能触发判分反馈。
+  let duelReveal = $derived(
+    arenaPhase === 'reveal' && duelQuestion && duelLastResult?.questionIndex === duelQuestion.index
+      ? duelLastResult : null
+  );
   let myDuelRoundResult = $derived<PkRoundPlayerResult | null>(
-    duelLastResult?.results.find((r) => r.playerId === roomState?.youId) ?? null
+    duelReveal?.results.find((r) => r.playerId === roomState?.youId) ?? null
   );
   let oppDuelRoundResult = $derived<PkRoundPlayerResult | null>(
-    duelLastResult?.results.find((r) => r.playerId !== roomState?.youId) ?? null
+    duelReveal?.results.find((r) => r.playerId !== roomState?.youId) ?? null
   );
+  let combo = $derived(myDuelRoundResult?.correct ? myDuelRoundResult.streakAfter : 0);
   let duelWinnerPlayer = $derived(
     duelState?.winnerId
       ? roomState?.players.find((p) => p.id === duelState.winnerId) ?? null
@@ -223,6 +229,44 @@
     return Math.max(0, duelState.phaseEndsAt - (nowTickMs + clockOffsetMs));
   });
   let duelRemainingSec = $derived(Math.ceil(duelRemainingMs / 1000));
+  let duelUrgent = $derived(arenaPhase === 'round' && duelRemainingSec > 0 && duelRemainingSec <= 3);
+
+  // 每行一个位掩码。数字 5×7，勾叉 7×7；按原始格子绘制，交给 CSS 像素放大。
+  const glyphs: Record<string, number[]> = {
+    0: [14, 17, 19, 21, 25, 17, 14],
+    1: [4, 12, 4, 4, 4, 4, 14],
+    2: [14, 17, 1, 2, 4, 8, 31],
+    3: [30, 1, 1, 14, 1, 1, 30],
+    4: [2, 6, 10, 18, 31, 2, 2],
+    5: [31, 16, 16, 30, 1, 1, 30],
+    6: [14, 16, 16, 30, 17, 17, 14],
+    7: [31, 1, 2, 4, 8, 8, 8],
+    8: [14, 17, 17, 14, 17, 17, 14],
+    9: [14, 17, 17, 15, 1, 1, 14],
+    '✓': [0, 1, 3, 70, 108, 56, 16],
+    '×': [65, 99, 54, 28, 54, 99, 65],
+  };
+
+  function drawPixels(canvas: HTMLCanvasElement, label: string) {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      canvas.hidden = true;
+      return;
+    }
+    // 位图不会自动跟随主题换色，只在内容或主题改变时重绘。
+    void syncStore.theme;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = 'currentColor';
+    const width = label.length === 1 ? canvas.width : 5;
+    for (let i = 0; i < label.length; i++) {
+      const rows = glyphs[label[i]];
+      for (let y = 0; y < rows.length; y++) {
+        for (let x = 0; x < width; x++) {
+          if (rows[y] & (1 << (width - 1 - x))) ctx.fillRect(i * 6 + x, y, 1, 1);
+        }
+      }
+    }
+  }
 
   // 竞速模式气势条：展示自己与第一名（若自己第一则与第二名）的进度及分差。
   let raceLeader = $derived(roomState?.players[0] ?? null);
@@ -920,7 +964,7 @@
     const norm = normKey(optKey);
 
     if (roomState?.status === 'reveal') {
-      const correctKeys = (duelLastResult?.correctAnswer ?? []).map(normKey);
+      const correctKeys = (duelReveal?.correctAnswer ?? []).map(normKey);
       const pickedKeys = (myDuelRoundResult?.choice ?? []).map(normKey);
       const isCorrect = correctKeys.includes(norm);
       const isSelected = pickedKeys.includes(norm);
@@ -982,6 +1026,17 @@
   }
 </script>
 
+{#snippet pixels(value: number | '✓' | '×')}
+  <span class="pk-pixels" aria-hidden="true">
+    <canvas
+      width={typeof value === 'number' ? String(value).length * 6 - 1 : 7}
+      height="7"
+      {@attach (canvas) => drawPixels(canvas, String(value))}
+    ></canvas>
+    <span>{value}</span>
+  </span>
+{/snippet}
+
 {#snippet duelArena()}
   {#if roomState && arenaPhase && arenaSides.left && arenaComponent}
     {#await arenaComponent}
@@ -994,7 +1049,7 @@
         maxHp={duelMaxHp}
         phase={arenaPhase}
         phaseEndsAt={waiting || arenaPhase === 'finished' ? null : duelState?.phaseEndsAt ?? null}
-        serverNow={waiting ? Date.now() : duelState?.serverNow ?? Date.now()}
+        serverNow={waiting ? Date.now() : Date.now() + clockOffsetMs}
         roundIndex={waiting ? 0 : duelState?.roundIndex ?? 0}
         questionCount={roomState.questionCount}
         lastResult={waiting ? null : duelLastResult}
@@ -1200,13 +1255,21 @@
           </p>
         </section>
       {:else if duelQuestion}
-        <article class="pk-question-card">
+        {@const round = (duelState?.roundIndex ?? duelQuestion.index) + 1}
+        <article class="pk-question-card" class:pk-duel-hit={myDuelRoundResult?.correct}>
           <div class="pk-q-head">
             <div class="pk-q-meta">
               <span class="quiz-type-chip">{PK_TYPE_LABELS[duelQuestion.type]}</span>
-              <span class="pk-q-index">
-                第 {(duelState?.roundIndex ?? duelQuestion.index) + 1} / {totalQuestions} 回合
-              </span>
+              {#if round === totalQuestions}
+                <strong class="pk-final-round" role="status">
+                  <svg width="16" height="16" viewBox="0 0 8 8" fill="currentColor" aria-hidden="true">
+                    <path d="M0 0h1v8H0zM1 0h2v2H1zM3 2h2v2H3zM5 0h2v2H5zM1 4h2v1H1zM5 4h2v1H5z" />
+                  </svg>
+                  决胜局<span class="visually-hidden">第 {round} / {totalQuestions} 回合</span>
+                </strong>
+              {:else}
+                <span class="pk-q-index">第 {round} / {totalQuestions} 回合</span>
+              {/if}
             </div>
 
             <div class="pk-duel-q-status">
@@ -1221,14 +1284,35 @@
                 {/if}
                 <span
                   class="pk-timer-pill pk-mono"
-                  class:is-urgent={duelRemainingSec <= 3}
+                  class:is-urgent={duelUrgent}
                   aria-live="off"
                 >
-                  {duelRemainingSec}s
+                  {#if duelUrgent}
+                    <span class="visually-hidden">剩余 {duelRemainingSec} 秒</span>
+                    {#key duelRemainingSec}
+                      <span class="pk-pulse" aria-hidden="true">{@render pixels(duelRemainingSec)}s</span>
+                    {/key}
+                  {:else}
+                    {duelRemainingSec}s
+                  {/if}
                 </span>
+              {:else if myDuelRoundResult && !myDuelRoundResult.timedOut}
+                <!-- 结果栏负责完整播报；这里只在同一回合首次揭晓时入场。 -->
+                {#key duelReveal?.questionIndex}
+                  <span class="pk-verdict" class:is-wrong={!myDuelRoundResult.correct} aria-hidden="true">
+                    {@render pixels(myDuelRoundResult.correct ? '✓' : '×')}
+                    {#if combo >= 2}
+                      <strong class="pk-combo" class:is-warm={combo >= 3} class:is-hot={combo >= 5}>
+                        {@render pixels(combo)}连击
+                      </strong>
+                    {:else}
+                      {myDuelRoundResult.correct ? '命中' : '答错'}
+                    {/if}
+                  </span>
+                {/key}
               {:else}
                 <span class="pk-timer-pill is-reveal">
-                  {duelLastResult?.ko ? 'K.O.' : '本回合揭晓'}
+                  {myDuelRoundResult?.timedOut ? '超时未答' : '本回合揭晓'}
                 </span>
               {/if}
             </div>
@@ -1296,29 +1380,28 @@
                 {opponentDuelState?.answeredThisRound ? '双方已交卷，正在结算…' : '等待对手作答…'}
               </span>
             </div>
-          {:else if roomState.status === 'reveal' && duelLastResult}
+          {:else if duelReveal && myDuelRoundResult}
             <div
               class="pk-feedback-bar"
-              class:is-correct={myDuelRoundResult?.correct === true}
-              class:is-wrong={myDuelRoundResult?.correct !== true}
+              class:is-correct={myDuelRoundResult.correct}
+              class:is-wrong={!myDuelRoundResult.correct}
               role="status"
               aria-live="polite"
             >
               <span>
-                {#if myDuelRoundResult?.correct}
-                  命中 · 造成 {myDuelRoundResult.damage} 伤害{#if myDuelRoundResult.streakAfter >= 3} · {myDuelRoundResult.streakAfter} 连招{/if}
-                {:else if myDuelRoundResult?.timedOut}
-                  超时未答 · 正确：{formatPkAnswerLabel(duelQuestion.type, duelLastResult.correctAnswer)}
+                {#if myDuelRoundResult.correct}
+                  命中 · 造成 {myDuelRoundResult.damage} 伤害
+                  {#if combo >= 2}<span class="visually-hidden"> · {combo} 连击</span>{/if}
                 {:else}
-                  答错 · 正确：{formatPkAnswerLabel(duelQuestion.type, duelLastResult.correctAnswer)}
+                  {myDuelRoundResult.timedOut ? '超时未答' : '答错'} · 正确：{formatPkAnswerLabel(duelQuestion.type, duelReveal.correctAnswer)}
                 {/if}
               </span>
               <span class="pk-reveal-opp">
-                {#if duelLastResult.ko}
+                {#if duelReveal.ko}
                   K.O.!
                 {:else if oppDuelRoundResult?.correct}
                   对手命中 -{oppDuelRoundResult.damage} HP
-                {:else if !myDuelRoundResult?.correct && oppDuelRoundResult && !oppDuelRoundResult.correct}
+                {:else if !myDuelRoundResult.correct && oppDuelRoundResult && !oppDuelRoundResult.correct}
                   双双落空
                 {:else if oppDuelRoundResult?.timedOut}
                   对手超时
