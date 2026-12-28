@@ -19199,9 +19199,151 @@
       ],
       "topic": "MyBatis",
       "type": "application"
+    },
+    {
+      "id": "javaee-variant-1-1",
+      "type": "application",
+      "topic": "MyBatis-Plus",
+      "tags": [
+        "分录变体",
+        "按主键查询",
+        "RestController"
+      ],
+      "source": "分录变体模拟（AI生成，母题变体）",
+      "examTag": "变体模拟",
+      "stem": "图书 Book 按 id 查询（母题 javaee-mock-41 变体：换主体 + @RestController/@GetMapping/@PathVariable 换形式 + 挖空移位）。book 表：id（主键）、title、author、publish_date。访问 /book/2 返回 JSON，请填空。\n```java\n@Data\n@TableName(\"______1______\")\npublic class Book {\n    @TableId(\"id\") private Integer id;\n    private String title;\n    private String author;\n    @TableField(\"______2______\") private String publishDate;\n}\npublic interface BookMapper extends ______3______<Book> {}\npublic interface BookService extends IService<______4______> {\n    Book findBookById(Integer id);\n}\n@Service\npublic class BookServiceImpl extends ______5______<BookMapper, Book>\n        implements BookService {\n    @Autowired private BookMapper bookMapper;\n    public Book findBookById(Integer id) { return bookMapper.______6______(id); }\n}\n______7______   // 类注解：返回值直接写响应体，不再单独加 @ResponseBody\n@RequestMapping(\"/book\")\npublic class BookController {\n    @Autowired private BookService bookService;\n    @______8______(\"/{id}\")\n    public Book findBookById(@______9______(\"id\") Integer id) {\n        return bookService.findBookById(id);\n    }\n}\n```\n```xml\n<bean id=\"dataSource\" class=\"com.alibaba.druid.pool.______10______\">...</bean>\n<bean id=\"sessionFactory\" class=\"com.baomidou.mybatisplus.extension.spring.______11______\">\n    <property name=\"dataSource\" ref=\"______12______\"/>\n</bean>\n<bean class=\"org.mybatis.spring.mapper.MapperScannerConfigurer\">\n    <property name=\"basePackage\" value=\"______13______\"/>  <!-- mapper 包 com.itheima.mapper -->\n</bean>\n```",
+      "correctAnswer": "（1）book\n（2）publish_date\n（3）BaseMapper\n（4）Book\n（5）ServiceImpl\n（6）selectById\n（7）@RestController\n（8）GetMapping\n（9）PathVariable\n（10）DruidDataSource\n（11）MybatisSqlSessionFactoryBean\n（12）dataSource\n（13）com.itheima.mapper",
+      "answerFormats": {
+        "brief": "骨架同母题：实体映射→BaseMapper/IService/ServiceImpl→selectById→Controller；形式换 @RestController+@GetMapping+@PathVariable。",
+        "detail": "实体映射（@TableName/@TableId/@TableField 驼峰↔下划线）、BaseMapper/IService/ServiceImpl 三层继承、selectById 按主键查、Druid+MybatisSqlSessionFactoryBean 配置——与母题完全相同，只是主体 Student→Book、class_name→publish_date。\n形式变化：母题 @Controller+@ResponseBody+@RequestMapping+@RequestParam(\"id\")（/student/findStudentById?id=2），本题 @RestController（=@Controller+@ResponseBody）+@GetMapping(\"/{id}\")+@PathVariable（/book/2）。\n挖空变化：母题挖注解名本身，本题注解已给、改挖泛型参数 Book、ServiceImpl 父类、ref 引用名、basePackage 包名——认骨架位置，不背空号。\n易错点：以为还要加 @ResponseBody，实际 @RestController 已包含。",
+        "points": [
+          "第1–2空：book、publish_date（表名/列名随主体变）",
+          "第3–6空：BaseMapper、Book、ServiceImpl、selectById（固定词+泛型）",
+          "第7–9空：@RestController、GetMapping、PathVariable（形式等价对）",
+          "第10–13空：DruidDataSource、MybatisSqlSessionFactoryBean、dataSource、com.itheima.mapper"
+        ]
+      }
+    },
+    {
+      "id": "javaee-variant-1-2",
+      "type": "application",
+      "topic": "MyBatis-Plus",
+      "tags": [
+        "分录变体",
+        "按主键查询",
+        "构造器注入"
+      ],
+      "source": "分录变体模拟（AI生成，母题变体）",
+      "examTag": "变体模拟",
+      "stem": "菠萝库存 Pineapple 按 id 查询（母题 javaee-mock-41 变体：换主体 + 构造器注入换形式 + 挖配置空）。pineapple 表：id、name、origin_place、stock。请填空。\n```java\n@______1______\n@TableName(\"pineapple\")\npublic class Pineapple {\n    @______2______(\"id\") private Integer id;\n    @TableField(\"origin_place\") private String ______3______;  // 驼峰字段名\n    private Integer stock;\n}\npublic interface PineappleMapper extends BaseMapper<Pineapple> {}\npublic interface PineappleService extends ______4______<Pineapple> {\n    Pineapple findById(Integer id);\n}\n@______5______\npublic class PineappleServiceImpl extends ServiceImpl<PineappleMapper, Pineapple>\n        implements PineappleService {\n    private final PineappleMapper pineappleMapper;\n    public PineappleServiceImpl(PineappleMapper pineappleMapper) {\n        this.pineappleMapper = pineappleMapper;   // 构造器注入，无 @Autowired 字段\n    }\n    public Pineapple findById(Integer id) { return pineappleMapper.______6______(id); }\n}\n@Controller\n@RequestMapping(\"/pineapple\")\npublic class PineappleController {\n    @______7______ private PineappleService pineappleService;\n    @______8______\n    @RequestMapping(\"/findById\")\n    public Pineapple findById(@RequestParam(\"______9______\") Integer id) {\n        return pineappleService.findById(id);\n    }\n}\n```\n```xml\n<context:property-placeholder location=\"classpath:______10______\"/>\n<bean id=\"dataSource\" class=\"com.alibaba.druid.pool.DruidDataSource\">\n    <property name=\"url\" value=\"${jdbc.url}\"/>\n    <property name=\"username\" value=\"${______11______}\"/>\n</bean>\n<bean id=\"sessionFactory\" class=\"com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean\">\n    <property name=\"______12______\" ref=\"dataSource\"/>\n</bean>\n```",
+      "correctAnswer": "（1）Data\n（2）TableId\n（3）originPlace\n（4）IService\n（5）Service\n（6）selectById\n（7）Autowired\n（8）ResponseBody\n（9）id\n（10）db.properties\n（11）jdbc.username\n（12）dataSource",
+      "answerFormats": {
+        "brief": "骨架同母题；ServiceImpl 改构造器注入，反挖驼峰字段名与配置占位符 key。",
+        "detail": "骨架同母题。形式变化：ServiceImpl 改构造器注入（Spring 推荐写法，单构造器可省略 @Autowired），Controller 仍字段注入——考试若挖注入空，先看是字段还是构造器。\n挖空变化：母题挖 @TableField(\"class_name\") 的列名，本题反过来给列名挖驼峰字段名 originPlace；母题挖类名 DruidDataSource/MybatisSqlSessionFactoryBean，本题类名已给、改挖属性文件名、占位符 key、property 的 name。占位符 ${} 里填 properties 的 key，不是值。\n易错点：以为占位符填真实用户名，实际填 key jdbc.username。",
+        "points": [
+          "第1–3空：Data、TableId、originPlace（列名→驼峰反挖）",
+          "第4–6空：IService、Service、selectById",
+          "第7–9空：Autowired、ResponseBody、id",
+          "第10–12空：db.properties、jdbc.username、dataSource（占位符填 key）"
+        ]
+      }
+    },
+    {
+      "id": "javaee-variant-1-3",
+      "type": "application",
+      "topic": "MyBatis-Plus",
+      "tags": [
+        "分录变体",
+        "按主键查询",
+        "TableId"
+      ],
+      "source": "分录变体模拟（AI生成，母题变体）",
+      "examTag": "变体模拟",
+      "stem": "教师 Teacher 按工号查询（母题 javaee-mock-41 变体：挖注解属性）。teacher 表：tid（主键）、tname、dept_name。按 tid 查询，请填空。\n```java\n@Data\n@TableName(\"teacher\")\npublic class Teacher {\n    @TableId(value = \"______1______\", type = IdType.______2______)  // 主键列名；自增策略\n    private Integer tid;\n    @TableField(\"dept_name\") private String deptName;\n}\npublic interface TeacherMapper extends BaseMapper<Teacher> {}\n@Service\npublic class TeacherServiceImpl extends ServiceImpl<TeacherMapper, Teacher>\n        implements TeacherService {\n    @Autowired private TeacherMapper teacherMapper;\n    public Teacher findTeacherByTid(Integer tid) {\n        return teacherMapper.selectById(______3______);\n    }\n}\n@RestController\n@RequestMapping(\"/teacher\")\npublic class TeacherController {\n    @Autowired private TeacherService teacherService;\n    @GetMapping(\"/find\")\n    public Teacher find(@RequestParam(value = \"tid\", ______4______ = true) Integer tid) {\n        return teacherService.findTeacherByTid(tid);\n    }\n}\n```",
+      "correctAnswer": "（1）tid\n（2）AUTO\n（3）tid\n（4）required",
+      "answerFormats": {
+        "brief": "骨架不变；新挖 @TableId value/type 与 @RequestParam required，主键列名随主体改 tid。",
+        "detail": "骨架不变（映射→Mapper→Service→Controller）。新挖点：@TableId 的 value 是列名不是字段名、type=IdType.AUTO 表示数据库自增；@RequestParam 的 required 属性。母题主键列恰好叫 id，本题叫 tid——凡是写死 \"id\" 的地方都要跟着主体改，这是换主体最容易漏的。\n易错点：以为 @TableId value 填字段名，实际填数据库列名。",
+        "points": [
+          "第1–2空：tid、AUTO（value=列名，type=自增策略）",
+          "第3空：tid（参数名随主体）",
+          "第4空：required"
+        ]
+      }
+    },
+    {
+      "id": "javaee-variant-2-1",
+      "type": "application",
+      "topic": "MyBatis",
+      "tags": [
+        "分录变体",
+        "foreach",
+        "List传参"
+      ],
+      "source": "分录变体模拟（AI生成，母题变体）",
+      "examTag": "变体模拟",
+      "stem": "t_book 按 id 列表查询（母题 javaee-mock-42 变体：数组→List，collection 随之变）。实体 Book 在 com.haust.pojo，属性文件 jdbc.properties（key：jdbc.driver/url/username/password），查询 id 为 1、3、5 的图书，测试传入 List<Integer>。请填空。\n```xml\n<configuration>\n    <properties resource=\"______1______\"/>\n    <typeAliases><package name=\"______2______\"/></typeAliases>\n    <environments default=\"______3______\">\n        <environment id=\"development\">\n            <transactionManager type=\"JDBC\"/>\n            <dataSource type=\"______4______\">\n                <property name=\"driver\" value=\"${jdbc.driver}\"/>\n                <property name=\"password\" value=\"______5______\"/>\n            </dataSource>\n        </environment>\n    </environments>\n    <mappers><mapper resource=\"com/haust/mapper/______6______\"/></mappers>\n</configuration>\n<mapper namespace=\"com.haust.mapper.BookMapper\">\n    <select id=\"findBooksByIds\" resultType=\"______7______\">\n        select * from t_book where id in\n        <foreach collection=\"______8______\" item=\"bid\" open=\"(\" separator=\",\" close=\")\">\n            ______9______\n        </foreach>\n    </select>\n</mapper>\n```\n```java\n@Test public void testFindBooks() throws IOException {\n    Reader reader = Resources.getResourceAsReader(\"mybatis-config.xml\");\n    SqlSessionFactory ssf = new ______10______().build(reader);\n    SqlSession session = ssf.openSession();\n    List<Book> list = session.______11______(\"findBooksByIds\", Arrays.asList(1,3,5));\n    for (Book b : list) System.out.println(b);\n    session.______12______();\n}\n```",
+      "correctAnswer": "（1）jdbc.properties\n（2）com.haust.pojo\n（3）development\n（4）POOLED\n（5）${jdbc.password}\n（6）BookMapper.xml\n（7）Book\n（8）list\n（9）#{bid}\n（10）SqlSessionFactoryBuilder\n（11）selectList\n（12）close",
+      "answerFormats": {
+        "brief": "骨架同母题；传 List 时 collection=\"list\"，item 改名 bid 占位符同步 #{bid}。",
+        "detail": "骨架不变点：properties 加载、typeAliases 包扫描、environments default 与 environment id 一致、JDBC+POOLED、foreach 拼 IN、selectList 查多行、close 关会话。\n关键变化：母题传 int[] 时 collection=\"array\"；传 List 时 collection=\"list\"；item 改名 bid 后占位符必须同步改 #{bid}。environment id 母题叫 environment、本题叫 development，default 必须跟本题 id 一致，不能背母题的词。\n易错点：以为 collection 永远填 array，实际由传参类型决定。",
+        "points": [
+          "第1–3空：jdbc.properties、com.haust.pojo、development（default=id 一致性空）",
+          "第4–6空：POOLED、${jdbc.password}、BookMapper.xml",
+          "第7–9空：Book、list、#{bid}（传参决定 collection）",
+          "第10–12空：SqlSessionFactoryBuilder、selectList、close（固定词）"
+        ]
+      }
+    },
+    {
+      "id": "javaee-variant-2-2",
+      "type": "application",
+      "topic": "MyBatis",
+      "tags": [
+        "分录变体",
+        "foreach",
+        "Map传参"
+      ],
+      "source": "分录变体模拟（AI生成，母题变体）",
+      "examTag": "变体模拟",
+      "stem": "Map 传参查询 t_user（母题 javaee-mock-42 变体：挖 foreach 属性与 namespace）。t_user 不变，测试用 Map 传参：map.put(\"ids\", new int[]{2,6,7})，语句 id 为 findUsers。请填空。\n```xml\n<mapper namespace=\"______1______\">   <!-- com.haust.mapper.UserMapper -->\n    <select id=\"______2______\" resultType=\"User\">\n        select * from t_user where id in\n        <foreach collection=\"______3______\" item=\"id\" open=\"______4______\"\n                 separator=\"______5______\" close=\"______6______\">\n            #{id}\n        </foreach>\n    </select>\n</mapper>\n```\n```java\nMap<String,Object> map = new HashMap<>();\nmap.put(\"ids\", new int[]{2,6,7});\nList<User> list = session.selectList(\"______7______\", map);  // 语句 id\n```\n核心配置中：`<mapper resource=\"______8______\"/>`（UserMapper.xml 路径）；`<typeAliases><package name=\"______9______\"/></typeAliases>`（pojo 包）。",
+      "correctAnswer": "（1）com.haust.mapper.UserMapper\n（2）findUsers\n（3）ids\n（4）(\n（5）,\n（6）)\n（7）findUsers\n（8）com/haust/mapper/UserMapper.xml\n（9）com.haust.pojo",
+      "answerFormats": {
+        "brief": "传参三变核心轴：Map 时 collection 写 Map 的 key；foreach open/separator/close 拼 IN 列表。",
+        "detail": "骨架不变。传参形式三变：数组→collection=\"array\"，List→\"list\"，Map→collection 写 Map 的 key（\"ids\"）。这是母题二最核心的变体轴。foreach 的 open/separator/close 母题已给、本题挖掉：IN 列表就是 (#{id},#{id},#{id})。namespace 必须是 Mapper 接口全限定名，语句 id 必须与 selectList 第一个参数一致。\n易错点：以为 Map 传参 collection 还填 array，实际填 key 名 ids。",
+        "points": [
+          "第1–3空：com.haust.mapper.UserMapper、findUsers、ids（Map key）",
+          "第4–6空：( 、 , 、 )",
+          "第7空：findUsers（与语句 id 一致，可写全限定名）",
+          "第8–9空：com/haust/mapper/UserMapper.xml、com.haust.pojo"
+        ]
+      }
+    },
+    {
+      "id": "javaee-variant-2-3",
+      "type": "application",
+      "topic": "MyBatis",
+      "tags": [
+        "分录变体",
+        "foreach",
+        "注解Mapper"
+      ],
+      "source": "分录变体模拟（AI生成，母题变体）",
+      "examTag": "变体模拟",
+      "stem": "注解 Mapper 形式按 id 数组查 t_user（母题 javaee-mock-42 变体：XML→注解，同功能不同形式）。不用 UserMapper.xml，改接口注解。请填空。\n```java\npublic interface UserMapper {\n    @______1______(\"<script>select * from t_user where id in \" +\n        \"<foreach collection='ids' item='id' open='(' separator=',' close=')'>#{id}</foreach></script>\")\n    List<User> findByIds(@______2______(\"ids\") int[] ids);\n}\n@Test public void testFindByIds() throws IOException {\n    Reader reader = Resources.______3______(\"mybatis-config.xml\");\n    SqlSessionFactory ssf = new SqlSessionFactoryBuilder().build(reader);\n    SqlSession session = ssf.openSession();\n    UserMapper mapper = session.______4______(UserMapper.class);\n    List<User> list = mapper.______5______(new int[]{2,6,7});\n    for (User u : list) System.out.println(u);\n    session.close();\n}\n```\n核心配置中加载映射改为：`<mappers><mapper ______6______=\"com.haust.mapper.UserMapper\"/></mappers>`（属性名）。",
+      "correctAnswer": "（1）Select\n（2）Param\n（3）getResourceAsReader\n（4）getMapper\n（5）findByIds\n（6）class",
+      "answerFormats": {
+        "brief": "XML→@Select+script；@Param 给 collection 命名，getMapper 拿代理调方法。",
+        "detail": "骨架不变（foreach IN、工厂构建、关会话）。形式变化：XML 映射→@Select 注解+<script> 包 foreach；多参数/数组需 @Param(\"ids\") 给 collection 命名，此时 collection 写 \"ids\" 不再是 \"array\"；测试不再用 session.selectList(\"语句id\")，改 session.getMapper(接口.class) 拿代理对象调方法；核心配置 <mapper resource=\"...xml\"> 改 <mapper class=\"接口全限定名\">。\n易错点：以为注解形式 collection 还填 array，有 @Param 时填 Param 名。",
+        "points": [
+          "第1–2空：Select、Param",
+          "第3–5空：getResourceAsReader、getMapper、findByIds",
+          "第6空：class（resource→class）"
+        ]
+      }
     }
   ],
   "subjectId": "javaee",
-  "title": "JavaEE · 线上测试+期中+资料+学习通自测+模拟卷（627题）",
+  "title": "JavaEE · 线上测试+期中+资料+学习通自测+模拟卷（633题）",
   "version": 1
 }

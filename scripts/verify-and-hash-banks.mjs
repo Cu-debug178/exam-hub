@@ -3,7 +3,9 @@
  * Build-time static bank verification & SHA-256 short content hash generator.
  *
  * Verifies:
- * 1. `public/banks/catalog.json` and every referenced static bank JSON are valid JSON.
+ * 1. `public/banks/catalog.json`, the Worker-private catalog
+ *    (`src/worker/private-banks/catalog.json`, key-hidden banks never in `public/`),
+ *    and every referenced bank JSON are valid JSON.
  * 2. Bank ID, subjectId, questionCount, and typeCounts (when present) match catalog.json.
  * 3. Every question has a unique, non-empty ID and valid shape.
  * 4. Every root `bank.widgets` entry and every fenced ```` ```eh-widget ```` block across
@@ -25,6 +27,10 @@ const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
 const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
 const CATALOG_PATH = path.join(PUBLIC_DIR, 'banks', 'catalog.json');
+// 密钥隐藏题库只打包进 Worker：私有目录与题库 JSON 都不在 public/ 下，
+// 静态 catalog 与 /banks/*.json 直链拿不到题目，只能经 /api/banks/:id 激活后下发。
+const PRIVATE_BANKS_DIR = path.join(ROOT_DIR, 'src', 'worker', 'private-banks');
+const PRIVATE_CATALOG_PATH = path.join(PRIVATE_BANKS_DIR, 'catalog.json');
 const OUTPUT_HASHES_PATH = path.join(ROOT_DIR, 'src', 'shared', 'bank-hashes.generated.ts');
 
 const VALID_QUESTION_TYPES = new Set(['single', 'multi', 'judge', 'blank', 'short', 'application']);
@@ -401,10 +407,41 @@ function main() {
     reportAndExit(errors);
   }
 
-  const seenCatalogBankIds = new Set();
-  const catalogFiles = new Set([CATALOG_PATH]);
-
+  const privateCatalogRes = readJsonFile(PRIVATE_CATALOG_PATH, errors);
+  const privateCatalog = privateCatalogRes?.data;
+  if (!isPlainObject(privateCatalog) || !Array.isArray(privateCatalog.subjects)) {
+    errors.push('src/worker/private-banks/catalog.json 必须包含 subjects 数组');
+    reportAndExit(errors);
+  }
+  const privateSubjectIds = new Set(privateCatalog.subjects.map((s) => s?.id));
+  const privateBankIds = new Set(
+    privateCatalog.subjects.flatMap((s) => (Array.isArray(s?.banks) ? s.banks.map((b) => b?.id) : []))
+  );
+  // 防泄漏守卫：私有科目/题库一旦回到公开静态目录，构建直接失败。
   for (const subj of catalog.subjects) {
+    if (privateSubjectIds.has(subj?.id)) {
+      errors.push(`公开 catalog.json 不得包含密钥隐藏科目 "${subj.id}"（应只登记在 private-banks/catalog.json）`);
+    }
+    for (const entry of Array.isArray(subj?.banks) ? subj.banks : []) {
+      if (privateBankIds.has(entry?.id)) {
+        errors.push(`公开 catalog.json 不得包含密钥隐藏题库 "${entry.id}"`);
+      }
+    }
+  }
+  for (const bankId of privateBankIds) {
+    if (fs.existsSync(path.join(PUBLIC_DIR, 'banks', `${bankId}.json`))) {
+      errors.push(`密钥隐藏题库 public/banks/${bankId}.json 不得存在（应位于 src/worker/private-banks/）`);
+    }
+  }
+
+  const seenCatalogBankIds = new Set();
+  const catalogFiles = new Set([CATALOG_PATH, PRIVATE_CATALOG_PATH]);
+  const allSubjects = [
+    ...catalog.subjects.map((subj) => ({ subj, isPrivate: false })),
+    ...privateCatalog.subjects.map((subj) => ({ subj, isPrivate: true })),
+  ];
+
+  for (const { subj, isPrivate } of allSubjects) {
     if (!isPlainObject(subj) || typeof subj.id !== 'string' || !Array.isArray(subj.banks)) {
       errors.push('catalog.json 存在格式无效的 subject 项');
       continue;
@@ -427,9 +464,16 @@ function main() {
       }
       seenCatalogBankIds.add(bankId);
 
-      // Resolve `/banks/<file>` relative to `public/`.
-      const relFile = entry.file.replace(/^\/+/, '');
-      const bankFilePath = path.join(PUBLIC_DIR, relFile);
+      // 公开库 `/banks/<file>` 相对 `public/`；私有库 file 恒为 `/api/banks/<id>`，
+      // 实体文件在 src/worker/private-banks/<id>.json，绝不解析到 public/。
+      if (isPrivate && entry.file !== `/api/banks/${bankId}`) {
+        errors.push(`私有题库 "${bankId}" 的 file 必须是 /api/banks/${bankId}，实际为 "${entry.file}"`);
+        continue;
+      }
+      const relFile = isPrivate
+        ? path.join('src', 'worker', 'private-banks', `${bankId}.json`)
+        : entry.file.replace(/^\/+/, '');
+      const bankFilePath = isPrivate ? path.join(PRIVATE_BANKS_DIR, `${bankId}.json`) : path.join(PUBLIC_DIR, relFile);
       catalogFiles.add(bankFilePath);
       const bankRes = readJsonFile(bankFilePath, errors);
       if (!bankRes) continue;

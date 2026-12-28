@@ -4240,7 +4240,8 @@
     border: 1px solid var(--border-strong);
     background: var(--surface-2);
     color: var(--text);
-    font-size: 0.8125rem;
+    /* 16px：iOS Safari 聚焦 <16px 输入框会整页自动缩放 */
+    font-size: 1rem;
     font-weight: 650;
     font-variant-numeric: tabular-nums;
     text-align: center;
@@ -6825,7 +6826,8 @@
     background: var(--surface);
     color: var(--text);
     font: inherit;
-    font-size: 0.875rem;
+    /* 16px：iOS Safari 聚焦 <16px 输入框会整页自动缩放 */
+    font-size: 1rem;
     line-height: 1.45;
     resize: none;
     transition:
@@ -8382,7 +8384,10 @@
   }
 
   @media (pointer: coarse) {
-    .eh-subtle-footer {
+    /* 粗指针（触屏）隐藏桌面快捷键提示：页脚、指南键盘条、管理台键位提示 */
+    .eh-subtle-footer,
+    .guide-kbd-hint,
+    .adm-kbd-hint {
       display: none;
     }
 
@@ -9864,7 +9869,8 @@
     border: 1px solid var(--border-strong);
     background: var(--surface);
     color: var(--text);
-    font-size: 14.5px;
+    /* 16px：iOS Safari 聚焦 <16px 输入框会整页自动缩放 */
+    font-size: 1rem;
     transition: border-color var(--dur-tap) var(--ease-out);
   }
 

@@ -2445,6 +2445,11 @@ export class QuizStore {
     if (isSubjectiveType(qType)) {
       return this.selfGradeShort(isCorrect);
     }
+    // 客观题未作答、未看答案时不许自评直接判分（E/W 误触污染错题/掌握状态）；
+    // 已答或已看答案后允许改判，管理员辅助模式数据隔离、手动判分是既定用法。
+    if (!this.hasAnswered && !this.isAnswerVisible && !this.assistedPractice) {
+      return null;
+    }
     if (isCorrect && this.isNextLocked) {
       return null;
     }

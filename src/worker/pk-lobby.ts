@@ -10,6 +10,8 @@ import type {
 } from '../shared/types';
 import { normalizePkName } from '../shared/nickname';
 import { compareLobbyEntries } from '../shared/pk-delta';
+import { randomHex } from './lib/crypto';
+import { sha256 } from './lib/key-store';
 
 interface LobbyAttachment {
   delta?: boolean;
@@ -25,6 +27,9 @@ interface LobbyAttachment {
   waitingSince: number | null;
   hidden: boolean;
   lastRequestAt: number;
+  /** presence/resync 限频窗口（随附件休眠恢复，重连不重置 join 限频同理）。 */
+  presenceTimes?: number[];
+  resyncTimes?: number[];
   /** 随申请者的 socket 一起休眠恢复，不依赖常驻内存。 */
   pending?: PendingRequest;
 }
@@ -49,6 +54,21 @@ const QUESTION_TYPES: PkQuestionType[] = ['single', 'multi', 'judge'];
 const MAX_NAME = 80;
 const REQUEST_INTERVAL = 5_000;
 const REQUEST_TTL = 60_000;
+// 大厅身份凭证：playerId 首次连接时认领，DO 只存 token 哈希；之后同 ID
+// 连接必须出示 token，否则拒绝且不踢在线连接——报出公开 playerId 不再能冒充。
+const LOBBY_TOKEN_PREFIX = 'lobbytok:';
+const LOBBY_TOKEN_RE = /^[a-f0-9]{64}$/;
+// presence 广播全员、resync 回全量快照，都是放大面：每连接滑动窗口限频。
+const PRESENCE_LIMIT = 30;
+const RESYNC_LIMIT = 20;
+const RATE_WINDOW_MS = 60_000;
+
+function rateExceeded(times: number[] | undefined, limit: number, now: number): number[] | null {
+  const kept = (times ?? []).filter((t) => now - t < RATE_WINDOW_MS);
+  if (kept.length >= limit) return null;
+  kept.push(now);
+  return kept;
+}
 
 function json(data: PkLobbyServerMessage, status = 200): Response {
   return Response.json(data, { status });
@@ -69,9 +89,10 @@ function isRoomInfo(value: unknown): value is Omit<PkLobbyRoomInfo, 'waitingSinc
     typeof value.questionCount === 'number' &&
     Number.isInteger(value.questionCount) &&
     value.questionCount > 0 &&
-    value.questionCount <= 200 &&
+    value.questionCount <= 20 &&
+    value.subject.length <= 40 &&
     Array.isArray(value.types) &&
-    value.types.length > 0 &&
+    value.types.length > 0 && value.types.length <= 3 && new Set(value.types).size === value.types.length &&
     value.types.every((item) => QUESTION_TYPES.includes(item as PkQuestionType))
   );
 }
@@ -104,8 +125,21 @@ export class PkLobby extends DurableObject<WorkerBindings> {
       return json({ type: 'error', message: '连接信息无效，请刷新后重试' }, 400);
     }
     const name = normalizePkName(url.searchParams.get('name'));
+    const presented = url.searchParams.get('lt') ?? '';
+    // 认领检查与写入必须串行，否则两个首连可同时认领同一 playerId。
+    return this.ctx.blockConcurrencyWhile(async () => {
+    const claimed = await this.ctx.storage.get<string>(LOBBY_TOKEN_PREFIX + playerId);
+    let issuedToken: string | undefined;
+    if (claimed) {
+      if (!LOBBY_TOKEN_RE.test(presented) || (await sha256(presented)) !== claimed) {
+        return json({ type: 'error', message: '大厅身份凭证无效，请刷新后重试' }, 403);
+      }
+    } else {
+      issuedToken = randomHex(32);
+      await this.ctx.storage.put(LOBBY_TOKEN_PREFIX + playerId, await sha256(issuedToken));
+    }
 
-    // 同一身份只保留最新连接，避免旧页面继续接收大厅消息。
+    // 同一身份只保留最新连接，避免旧页面继续接收大厅消息（凭证已验，确为本人）。
     let previous: LobbyAttachment | null = null;
     for (const socket of this.ctx.getWebSockets(playerId)) {
       // 旧连接可能已在关闭中，仍需收回上次公开的席位，尤其是新标签页选择隐身时。
@@ -135,13 +169,17 @@ export class PkLobby extends DurableObject<WorkerBindings> {
       waitingSince: null,
       // 新客户端打开后立即发 presence，收到前不短暂公布隐身用户或错误的 idle。
       hidden: delta,
-      lastRequestAt: 0,
+      // join_request 限频随身份延续，重连不能绕过 5s 间隔。
+      lastRequestAt: previous?.lastRequestAt ?? 0,
+      presenceTimes: previous?.presenceTimes,
+      resyncTimes: previous?.resyncTimes,
     };
 
     this.ctx.acceptWebSocket(server, [playerId]);
-    this.publish(server, previous, attachment, true);
+    this.publish(server, previous, attachment, true, undefined, issuedToken);
 
     return new Response(null, { status: 101, webSocket: client });
+    });
   }
 
   async webSocketMessage(
@@ -168,6 +206,10 @@ export class PkLobby extends DurableObject<WorkerBindings> {
     const attachment = online.clients.get(webSocket);
     if (!attachment) return;
     if (parsed.type === 'resync') {
+      const times = rateExceeded(attachment.resyncTimes, RESYNC_LIMIT, Date.now());
+      if (!times) return; // 超限静默丢弃，避免错误帧本身成为放大面
+      attachment.resyncTimes = times;
+      webSocket.serializeAttachment(attachment);
       this.sendSnapshot(webSocket, attachment, this.buildEntries(online.clients), online.seq);
       return;
     }
@@ -266,8 +308,9 @@ export class PkLobby extends DurableObject<WorkerBindings> {
     return [...latest.values()].map(publicEntry).filter((e) => e !== null).sort(compareLobbyEntries);
   }
 
-  private sendSnapshot(socket: WebSocket, meta: LobbyAttachment, entries: PkLobbyEntry[], seq: number): void {
-    this.send(socket, { type: 'lobby_state', entries, youId: meta.playerId, seq: meta.delta ? seq : undefined });
+  private sendSnapshot(socket: WebSocket, meta: LobbyAttachment, entries: PkLobbyEntry[], seq: number, lobbyToken?: string): void {
+    // lobbyToken 只在认领首连的快照里下发一次，之后靠客户端本地保存出示。
+    this.send(socket, { type: 'lobby_state', entries, youId: meta.playerId, seq: meta.delta ? seq : undefined, ...(lobbyToken ? { lobbyToken } : {}) });
   }
 
   private publish(
@@ -276,6 +319,7 @@ export class PkLobby extends DurableObject<WorkerBindings> {
     after: LobbyAttachment | null,
     initial = false,
     { clients, seq: activeSeq } = this.connections(),
+    issuedToken?: string,
   ): void {
     const prev = publicEntry(before);
     const entry = publicEntry(after);
@@ -300,7 +344,7 @@ export class PkLobby extends DurableObject<WorkerBindings> {
     for (const [target, meta] of clients) {
       if ((initial && target === socket) || (frame && !meta.delta)) {
         entries ??= this.buildEntries(clients);
-        this.sendSnapshot(target, meta, entries, seq);
+        this.sendSnapshot(target, meta, entries, seq, initial && target === socket ? issuedToken : undefined);
       } else if (frame) {
         this.send(target, frame);
       }
@@ -342,8 +386,11 @@ export class PkLobby extends DurableObject<WorkerBindings> {
           ? Date.now()
           : null;
 
+    const presenceTimes = rateExceeded(attachment.presenceTimes, PRESENCE_LIMIT, Date.now());
+    if (!presenceTimes) return;
     const next: LobbyAttachment = {
       ...attachment,
+      presenceTimes,
       name: normalizePkName(message.name),
       status: waiting ? 'waiting' : message.status,
       bankTitle:
@@ -357,7 +404,12 @@ export class PkLobby extends DurableObject<WorkerBindings> {
       waitingSince,
       hidden: message.hidden,
     };
-    if (JSON.stringify(attachment) === JSON.stringify(next)) return;
+    if (JSON.stringify({ ...attachment, presenceTimes: undefined }) ===
+        JSON.stringify({ ...next, presenceTimes: undefined })) {
+      // 内容没变不广播，但限频计数要落附件。
+      socket.serializeAttachment(next);
+      return;
+    }
 
     // 切房即使看台文案没变，也要撤销旧房间的申请。
     if (attachment.status === 'waiting' && (message.hidden || !waiting || attachment.roomCode !== roomCode)) {

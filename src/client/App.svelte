@@ -14,6 +14,7 @@
     ANNOUNCEMENT_LEVEL_LABELS,
     formatAnnouncementExcerpt,
     isAnnouncementSeen,
+    pickAutoModalAnnouncement,
     loadActiveAnnouncements,
     matchesAnnouncementScope,
     readSeenAnnouncements,
@@ -614,6 +615,11 @@
     void openBank(bankId, 'mock', { presetPaperId: presetId });
   }
 
+  // ≤430px 顶栏「更多」菜单：点选后收起 details（指南/下载/主题的次要入口）。
+  function closeNavMore(event: MouseEvent) {
+    (event.currentTarget as HTMLElement).closest('details')?.removeAttribute('open');
+  }
+
   function cycleTheme() {
     const cur = syncStore.settings.theme;
     const idx = THEME_CYCLE.indexOf(cur);
@@ -1081,9 +1087,7 @@
       kbdHelpOpen ||
       pkEntryOpen
       ? null
-      : (scopedAnnouncements.find(
-          (a) => a.kind === 'modal' && !isAnnouncementSeen(a, seenAnnouncements)
-        ) ?? null)
+      : pickAutoModalAnnouncement(scopedAnnouncements, seenAnnouncements)
   );
   let unreadAnnouncementCount = $derived(
     announcements.filter((a) => !isAnnouncementSeen(a, seenAnnouncements)).length
@@ -1273,13 +1277,13 @@
   <nav class="nav-actions" aria-label="主导航">
     <button
       type="button"
-      class="btn btn-sm"
+      class="btn btn-sm nav-secondary"
       aria-current={view === 'guide' ? 'page' : undefined}
       onclick={() => openGuide()}
     >
       指南
     </button>
-    <a class="btn btn-sm" href="/download.html">下载</a>
+    <a class="btn btn-sm nav-secondary" href="/download.html">下载</a>
     {#if announcements.length > 0}
       <button
         type="button"
@@ -1321,12 +1325,35 @@
     {/if}
     <button
       type="button"
-      class="btn btn-sm"
+      class="btn btn-sm nav-secondary"
       title="切换主题"
       onclick={cycleTheme}
     >
       {THEME_LABEL_MAP[syncStore.settings.theme]}
     </button>
+    <!-- ≤430px：指南/下载/主题收进「更多」，顶栏只留公告/PK/更多/设置，避免换行成两行 -->
+    <details class="nav-more">
+      <summary class="btn btn-sm" aria-label="更多入口：指南、下载、主题">更多</summary>
+      <div class="nav-more-menu">
+        <button
+          type="button"
+          class="btn btn-sm"
+          aria-current={view === 'guide' ? 'page' : undefined}
+          onclick={(e) => { closeNavMore(e); openGuide(); }}
+        >
+          指南
+        </button>
+        <a class="btn btn-sm" href="/download.html" onclick={closeNavMore}>下载</a>
+        <button
+          type="button"
+          class="btn btn-sm"
+          title="切换主题"
+          onclick={(e) => { closeNavMore(e); cycleTheme(); }}
+        >
+          主题：{THEME_LABEL_MAP[syncStore.settings.theme]}
+        </button>
+      </div>
+    </details>
     <button
       type="button"
       class="btn btn-primary btn-sm btn-compact nav-account-btn"
@@ -1379,7 +1406,7 @@
       <div class="brand-group">
         <button type="button" class="brand-title-link" onclick={() => void backToHome()}>
           <span class="brand-mark" aria-hidden="true"></span>
-          <span>个人学习图书馆</span>
+          <span class="brand-title-text">个人学习图书馆</span>
         </button>
       </div>
       {@render topbarRightNav()}
@@ -1667,6 +1694,37 @@
       .nav-actions { flex: 1 0 auto; max-width: 100%; gap: 4px; }
       .nav-actions .btn { flex-grow: 1; }
       .nav-account-btn { min-width: 0; }
+    }
+
+    /* 「更多」菜单默认隐藏，仅 ≤430px 顶栏收起次要入口时出现。 */
+    .nav-more { display: none; }
+
+    @media (max-width: 430px) {
+      /* 次要入口（指南/下载/主题）收进「更多」；品牌只留书标，科目名可截断，顶栏保持一行。 */
+      .nav-actions .nav-secondary { display: none; }
+      .brand-title-text { display: none; }
+      .topbar-crumb { min-inline-size: 0; }
+      .nav-actions { flex: 0 1 auto; }
+      .nav-actions .btn { flex-grow: 0; }
+      .nav-more { display: block; position: relative; flex-shrink: 0; }
+      .nav-more > summary { list-style: none; cursor: pointer; }
+      .nav-more > summary::-webkit-details-marker { display: none; }
+      .nav-more-menu {
+        position: absolute;
+        inset-block-start: calc(100% + 6px);
+        inset-inline-end: 0;
+        z-index: 50;
+        min-inline-size: 148px;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        padding: 6px;
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        background: var(--surface);
+        box-shadow: var(--shadow-md);
+      }
+      .nav-more-menu .btn { justify-content: flex-start; }
     }
   }
 </style>

@@ -777,6 +777,7 @@
   }
 
   function handleModeKeydown(e: KeyboardEvent, currentIdx: number) {
+    if (e.repeat) return;
     let nextIdx = -1;
     if (e.key === 'ArrowRight') nextIdx = (currentIdx + 1) % MODE_TABS.length;
     else if (e.key === 'ArrowLeft') nextIdx = (currentIdx - 1 + MODE_TABS.length) % MODE_TABS.length;
@@ -1438,6 +1439,11 @@
 
   function handleBlankKeydown(e: KeyboardEvent) {
     if (e.isComposing || e.keyCode === 229) return;
+    // 只拦 Enter 连发（连环提交/跳题）；退格等编辑键的长按连删要保留。
+    if (e.repeat && e.key === 'Enter') {
+      e.preventDefault();
+      return;
+    }
     // Grouped digits: Backspace/Delete landing on a grouping space would be
     // undone by re-formatting; remove the neighbouring digit instead.
     if ((e.key === 'Backspace' || e.key === 'Delete') && e.currentTarget instanceof HTMLInputElement) {
@@ -1476,7 +1482,8 @@
   }
 
   function handleWindowKeydown(e: KeyboardEvent) {
-    if (e.isComposing || e.keyCode === 229) return;
+    // 长按连发不算多次按键：否则长按方向键/Enter 连跳多题、长按选项键多选反复 toggle。
+    if (e.isComposing || e.keyCode === 229 || e.repeat) return;
 
     const target = e.target as HTMLElement | null;
     const isTyping =
@@ -1603,26 +1610,35 @@
       return;
     }
 
-    if (normKey === shortcuts.selfCorrect) {
+    if (normKey === shortcuts.selfCorrect || normKey === shortcuts.selfWrong) {
       e.preventDefault();
-      const res = quizStore.gradeCurrentResult(true);
+      // 自评只对主观题、已作答或已看答案的题生效；客观题未答按 E/W 不能直接判分，
+      // 否则与选项键相邻的 W 一误触就污染错题本/掌握状态。管理员辅助模式数据隔离，
+      // 高亮下手动判分是其既定用法，放行。
+      const canSelfGrade =
+        isSubjectiveType(qType) ||
+        quizStore.hasAnswered ||
+        quizStore.isAnswerVisible ||
+        quizStore.assistedPractice;
+      if (!canSelfGrade) {
+        showToast('客观题请先作答，看过答案后才能自评');
+        return;
+      }
+      const isCorrect = normKey === shortcuts.selfCorrect;
+      const res = quizStore.gradeCurrentResult(isCorrect);
       if (res) {
-        if (res.notifyAutoClearedMistake || res.autoMastered) {
-          notifyGradeOutcome(res);
+        if (isCorrect) {
+          if (res.notifyAutoClearedMistake || res.autoMastered) {
+            notifyGradeOutcome(res);
+          } else {
+            showToast('已判对');
+          }
         } else {
-          showToast('已判对');
+          showToast(quizStore.assistedPractice ? '已判错' : '已记入错题');
+          checkMistakeThresholdTip();
         }
       }
       return;
-    }
-
-    if (normKey === shortcuts.selfWrong) {
-      e.preventDefault();
-      const res = quizStore.gradeCurrentResult(false);
-      if (res) {
-        showToast(quizStore.assistedPractice ? '已判错' : '已记入错题');
-        checkMistakeThresholdTip();
-      }
     }
   }
 

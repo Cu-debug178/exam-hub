@@ -45,6 +45,29 @@ export function isAnnouncementSeen(
   return typeof seenVersion === 'number' && seenVersion >= item.version;
 }
 
+/**
+ * 自动弹窗只弹最新一条 modal 公告（updatedAt 最大，id 兜底）；
+ * 更早的未读 modal 不再连环弹窗，只留在公告中心以未读状态展示（铃铛红点计数不变）。
+ * 最新一条已读时返回 null，即使还有更早的未读 modal。
+ */
+export function pickAutoModalAnnouncement(
+  items: AnnouncementRecord[],
+  seen: SeenAnnouncementMap
+): AnnouncementRecord | null {
+  let latest: AnnouncementRecord | null = null;
+  for (const item of items) {
+    if (item.kind !== 'modal') continue;
+    if (
+      !latest ||
+      item.updatedAt > latest.updatedAt ||
+      (item.updatedAt === latest.updatedAt && item.id > latest.id)
+    ) {
+      latest = item;
+    }
+  }
+  return latest && !isAnnouncementSeen(latest, seen) ? latest : null;
+}
+
 export function matchesAnnouncementScope(
   item: Pick<AnnouncementRecord, 'targetScope'>,
   view: 'home' | 'subject' | 'quiz' | 'pk' | 'pk-lobby' | 'admin',

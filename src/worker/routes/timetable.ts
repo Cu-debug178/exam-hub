@@ -66,9 +66,9 @@ function parseEvent(input: unknown): EventInput | null {
       !text(room, 100) || !text(teacher, 100) || !text(groupId, 80) ||
       !integer(weekday, 1, 7) || !integer(start, 1, 12) || !integer(end, start, 12) ||
       !integer(color, 0, 15) || !integer(weekStart, 1, 25) || !integer(weekEnd, weekStart, 25) ||
-      !Array.isArray(pools) || !pools.every(pool => poolIds.has(pool)) ||
+      !Array.isArray(pools) || pools.length > poolIds.size || !pools.every(pool => poolIds.has(pool)) ||
       !Array.isArray(classes) || classes.length > 20 || !classes.every(name => text(name, 50)) ||
-      !date(examDate) || !time(examStart) || !time(examEnd)) return null;
+      !date(examDate) || !time(examStart) || !time(examEnd) || (examStart && examEnd && examEnd <= examStart)) return null;
   const type = typeof kind === 'string' && kind.toUpperCase();
   const weeks = typeof parity === 'string' && parity.toUpperCase();
   if ((type !== 'COURSE' && type !== 'EXAM') || (weeks !== 'ALL' && weeks !== 'ODD' && weeks !== 'EVEN')) return null;
@@ -140,7 +140,7 @@ export const timetableRoutes = new Hono<WorkerAppEnv>()
     await ensureTimetable(d1);
     const user = await resolveAuthUser(c.req.raw, c.env, { readOnly: true }).catch(() => null);
     const query = c.req.query('pools');
-    const selected = query?.split(',').map(id => id.trim()).filter(id => poolIds.has(id));
+    const selected = query === undefined ? undefined : [...new Set(query.slice(0, 512).split(',').map(id => id.trim()).filter(id => poolIds.has(id)))];
     // 无参数包含所有公共事件，空参数只查本人。私有记录在 SQL 中隔离，包括管理员请求。
     const poolCount = sql`json_array_length(${events.pools})`;
     const shared = selected === undefined ? sql`${poolCount} > 0` : sql`EXISTS (
@@ -150,7 +150,7 @@ export const timetableRoutes = new Hono<WorkerAppEnv>()
     const db = drizzle(d1);
     const [rows, [week]] = await db.batch([
       db.select(publicFields).from(events).where(or(shared, personal))
-        .orderBy(events.weekday, events.start, events.id),
+        .orderBy(events.weekday, events.start, events.id).limit(2000),
       db.select({ value: meta.value }).from(meta).where(eq(meta.key, 'current_week')),
     ]);
     return c.json({ events: rows, currentWeek: week?.value ?? 18 });

@@ -6,7 +6,7 @@ import type {
 } from '../../shared/types';
 import { mergeLobbyDelta } from '../../shared/pk-delta';
 import { showToast } from './modern-ui';
-import { getOrCreatePkPlayerId, getSavedPkName, savePkName } from './pk';
+import { getOrCreatePkPlayerId, getPkLobbyToken, getSavedPkName, savePkLobbyToken, savePkName } from './pk';
 
 /**
  * PK 大厅客户端单例：连接跨页面存活（大厅 → 房间），这样房主在房间里
@@ -75,6 +75,7 @@ function clearPending(): void {
 function handleMessage(msg: PkLobbyServerMessage): void {
   switch (msg.type) {
     case 'lobby_state':
+      if (msg.lobbyToken) savePkLobbyToken(msg.youId, msg.lobbyToken);
       entries = msg.entries;
       youId = msg.youId;
       lobbySeq = msg.seq;
@@ -128,11 +129,14 @@ function handleMessage(msg: PkLobbyServerMessage): void {
 
 function openSocket(): void {
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const playerId = getOrCreatePkPlayerId();
   const params = new URLSearchParams({
-    playerId: getOrCreatePkPlayerId(),
+    playerId,
     name: name || '同学',
     cap: 'delta',
   });
+  const lobbyToken = getPkLobbyToken(playerId);
+  if (lobbyToken) params.set('lt', lobbyToken);
   lobbySeq = undefined;
   awaitingResync = false;
   connStatus = 'connecting';

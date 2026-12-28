@@ -2845,6 +2845,22 @@ async function runTests() {
       console.log('✓ Test 31 passed: shortcuts, grading, sheet, recite, wrong mode, search & restored choices');
     }
 
+    // E/W 自评守卫：客观题未答、未看答案不能直接判分；看过答案后允许改判。
+    {
+      const storage = new MemoryStorage();
+      const sync = createSyncStore({ storage, autoAttachListeners: false });
+      const quiz = createQuizStore({ sync, storage, rng: () => 0 });
+      quiz.loadBank(mockBank, { ordered: true });
+      assert.equal(quiz.gradeCurrentResult(true), null);
+      assert.equal(quiz.gradeCurrentResult(false), null);
+      assert.equal(quiz.hasAnswered, false);
+      quiz.showAnswer();
+      assert.notEqual(quiz.gradeCurrentResult(false), null);
+      assert.equal(quiz.lastSubmissionCorrect, false);
+      sync.destroy();
+      console.log('✓ Test 31b passed: objective self-grade guard (E/W)');
+    }
+
     {
       const storage = new MemoryStorage();
       const sync = createSyncStore({ storage, autoAttachListeners: false });

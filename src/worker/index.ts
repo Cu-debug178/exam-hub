@@ -9,6 +9,7 @@ import { adminRoutes } from './routes/admin';
 import { aiRoutes } from './routes/ai';
 import { authRoutes } from './routes/auth';
 import { getD1BudgetState } from './lib/d1-budget';
+import { PRIVATE_STATIC_PATHS } from './lib/private-banks';
 import { checkpointRoutes } from './routes/checkpoints';
 import { contentRoutes } from './routes/content';
 import { feedbackNotifyRoutes, feedbackRoutes } from './routes/feedback';
@@ -125,6 +126,12 @@ const api = app
 app.all('/api/*', (c) =>
   c.json({ ok: false, error: 'Not Found' }, 404, { 'Cache-Control': 'no-store' })
 );
+
+// 密钥隐藏题库的旧静态直链恒 404（wrangler run_worker_first 同步登记），
+// 不落 SPA fallback，也不给已缓存的 immutable 副本留续命入口。
+for (const path of PRIVATE_STATIC_PATHS) {
+  app.all(path, (c) => c.json({ error: '题库不存在或已隐藏' }, 404, { 'Cache-Control': 'no-store' }));
+}
 
 // Fallback non-API requests to static assets when invoked directly on the Worker.
 app.all('*', (c) => c.env.ASSETS.fetch(c.req.raw));
