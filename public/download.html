@@ -17,13 +17,13 @@ header{position:sticky;top:0;z-index:10;background:rgba(245,245,247,.82);backdro
 .brand i{width:26px;height:26px;border-radius:7px;background:var(--primary);display:inline-block;position:relative}
 .brand i:after{content:"";position:absolute;inset:5px 7px;background:#fff;border-radius:2px;box-shadow:inset 2px 0 var(--accent)}
 .nav nav{margin-left:auto;display:flex;gap:18px;font-size:14px;white-space:nowrap}
-.nav nav a{color:var(--text2)} .nav nav a:hover{color:var(--text)}
+.nav nav a{color:var(--text2);display:inline-flex;align-items:center;min-height:44px} .nav nav a:hover{color:var(--text)}
 .hero{padding:72px 0 40px;display:grid;grid-template-columns:1.05fr .95fr;gap:48px;align-items:center}
 .eyebrow{color:var(--accent);font-weight:700;font-size:14px;letter-spacing:.06em}
 h1{font-size:clamp(38px,5.4vw,60px);line-height:1.12;letter-spacing:-.02em;margin:12px 0 16px;text-wrap:balance}
 .lead{font-size:19px;color:var(--text2);max-width:34em;margin:0 0 26px}
 .cta{display:flex;gap:12px;flex-wrap:wrap}
-.btn{display:inline-flex;align-items:center;gap:8px;padding:12px 22px;border-radius:999px;font-weight:600;font-size:15px;border:1px solid var(--hair);background:var(--surface);color:var(--text);transition:transform .11s}
+.btn{display:inline-flex;align-items:center;min-height:44px;gap:8px;padding:12px 22px;border-radius:999px;font-weight:600;font-size:15px;border:1px solid var(--hair);background:var(--surface);color:var(--text);transition:transform .11s}
 .btn:active{transform:scale(.965)} .btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}
 .meta{color:var(--text3);font-size:13.5px;margin-top:14px}
 /* product visual: shelf + stats, pure CSS/SVG, no screenshot dependency */
@@ -55,7 +55,7 @@ h2{font-size:32px;letter-spacing:-.015em;margin:0 0 8px}
 .plat .btn[aria-disabled="true"]{opacity:.55;pointer-events:none}
 .spec{color:var(--text3);font-size:13px}
 .faq details{background:var(--surface);border:1px solid var(--hair);border-radius:16px;padding:16px 20px;margin-bottom:10px}
-.faq summary{font-weight:600;cursor:pointer}
+.faq summary{font-weight:600;cursor:pointer;display:flex;align-items:center;min-height:44px}
 .faq p{color:var(--text2);margin:10px 0 2px;font-size:15px}
 footer{border-top:1px solid var(--hair);padding:30px 0 44px;color:var(--text3);font-size:13.5px;display:flex;gap:18px;flex-wrap:wrap}
 @media(max-width:820px){.nav{gap:12px}.nav nav{gap:13px;font-size:13.5px}.hero{grid-template-columns:1fr;padding-top:44px}.grid,.dl{grid-template-columns:1fr}.shelf{grid-template-columns:repeat(2,1fr)}.nav nav a.hide{display:none}}
@@ -107,22 +107,22 @@ footer{border-top:1px solid var(--hair);padding:30px 0 44px;color:var(--text3);f
 
 <section id="download">
 <h2>下载</h2>
-<p class="sub">同一账号，数据互通。安装包从 GitHub Releases 分发；网页版无需安装，功能最全、更新最快。</p>
+<p class="sub">同一账号，数据互通。安装包官网直链下载（无需登录）；网页版无需安装，功能最全、更新最快。</p>
 <div class="dl">
 <div class="card plat"><div class="row"><span class="os">Windows</span><span class="badge wait">构建中</span></div>
 <p>电脑端完整体验：键盘答题、宽屏书架、PK 大屏对战。</p>
 <span class="spec">Windows 10/11 · x64 · NSIS 安装包 / MSI</span>
-<a class="btn" href="https://github.com/Cu-debug178/exam-hub/releases/latest" rel="noopener">前往 Releases 下载</a></div>
+<a class="btn" aria-disabled="true">Windows 版构建中，敬请期待</a></div>
 
 <div class="card plat"><div class="row"><span class="os">Android 手机 / 平板</span><span class="badge">已打包</span></div>
 <p>原生版：音量键切题、右滑确认、单选免提交；平板横屏接近电脑布局。手机与平板同一安装包。</p>
 <span class="spec">Android · APK 约 16 MB · V3 书架图标</span>
-<a class="btn primary" href="https://github.com/Cu-debug178/exam-hub/releases/latest" rel="noopener">下载 APK</a></div>
+<a class="btn primary" href="https://dl.zhoushoutong.us.ci/ExamHub-2.0.0.apk">下载 APK（约 16 MB）</a></div>
 
 <div class="card plat"><div class="row"><span class="os">Linux</span><span class="badge">已打包</span></div>
 <p>deb 安装包或免安装 AppImage，Kubuntu / Ubuntu 等主流发行版可用。</p>
 <span class="spec">x64 · deb 6.6 MB · AppImage 82 MB</span>
-<a class="btn" href="https://github.com/Cu-debug178/exam-hub/releases/latest" rel="noopener">下载 Linux 版</a></div>
+<span style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px"><a class="btn" href="https://dl.zhoushoutong.us.ci/ExamHub_2.0.0_amd64.deb">下载 deb（6.6 MB）</a><a class="btn" href="https://dl.zhoushoutong.us.ci/ExamHub_2.0.0_amd64.AppImage">下载 AppImage（82 MB）</a></span></div>
 
 <div class="card plat"><div class="row"><span class="os">网页版</span><span class="badge">推荐</span></div>
 <p>不用安装，打开即刷；新功能先在网页版上线，适合电脑与平板浏览器。</p>
@@ -134,7 +134,7 @@ footer{border-top:1px solid var(--hair);padding:30px 0 44px;color:var(--text3);f
 <section class="faq">
 <h2>安装说明</h2>
 <p class="sub">独立开发、未购买代码签名证书，系统会多问一句，按下面点即可。</p>
-<details><summary>Windows 提示「未知发布者」怎么办？</summary><p>点「更多信息」→「仍要运行」。安装包来自本项目 GitHub Releases，可在仓库核对来源。</p></details>
+<details><summary>Windows 提示「未知发布者」怎么办？</summary><p>点「更多信息」→「仍要运行」。安装包来自本项目官网下载页，可在 GitHub 仓库核对项目来源。</p></details>
 <details><summary>Android 提示不允许安装未知应用？</summary><p>在系统设置里允许浏览器/文件管理器「安装未知应用」后重新打开 APK。小米机型如有纯净模式提示，选择继续安装。</p></details>
 <details><summary>App 和网页版数据互通吗？</summary><p>互通。登录同一账号，刷题记录、错题本与掌握状态多端同步；离线作答会在联网后自动补传。</p></details>
 <details><summary>题库更新要重新下载 App 吗？</summary><p>不用。App 启动时检查题库清单，只下载变化的题库并校验签名，失败保留旧版继续可用。</p></details>
@@ -145,7 +145,6 @@ footer{border-top:1px solid var(--hair);padding:30px 0 44px;color:var(--text3);f
 <span>Exam Hub · 个人学习图书馆</span>
 <a href="/guide" class="hide">使用指南</a>
 <a href="https://github.com/Cu-debug178/exam-hub" rel="noopener">GitHub 开源仓库</a>
-<a href="https://github.com/Cu-debug178/exam-hub/releases" rel="noopener">全部版本</a>
 </div></footer>
 </body>
 </html>
