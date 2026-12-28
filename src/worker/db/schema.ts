@@ -405,3 +405,10 @@ export const timetableMeta = sqliteTable('timetable_meta', {
   key: text('key').primaryKey(),
   value: integer('value').notNull(),
 });
+
+// 「我的班级」真实选择：一人一行，号池人数按 pool_id 计数，不写死。
+export const poolMembers = sqliteTable('pool_members', {
+  userId: integer('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  poolId: text('pool_id').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+}, (table) => [index('idx_pool_members_pool').on(table.poolId)]);

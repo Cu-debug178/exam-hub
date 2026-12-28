@@ -32,7 +32,7 @@ const stored = id => db.prepare('SELECT * FROM timetable_events WHERE id = ?').b
 let owner, cookie, other, admin, deviceId;
 before(async () => {
   // 模拟生产只跑到 0017，设备登录、课表读取都必须能在旧库上直接工作。
-  for (const table of ['device_tokens', 'timetable_events', 'timetable_meta']) {
+  for (const table of ['device_tokens', 'timetable_events', 'timetable_meta', 'pool_members']) {
     await db.prepare('DROP TABLE ' + table).run();
   }
   const credentials = { username: 'timetable-owner', password: randomUUID() };
@@ -72,15 +72,31 @@ test('并发建表共享同一批语句，失败后重试，成功后不再写',
   }
 });
 
-test('静态号池无需建表，旧库设备登录已补齐索引', async () => {
-  assert.deepEqual((await request('GET', base + '/pools')).pools, [
-    { id: '2404', name: '软工2404', members: 41 }, { id: '2405', name: '软工2405', members: 42 },
-    { id: '2406', name: '软工2406', members: 42 }, { id: '2412', name: '软工2412', members: 40 },
-    { id: '2415', name: '软工2415', members: 39 },
-  ]);
+test('号池人数是真实已选计数，选班/换班即时变化，未登录不可上报', async () => {
+  const counts = data => Object.fromEntries(data.pools.map(pool => [pool.id, pool.members]));
+  const empty = await request('GET', base + '/pools');
+  assert.deepEqual(counts(empty), { '2404': 0, '2405': 0, '2406': 0, '2412': 0, '2415': 0 });
+  assert.equal(empty.myPoolId, null);
   const has = name => db.prepare('SELECT name FROM sqlite_master WHERE name = ?').bind(name).first('name');
-  assert.equal(await has('timetable_events'), null);
+  assert.equal(await has('timetable_events'), null); // 号池接口不连带建课表表
   assert.equal(await has('idx_device_tokens_user'), 'idx_device_tokens_user');
+
+  await request('POST', base + '/pools/my', {}, { poolId: '2406' }, 401);
+  await request('POST', base + '/pools/my', owner, { poolId: '2407' }, 400);
+  await request('POST', base + '/pools/my', owner, {}, 400);
+  const picked = await request('POST', base + '/pools/my', owner, { poolId: '2406' });
+  assert.equal(picked.myPoolId, '2406');
+  assert.equal(counts(picked)['2406'], 1);
+  // 重复选同一班不重复计数；换班后旧班减一。
+  await request('POST', base + '/pools/my', owner, { poolId: '2406' });
+  const moved = await request('POST', base + '/pools/my', owner, { poolId: '2405' });
+  assert.deepEqual([counts(moved)['2406'], counts(moved)['2405']], [0, 1]);
+  await request('POST', base + '/pools/my', other, { poolId: '2405' });
+  const mine = await request('GET', base + '/pools', owner);
+  assert.equal(mine.myPoolId, '2405');
+  assert.equal(counts(mine)['2405'], 2);
+  // 还原，避免影响后续用例的计数预期（后续用例不依赖人数，此处仅保持干净）。
+  await db.prepare('DELETE FROM pool_members').run();
 });
 
 test('并发首次读取仅播种一次，默认第 18 周，按号池交集去重', async () => {

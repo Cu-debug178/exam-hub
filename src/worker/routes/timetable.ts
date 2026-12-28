@@ -2,20 +2,33 @@ import { and, eq, getTableColumns, or, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { Hono } from 'hono';
 import migration from '../../../drizzle/migrations/0019_timetable.sql';
+import poolMembersMigration from '../../../drizzle/migrations/0020_pool_members.sql';
 import { tableInitializer } from '../db/ensure-tables';
-import { timetableEvents as events, timetableMeta as meta } from '../db/schema';
+import { poolMembers, timetableEvents as events, timetableMeta as meta } from '../db/schema';
 import { requireAuth, resolveAuthUser } from '../lib/auth';
 import type { WorkerAppEnv } from '../types';
 
+// 号池只定义 id/名称；人数是 pool_members 的真实已选计数，禁止写死。
 const pools = [
-  { id: '2404', name: '软工2404', members: 41 },
-  { id: '2405', name: '软工2405', members: 42 },
-  { id: '2406', name: '软工2406', members: 42 },
-  { id: '2412', name: '软工2412', members: 40 },
-  { id: '2415', name: '软工2415', members: 39 },
+  { id: '2404', name: '软工2404' },
+  { id: '2405', name: '软工2405' },
+  { id: '2406', name: '软工2406' },
+  { id: '2412', name: '软工2412' },
+  { id: '2415', name: '软工2415' },
 ];
 const poolIds = new Set(pools.map(pool => pool.id));
 const ensureTimetable = tableInitializer(migration);
+const ensurePoolMembers = tableInitializer(poolMembersMigration);
+
+// 真实已选人数：按 pool_id 数 pool_members 行，无人选就是 0，不编造。
+async function poolsWithCounts(d1: D1Database) {
+  const rows = await drizzle(d1)
+    .select({ poolId: poolMembers.poolId, n: sql<number>`count(*)` })
+    .from(poolMembers)
+    .groupBy(poolMembers.poolId);
+  const counts = new Map(rows.map(row => [row.poolId, Number(row.n) || 0]));
+  return pools.map(pool => ({ ...pool, members: counts.get(pool.id) ?? 0 }));
+}
 const { createdById, ...publicFields } = getTableColumns(events);
 type EventInput = Omit<typeof events.$inferSelect, 'createdById' | 'updatedBy' | 'updatedAt'>;
 
@@ -93,7 +106,35 @@ const upsert = `
   RETURNING id`;
 
 export const timetableRoutes = new Hono<WorkerAppEnv>()
-  .get('/pools', c => c.json({ pools }))
+  .get('/pools', async c => {
+    const d1 = c.env.DB;
+    await ensurePoolMembers(d1);
+    // 登录用户顺带拿到自己已选的班级，换设备可恢复「我的班级」。
+    const user = await resolveAuthUser(c.req.raw, c.env, { readOnly: true }).catch(() => null);
+    const mine = user
+      ? await drizzle(d1).select({ poolId: poolMembers.poolId }).from(poolMembers)
+          .where(eq(poolMembers.userId, user.id)).get()
+      : undefined;
+    return c.json({ pools: await poolsWithCounts(d1), myPoolId: mine?.poolId ?? null });
+  })
+  // 选「我的班级」上报：一人一行覆盖写，人数随即真实变化。未登录 401（本机选择登录后补报）。
+  .post('/pools/my', requireAuth, async c => {
+    const body: unknown = await c.req.json().catch(() => null);
+    const poolId = isObject(body) ? body.poolId : null;
+    if (typeof poolId !== 'string' || !poolIds.has(poolId)) {
+      return c.json({ error: '班级无效' }, 400);
+    }
+    const d1 = c.env.DB;
+    await ensurePoolMembers(d1);
+    const user = c.get('authUser');
+    await drizzle(d1).insert(poolMembers)
+      .values({ userId: user.id, poolId, updatedAt: Date.now() })
+      .onConflictDoUpdate({
+        target: poolMembers.userId,
+        set: { poolId, updatedAt: Date.now() },
+      });
+    return c.json({ ok: true, myPoolId: poolId, pools: await poolsWithCounts(d1) });
+  })
   .get('/events', async c => {
     const d1 = c.env.DB;
     await ensureTimetable(d1);
