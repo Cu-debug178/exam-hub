@@ -14,7 +14,9 @@ export type InlineSegment =
   | { kind: 'bold'; text: string };
 
 const CODE_FENCE_RE = /```([a-zA-Z0-9_+#.-]*)[ \t]*\r?\n?([\s\S]*?)```/g;
-const IMAGE_TOKEN_RE = /!\[([^\]]*)\]\(([^)\s]+)\)/g;
+// 行内代码优先匹配，避免把示例路径渲染成图片。裸路径必须有明确的图片扩展名。
+const IMAGE_HINT_RE = /!\[|\.(?:png|jpe?g|gif|webp|svg|avif)\b/i;
+const IMAGE_TOKEN_RE = /\x60[^\x60\n]+\x60|!\[([^\]]*)\]\(([^)\s]+)\)|(?:^|(?<=[\s（(：:]))((?:https?:\/\/|\.{0,2}\/)[^\s<>"'()（）\x60]+?\.(?:png|jpe?g|gif|webp|svg|avif)(?:[?#][^\s<>"'()（）\x60，。]*)?)(?=$|[\s)），。！？,;；])/gi;
 const INLINE_TOKEN_RE = /`([^`\n]+)`|\*\*([^\n*]+?)\*\*/g;
 const MAX_CACHE_SIZE = 1200;
 
@@ -139,7 +141,7 @@ function isSafeImageSrc(src: string): boolean {
 function pushTextAndImageBlocks(rawChunk: string, blocks: RichBlock[], trimEdges: boolean): void {
   if (!rawChunk) return;
 
-  if (!rawChunk.includes('![')) {
+  if (!IMAGE_HINT_RE.test(rawChunk)) {
     const normalized = trimEdges ? rawChunk.trim() : rawChunk;
     if (normalized.length > 0 || (!trimEdges && blocks.length === 0)) {
       pushProseBlocks(normalized, blocks);
@@ -154,7 +156,7 @@ function pushTextAndImageBlocks(rawChunk: string, blocks: RichBlock[], trimEdges
   let match: RegExpExecArray | null;
   while ((match = IMAGE_TOKEN_RE.exec(rawChunk)) !== null) {
     const alt = (match[1] ?? '').trim();
-    const src = (match[2] ?? '').trim();
+    const src = (match[2] ?? match[3] ?? '').trim();
     if (!isSafeImageSrc(src)) continue;
 
     if (match.index > cursor) {
@@ -189,7 +191,7 @@ export function parseRichBlocks(
   bankWidgets?: Record<string, unknown>
 ): RichBlock[] {
   if (!raw) return [];
-  if (!raw.includes('```') && !raw.includes('![')) {
+  if (!raw.includes('```') && !IMAGE_HINT_RE.test(raw)) {
     return splitTableBlocks(raw);
   }
   const cache = getBlockCache(bankWidgets);
@@ -227,7 +229,14 @@ export function parseRichBlocks(
 
   if (cursor < raw.length) {
     const tail = raw.slice(cursor);
-    pushTextAndImageBlocks(tail, blocks, blocks.length > 0);
+    // 未闭合的图解围栏也不能在学习页露出配置 JSON。
+    const openWidget = /\x60{3}eh-widget\b/i.exec(tail);
+    if (openWidget) {
+      pushTextAndImageBlocks(tail.slice(0, openWidget.index), blocks, true);
+      blocks.push({ kind: 'widget', type: 'widget', raw: tail.slice(openWidget.index), spec: null, error: '图解未闭合' });
+    } else {
+      pushTextAndImageBlocks(tail, blocks, blocks.length > 0);
+    }
   }
 
   const result: RichBlock[] =

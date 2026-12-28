@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { online } from 'svelte/reactivity/window';
+  import { networkButton, OFFLINE_HINT } from '../lib/online-status';
+  import { registerOverlay } from '../lib/overlay-stack';
   import type { CheckpointSlot, CheckpointSummary, QuizCheckpoint, StudyMode } from '../../shared/types';
   import { loadCatalog, loadExamBankById, findSubjectById } from '../lib/banks';
   import {
@@ -38,7 +41,20 @@
     summaries = localSummaries(local);
     pendingSync = [];
   }
-  async function show() {
+  // 游客节点只读写本机，断网时仍可使用。已登录时不能把本地写入当作云端成功。
+  const cloudOffline = $derived(Boolean(syncStore.user) && online.current === false);
+  $effect(() => {
+    if (open) return registerOverlay(close);
+  });
+  $effect(() => {
+    if (open && cloudOffline) {
+      close();
+      showToast(OFFLINE_HINT);
+    }
+  });
+
+  export async function show() {
+    if (cloudOffline || !quizStore.bank || quizStore.mode === 'mock') return;
     open = true;
     dialogEl?.showModal();
     await refresh();
@@ -129,7 +145,8 @@
   }
 </script>
 
-<button type="button" class="btn btn-sm quiz-tool-btn quiz-tool-iconable" aria-label="节点保存与复原" title="节点" disabled={!quizStore.bank || quizStore.mode === 'mock'} onclick={show}>
+<button type="button" class="btn btn-sm quiz-tool-btn quiz-tool-iconable quiz-checkpoint-btn" aria-label="节点保存与复原"
+  {...networkButton(!cloudOffline, '节点', !quizStore.bank || quizStore.mode === 'mock')} onclick={show}>
   <svg class="quiz-topbar-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="6" cy="6" r="2.4" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="18" cy="12" r="2.4" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="6" cy="18" r="2.4" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M8 7.2 15.8 11M8 16.8 15.8 13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
   <span class="quiz-tool-label">节点</span>
 </button>

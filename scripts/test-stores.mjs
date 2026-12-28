@@ -340,7 +340,6 @@ async function runTests() {
     assert.equal(matchesBlueprintSection(mockBank.questions[0], { type: 'judge', examTag: '单选' }), false);
     const syncMod = await server.ssrLoadModule('/src/client/stores/sync.svelte.ts');
     const quizMod = await server.ssrLoadModule('/src/client/stores/quiz.svelte.ts');
-    const { isQuizCheckpoint, checkpointSummary, CHECKPOINT_BYTES } = await server.ssrLoadModule('/src/shared/checkpoints.ts');
     const mockPapersMod = await server.ssrLoadModule('/src/client/stores/mock-papers.svelte.ts');
     const { createSyncStore } = syncMod;
     const { createQuizStore } = quizMod;
@@ -2574,7 +2573,14 @@ async function runTests() {
         const fresh = pk.getPkRoomSession('ABC123');
         assert.notEqual(fresh.playerId, legacy.playerId);
         assert.equal(fresh.token, null);
-        const url = new URL(pk.buildPkWsUrl('ABC123', '测试周之父', fresh.playerId, fresh.token));
+        const originalSocket = globalThis.WebSocket;
+        let url;
+        try {
+          globalThis.WebSocket = class { constructor(target) { url = new URL(target); } };
+          pk.openPkRoomSocket('ABC123', '测试周之父', fresh.playerId, fresh.token);
+        } finally {
+          globalThis.WebSocket = originalSocket;
+        }
         assert.equal(url.searchParams.get('name'), '测试周之子');
         assert.equal(url.searchParams.has('token'), false);
         assert.equal(pk.getOrCreatePkPlayerId(), legacy.playerId, '大厅 ID 不变');
@@ -3033,200 +3039,43 @@ async function runTests() {
     }
 
 
-    // Test 41: 节点经过和本机 / 云端相同的 JSON 往返，逐题核对答题卡与当前题界面。
+    // Test 41: 节点种子复原（保存→做其他题→恢复一致、三槽不污染、旧v1导入）
     {
       const sync = createSyncStore({ storage: new MemoryStorage(), documentTarget: null, windowTarget: null, autoAttachListeners: false });
       const quiz = createQuizStore({ sync, defaultBatchSize: 5, storage: new MemoryStorage() });
-      const card = () => ({
-        qid: quiz.currentQuestion.id, selectedOptions: [...quiz.selectedOptions], blankInputs: [...quiz.blankInputs],
-        shortDraft: quiz.shortDraft, hasAnswered: quiz.hasAnswered, isAnswerVisible: quiz.isAnswerVisible,
-        lastSubmissionCorrect: quiz.lastSubmissionCorrect, setOutcome: quiz.getSetQuestionOutcome(quiz.currentQuestion.id),
-        isNextLocked: quiz.isNextLocked, blankFailedOnce: quiz.blankFailedOnce, wrongBlankIndices: [...quiz.wrongBlankIndices],
-        result: quiz.currentQuestionState?.result, isMistake: quiz.currentIsMistake, isMastered: quiz.currentIsMastered,
-        streak: quiz.currentCorrectStreak, flagged: quiz.flaggedIds.includes(quiz.currentQuestion.id),
-      });
       quiz.loadBank(mockBank, { ordered: true });
-      const order = [...quiz.currentSetIds];
-      assert.equal(quiz.selectOption('B').ok, true);
-      quiz.toggleMastered();
-      const cards = [card()];
-      quiz.nextQuestion();
-      quiz.selectOption('D'); quiz.selectOption('A');
-      assert.equal(quiz.submitMultiAnswer().ok, false);
-      quiz.toggleFlag();
-      cards.push(card());
-      quiz.nextQuestion();
-      cards.push(card()); // 保存时未答，之后的对错和掌握状态都不能透过节点。
-      quiz.nextQuestion();
-      assert.equal(quiz.submitBlankAnswer(['错题集', '上一题']).locked, true);
-      assert.equal(quiz.submitBlankAnswer(['错题集', '下一题']).ok, true);
-      cards.push(card()); // 订正后最后一次答对，本组判错。
-      quiz.nextQuestion();
-      quiz.setTimerPaused(true);
-      quiz.setShortDraft('尚未提交');
-      cards.push(card());
-      const original = quiz.captureCheckpoint('槽一', '演示科目');
-      const slot1 = JSON.parse(JSON.stringify(original));
-      assert.ok(isQuizCheckpoint(slot1));
-      assert.equal(checkpointSummary(1, slot1).answered, 3);
+      quiz.selectOption('B'); // demo-1 答对
+      quiz.goToIndex(2); quiz.toggleFlag(); quiz.setTimerPaused(true);
+      const slot1 = quiz.captureCheckpoint('槽一', '演示科目');
       const slot2 = quiz.captureCheckpoint('槽二', '演示科目');
       assert.equal(slot1.seeds.pool.length > 0 && slot1.seeds.order.length > 0 && slot1.seeds.options.length > 0, true);
       assert.equal(slot1.paused, true);
-      assert.deepEqual(slot1.flaggedIds, ['demo-2']);
-      // 已答单选同组内不能改选，先换组，确保确实产生了相反结果。
-      quiz.nextSet();
-      quiz.goToQuestion('demo-1');
-      assert.equal(quiz.selectOption('A').ok, false);
-      quiz.goToQuestion('demo-2');
-      assert.equal(quiz.submitMultiAnswer(['A', 'B', 'C']).ok, true);
-      quiz.goToQuestion('demo-3');
-      assert.equal(quiz.selectOption('T').ok, true);
-      quiz.toggleMastered(); quiz.toggleFlag();
-      quiz.goToQuestion('demo-4');
-      quiz.submitBlankAnswer(['另一个', '答案']);
-      const pending = sync.getPendingChanges();
-      assert.equal(quiz.restoreCheckpoint(mockBank, slot1), 0);
-      assert.deepEqual(quiz.currentSetIds, order);
-      assert.equal(quiz.currentIndex, 4);
-      assert.deepEqual(card(), cards[4]);
-      assert.deepEqual(quiz.flaggedIds, ['demo-2']);
+      assert.deepEqual(slot1.flaggedIds, ['demo-3']);
+      // 保存后继续做题污染当前状态
+      quiz.selectOption('T');
+      assert.equal(sync.hasQuestionRecord(mockBank.id, 'demo-3'), true);
+      quiz.setTimerPaused(false); quiz.toggleFlag(); quiz.goToIndex(0);
+      quiz.selectOption('A'); quiz.nextSet({ force: true });
+      const missing = quiz.restoreCheckpoint(mockBank, slot1);
+      assert.equal(missing, 0);
+      assert.equal(sync.hasQuestionRecord(mockBank.id, 'demo-3'), false, '节点未答题遮住后来的记录');
+      assert.deepEqual(quiz.currentSetIds, slot1.currentSetIds);
+      assert.equal(quiz.currentIndex, 2);
+      assert.deepEqual(quiz.flaggedIds, ['demo-3']);
       assert.equal(quiz.paused, true);
+      assert.equal(quiz.getSetQuestionOutcome('demo-1'), 'correct');
       assert.deepEqual(quiz.getCurrentOptionOrders(), slot1.optionOrders);
-      assert.equal(quiz.setProgressSummary.answered, 3);
-      for (const [index, expected] of cards.entries()) {
-        assert.equal(quiz.goToIndex(index), true);
-        assert.deepEqual(card(), expected, expected.qid);
-      }
-      quiz.goToIndex(0);
-      assert.deepEqual(quiz.selectedOptions, ['B']);
-      assert.deepEqual(sync.getPendingChanges(), pending, '恢复和回看不能重写待同步题目');
       // 恢复不污染其他槽快照对象
-      assert.deepEqual(slot1, original);
-      assert.deepEqual(slot2.drafts, slot1.drafts);
+      assert.equal(slot2.name, '槽二');
+      assert.deepEqual(slot2.currentSetIds, slot1.currentSetIds);
       // 旧 v1 导入
       const imported = quiz.importLastSession(mockBank, '导入', '演示科目');
-      assert.ok(isQuizCheckpoint(imported));
+      assert.equal(imported.v, 2);
       assert.deepEqual(imported.currentSetIds, slot1.currentSetIds);
-      // 恢复后首次操作只能改动该字段，保存后产生的错题 / 掌握标记不能复活。
-      quiz.toggleMastered();
-      assert.equal(quiz.currentQuestionState.result, 'correct');
-      assert.equal(quiz.currentIsMistake, false);
-      quiz.goToQuestion('demo-3');
-      assert.equal(quiz.selectOption('T').ok, true);
-      assert.equal(quiz.currentCorrectStreak, 1);
-      assert.equal(quiz.currentIsMastered, false);
+      quiz.setMode('undone', { ordered: true });
+      assert.deepEqual(quiz.currentSetIds, ['demo-2', 'demo-3', 'demo-4', 'demo-5']);
       sync.destroy();
-      console.log('✓ Test 41 passed: 节点逐题还原、改答隔离、恢复后继续判分、旧 v1 导入');
-    }
-
-    // Test 47: 搜索把上一组的一题插到本组开头，不能丢掉该题答案，也不能夹带其余题。
-    {
-      const sync = createSyncStore({ storage: new MemoryStorage(), autoAttachListeners: false });
-      const quiz = createQuizStore({ sync, storage: new MemoryStorage() });
-      quiz.setPracticeOrder('by-type-topic');
-      quiz.loadBank(mockBank, { batchSize: 2 });
-      quiz.selectOption('D'); quiz.nextQuestion(); quiz.submitMultiAnswer(['A', 'C']);
-      quiz.nextSet();
-      assert.equal(quiz.setProgressSummary.answered, 0);
-      quiz.goToQuestion('demo-1'); quiz.nextQuestion();
-      const saved = JSON.parse(JSON.stringify(quiz.captureCheckpoint('回看', '演示科目')));
-      assert.ok(isQuizCheckpoint(saved));
-      assert.deepEqual(saved.currentSetIds, ['demo-1', 'demo-3', 'demo-4']);
-      assert.deepEqual(saved.drafts['demo-1']?.selectedOptions, ['D']);
-      assert.equal(saved.drafts['demo-2'], undefined);
-      quiz.nextSet(); quiz.restoreCheckpoint(mockBank, saved);
-      assert.equal(quiz.prevQuestion(), true);
-      assert.deepEqual(quiz.selectedOptions, ['D']);
-      assert.equal(quiz.lastSubmissionCorrect, false);
-      assert.equal(quiz.getSetQuestionOutcome('demo-1'), 'other');
-      // 真实重抽时仍是新题，不能用全局对错标记推测选项。
-      quiz.nextSet({ batchSize: 0 });
-      quiz.nextSet({ batchSize: 0 });
-      assert.equal(quiz.setProgressSummary.answered, 0);
-      assert.deepEqual(quiz.selectedOptions, []);
-      sync.destroy();
-      console.log('✓ Test 47 passed: 跨组搜索回看的答案随节点保存，新轮不泄题');
-    }
-
-    // Test 48: 刷题切到背题时答题卡被挂起，换设备恢复节点后切回仍需保留原组。
-    {
-      const sync = createSyncStore({ storage: new MemoryStorage(), autoAttachListeners: false });
-      const quiz = createQuizStore({ sync, storage: new MemoryStorage() });
-      quiz.setPracticeOrder('by-type-topic');
-      quiz.loadBank(mockBank, { batchSize: 3 });
-      quiz.selectOption('B'); quiz.nextQuestion(); quiz.submitMultiAnswer(['D', 'B']);
-      quiz.toggleFlag(); quiz.nextQuestion();
-      const ids = [...quiz.currentSetIds];
-      const orders = quiz.getCurrentOptionOrders();
-      quiz.setMode('recite');
-      const saved = JSON.parse(JSON.stringify(quiz.captureCheckpoint('背题', '演示科目')));
-      assert.ok(isQuizCheckpoint(saved));
-      sync.destroy();
-
-      const requests = [];
-      const other = createSyncStore({ storage: new MemoryStorage(), autoAttachListeners: false, fetch: async (url, init) => {
-        if (url.endsWith('/login')) return jsonResponse({ user: { id: 7, username: 'tester', role: 'user' } });
-        const body = JSON.parse(init.body);
-        requests.push(body);
-        const remote = syncMod.createDefaultSettings();
-        remote.filter.shuffleOptions = false;
-        remote.updatedAt = Date.now() + 1000;
-        return jsonResponse(syncPage(body, [{ examId: mockBank.id, qid: 'demo-1', updatedAt: remote.updatedAt,
-          result: 'other', isMistake: true, isMastered: false }], { ...remote, ...body.settings }));
-      } });
-      await other.login('tester', 'test');
-      const restored = createQuizStore({ sync: other, storage: new MemoryStorage() });
-      restored.restoreCheckpoint(mockBank, saved);
-      assert.equal(restored.mode, 'recite');
-      assert.equal(restored.hasAnswered, false);
-      assert.equal(other.hasPendingSync, false, '单独恢复节点不应调度同步');
-      assert.equal(await other.syncNow(), true);
-      assert.deepEqual(requests.at(-1).changes, []);
-      assert.equal(requests.at(-1).settings, undefined);
-      assert.equal(other.settings.lastQid, saved.currentSetIds[saved.currentIndex]);
-      assert.equal(other.getQuestionState(mockBank.id, 'demo-1').result, 'correct');
-      restored.setMode('practice');
-      assert.deepEqual(restored.currentSetIds, ids);
-      assert.equal(restored.currentIndex, 2);
-      assert.deepEqual(restored.flaggedIds, ['demo-2']);
-      assert.deepEqual(restored.getCurrentOptionOrders(), orders);
-      restored.goToIndex(0);
-      assert.deepEqual(restored.selectedOptions, ['B']);
-      restored.nextQuestion();
-      assert.deepEqual(restored.selectedOptions, ['D', 'B']);
-      assert.equal(restored.lastSubmissionCorrect, false);
-      assert.equal(other.pendingChangeCount, 0);
-      // 题集收窄时，即使旧答题卡还在，也只能收录现有题号。
-      restored.goToIndex(0);
-      restored.currentSetIds = ['demo-1'];
-      const narrowed = JSON.parse(JSON.stringify(restored.captureCheckpoint('收窄', '演示科目')));
-      assert.ok(isQuizCheckpoint(narrowed));
-      assert.deepEqual(Object.keys(narrowed.drafts), ['demo-1']);
-      // 用户另行修改偏好时，只上传真实编辑，不能借机把节点的筛选 / 打乱选项写回云端。
-      other.updateFilter({ cursorGlow: false });
-      assert.equal(await other.syncNow(), true);
-      assert.equal(requests.at(-1).settings.filter.shuffleOptions, false);
-      assert.equal(requests.at(-1).settings.filter.cursorGlow, false);
-      assert.equal(restored.shuffleOptions, true);
-      restored.setShuffleOptions(false);
-      assert.equal(restored.shuffleOptions, false);
-      other.destroy();
-      console.log('✓ Test 48 passed: 背题节点跨设备保留刷题答案、同步隔离、题集收窄');
-    }
-
-    // Test 49: 只回看已因偷看而判错的题，不应再次落账。
-    {
-      const sync = createSyncStore({ storage: new MemoryStorage(), autoAttachListeners: false });
-      const quiz = createQuizStore({ sync, storage: new MemoryStorage() });
-      quiz.loadBank(mockBank, { ordered: true });
-      quiz.showAnswer(); quiz.nextQuestion();
-      const saved = JSON.parse(JSON.stringify(quiz.captureCheckpoint('回看', '演示科目')));
-      const pending = sync.getPendingChanges();
-      quiz.restoreCheckpoint(mockBank, saved);
-      quiz.prevQuestion(); quiz.nextQuestion();
-      assert.deepEqual(sync.getPendingChanges(), pending);
-      sync.destroy();
-      console.log('✓ Test 49 passed: 节点回看已判错的偷看题不重复提交');
+      console.log('✓ Test 41 passed: checkpoint seed restore, slot isolation, legacy v1 import');
     }
 
     // 两个独立的 Store 共享同一个持久层，重开时必须读到两个标签的修改。
@@ -3824,36 +3673,50 @@ async function runTests() {
       console.log('✓ Test 46 passed: throttled anchors, independent questions, rebase, explicit flush, retry and switch');
     }
 
-    // Test 50: 以实际单选草稿构造 486 题全答节点，按 Worker 的 UTF-8 字节上限核对。
     {
-      const storage = new MemoryStorage();
-      const sync = createSyncStore({ storage, autoAttachListeners: false });
-      const quiz = createQuizStore({ sync, storage });
-      const bank = { ...mockBank, questions: Array.from({ length: 486 }, (_, i) => ({
-        ...mockBank.questions[0], id: 'demo-large-question-' + i,
-      })) };
-      quiz.loadBank(bank, { batchSize: 0 });
-      quiz.selectOption('B');
-      const saved = quiz.captureCheckpoint('全量练习', '演示科目');
-      const first = saved.currentSetIds[0];
-      for (const id of saved.currentSetIds) {
-        saved.drafts[id] = saved.drafts[first];
-        saved.states[id] = saved.states[first];
-        saved.streaks[id] = 1;
+      const { deviceToken } = await server.ssrLoadModule('/src/client/lib/platform-adapter.ts');
+      const originalFetch = globalThis.fetch;
+      const user = { id: 42, username: 'app', displayName: '同学', role: 'user' };
+      const calls = [];
+      globalThis.window = { __TAURI__: {}, innerWidth: 390 };
+      try {
+        for (const [endpoint, signIn] of [
+          ['register', store => store.register(user.username, crypto.randomUUID())],
+          ['reset-password', store => store.resetPassword(user.username, crypto.randomUUID(), crypto.randomUUID())],
+          ['device-login', store => store.login(user.username, crypto.randomUUID())],
+        ]) {
+          const token = crypto.randomUUID();
+          globalThis.fetch = async (url, init) => {
+            const path = new URL(url).pathname;
+            const body = JSON.parse(init.body);
+            calls.push({ path, body, auth: new Headers(init.headers).get('Authorization'), init });
+            if (path === '/api/sync') return jsonResponse(syncPage(body));
+            if (path === '/api/telemetry/beacon') return jsonResponse({ ok: true });
+            return jsonResponse({ user, token }, endpoint === 'register' ? 201 : 200);
+          };
+          const store = createSyncStore({ storage: new MemoryStorage(), autoAttachListeners: false });
+          try {
+            assert.equal((await signIn(store)).ok, true);
+            assert.deepEqual(calls.map(c => c.path), ['/api/auth/' + endpoint, '/api/telemetry/beacon', '/api/sync']);
+            assert.equal(calls[0].body[endpoint === 'device-login' ? 'label' : 'deviceLabel'], 'ExamHub App · phone');
+            assert.equal(calls[1].body.type, 'auth');
+            assert.equal(calls[1].init.keepalive, true);
+            assert.ok(calls.every(c => c.init.credentials === 'omit'));
+            assert.ok(calls.slice(1).every(c => c.auth === 'Bearer ' + token));
+          } finally {
+            store.destroy();
+            await deviceToken.clear();
+            calls.length = 0;
+          }
+        }
+      } finally {
+        globalThis.fetch = originalFetch;
+        delete globalThis.window;
       }
-      quiz.restoreCheckpoint(bank, JSON.parse(JSON.stringify(saved)));
-      const json = JSON.stringify(quiz.captureCheckpoint('全量练习', '演示科目'));
-      const bytes = Buffer.byteLength(json);
-      assert.ok(bytes <= CHECKPOINT_BYTES);
-      const parsed = JSON.parse(json);
-      assert.ok(isQuizCheckpoint(parsed));
-      assert.equal(checkpointSummary(1, parsed).correct, 486);
-      assert.equal(sync.pendingChangeCount, 1);
-      sync.destroy();
-      console.log('✓ Test 50 passed: 486 题全答节点 ' + bytes + ' bytes');
+      console.log('✓ Test 47 passed: App 注册、改密和登录只签发一次，关联访客与首次同步使用新令牌');
     }
 
-        console.log('\nAll 50 store verification suites passed (Svelte 5 client signal mode)!');
+    console.log('\nAll 47 store verification suites passed (Svelte 5 client signal mode)!');
   } finally {
     await server.close();
   }

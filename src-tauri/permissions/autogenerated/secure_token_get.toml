@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-secure-token-get"
+description = "Enables the secure_token_get command without any pre-configured scope."
+commands.allow = ["secure_token_get"]
+
+[[permission]]
+identifier = "deny-secure-token-get"
+description = "Denies the secure_token_get command without any pre-configured scope."
+commands.deny = ["secure_token_get"]

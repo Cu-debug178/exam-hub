@@ -3,6 +3,7 @@ import {
   FEATURE_FLAG_KEYS,
   type FeatureFlags,
 } from '../../shared/types';
+import { apiFetch } from './platform-adapter';
 
 /**
  * 管理员功能开关（客户端侧）：启动时拉 /api/features，据此隐藏功能入口。
@@ -30,7 +31,7 @@ export function applyFeatureFlags(next: FeatureFlags): void {
 
 export async function loadFeatureFlags(): Promise<void> {
   try {
-    const res = await fetch('/api/features', { headers: { Accept: 'application/json' } });
+    const res = await apiFetch('/api/features', { headers: { Accept: 'application/json' } });
     if (!res.ok) return;
     const data = (await res.json()) as { flags?: Partial<Record<string, unknown>> };
     if (!data.flags) return;

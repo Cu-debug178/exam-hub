@@ -11,6 +11,8 @@ import { assembleGuideVideos } from './scripts/assemble-guide-videos.mjs';
  * (configured in `wrangler.jsonc`) serves the client directly at zero Worker cost.
  */
 export default defineConfig({
+  // Web 产物不解析原生 SDK，App 使用独立的 vite.app.config.ts。
+  define: { 'import.meta.env.WEB_ONLY': 'true' },
   plugins: [
     {
       name: 'guide-videos',

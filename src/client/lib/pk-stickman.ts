@@ -8,22 +8,6 @@
  *   也在 reduced-motion / 墨水屏模式下直接返回定格关键帧。
  */
 
-import {
-  createPixelFx,
-  getPixelShakeOffset,
-  renderPixelFx,
-  resetPixelFx,
-  spawnPixelBurst,
-  spawnPixelShatter,
-  spawnPixelShockwave,
-  spawnPixelSlash,
-  spawnPixelTrail,
-  stepPixelFx,
-  triggerPixelFlash,
-  triggerPixelShake,
-  type PixelFxState,
-} from './pk-pixel-fx';
-
 export type StickmanAction =
   | 'idle'
   | 'enter'
@@ -100,9 +84,10 @@ export interface ArenaPalette {
   isDark: boolean;
 }
 
-/** 终局纸屑和星雨有独立的飘落轨迹，仅在打击粒子退场后生成。 */
-interface VictoryParticle {
-  kind: 'confetti' | 'star';
+export type ParticleKind = 'spark' | 'dust' | 'confetti' | 'ring' | 'line' | 'chunk' | 'star' | 'slash';
+
+export interface ArenaParticle {
+  kind: ParticleKind;
   x: number;
   y: number;
   vx: number;
@@ -126,9 +111,10 @@ export interface FloatingDamage {
 }
 
 export interface ArenaEffectsState {
-  pixels: PixelFxState;
-  rain: VictoryParticle[];
+  particles: ArenaParticle[];
   floats: FloatingDamage[];
+  shake: number;
+  shakeSeed: number;
   /** 所有特效共用确定性状态，保证同一分镜的生成模式跨客户端一致。 */
   rngState: number;
 }
@@ -1265,9 +1251,10 @@ export function samplePose(
 
 export function createEffectsState(): ArenaEffectsState {
   return {
-    pixels: createPixelFx(),
-    rain: [],
+    particles: [],
     floats: [],
+    shake: 0,
+    shakeSeed: 0,
     rngState: DEFAULT_RNG_SEED,
   };
 }
@@ -1277,10 +1264,10 @@ export function createEffectsState(): ArenaEffectsState {
  * 用同一颗种子，粒子生成模式一致，不再依赖 Math.random。
  */
 export function resetEffects(fx: ArenaEffectsState, seed?: number): void {
-  fx.rain.length = 0;
+  fx.particles.length = 0;
   fx.floats.length = 0;
+  fx.shake = 0;
   fx.rngState = (seed === undefined ? DEFAULT_RNG_SEED : seed >>> 0) || DEFAULT_RNG_SEED;
-  resetPixelFx(fx.pixels, fx.rngState);
 }
 
 /** mulberry32 确定性 PRNG：零依赖、跨客户端同序列，替代 Math.random。 */
@@ -1292,96 +1279,244 @@ function nextRandom(fx: ArenaEffectsState): number {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }
 
-/** 以实际拳、肘、膝或脚的关键帧定位命中点。只在生成分镜时采样一次，尺寸变化时乘实时比例。 */
-export function prepareStrike(streak: number, seed: number) {
-  const action = attackActionForStreak(streak, seed);
-  const kick = action === 'kick' || action === 'spinKick' || action === 'sweep';
-  // 升龙在上升途中触及下颌，重锤则要等双手落下才算命中。
-  const time = action === 'hammer' ? 0.49 : action === 'uppercut' ? 0.18 : action === 'jab' ? 0.24 : 0.30;
-  const pose = samplePose(action, time, false);
-  const limb = kick ? pose.rFoot : action === 'elbow' ? pose.rElbow : action === 'knee' ? pose.rKnee : pose.rHand;
-  const { x, y } = projectPoint(limb, pose, 0, 0, 1, 1);
-  const angle = action === 'hammer' ? 1.1 : action === 'uppercut' || action === 'knee' ? -1.12
-    : action === 'sweep' ? -0.14 : kick ? -0.34 : -0.62;
-  return { action, time, reach: x, height: -y, angle };
+function pushParticle(fx: ArenaEffectsState, p: ArenaParticle): void {
+  // 硬顶 60 粒子：超出时替换最老粒子，既不越界也不丢失最新关键打击火花。
+  if (fx.particles.length >= MAX_PARTICLES) {
+    fx.particles.shift();
+  }
+  fx.particles.push(p);
 }
 
-/** 手机小舞台缩减约四分之一的散粒，保留整条斩弧和波环的轮廓。 */
-function scaledCount(count: number, scale: number): number {
-  return scale < 75 ? Math.round(count * 0.75) : count;
+export function spawnSparks(
+  fx: ArenaEffectsState,
+  x: number,
+  y: number,
+  color: string,
+  count: number
+): void {
+  const n = Math.min(count, 18);
+  for (let i = 0; i < n; i++) {
+    const angle = (Math.PI * 2 * i) / n + (nextRandom(fx) - 0.5) * 0.45;
+    const speed = 75 + nextRandom(fx) * 145;
+    pushParticle(fx, {
+      kind: 'spark',
+      x,
+      y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed - 24,
+      size: 4 + nextRandom(fx) * 4.5,
+      color,
+      life: 0,
+      maxLife: 0.26 + nextRandom(fx) * 0.18,
+      angle,
+      spin: 0,
+    });
+  }
 }
 
 export function spawnDust(
-  fx: ArenaEffectsState, x: number, groundY: number, palette: ArenaPalette, count = 6
+  fx: ArenaEffectsState,
+  x: number,
+  y: number,
+  color: string,
+  count: number,
+  dirX = 0
 ): void {
-  // 低速、轻微上浮的像素灰尘，和带重力回弹的命中碎屑分开。
-  spawnPixelBurst(fx.pixels, x, groundY - 5, {
-    count, colors: [palette.text3, palette.border], size: 3, speed: 45, gravity: -60, life: 0.42,
-  });
-}
-
-export function spawnBlockSparks(
-  fx: ArenaEffectsState, x: number, y: number, scale: number, palette: ArenaPalette
-): void {
-  spawnPixelBurst(fx.pixels, x, y, {
-    colors: [palette.amber, palette.confetti[0], palette.selfInk], count: scaledCount(14, scale),
-    speed: scale * 2, size: 3, life: 0.24,
-  });
-  spawnPixelShockwave(fx.pixels, x, y, { color: palette.amber, maxRadius: scale * 0.32, width: 2 });
-  triggerPixelShake(fx.pixels, 2);
-}
-
-/** 斩击跟随出招方向，碎屑用受击方的墨色。终结时由共用的 K.O. 分镜接管碎裂与镜头。 */
-export function spawnImpactBurst(
-  fx: ArenaEffectsState, x: number, y: number, scale: number, palette: ArenaPalette,
-  hit: { dir: 1 | -1; angle: number; streak: number; attacker: string; victim: string; ko: boolean }
-): void {
-  const { dir, angle, attacker, victim, ko } = hit;
-  const tier = ko ? 5 : clamp(hit.streak, 1, 5);
-  const pixels = fx.pixels;
-  const unit = pixelUnit(scale);
-  spawnPixelBurst(pixels, x, y, {
-    count: scaledCount(5 + tier * 3, scale), speed: scale * (1.8 + tier * 0.36),
-    colors: [palette.amber, attacker, palette.confetti[0], palette.red],
-  });
-  spawnPixelSlash(pixels, x, y, {
-    angle: dir * angle, length: scale * (0.54 + tier * 0.14),
-    color: attacker, width: tier >= 3 ? unit * 2 : unit + 1,
-  });
-  spawnPixelShockwave(pixels, x, y, {
-    color: palette.amber, maxRadius: scale * (0.35 + tier * 0.09), width: unit,
-  });
-  if (ko) return;
-  spawnPixelShatter(pixels, x + dir * scale * 0.12, y, {
-    count: scaledCount(2 + tier * 2, scale), colors: [victim, palette.text3, palette.confetti[1]],
-  });
-  triggerPixelShake(pixels, 2 + tier);
-  triggerPixelFlash(pixels, 0.04 + tier * 0.06);
-}
-
-/** 双方对拼也可能同时归零。平分碎片预算，只触发一次全场闪白和震屏。 */
-export function spawnKnockout(
-  fx: ArenaEffectsState, leftX: number | null, rightX: number | null, y: number,
-  scale: number, palette: ArenaPalette
-): void {
-  const count = scaledCount(leftX !== null && rightX !== null ? 17 : 34, scale);
-  const colors = [palette.selfInk, palette.opponentInk, palette.red, palette.amber, ...palette.confetti];
-  if (leftX !== null) spawnPixelShatter(fx.pixels, leftX, y, { count, colors });
-  if (rightX !== null) spawnPixelShatter(fx.pixels, rightX, y, { count, colors });
-  triggerPixelFlash(fx.pixels, 0.72);
-  triggerPixelShake(fx.pixels, 10);
-}
-
-/** 连击突进的像素拖尾在一次采样中排布，不因高刷新率重复生成。 */
-export function spawnDashTrail(
-  fx: ArenaEffectsState, x: number, y: number, scale: number, dir: 1 | -1, color: string, streak: number
-): void {
-  const count = clamp(streak, 2, 4);
-  for (let i = 0; i < count; i++) {
-    spawnPixelTrail(fx.pixels, x - dir * i * scale * 0.13, y + (i % 2) * scale * 0.07, {
-      color, size: 6 - i,
+  const n = Math.min(count, 10);
+  for (let i = 0; i < n; i++) {
+    pushParticle(fx, {
+      kind: 'dust',
+      x: x + (nextRandom(fx) - 0.5) * 14,
+      y: y - 2 - nextRandom(fx) * 4,
+      vx: dirX * (25 + nextRandom(fx) * 45) + (nextRandom(fx) - 0.5) * 40,
+      vy: -(14 + nextRandom(fx) * 34),
+      size: 3 + nextRandom(fx) * 4,
+      color,
+      life: 0,
+      maxLife: 0.34 + nextRandom(fx) * 0.22,
+      angle: 0,
+      spin: 0,
     });
   }
+}
+
+/**
+ * 格挡火花：沿格挡面法线向外锥形喷溅（dirX 为喷溅方向，-1 向左 / 1 向右），
+ * 与命中火花的全向放射区分，一眼读出「挡住了」。
+ */
+export function spawnBlockSparks(
+  fx: ArenaEffectsState,
+  x: number,
+  y: number,
+  color: string,
+  dirX: 1 | -1,
+  count = 10
+): void {
+  const n = Math.min(count, 14);
+  for (let i = 0; i < n; i++) {
+    const spread = (i / Math.max(1, n - 1) - 0.5) * 1.7;
+    const angle = (dirX === 1 ? 0 : Math.PI) + spread + (nextRandom(fx) - 0.5) * 0.2;
+    const speed = 90 + nextRandom(fx) * 130;
+    pushParticle(fx, {
+      kind: 'spark',
+      x,
+      y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      size: 3.5 + nextRandom(fx) * 4,
+      color,
+      life: 0,
+      maxLife: 0.22 + nextRandom(fx) * 0.16,
+      angle,
+      spin: 0,
+    });
+  }
+}
+
+/** 冲击波圆环：重击/K.O. 命中瞬间扩散的一圈细环（单粒子，极便宜）。 */
+export function spawnShockwave(
+  fx: ArenaEffectsState,
+  x: number,
+  y: number,
+  color: string,
+  heavy = false
+): void {
+  pushParticle(fx, {
+    kind: 'ring',
+    x,
+    y,
+    vx: heavy ? 340 : 250,
+    vy: 0,
+    size: heavy ? 10 : 7,
+    color,
+    life: 0,
+    maxLife: heavy ? 0.42 : 0.32,
+    angle: 0,
+    spin: 0,
+  });
+}
+
+/**
+ * 连击速度线：攻击者身后向进攻方向掠过的短线，条数随连击数增加（上限 8）。
+ */
+export function spawnSpeedLines(
+  fx: ArenaEffectsState,
+  x: number,
+  y: number,
+  dirX: 1 | -1,
+  color: string,
+  streak: number
+): void {
+  const n = Math.min(3 + streak, 8);
+  for (let i = 0; i < n; i++) {
+    pushParticle(fx, {
+      kind: 'line',
+      x: x - dirX * (10 + nextRandom(fx) * 36),
+      y: y + (nextRandom(fx) - 0.5) * 52,
+      vx: dirX * (260 + nextRandom(fx) * 160),
+      vy: 0,
+      size: 16 + nextRandom(fx) * 22,
+      color,
+      life: 0,
+      maxLife: 0.20 + nextRandom(fx) * 0.12,
+      angle: dirX === 1 ? 0 : Math.PI,
+      spin: 0,
+    });
+  }
+}
+
+
+/** 像素碎块：命中点崩出的方块碎屑，带重力与落地轻弹。 */
+function spawnChunks(
+  fx: ArenaEffectsState,
+  x: number,
+  y: number,
+  color: string,
+  dirX: 1 | -1,
+  count: number
+): void {
+  const n = Math.min(count, 10);
+  for (let i = 0; i < n; i++) {
+    pushParticle(fx, {
+      kind: 'chunk',
+      x,
+      y,
+      vx: dirX * (35 + nextRandom(fx) * 155) + (nextRandom(fx) - 0.5) * 50,
+      vy: -(35 + nextRandom(fx) * 155),
+      size: 3 + nextRandom(fx) * 3.5,
+      color,
+      life: 0,
+      maxLife: 0.45 + nextRandom(fx) * 0.3,
+      angle: nextRandom(fx) * Math.PI,
+      spin: (nextRandom(fx) - 0.5) * 14,
+    });
+  }
+}
+
+/** 像素星爆：命中瞬间一颗十字星方块快速放大后消失（单粒子）。 */
+function spawnStarBurst(
+  fx: ArenaEffectsState,
+  x: number,
+  y: number,
+  color: string,
+  heavy: boolean
+): void {
+  pushParticle(fx, {
+    kind: 'star',
+    x,
+    y,
+    vx: heavy ? 170 : 120,
+    vy: 0,
+    size: 5,
+    color,
+    life: 0,
+    maxLife: 0.26,
+    angle: 0,
+    spin: 0,
+  });
+}
+
+/** 像素斩弧：一串方块沿弧扩散，读出横扫/旋风类招式的轨迹（单粒子）。 */
+function spawnPixelSlash(
+  fx: ArenaEffectsState,
+  x: number,
+  y: number,
+  color: string,
+  dirX: 1 | -1
+): void {
+  pushParticle(fx, {
+    kind: 'slash',
+    x,
+    y,
+    vx: 300,
+    vy: 0,
+    size: 12,
+    color,
+    life: 0,
+    maxLife: 0.3,
+    angle: dirX,
+    spin: 0,
+  });
+}
+
+/**
+ * 组合打击爆发：火花 + 碎块 + 星爆（重击加冲击波环、横扫类加斩弧）。
+ * 数量内控：普通约 13 粒、重击约 21 粒，配合 60 硬顶不会挤掉关键粒子。
+ */
+export function spawnImpactBurst(
+  fx: ArenaEffectsState,
+  x: number,
+  y: number,
+  color: string,
+  dirX: 1 | -1,
+  opts?: { heavy?: boolean; ko?: boolean; slash?: boolean }
+): void {
+  const heavy = Boolean(opts?.heavy || opts?.ko);
+  spawnSparks(fx, x, y, color, heavy ? 12 : 8);
+  spawnChunks(fx, x, y, color, dirX, heavy ? 7 : 4);
+  spawnStarBurst(fx, x, y, color, heavy);
+  if (opts?.slash) spawnPixelSlash(fx, x, y, color, dirX);
+  if (heavy) spawnShockwave(fx, x, y, color, Boolean(opts?.ko));
 }
 
 export function spawnConfetti(
@@ -1391,19 +1526,19 @@ export function spawnConfetti(
   palette: ArenaPalette,
   count = 36
 ): void {
-  const n = Math.min(count, MAX_PARTICLES - fx.pixels.particles.length - fx.rain.length);
+  const n = Math.min(count, MAX_PARTICLES);
   for (let i = 0; i < n; i++) {
-    const star = i % 5 === 0;
-    fx.rain.push({
-      kind: star ? 'star' : 'confetti',
-      x: width * (0.05 + nextRandom(fx) * 0.90),
-      y: height * (0.16 - nextRandom(fx) * 0.44),
+    const color = palette.confetti[i % palette.confetti.length] ?? palette.amber;
+    pushParticle(fx, {
+      kind: 'confetti',
+      x: width * (0.12 + nextRandom(fx) * 0.76),
+      y: height * (0.04 + nextRandom(fx) * 0.28),
       vx: (nextRandom(fx) - 0.5) * 78,
-      vy: 22 + nextRandom(fx) * 50,
-      size: 4 + nextRandom(fx) * 3,
-      color: star ? palette.amber : palette.confetti[i % palette.confetti.length] ?? palette.amber,
+      vy: -(30 + nextRandom(fx) * 68),
+      size: 4.5 + nextRandom(fx) * 3.5,
+      color,
       life: 0,
-      maxLife: 1.45 + nextRandom(fx) * 0.85,
+      maxLife: 1.65 + nextRandom(fx) * 1.15,
       angle: nextRandom(fx) * Math.PI * 2,
       spin: (nextRandom(fx) - 0.5) * 9,
     });
@@ -1430,23 +1565,76 @@ export function spawnFloatingText(
   if (fx.floats.length > 8) fx.floats.shift();
 }
 
-export function stepEffects(fx: ArenaEffectsState, dtSec: number, groundY: number): void {
-  if (dtSec <= 0) return;
-  const dt = Math.min(dtSec, 0.05);
-  stepPixelFx(fx.pixels, dt, groundY);
+export function triggerShake(fx: ArenaEffectsState, intensity: number): void {
+  fx.shake = Math.max(fx.shake, intensity);
+}
 
-  for (let i = fx.rain.length - 1; i >= 0; i--) {
-    const p = fx.rain[i];
+export function stepEffects(fx: ArenaEffectsState, dtSec: number, groundY: number): void {
+  const dt = Math.min(dtSec, 0.05);
+
+  if (fx.shake > 0.05) {
+    fx.shake = Math.max(0, fx.shake - dt * 26);
+    fx.shakeSeed += dt * 75;
+  } else {
+    fx.shake = 0;
+  }
+
+  for (let i = fx.particles.length - 1; i >= 0; i--) {
+    const p = fx.particles[i];
     p.life += dt;
-    if (p.life >= p.maxLife || p.y > groundY) {
-      fx.rain.splice(i, 1);
+    if (p.life >= p.maxLife) {
+      fx.particles.splice(i, 1);
       continue;
     }
-    p.vx *= 0.97;
-    p.vy = Math.min(p.vy + 70 * dt, 86);
-    p.x += (p.vx + Math.sin(p.life * 6 + p.angle) * 18) * dt;
-    p.y += p.vy * dt;
-    p.angle += p.spin * dt;
+    if (p.kind === 'spark') {
+      p.vx *= 0.92;
+      p.vy = p.vy * 0.92 + 190 * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.angle = Math.atan2(p.vy, p.vx);
+    } else if (p.kind === 'dust') {
+      p.vx *= 0.9;
+      p.vy *= 0.92;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.size += dt * 4;
+    } else if (p.kind === 'ring') {
+      // 冲击波：半径匀速扩散后减速，靠渲染端 alpha 淡出
+      p.size += p.vx * dt;
+      p.vx *= 0.88;
+    } else if (p.kind === 'line') {
+      p.x += p.vx * dt;
+      p.vx *= 0.94;
+    } else if (p.kind === 'chunk') {
+      // 像素碎块：重力下落，落地轻弹一次后停住
+      p.vy += 540 * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.angle += p.spin * dt;
+      if (p.y > groundY - 3) {
+        p.y = groundY - 3;
+        p.vy = Math.abs(p.vy) > 70 ? -p.vy * 0.38 : 0;
+        p.vx *= 0.68;
+        p.spin *= 0.6;
+      }
+    } else if (p.kind === 'star' || p.kind === 'slash') {
+      // 星爆/斩弧：半径快速扩散，靠渲染端 alpha 淡出
+      p.size += p.vx * dt;
+      p.vx *= 0.86;
+    } else {
+      // 暖纸色纸屑：空气阻力 + 轻缓飘摆落地
+      p.vx *= 0.97;
+      p.vy = Math.min(p.vy + 110 * dt, 76);
+      p.x += (p.vx + Math.sin(p.life * 6 + p.angle) * 18) * dt;
+      p.y += p.vy * dt;
+      if (p.y > groundY - 2) {
+        p.y = groundY - 2;
+        p.vy = 0;
+        p.vx *= 0.7;
+        p.spin *= 0.7;
+      }
+      p.angle += p.spin * dt;
+    }
   }
 
   for (let i = fx.floats.length - 1; i >= 0; i--) {
@@ -2165,10 +2353,10 @@ export function renderArenaFrame(ctx: CanvasRenderingContext2D, input: ArenaFram
 
   ctx.save();
   // 震屏位移量化到 2px 网格形成像素抖动；静态/墨水屏无震屏防前庭不适与残影
-  const animate = !staticMode && !palette.isEink;
-  if (animate) {
-    const offset = getPixelShakeOffset(effects.pixels);
-    ctx.translate(offset.x, offset.y);
+  if (!staticMode && !palette.isEink && effects.shake > 0.1) {
+    const sx = Math.round((Math.sin(effects.shakeSeed * 1.7) * effects.shake) / 2) * 2;
+    const sy = Math.round((Math.cos(effects.shakeSeed * 2.3) * effects.shake * 0.65) / 2) * 2;
+    ctx.translate(sx, sy);
   }
 
   // 像素地面带：顶线 + 交替方块地砖 + 中线像素菱形
@@ -2229,29 +2417,75 @@ export function renderArenaFrame(ctx: CanvasRenderingContext2D, input: ArenaFram
     drawStickman(ctx, right, groundY, scale, palette, staticMode, rightStyle);
   }
 
-  if (animate) {
-    renderPixelFx(ctx, effects.pixels);
-    for (const p of effects.rain) {
-      ctx.save();
-      ctx.globalAlpha = 1 - p.life / p.maxLife;
+  // 像素粒子渲染（staticMode 或墨水屏下不渲染）
+  if (!staticMode && !palette.isEink && effects.particles.length > 0) {
+    ctx.save();
+    for (const p of effects.particles) {
+      const ratio = clamp(1 - p.life / p.maxLife, 0, 1);
       ctx.fillStyle = p.color;
-      const flip = Math.abs(Math.cos(p.life * 7 + p.angle));
-      if (p.kind === 'star') {
-        drawPixelStar(ctx, p.x, p.y, p.size * (0.6 + flip * 0.6), u);
-      } else {
+      if (p.kind === 'spark') {
+        // 方块火花拖尾：沿速度方向三颗递减方块
+        ctx.globalAlpha = ratio;
+        for (let i = 0; i < 3; i++) {
+          drawSquare(
+            ctx,
+            p.x - Math.cos(p.angle) * i * u * 1.5,
+            p.y - Math.sin(p.angle) * i * u * 1.5,
+            u * (1.5 - i * 0.35),
+            u
+          );
+        }
+      } else if (p.kind === 'dust') {
+        ctx.globalAlpha = ratio * 0.38;
+        drawSquare(ctx, p.x, p.y, Math.max(u, Math.round(p.size / u) * u), u);
+      } else if (p.kind === 'ring') {
+        // 冲击波方块环：沿圆周排布，方块数设上限
+        ctx.globalAlpha = ratio * 0.6;
+        const count = clamp(Math.round((2 * Math.PI * p.size) / (u * 2.4)), 10, 32);
+        for (let i = 0; i < count; i++) {
+          const a = (i / count) * Math.PI * 2;
+          drawSquare(ctx, p.x + Math.cos(a) * p.size, p.y + Math.sin(a) * p.size, u * 1.3, u);
+        }
+      } else if (p.kind === 'line') {
+        // 分段方块速度线
+        ctx.globalAlpha = ratio * 0.55;
+        const dir = Math.cos(p.angle) >= 0 ? 1 : -1;
+        drawPixelLine(ctx, { x: p.x, y: p.y }, { x: p.x - dir * p.size, y: p.y }, u * 1.1, u, true);
+      } else if (p.kind === 'chunk') {
+        ctx.globalAlpha = ratio;
+        ctx.save();
         ctx.translate(Math.round(p.x / u) * u, Math.round(p.y / u) * u);
         ctx.rotate(p.angle);
+        const size = Math.max(u, Math.round(p.size / u) * u);
+        ctx.fillRect(-size / 2, -size / 2, size, size);
+        ctx.restore();
+      } else if (p.kind === 'star') {
+        ctx.globalAlpha = ratio;
+        drawPixelStar(ctx, p.x, p.y, p.size, u);
+      } else if (p.kind === 'slash') {
+        // 斩弧方块串：沿朝向弧线扩散
+        ctx.globalAlpha = ratio * 0.8;
+        const center = p.angle >= 0 ? 0 : Math.PI;
+        drawPixelArc(ctx, p.x, p.y, p.size, center - 1.0, center + 1.0, u * 1.5, u);
+        drawPixelArc(ctx, p.x, p.y, p.size * 0.72, center - 0.8, center + 0.8, u * 1.1, u);
+      } else {
+        // 暖纸色像素纸屑
+        ctx.globalAlpha = ratio;
+        ctx.save();
+        ctx.translate(Math.round(p.x / u) * u, Math.round(p.y / u) * u);
+        ctx.rotate(p.angle);
+        const flip = Math.max(0.28, Math.abs(Math.cos(p.life * 7 + p.angle)));
         const size = Math.max(u * 1.4, Math.round(p.size / u) * u);
-        const h = size * 0.68 * Math.max(0.28, flip);
-        ctx.fillRect(-size * 0.65, -h / 2, size * 1.3, h);
+        ctx.fillRect(-size * 0.65, -size * 0.34 * flip, size * 1.3, size * 0.68 * flip);
+        ctx.restore();
       }
-      ctx.restore();
     }
+    ctx.restore();
   }
-  ctx.restore();
 
-  // 直接绘制与离屏放大都把飘字留在稳定的全分辨率图层，避免闪白盖住数字。
   if (!input.skipFloats) {
     renderArenaFloats(ctx, input);
   }
+
+  ctx.restore();
 }

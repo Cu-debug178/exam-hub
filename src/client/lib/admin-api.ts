@@ -30,7 +30,7 @@ import type {
   QuestionType,
 } from '../../shared/types';
 import { invalidateBankCache } from './banks';
-import { requestJson } from './request-json';
+import { requestJson } from './platform-adapter';
 
 export interface AdminMeResponse {
   authenticated: boolean;

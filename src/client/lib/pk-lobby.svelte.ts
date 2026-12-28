@@ -6,7 +6,8 @@ import type {
 } from '../../shared/types';
 import { mergeLobbyDelta } from '../../shared/pk-delta';
 import { showToast } from './modern-ui';
-import { getOrCreatePkPlayerId, getSavedPkName, savePkName } from './pk';
+import { getOrCreatePkPlayerId, getSavedPkName, PK_RESUME_TIMEOUT_MS, pkReconnectDelayMs, savePkName } from './pk';
+import { isAppShell, openApiSocket } from './platform-adapter';
 
 /**
  * PK 大厅客户端单例：连接跨页面存活（大厅 → 房间），这样房主在房间里
@@ -72,9 +73,46 @@ function clearPending(): void {
   }
 }
 
+function clearReconnectTimer(): void {
+  if (reconnectTimer !== null) clearTimeout(reconnectTimer);
+  reconnectTimer = null;
+}
+
+function clearConnection(): void {
+  clearReconnectTimer();
+  ws = null;
+  clearPending();
+  incomingRequests = [];
+  entries = [];
+}
+
+function resumeLobby(): void {
+  if (document.visibilityState !== 'visible') return;
+  if (!ws) {
+    // 只提前执行已安排的重试。4001 或达到次数上限后，回前台也不能抢占席位。
+    if (reconnectTimer === null) return;
+    clearReconnectTimer();
+    openSocket();
+    return;
+  }
+  if (ws.readyState !== WebSocket.OPEN) return;
+  clearReconnectTimer();
+  awaitingResync = true;
+  // 大厅跨页面存活，WebView 恢复后先核对名单，保留仍在线的申请和房主状态。
+  const socket = ws;
+  reconnectTimer = setTimeout(() => {
+    if (ws !== socket || socket.readyState !== WebSocket.OPEN) return;
+    clearConnection();
+    socket.close();
+    openSocket();
+  }, PK_RESUME_TIMEOUT_MS);
+  socket.send(JSON.stringify({ type: 'resync' }));
+}
+
 function handleMessage(msg: PkLobbyServerMessage): void {
   switch (msg.type) {
     case 'lobby_state':
+      clearReconnectTimer();
       entries = msg.entries;
       youId = msg.youId;
       lobbySeq = msg.seq;
@@ -127,7 +165,7 @@ function handleMessage(msg: PkLobbyServerMessage): void {
 }
 
 function openSocket(): void {
-  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  reconnectTimer = null;
   const params = new URLSearchParams({
     playerId: getOrCreatePkPlayerId(),
     name: name || '同学',
@@ -136,7 +174,7 @@ function openSocket(): void {
   lobbySeq = undefined;
   awaitingResync = false;
   connStatus = 'connecting';
-  const socket = new WebSocket(`${proto}//${window.location.host}/api/pk/lobby/ws?${params}`);
+  const socket = openApiSocket(`/api/pk/lobby/ws?${params}`);
 
   ws = socket;
   socket.onopen = () => {
@@ -155,10 +193,7 @@ function openSocket(): void {
   };
   socket.onclose = (event) => {
     if (ws !== socket) return;
-    ws = null;
-    clearPending();
-    incomingRequests = [];
-    entries = [];
+    clearConnection();
     if (intentionalClose) {
       connStatus = 'idle';
       return;
@@ -167,7 +202,7 @@ function openSocket(): void {
     // 4001 = 被新标签页顶掉，再重连会和新页互相踢，直接停
     if (event.code === 4001 || reconnectCount >= MAX_RECONNECT) return;
     reconnectCount += 1;
-    reconnectTimer = setTimeout(openSocket, 2000);
+    reconnectTimer = setTimeout(openSocket, pkReconnectDelayMs(reconnectCount));
   };
   socket.onerror = () => {
     // close 事件随后处理重连
@@ -225,30 +260,24 @@ export const pkLobbyStore = {
       name = getSavedPkName();
     }
     intentionalClose = false;
+    if (isAppShell() && typeof document !== 'undefined') document.addEventListener('visibilitychange', resumeLobby);
     if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
       sendPresence();
       return;
     }
-    if (reconnectTimer) {
-      clearTimeout(reconnectTimer);
-      reconnectTimer = null;
-    }
+    clearReconnectTimer();
     reconnectCount = 0;
     openSocket();
   },
 
   disconnect(): void {
     intentionalClose = true;
-    if (reconnectTimer) clearTimeout(reconnectTimer);
-    reconnectTimer = null;
-    clearPending();
+    if (isAppShell() && typeof document !== 'undefined') document.removeEventListener('visibilitychange', resumeLobby);
     approvedRoomCode = null;
     youId = '';
     ws?.close();
-    ws = null;
+    clearConnection();
     connStatus = 'idle';
-    entries = [];
-    incomingRequests = [];
     myStatus = 'idle';
     myRoomCode = null;
     myBankTitle = null;

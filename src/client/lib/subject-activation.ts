@@ -5,6 +5,7 @@
  */
 
 import type { SubjectActivation } from '../../shared/types';
+import { apiFetch } from './platform-adapter';
 
 const STORAGE_KEY = 'eh_subject_activations';
 
@@ -39,11 +40,6 @@ function writeSubjectActivations(map: SubjectActivations): void {
   } catch {
     ephemeral = map;
   }
-}
-
-export function activationHeaders(map = readSubjectActivations()): Record<string, string> | undefined {
-  const value = Object.entries(map).slice(0, 32).map(([id, token]) => id + ':' + token).join(',');
-  return value ? { 'X-Subject-Activations': value } : undefined;
 }
 
 /** 只对本次发出的旧值做替换，避免慢请求复活已清除的凭证，或误删另一标签页的新激活。 */
@@ -82,7 +78,7 @@ export async function activateSubjectByKey(
     return { ok: false, error: '无法保存激活凭证，请先允许浏览器存储或释放空间' };
   }
   try {
-    const res = await fetch('/api/subjects/activate', {
+    const res = await apiFetch('/api/subjects/activate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({ key }),

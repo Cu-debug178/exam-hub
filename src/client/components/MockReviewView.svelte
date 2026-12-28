@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { online } from 'svelte/reactivity/window';
+  import { networkButton } from '../lib/online-status';
   import { correctOptionKeys } from '../../shared/judge';
   import { normalizeOptionKey } from '../../shared/option-mapping';
   import type { AiGradeResult, Question } from '../../shared/types';
@@ -14,6 +16,7 @@
     getExpectedBlanks,
     isSubjectiveType,
     normalizeQuestionType,
+    questionFilterType,
     quizStore,
   } from '../stores/quiz.svelte';
   import { syncStore } from '../stores/sync.svelte';
@@ -356,7 +359,7 @@
           <div class="q-head">
             <div class="q-meta">
               <span class="q-num">{item.globalIndex + 1}.</span>
-              <span class="q-type-pill">{QUESTION_TYPE_FULL_LABELS[qType]}</span>
+              <span class="q-type-pill">{QUESTION_TYPE_FULL_LABELS[questionFilterType(q)]}</span>
               <span class="mock-score-pill">{item.score} 分</span>
               {#if q.topic}
                 <span class="q-topic-tag">{q.topic}</span>
@@ -405,7 +408,7 @@
               {#each displayedOptions as opt (opt.originKey)}
                 <div class={optionReviewClass(q, opt.originKey, draft?.selectedOptions ?? [])}>
                   <span class="opt-key">{opt.displayKey}</span>
-                  <span class="opt-text">{opt.text}</span>
+                  <RichText class="opt-text" text={opt.text} widgets={quizStore.getWidgetsForQuestion(q.id)} readOnly />
                 </div>
               {/each}
             </div>
@@ -487,8 +490,7 @@
                 <button
                   type="button"
                   class="btn btn-sm"
-                  disabled={!userAnswer || Boolean(aiState?.loading)}
-                  title={!userAnswer ? '请先在作答区填写答案后再使用 AI 改卷' : '使用 AI 参考评分'}
+                  {...networkButton(online.current, !userAnswer ? '请先在作答区填写答案后再使用 AI 改卷' : '使用 AI 参考评分', !userAnswer || Boolean(aiState?.loading))}
                   onclick={() => void handleAiGrade(ownerBankId, q.id, userAnswer, item.score)}
                 >
                   {#if aiState?.loading}
@@ -525,7 +527,7 @@
                   <button
                     type="button"
                     class="btn btn-ghost btn-sm"
-                    disabled={!userAnswer}
+                    {...networkButton(online.current, undefined, !userAnswer)}
                     onclick={() => void handleAiGrade(ownerBankId, q.id, userAnswer, item.score)}
                   >
                     重试

@@ -1,0 +1,54 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "ExamHub",
+  "version": "../package.json",
+  "identifier": "ci.us.zhoushoutong.examhub",
+  "build": {
+    "beforeDevCommand": "npm run app:dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run app:build",
+    "frontendDist": "../dist-app"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "ExamHub",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 360,
+        "minHeight": 560
+      }
+    ],
+    "security": {
+      "capabilities": ["default", "desktop-window-state"],
+      "csp": {
+        "default-src": "'self'",
+        "base-uri": "'none'",
+        "object-src": "'none'",
+        "form-action": "'none'",
+        "script-src": "'self' 'wasm-unsafe-eval'",
+        "style-src": "'self' 'unsafe-inline'",
+        "font-src": "'self' data:",
+        "img-src": "'self' data: blob: https://exam.zhoushoutong.us.ci",
+        "connect-src": "'self' ipc: http://ipc.localhost https://exam.zhoushoutong.us.ci wss://exam.zhoushoutong.us.ci"
+      },
+      "dangerousDisableAssetCspModification": ["style-src"]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "msi"],
+    "icon": ["icons/icon.ico", "icons/icon.png"],
+    "android": { "minSdkVersion": 24 },
+    "createUpdaterArtifacts": false
+  },
+  "plugins": {
+    "updater": {
+      "$comment": "active 由 Rust 入口读取。生成签名密钥后填入公钥和 HTTPS 更新地址，再启用。私钥不得入库。",
+      "active": false,
+      "pubkey": "REPLACE_WITH_GENERATED_PUBLIC_KEY",
+      "endpoints": []
+    }
+  }
+}

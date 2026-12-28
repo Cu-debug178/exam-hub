@@ -1,5 +1,6 @@
 import { checkpointSummary, isQuizCheckpoint } from '../../shared/checkpoints';
 import type { CheckpointSlot, CheckpointSummary, QuizCheckpoint } from '../../shared/types';
+import { apiFetch } from './platform-adapter';
 
 const LOCAL_KEY = 'exam_hub_checkpoints_v2';
 export type SlotMap = Partial<Record<CheckpointSlot, QuizCheckpoint>>;
@@ -20,8 +21,8 @@ export function localSummaries(slots: SlotMap): CheckpointSummary[] {
 }
 
 async function api(userId: number, path: string, init: RequestInit = {}): Promise<Response> {
-  return fetch(`/api/checkpoints${path}`, {
-    ...init, credentials: 'same-origin',
+  return apiFetch(`/api/checkpoints${path}`, {
+    ...init,
     headers: { 'Content-Type': 'application/json', 'X-Checkpoint-User': String(userId), ...(init.headers ?? {}) },
   });
 }
@@ -31,7 +32,6 @@ async function json<T>(res: Response): Promise<T> {
   return data as T;
 }
 export async function fetchRemoteSummaries(userId: number): Promise<CheckpointSummary[]> {
-  // 不能传 '/'：/api/checkpoints/ 带尾斜杠不匹配 worker 的 GET / 路由，会落到 404。
   return (await json<{ slots: CheckpointSummary[] }>(await api(userId, ''))).slots;
 }
 export async function fetchRemoteSlot(userId: number, slot: CheckpointSlot): Promise<QuizCheckpoint> {

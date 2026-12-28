@@ -1,5 +1,6 @@
-import { activationHeaders } from './subject-activation';
+import { readSubjectActivations } from './subject-activation';
 import type { AiExplainResult, AiGradeResult, AiQuotaInfo } from '../../shared/types';
+import { apiFetch } from './platform-adapter';
 
 export type AiChatRole = 'user' | 'assistant';
 
@@ -135,9 +136,8 @@ export async function fetchAiQuota(options: { force?: boolean; signal?: AbortSig
   const task = (async () => {
     let res: Response;
     try {
-      res = await fetch('/api/ai/quota', {
+      res = await apiFetch('/api/ai/quota', {
         method: 'GET',
-        credentials: 'same-origin',
         headers: { Accept: 'application/json' },
         signal,
       });
@@ -172,11 +172,10 @@ export async function explainQuestion(
 ): Promise<AiExplainResult> {
   let res: Response;
   try {
-    res = await fetch('/api/ai/explain', {
+    res = await apiFetch('/api/ai/explain', {
       method: 'POST',
-      credentials: 'same-origin',
+      subjectActivations: readSubjectActivations(),
       headers: {
-        ...activationHeaders(),
         Accept: 'application/json',
         'Content-Type': 'application/json',
       },
@@ -199,11 +198,10 @@ export async function gradeAnswer(params: GradeAnswerParams): Promise<AiGradeRes
   const { bankId, questionId, answer, maxScore, signal } = params;
   let res: Response;
   try {
-    res = await fetch('/api/ai/grade', {
+    res = await apiFetch('/api/ai/grade', {
       method: 'POST',
-      credentials: 'same-origin',
+      subjectActivations: readSubjectActivations(),
       headers: {
-        ...activationHeaders(),
         Accept: 'application/json',
         'Content-Type': 'application/json',
       },
@@ -262,11 +260,10 @@ export async function askAiStream(
 
   let res: Response;
   try {
-    res = await fetch('/api/ai/ask', {
+    res = await apiFetch('/api/ai/ask', {
       method: 'POST',
-      credentials: 'same-origin',
+      subjectActivations: readSubjectActivations(),
       headers: {
-        ...activationHeaders(),
         Accept: 'text/event-stream',
         'Content-Type': 'application/json',
       },

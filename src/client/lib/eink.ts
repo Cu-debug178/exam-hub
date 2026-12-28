@@ -2,43 +2,6 @@ import type { UserSettingsRecord } from '../../shared/types';
 
 export type AppTheme = UserSettingsRecord['theme'];
 
-/**
- * Detects dedicated e-ink readers (Boox, Onyx, Kindle, Hanvon, Remarkable, etc.)
- * or monochrome/slow-refresh displays without falsely triggering on normal Android phones.
- */
-export function detectEinkDevice(): boolean {
-  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
-
-  const ua = navigator.userAgent || '';
-  if (
-    /eink|e-ink|e_ink|hanvon|boox|onyx|hisense|bigme|dasung|remarkable|supernote|kobo|pocketbook/i.test(
-      ua
-    )
-  ) {
-    return true;
-  }
-
-  try {
-    if (window.matchMedia('(monochrome)').matches) return true;
-    if (
-      window.matchMedia('(update: slow)').matches ||
-      window.matchMedia('(update: none)').matches
-    ) {
-      return true;
-    }
-  } catch {
-    // Ignore unsupported media query errors in older WebViews.
-  }
-
-  const viaOnAndroid = /android/i.test(ua) && /via\//i.test(ua);
-  if (!viaOnAndroid) return false;
-  try {
-    return window.matchMedia('(min-width: 600px) and (min-height: 600px)').matches;
-  } catch {
-    return false;
-  }
-}
-
 export function isEinkActive(): boolean {
   if (typeof document === 'undefined') return false;
   return document.documentElement.getAttribute('data-eink') === 'on';

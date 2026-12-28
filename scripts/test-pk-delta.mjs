@@ -21,7 +21,8 @@ registerHooks({
 const { PkRoom } = await import('../src/worker/pk-room.ts');
 const { PkLobby } = await import('../src/worker/pk-lobby.ts');
 const { mergeRaceDelta, mergeLobbyDelta } = await import('../src/shared/pk-delta.ts');
-const { buildPkWsUrl } = await import('../src/client/lib/pk.ts');
+const { openPkRoomSocket, PK_RESUME_TIMEOUT_MS, pkReconnectDelayMs } = await import('../src/client/lib/pk.ts');
+const { PK_WS_PROTOCOL } = await import('../src/shared/types.ts');
 
 const START = 1800000000000;
 const send = (doInstance, socket, msg) => doInstance.webSocketMessage(socket, JSON.stringify(msg));
@@ -294,6 +295,149 @@ function roomClient(state) {
   runInNewContext(stripTypeScriptTypes(source), client);
   return client;
 }
+
+// 同时运行页面的连接 effect，控制网络事件和计时器，避免只测到纯合并函数。
+const flush = () => new Promise(resolve => setImmediate(resolve));
+async function connectedClient(t, app = true) {
+  const page = readFileSync('src/client/pages/PkRoom.svelte', 'utf8');
+  const client = roomClient(null);
+  const timers = new Set();
+  const sockets = [];
+  const tickets = [];
+  Object.assign(client, {
+    PK_RESUME_TIMEOUT_MS, pkReconnectDelayMs,
+    openPkRoomSocket(code, name, id, _token, ticket) {
+      assert.deepEqual([code, name, id], ['ROOM01', '同学', playerId(0)]);
+      return new client.WebSocket('wss://test.invalid', ticket ? [PK_WS_PROTOCOL, ticket] : undefined);
+    },
+    isAppShell: () => app,
+    window: new EventTarget(), document: new EventTarget(), untrack: fn => fn(),
+    $effect(fn) { t.after(fn()); },
+    normalizedCode: 'ROOM01', activeName: '同学', needsNameGate: false, TypeError,
+    wsRef: null, reconnectTimer: null, copyTimer: null,
+    getPkRoomSession: () => ({ playerId: playerId(0), token: null }),
+    async fetchPkRoomMeta(code, connect) {
+      assert.equal(code, 'ROOM01');
+      assert.equal(connect, true);
+      const ticket = app ? String(tickets.length + 1).padStart(64, '0') : undefined;
+      tickets.push(ticket);
+      return { ticket };
+    },
+    WebSocket: class extends Socket {
+      static OPEN = WebSocket.OPEN;
+      constructor(url, protocols) { super(); this.url = url; this.protocols = protocols; sockets.push(this); }
+      receive(msg) { this.onmessage({ data: JSON.stringify(msg) }); }
+      end(code = 1006) { this.close(); this.onclose({ code }); }
+    },
+    setTimeout(fn, ms) { const timer = { fn, ms }; timers.add(timer); return timer; },
+    clearTimeout(timer) { timers.delete(timer); },
+  });
+  const effect = page.lastIndexOf('$effect(', page.indexOf('const code = normalizedCode;'));
+  const source = page.slice(page.indexOf('const TERMINAL_CLOSE_CODES'), page.indexOf('type ConnStatus')) +
+    page.slice(page.indexOf('function clearReconnectTimer'), page.indexOf('function resetMatchLocalState')) +
+    page.slice(effect, page.indexOf('function submitNameGate'));
+  runInNewContext(stripTypeScriptTypes(source), client);
+  await flush();
+  async function tick(ms) {
+    assert.equal(timers.size, 1);
+    const [timer] = timers;
+    assert.equal(timer.ms, ms);
+    timers.delete(timer);
+    timer.fn();
+    await flush();
+  }
+  function visible() {
+    client.document.visibilityState = 'visible';
+    client.document.dispatchEvent(new Event('visibilitychange'));
+  }
+  return { client, sockets, tickets, timers, tick, visible };
+}
+
+test('重连前后的增量相互隔离，新连接换票、整表替换首帧，App 回前台优先补快照', async t => {
+  t.mock.method(Date, 'now', () => START + 100);
+  const { actor, sockets: [a, b], data } = race(2, true, 5);
+  const { client, sockets, tickets, timers, tick, visible } = await connectedClient(t);
+  const [first] = sockets;
+  assert.deepEqual([...first.protocols], ['eh-pk-v1', tickets[0]]);
+  assert.ok(!first.url.includes(tickets[0]));
+  await actor.broadcastState(data.get('room'));
+  first.receive({ type: 'state', state: { ...snapshot(a), oldField: true } });
+  await send(actor, b, answer(0));
+  const [missed] = a.drain();
+  first.receive({ ...missed, seq: 3 });
+  assert.equal(client.awaitingResync, true);
+  first.end();
+  await tick(500);
+  const second = sockets[1];
+  assert.notEqual(tickets[1], tickets[0]);
+  assert.deepEqual([...second.protocols], ['eh-pk-v1', tickets[1]]);
+  assert.equal(client.awaitingResync, false);
+  assert.equal(client.roomState.seq, undefined);
+  second.receive(missed);
+  assert.equal(client.roomState.players.find(p => p.id === b.meta.playerId).answered, 0);
+  await send(actor, a, { type: 'resync' });
+  const full = snapshot(a);
+  second.receive({ type: 'state', state: full });
+  assert.deepEqual(structuredClone(client.roomState), full);
+  assert.equal(client.awaitingResync, false);
+  await send(actor, b, answer(1));
+  const [next] = a.drain();
+  first.receive(next);
+  second.receive(missed);
+  assert.equal(client.roomState.seq, 1, '旧连接迟到帧和重复帧都忽略');
+  second.receive(next);
+  assert.equal(client.roomState.seq, 2);
+  visible();
+  assert.equal(client.requests.at(-1).type, 'resync');
+  assert.equal(client.awaitingResync, true);
+  await send(actor, b, answer(2));
+  second.receive(a.drain()[0]);
+  assert.equal(client.roomState.seq, 2);
+  await send(actor, a, { type: 'resync' });
+  second.receive({ type: 'state', state: snapshot(a) });
+  assert.equal(client.roomState.seq, 3);
+  assert.equal(timers.size, 0);
+  visible();
+  await tick(2_000);
+  assert.equal(sockets.length, 3, '旧连接未响应，重新换票入房');
+  sockets[2].end();
+  visible();
+  await flush();
+  assert.equal(sockets.length, 4, '回到前台跳过待执行的退避');
+  assert.equal(timers.size, 0);
+  sockets[3].end(4001);
+  visible();
+  client.window.dispatchEvent(new Event('online'));
+  await flush();
+  assert.equal(sockets.length, 4, '终止码后不再自动重连');
+});
+
+test('旧服务端无票时不请求子协议，房间指数退避 8 次后保留手动重试', async t => {
+  const { client, sockets, timers, tick } = await connectedClient(t, false);
+  for (const delay of [500, 1000, 2000, 4000, 8000, 8000, 8000, 8000]) {
+    assert.equal(sockets.at(-1).protocols, undefined);
+    sockets.at(-1).end();
+    await tick(delay);
+  }
+  sockets.at(-1).end();
+  assert.equal(timers.size, 0);
+  assert.equal(client.connStatus, 'error');
+  assert.match(client.connError, /点击重连/);
+});
+
+test('App 断线换票时仍离线，延续退避，online 立即重新取票', async t => {
+  const { client, sockets, timers, tick } = await connectedClient(t);
+  sockets[0].end();
+  const getMeta = client.fetchPkRoomMeta;
+  client.fetchPkRoomMeta = async () => { throw new TypeError('offline'); };
+  await tick(500);
+  await tick(1000);
+  client.fetchPkRoomMeta = getMeta;
+  client.window.dispatchEvent(new Event('online'));
+  await flush();
+  assert.equal(sockets.length, 2);
+  assert.equal(timers.size, 0);
+});
 
 test('竞速漏帧请求一次 resync，补齐后继续，重连快照恢复本人作答', async (t) => {
   t.mock.method(Date, 'now', () => START + 1000);
@@ -590,10 +734,17 @@ test('真实 Svelte 大厅 store 合并、漏帧补发与重新连接，全量�
     constructor(url) { super(); this.url = new URL(url); browser = this; }
   };
   globalThis.window = { location: { protocol: 'https:', host: 'example.test' } };
-  t.after(() => { store.disconnect(); globalThis.WebSocket = original; delete globalThis.window; });
-  assert.equal(new URL(buildPkWsUrl('ROOM01', '同学', 'viewer')).searchParams.get('cap'), 'delta');
+  t.after(() => {
+    store.disconnect();
+    globalThis.WebSocket = original;
+    delete globalThis.window;
+    delete globalThis.document;
+  });
+  assert.equal(openPkRoomSocket('ROOM01', '同学', 'viewer').url.searchParams.get('cap'), 'delta');
   store.connect('同学');
   assert.equal(browser.url.searchParams.get('cap'), 'delta');
+  assert.equal(browser.url.href, 'wss://example.test/api/pk/lobby/ws?playerId=' +
+    browser.url.searchParams.get('playerId') + '&name=%E5%90%8C%E5%AD%A6&cap=delta');
   const f = fixture(PkLobby);
   const peer = await connect(f, 'peer');
   await send(f.actor, peer, idle);
@@ -654,4 +805,42 @@ test('真实 Svelte 大厅 store 合并、漏帧补发与重新连接，全量�
   assert.equal(store.connStatus, 'idle');
   assert.equal(store.myStatus, 'idle');
   assert.equal(browser, previousBrowser);
+
+  window.__TAURI_INTERNALS__ = {};
+  globalThis.document = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+  const resume = () => document.dispatchEvent(new Event('visibilitychange'));
+  store.connect();
+  assert.equal(browser.url.origin, 'wss://exam.zhoushoutong.us.ci');
+  browser.onopen();
+  browser.drain();
+  resume();
+  assert.deepEqual(browser.drain(), [{ type: 'resync' }]);
+  receive({ type: 'lobby_state', entries: [], youId: 'resumed', seq: 8 });
+  assert.equal(store.youId, 'resumed');
+  const timer = t.mock.method(globalThis, 'setTimeout', (fn, ms) => ({ fn, ms }));
+  for (const delay of [500, 1000, 2000, 4000, 8000]) {
+    browser.onclose({ code: 1006 });
+    const { result } = timer.mock.calls.at(-1);
+    assert.equal(result.ms, delay);
+    result.fn();
+  }
+  browser.onclose({ code: 1006 });
+  assert.equal(timer.mock.callCount(), 5);
+  store.connect();
+  browser.onopen();
+  const replaced = browser;
+  browser.onclose({ code: 4001 });
+  resume();
+  assert.equal(browser, replaced);
+  assert.equal(timer.mock.callCount(), 5, '被新窗口顶掉后不再重连');
+  store.connect();
+  browser.onopen();
+  const frozen = browser;
+  resume();
+  const timeout = timer.mock.calls.at(-1).result;
+  assert.equal(timeout.ms, 2000);
+  timeout.fn();
+  assert.notEqual(browser, frozen, '假在线连接未能补齐名单时重连');
+  assert.equal(frozen.readyState, WebSocket.CLOSED);
+  timer.mock.restore();
 });

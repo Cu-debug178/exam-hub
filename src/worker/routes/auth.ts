@@ -1,15 +1,18 @@
 import { and, eq, exists, gt, isNull, lt, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { validator } from 'hono/validator';
-import { passwordResetCodes, sessions, users } from '../db/schema';
+import { deviceTokens, passwordResetCodes, sessions, users } from '../db/schema';
 import {
   buildSessionCookieHeader,
   createSessionCookie,
   deleteSession,
-  getAuthUser,
+  issueDeviceToken,
+  prepareDeviceToken,
   prepareSession,
   requireAuth,
+  resolveAuthUser,
+  revokeDeviceToken,
   toPublicUser,
 } from '../lib/auth';
 import { hashPassword, randomHex, verifyPassword } from '../lib/crypto';
@@ -27,12 +30,14 @@ export interface RegisterRequestBody {
   username: string;
   password: string;
   displayName?: string;
+  deviceLabel?: string;
 }
 
 export interface ResetPasswordRequestBody {
   username: string;
   code: string;
   newPassword: string;
+  deviceLabel?: string;
 }
 
 export interface LoginRequestBody {
@@ -41,6 +46,49 @@ export interface LoginRequestBody {
 }
 
 const usernameConflict = '该用户名已被注册，请换一个或直接登录';
+
+// 两种登录共用输入校验、旧用户名兼容和验密，后续只区分签发的凭据。
+const validateLogin = validator('json', (value: LoginRequestBody & { label?: string }, c) => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return c.json({ error: '请求格式错误' }, 400);
+  }
+
+  const username = typeof value.username === 'string' ? value.username.trim() : '';
+  const password = typeof value.password === 'string' ? value.password : '';
+  if (!username || !password) {
+    return c.json({ error: '请输入用户名和密码' }, 400);
+  }
+
+  return { username, password, ...(typeof value.label === 'string' ? { label: value.label } : {}) };
+});
+
+async function verifyLogin(c: Context<WorkerAppEnv>, { username, password }: LoginRequestBody) {
+  if (!c.env?.DB) return c.json({ error: '数据库未配置' }, 500);
+  const db = drizzle(c.env.DB);
+
+  const findByUsername = (name: string) => db
+    .select({
+      id: users.id,
+      username: users.username,
+      displayName: users.displayName,
+      role: users.role,
+      passwordHash: users.passwordHash,
+      passwordSalt: users.passwordSalt,
+    })
+    .from(users)
+    .where(eq(users.username, name))
+    .get();
+
+  // 兼容旧账号的原始用户名。只有查无此人时才按注册规则查找，密码只验证一次。
+  const normalized = sanitizeNickname(username);
+  const user = (await findByUsername(username)) ??
+    (normalized !== username ? await findByUsername(normalized) : undefined);
+
+  if (!user || !(await verifyPassword(password, user.passwordSalt, user.passwordHash))) {
+    return c.json({ error: '用户名或密码错误' }, 401);
+  }
+  return { db, user: toPublicUser(user) };
+}
 
 export const authRoutes = new Hono<WorkerAppEnv>()
   .post(
@@ -68,6 +116,7 @@ export const authRoutes = new Hono<WorkerAppEnv>()
         username: sanitizeNickname(username),
         password,
         displayName: parsed.value,
+        deviceLabel: typeof value.deviceLabel === 'string' ? value.deviceLabel : undefined,
       };
       return validated;
     }),
@@ -76,7 +125,7 @@ export const authRoutes = new Hono<WorkerAppEnv>()
         return c.json({ error: '数据库未配置' }, 500);
       }
 
-      const { username, password, displayName = username } = c.req.valid('json');
+      const { username, password, displayName = username, deviceLabel } = c.req.valid('json');
       const db = drizzle(c.env.DB);
 
       const existing = await db
@@ -105,58 +154,51 @@ export const authRoutes = new Hono<WorkerAppEnv>()
 
       // A concurrent registration may claim the name while PBKDF2 is running.
       if (!created) return c.json({ error: usernameConflict }, 409);
+      const user = toPublicUser({ id: created.id, username, displayName, role: 'user' });
+      if (deviceLabel !== undefined) {
+        return c.json({ user, ...await issueDeviceToken(db, user.id, deviceLabel) }, 201);
+      }
       c.header('Set-Cookie', await createSessionCookie(db, created.id, c.req.raw));
-      return c.json({ user: toPublicUser({ id: created.id, username, displayName, role: 'user' }) }, 201);
+      return c.json({ user }, 201);
     }
   )
-  .post(
-    '/login',
-    validator('json', (value: LoginRequestBody, c) => {
-      if (!value || typeof value !== 'object' || Array.isArray(value)) {
-        return c.json({ error: '请求格式错误' }, 400);
-      }
-
-      const username = typeof value.username === 'string' ? value.username.trim() : '';
-      const password = typeof value.password === 'string' ? value.password : '';
-      if (!username || !password) {
-        return c.json({ error: '请输入用户名和密码' }, 400);
-      }
-
-      return { username, password };
-    }),
-    async (c) => {
-      if (!c.env?.DB) {
-        return c.json({ error: '数据库未配置' }, 500);
-      }
-
-      const { username, password } = c.req.valid('json');
-      const db = drizzle(c.env.DB);
-
-      const findByUsername = (name: string) => db
-        .select({
-          id: users.id,
-          username: users.username,
-          displayName: users.displayName,
-          role: users.role,
-          passwordHash: users.passwordHash,
-          passwordSalt: users.passwordSalt,
-        })
-        .from(users)
-        .where(eq(users.username, name))
-        .get();
-
-      // 兼容旧账号的原始用户名。只有查无此人时才按注册规则查找，密码只验证一次。
-      const normalized = sanitizeNickname(username);
-      const user = (await findByUsername(username)) ??
-        (normalized !== username ? await findByUsername(normalized) : undefined);
-
-      if (!user || !(await verifyPassword(password, user.passwordSalt, user.passwordHash))) {
-        return c.json({ error: '用户名或密码错误' }, 401);
-      }
-      c.header('Set-Cookie', await createSessionCookie(db, user.id, c.req.raw));
-      return c.json({ user: toPublicUser(user) }, 200);
+  .post('/login', validateLogin, async (c) => {
+    const login = await verifyLogin(c, c.req.valid('json'));
+    if (login instanceof Response) return login;
+    c.header('Set-Cookie', await createSessionCookie(login.db, login.user.id, c.req.raw));
+    return c.json({ user: login.user }, 200);
+  })
+  .post('/device-login', validateLogin, async (c) => {
+    const input = c.req.valid('json');
+    const login = await verifyLogin(c, input);
+    if (login instanceof Response) return login;
+    const issued = await issueDeviceToken(login.db, login.user.id, input.label);
+    return c.json({ user: login.user, ...issued }, 200);
+  })
+  .post('/device-revoke', requireAuth, async (c) => {
+    const user = c.get('authUser');
+    const body = c.req.raw.body ? await c.req.json<{ deviceId?: number }>().catch(() => null) : {};
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return c.json({ error: '请求格式错误' }, 400);
     }
-  )
+    const deviceId = body.deviceId === undefined ? user.deviceTokenId : body.deviceId;
+    if (typeof deviceId !== 'number' || !Number.isSafeInteger(deviceId) || deviceId <= 0) {
+      return c.json({ error: '请指定有效的设备 ID' }, 400);
+    }
+    if (!await revokeDeviceToken(drizzle(c.env.DB), user.id, deviceId)) {
+      return c.json({ error: '未找到指定设备' }, 404);
+    }
+    return c.json({ ok: true }, 200);
+  })
+  .get('/devices', requireAuth, async (c) => {
+    const user = c.get('authUser');
+    const devices = await drizzle(c.env.DB).select({
+      id: deviceTokens.id, label: deviceTokens.label, createdAt: deviceTokens.createdAt,
+      lastSeenAt: deviceTokens.lastSeenAt, expiresAt: deviceTokens.expiresAt,
+    }).from(deviceTokens)
+      .where(and(eq(deviceTokens.userId, user.id), isNull(deviceTokens.revokedAt)));
+    return c.json({ devices: devices.map(device => ({ ...device, current: device.id === user.deviceTokenId })) });
+  })
   .post(
     '/reset-password',
     validator('json', (value: ResetPasswordRequestBody, c) => {
@@ -172,13 +214,15 @@ export const authRoutes = new Hono<WorkerAppEnv>()
       if (newPassword.length < 4 || newPassword.length > 64) {
         return c.json({ error: '新密码长度需在 4–64 位之间' }, 400);
       }
-      return { username, code, newPassword };
+      const deviceLabel = typeof value.deviceLabel === 'string' ? value.deviceLabel : undefined;
+      const validated: ResetPasswordRequestBody = { username, code, newPassword, deviceLabel };
+      return validated;
     }),
     async (c) => {
       if (!c.env?.DB) {
         return c.json({ error: '数据库未配置' }, 500);
       }
-      const { username, code, newPassword } = c.req.valid('json');
+      const { username, code, newPassword, deviceLabel } = c.req.valid('json');
       const db = drizzle(c.env.DB);
       await ensurePasswordResetTable(db);
       const invalid = () => c.json({ error: '用户名或重置码无效，或重置码已过期、已使用' }, 400);
@@ -238,7 +282,8 @@ export const authRoutes = new Hono<WorkerAppEnv>()
       }
 
       const { saltHex, hashHex } = await hashPassword(newPassword);
-      const { values, cookie } = prepareSession(user.id, c.req.raw);
+      const credential = deviceLabel === undefined
+        ? prepareSession(user.id, c.req.raw) : await prepareDeviceToken(user.id, deviceLabel);
       // 已消费的摘要不再参与验证，原位换成本次操作标记。不能只比 used_at，同毫秒也可能并发。
       const marker = 'used:' + randomHex(16);
       const claimedAt = Date.now();
@@ -247,12 +292,37 @@ export const authRoutes = new Hono<WorkerAppEnv>()
         eq(passwordResetCodes.usedAt, claimedAt), eq(passwordResetCodes.codeHash, marker)
       );
       const claimedHere = exists(db.select({ id: passwordResetCodes.id }).from(passwordResetCodes).where(mine));
-      const [claimed] = await db.batch([
+      const changes = [
         db.update(passwordResetCodes).set({ usedAt: claimedAt, codeHash: marker })
           .where(usableAt(claimedAt)).returning({ id: passwordResetCodes.id }),
         db.update(users).set({ passwordHash: hashHex, passwordSalt: saltHex })
           .where(and(eq(users.id, user.id), claimedHere)),
         db.delete(sessions).where(and(eq(sessions.userId, user.id), claimedHere)),
+        db.update(deviceTokens).set({ revokedAt: claimedAt })
+          .where(and(eq(deviceTokens.userId, user.id), isNull(deviceTokens.revokedAt), claimedHere)),
+      ] as const;
+      // 新设备必须在旧设备吊销后、同一事务内签发。未抢到重置码的请求不能插入凭证。
+      if ('token' in credential) {
+        const { values, token } = credential;
+        const insert = db.insert(deviceTokens).select(db.select({
+          id: sql<number>`null`.as('id'),
+          userId: passwordResetCodes.userId,
+          tokenHash: sql<string>`${values.tokenHash}`.as('token_hash'),
+          label: sql<string>`${values.label}`.as('label'),
+          createdAt: sql<number>`${values.createdAt}`.as('created_at'),
+          lastSeenAt: sql<number>`${values.lastSeenAt}`.as('last_seen_at'),
+          expiresAt: sql<number>`${values.expiresAt}`.as('expires_at'),
+          revokedAt: sql<null>`null`.as('revoked_at'),
+        }).from(passwordResetCodes).where(mine)).returning({
+          id: deviceTokens.id, label: deviceTokens.label, expiresAt: deviceTokens.expiresAt,
+        });
+        const [claimed, , , , [device]] = await db.batch([...changes, insert]);
+        if (!claimed.length || !device) return invalid();
+        return c.json({ ok: true, user: toPublicUser(user), token, device }, 200);
+      }
+      const { values, cookie } = credential;
+      const [claimed] = await db.batch([
+        ...changes,
         db.insert(sessions).select(db.select({
           token: sql<string>`${values.token}`.as('token'),
           userId: passwordResetCodes.userId,
@@ -290,14 +360,16 @@ export const authRoutes = new Hono<WorkerAppEnv>()
     }
   )
   .post('/logout', async (c) => {
-    const user = await getAuthUser(c.req.raw, c.env);
-    if (user && c.env?.DB) {
-      await deleteSession(c.env.DB, user.token);
+    const user = await resolveAuthUser(c.req.raw, c.env);
+    if (user?.authMethod === 'bearer') {
+      await revokeDeviceToken(drizzle(c.env.DB), user.id, user.deviceTokenId);
+    } else {
+      if (user) await deleteSession(c.env.DB, user.token);
+      c.header('Set-Cookie', buildSessionCookieHeader('', 0, c.req.raw));
     }
-    c.header('Set-Cookie', buildSessionCookieHeader('', 0, c.req.raw));
     return c.json({ ok: true }, 200);
   })
   .get('/me', async (c) => {
-    const user = await getAuthUser(c.req.raw, c.env);
+    const user = await resolveAuthUser(c.req.raw, c.env);
     return c.json({ user: user ? toPublicUser(user) : null }, 200);
   });

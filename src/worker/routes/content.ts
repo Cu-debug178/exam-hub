@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { listActivePublicAnnouncements } from '../lib/announcements';
-import { resolvePublicBank, resolvePublicCatalog } from '../lib/bank-store';
+import { resolveBanksManifest, resolvePublicBank, resolvePublicCatalog } from '../lib/bank-store';
 import { getD1BudgetState } from '../lib/d1-budget';
 import { getFeatureFlags } from '../lib/feature-flags';
 import { activateSubjectByKey, ACTIVATIONS_HEADER } from '../lib/subject-keys';
@@ -27,6 +27,20 @@ export const contentRoutes = new Hono<WorkerAppEnv>()
     c.header('Cache-Control', c.req.header(ACTIVATIONS_HEADER) ? 'private, no-store' : 'no-cache');
     c.header('Vary', ACTIVATIONS_HEADER);
     return c.json(catalog, 200);
+  })
+  .get('/banks-manifest', async (c) => {
+    c.header('Vary', 'X-Subject-Activations');
+    try {
+      const { manifest, etag } = await resolveBanksManifest(c.req.raw, c.env);
+      c.header('Cache-Control', c.req.raw.headers.has(ACTIVATIONS_HEADER) ? 'private, no-store' : 'no-cache');
+      c.header('ETag', etag);
+      const validators = c.req.header('If-None-Match')?.split(',').map((v) => v.trim().replace(/^W\//, ''));
+      if (validators?.some((v) => v === '*' || v === etag)) return c.body(null, 304);
+      return c.json(manifest, 200);
+    } catch {
+      c.header('Cache-Control', 'no-store');
+      return c.json({ error: '题库清单暂不可用' }, 503);
+    }
   })
   .get('/features', async (c) => {
     // 管理员功能开关下发：客户端据此隐藏入口，服务端接口另行校验

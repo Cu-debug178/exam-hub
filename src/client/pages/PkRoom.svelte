@@ -1,7 +1,11 @@
 <script lang="ts">
+  import { online } from 'svelte/reactivity/window';
+  import { networkButton } from '../lib/online-status';
+  import { overlayStack } from '../lib/overlay-stack';
   import { untrack } from 'svelte';
   import { correctOptionKeys } from '../../shared/judge';
   import { normalizeOptionKey as normKey } from '../../shared/option-mapping';
+  import { PkClockEstimator } from '../../shared/pk-clock';
   import { mergeRaceDelta } from '../../shared/pk-delta';
   import type {
     PkAnswerKey,
@@ -15,13 +19,13 @@
     PkRoundResult,
     PkServerMessage,
   } from '../../shared/types';
-  import AiMathText from '../components/AiMathText.svelte';
+  import { getCachedExamBank } from '../lib/banks';
   import RichText from '../components/RichText.svelte';
   import { featureStore } from '../lib/features.svelte';
   import { showToast } from '../lib/modern-ui';
-  import { requestJson } from '../lib/request-json';
+  import { isAppShell, requestJson } from '../lib/platform-adapter';
   import {
-    buildPkWsUrl,
+    openPkRoomSocket,
     fetchPkRoomMeta,
     formatElapsedMs,
     formatPkAnswerLabel,
@@ -29,7 +33,9 @@
     getSavedPkName,
     nicknameError,
     normalizeRoomCode,
+    PK_RESUME_TIMEOUT_MS,
     PK_TYPE_LABELS,
+    pkReconnectDelayMs,
     resetPkRoomSession,
     savePkName,
     savePkRoomSession,
@@ -67,6 +73,10 @@
   const MAX_RECONNECT_ATTEMPTS = 8;
 
   type ConnStatus = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'closed' | 'error';
+  const CLOCK_BURST_COUNT = 5;
+  const CLOCK_BURST_INTERVAL_MS = 200;
+  const CLOCK_INTERVAL_MS = 10_000;
+  const CLOCK_PING_TTL_MS = 10_000;
 
   let normalizedCode = $derived(normalizeRoomCode(roomCode));
 
@@ -82,6 +92,7 @@
   let reconnectAttempt = $state(0);
 
   let roomState = $state<PkRoomStatePayload | null>(null);
+  const widgets = $derived(roomState ? getCachedExamBank(roomState.bankId)?.widgets : undefined);
   let activeIndex = $state(0);
   let multiDraft = $state<Record<number, string[]>>({});
   // 决斗回合未揭晓前 myAnswers 不含本回合记录，本地保留展示 key 以便锁定态高亮已选项。
@@ -96,8 +107,11 @@
   let copiedKind = $state<'code' | 'link' | null>(null);
 
   let sfxMuted = $state(isPkMuted());
-  let clockOffsetMs = $state(0);
-  let nowTickMs = $state(Date.now());
+  const clock = new PkClockEstimator();
+  let duelNowMs = $state(0);
+  let clockPingId = 0;
+  const pendingClockPings = new Map<number, { socket: WebSocket; t0: number; sentMonoMs: number }>();
+  let clockSyncSocket = $state.raw<WebSocket | null>(null);
 
   let wsRef: WebSocket | null = null;
   let awaitingResync = false;
@@ -206,18 +220,12 @@
     duelQuestion ? multiDraft[duelQuestion.index] ?? [] : []
   );
   let duelLastResult = $derived<PkRoundResult | null>(duelState?.lastResult ?? null);
-  // 新回合仍可能携带上一题的 lastResult。锁定与 ACK 都不能触发判分反馈。
-  let duelReveal = $derived(
-    arenaPhase === 'reveal' && duelQuestion && duelLastResult?.questionIndex === duelQuestion.index
-      ? duelLastResult : null
-  );
   let myDuelRoundResult = $derived<PkRoundPlayerResult | null>(
-    duelReveal?.results.find((r) => r.playerId === roomState?.youId) ?? null
+    duelLastResult?.results.find((r) => r.playerId === roomState?.youId) ?? null
   );
   let oppDuelRoundResult = $derived<PkRoundPlayerResult | null>(
-    duelReveal?.results.find((r) => r.playerId !== roomState?.youId) ?? null
+    duelLastResult?.results.find((r) => r.playerId !== roomState?.youId) ?? null
   );
-  let combo = $derived(myDuelRoundResult?.correct ? myDuelRoundResult.streakAfter : 0);
   let duelWinnerPlayer = $derived(
     duelState?.winnerId
       ? roomState?.players.find((p) => p.id === duelState.winnerId) ?? null
@@ -226,47 +234,11 @@
 
   let duelRemainingMs = $derived.by(() => {
     if (!duelState?.phaseEndsAt) return 0;
-    return Math.max(0, duelState.phaseEndsAt - (nowTickMs + clockOffsetMs));
+    return Math.max(0, duelState.phaseEndsAt - duelNowMs);
   });
   let duelRemainingSec = $derived(Math.ceil(duelRemainingMs / 1000));
-  let duelUrgent = $derived(arenaPhase === 'round' && duelRemainingSec > 0 && duelRemainingSec <= 3);
-
-  // 每行一个位掩码。数字 5×7，勾叉 7×7；按原始格子绘制，交给 CSS 像素放大。
-  const glyphs: Record<string, number[]> = {
-    0: [14, 17, 19, 21, 25, 17, 14],
-    1: [4, 12, 4, 4, 4, 4, 14],
-    2: [14, 17, 1, 2, 4, 8, 31],
-    3: [30, 1, 1, 14, 1, 1, 30],
-    4: [2, 6, 10, 18, 31, 2, 2],
-    5: [31, 16, 16, 30, 1, 1, 30],
-    6: [14, 16, 16, 30, 17, 17, 14],
-    7: [31, 1, 2, 4, 8, 8, 8],
-    8: [14, 17, 17, 14, 17, 17, 14],
-    9: [14, 17, 17, 15, 1, 1, 14],
-    '✓': [0, 1, 3, 70, 108, 56, 16],
-    '×': [65, 99, 54, 28, 54, 99, 65],
-  };
-
-  function drawPixels(canvas: HTMLCanvasElement, label: string) {
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      canvas.hidden = true;
-      return;
-    }
-    // 位图不会自动跟随主题换色，只在内容或主题改变时重绘。
-    void syncStore.theme;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = 'currentColor';
-    const width = label.length === 1 ? canvas.width : 5;
-    for (let i = 0; i < label.length; i++) {
-      const rows = glyphs[label[i]];
-      for (let y = 0; y < rows.length; y++) {
-        for (let x = 0; x < width; x++) {
-          if (rows[y] & (1 << (width - 1 - x))) ctx.fillRect(i * 6 + x, y, 1, 1);
-        }
-      }
-    }
-  }
+  let duelAnswerLocked = $derived(roomState?.status !== 'round' ||
+    !duelQuestion || myDuelAnswered || submittingQuestion !== null || duelRemainingMs <= 0);
 
   // 竞速模式气势条：展示自己与第一名（若自己第一则与第二名）的进度及分差。
   let raceLeader = $derived(roomState?.players[0] ?? null);
@@ -339,7 +311,7 @@
   let autoTarget = $derived.by(() => {
     if (!answerScope || !syncStore.adminAutoAnswer || !answerKey || settingsOpen ||
         submittingQuestion !== null) return null;
-    if (isDuel) return myDuelAnswered ? null : duelQuestion?.index ?? null;
+    if (isDuel) return duelAnswerLocked ? null : duelQuestion?.index ?? null;
     if (allAnsweredByMe) return null;
     return currentAnswerRecord ? findFirstUnansweredIndex(totalQuestions, myAnswersByIndex) : activeIndex;
   });
@@ -353,10 +325,15 @@
     const timer = setTimeout(() => {
       if (autoTarget !== index || !answerScope) return;
       if (!isDuel && activeIndex !== index) jumpToQuestion(index);
-      autoSent = index;
-      submitChoices(index, keys);
+      if (submitChoices(index, keys)) autoSent = index;
     }, 180);
     return () => clearTimeout(timer);
+  });
+
+  // 顶栏已有主动离房入口。对局中仅拦壳层误触，设置等弹层仍先关，不改变重连与退出流程。
+  const inBattle = $derived(isActiveBattleStatus(roomState?.status));
+  $effect(() => {
+    if (inBattle) return overlayStack.protectRoute(() => showToast('对局进行中，可点左上角「返回」离开'));
   });
 
   let connLabel = $derived.by(() => {
@@ -374,11 +351,15 @@
     }
   });
 
-  function clearTimers() {
+  function clearReconnectTimer() {
     if (reconnectTimer !== null) {
       clearTimeout(reconnectTimer);
       reconnectTimer = null;
     }
+  }
+
+  function clearTimers() {
+    clearReconnectTimer();
     if (advanceTimer !== null) {
       clearTimeout(advanceTimer);
       advanceTimer = null;
@@ -416,6 +397,29 @@
       showToast('发送失败，正在重连');
       return false;
     }
+  }
+
+  function localClockNow(): number {
+    // 保留墙钟纪元，走时用单调时钟，避免系统改时让倒数突跳或污染采样。
+    return performance.timeOrigin + performance.now();
+  }
+
+  function getClockOffsetMs(localNowMs: number): number {
+    return clock.serverNow(localNowMs) - localNowMs;
+  }
+
+  function refreshDuelClock(): number {
+    return (duelNowMs = clock.serverNow(localClockNow()));
+  }
+
+  function handleClockPong(msg: Extract<PkServerMessage, { type: 'clock_pong' }>) {
+    const receivedMonoMs = performance.now();
+    const ping = pendingClockPings.get(msg.id);
+    if (!ping || ping.socket !== wsRef || msg.t0 !== ping.t0) return;
+    pendingClockPings.delete(msg.id);
+    const elapsedMs = receivedMonoMs - ping.sentMonoMs;
+    if (elapsedMs < 0 || elapsedMs > CLOCK_PING_TTL_MS) return;
+    if (clock.addSample(ping.t0, msg.t1, msg.t2, ping.t0 + elapsedMs) && duelState) refreshDuelClock();
   }
 
   function findFirstUnansweredIndex(total: number, answeredMap: Record<number, PkAnswerRecord>): number {
@@ -483,6 +487,11 @@
   }
 
   function handleIncomingMessage(msg: PkServerMessage) {
+    if (msg.type === 'clock_pong') {
+      handleClockPong(msg);
+      return;
+    }
+
     if (msg.type === 'race_delta') {
       if (awaitingResync) return;
       const next = mergeRaceDelta(roomState, msg);
@@ -523,8 +532,9 @@
       }
 
       if (next.duel) {
-        clockOffsetMs = next.duel.serverNow - Date.now();
-        nowTickMs = Date.now();
+        const localNow = localClockNow();
+        clock.seed(next.duel.serverNow, localNow);
+        duelNowMs = clock.serverNow(localNow);
         if (prev?.duel?.roundIndex !== next.duel.roundIndex) {
           submittingQuestion = null;
           lastTickKey = '';
@@ -598,7 +608,47 @@
     }, 900);
   }
 
-  // 仅在决斗计时阶段启动 100ms 轻量时钟，用于驱动剩余秒数展示与最后 3 秒滴答音效。
+  // 同一房间重连时保留走时，避免冻结画面跳秒。换房时丢弃旧房时钟。
+  $effect(() => {
+    void normalizedCode;
+    clock.reset();
+    duelNowMs = 0;
+  });
+
+  // 先等当前连接首个支持校时的快照，再从大厅开始测量。普通状态广播不会重启探针。
+  $effect(() => {
+    const ws = clockSyncSocket;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+
+    let remaining = CLOCK_BURST_COUNT;
+    let timer: ReturnType<typeof setTimeout>;
+    const probe = () => {
+      if (ws !== wsRef || ws.readyState !== WebSocket.OPEN) return;
+      const sentMonoMs = performance.now();
+      for (const [id, ping] of pendingClockPings) {
+        if (sentMonoMs - ping.sentMonoMs > CLOCK_PING_TTL_MS) pendingClockPings.delete(id);
+      }
+      const id = clockPingId++;
+      const t0 = performance.timeOrigin + sentMonoMs;
+      pendingClockPings.set(id, { socket: ws, t0, sentMonoMs });
+      try {
+        ws.send(JSON.stringify({ type: 'clock_ping', id, t0 } satisfies PkClientMessage));
+      } catch {
+        // 探针不影响游戏消息。连接关闭由 onclose 处理，无需弹窗。
+        pendingClockPings.delete(id);
+      }
+      if (remaining > 0) remaining--;
+      timer = setTimeout(probe, remaining > 0 ? CLOCK_BURST_INTERVAL_MS : CLOCK_INTERVAL_MS);
+    };
+
+    probe();
+    return () => {
+      clearTimeout(timer);
+      pendingClockPings.clear();
+    };
+  });
+
+  // 只在计时阶段刷新展示。到零仅锁答，阶段和揭晓始终跟随服务端。
   $effect(() => {
     const state = roomState;
     if (
@@ -615,13 +665,12 @@
     const endsAt = state.duel.phaseEndsAt;
 
     const tick = () => {
-      const now = Date.now();
-      nowTickMs = now;
+      const now = refreshDuelClock();
       if (phase === 'round' || phase === 'countdown') {
-        const remMs = Math.max(0, endsAt - (now + clockOffsetMs));
+        const remMs = Math.max(0, endsAt - now);
         const sec = Math.ceil(remMs / 1000);
         if (sec >= 1 && sec <= 3) {
-          const key = `${phase}:${roundIdx}:${sec}`;
+          const key = `${phase}:${roundIdx}:${endsAt}:${sec}`;
           if (key !== lastTickKey) {
             lastTickKey = key;
             triggerSfx('tick', { step: sec });
@@ -652,12 +701,21 @@
     let generation = 0;
     let joined = false;
     let retriedAsNew = false;
+    const scheduleReconnect = () => {
+      if (retries >= MAX_RECONNECT_ATTEMPTS) {
+        connStatus = 'error';
+        connError = '网络连接已断开，请点击重连';
+        return;
+      }
+      retries += 1;
+      reconnectAttempt = retries;
+      connStatus = 'reconnecting';
+      reconnectTimer = setTimeout(() => void connect(true), pkReconnectDelayMs(retries));
+    };
     const connect = async (isRetry = false) => {
       if (disposed || terminalClose) return;
-      if (reconnectTimer !== null) {
-        clearTimeout(reconnectTimer);
-        reconnectTimer = null;
-      }
+      clearReconnectTimer();
+      clockSyncSocket = null;
       if (wsRef) {
         try {
           wsRef.close(1000, 'Reconnecting');
@@ -669,21 +727,28 @@
 
       connStatus = isRetry ? 'reconnecting' : 'connecting';
       confirmedSession = null;
+      // 断线时保留画面，但旧序号不能作为新连接的增量基线。首个 state 会整表替换 roomState。
+      if (roomState) roomState.seq = undefined;
       awaitingResync = false;
       submittingQuestion = null;
       const attempt = ++generation;
+      let ticket: string | undefined;
       try {
-        await fetchPkRoomMeta(code, true);
+        ticket = (await fetchPkRoomMeta(code, true)).ticket;
       } catch (err) {
         if (disposed || generation !== attempt) return;
+        // App 刚回前台时网络可能尚未恢复，换票断网也计入同一退避上限。
+        if (isRetry && isAppShell() && err instanceof TypeError) {
+          scheduleReconnect();
+          return;
+        }
         connError = err instanceof Error ? err.message : '房间连接失败';
         connStatus = 'error';
         return;
       }
       if (disposed || generation !== attempt) return;
       const session = getPkRoomSession(code);
-      const url = buildPkWsUrl(code, name, session.playerId, session.token);
-      const ws = new WebSocket(url);
+      const ws = openPkRoomSocket(code, name, session.playerId, session.token, ticket);
       let rejection: string | undefined;
       wsRef = ws;
 
@@ -702,7 +767,12 @@
           return;
         }
         rejection = msg?.type === 'error' ? msg.message : undefined;
-        if (msg?.type === 'state') { retries = 0; reconnectAttempt = 0; }
+        if (msg?.type === 'state') {
+          clearReconnectTimer();
+          retries = 0;
+          reconnectAttempt = 0;
+          if (msg.state.clockSync === true) clockSyncSocket = ws;
+        }
         if (msg.type === 'session') {
           session.token = msg.token;
           savePkRoomSession(code, session);
@@ -732,6 +802,8 @@
 
       ws.onclose = (event) => {
         if (disposed || wsRef !== ws) return;
+        clearReconnectTimer();
+        clockSyncSocket = null;
         wsRef = null;
 
         if (TERMINAL_CLOSE_CODES.has(event.code)) {
@@ -744,30 +816,25 @@
           return;
         }
 
-        if (retries >= MAX_RECONNECT_ATTEMPTS) {
-          connStatus = 'error';
-          connError = '网络连接已断开，请点击重连';
-          return;
-        }
-
-        retries += 1;
-        reconnectAttempt = retries;
-        const delayMs = Math.min(8000, 1000 * 2 ** (retries - 1));
-        connStatus = 'reconnecting';
-        reconnectTimer = setTimeout(() => {
-          reconnectTimer = null;
-          connect(true);
-        }, delayMs);
+        scheduleReconnect();
       };
     };
 
     const onOnline = () => {
-      if (!disposed && !terminalClose && !wsRef && reconnectTimer === null && retries < MAX_RECONNECT_ATTEMPTS) {
-        connect(true);
+      if (!disposed && !terminalClose && !wsRef && retries < MAX_RECONNECT_ATTEMPTS &&
+          (reconnectTimer === null || isAppShell())) {
+        void connect(true);
       }
     };
     const onVisibility = () => {
-      if (document.visibilityState === 'visible') onOnline();
+      if (document.visibilityState !== 'visible') return;
+      if (!isAppShell() || wsRef?.readyState !== WebSocket.OPEN) return onOnline();
+      // WebView 解冻后旧连接可能仍显示 OPEN。先请求个人快照，避免主动断开释放候场席位。
+      // 在快照到达前忽略排队的增量，若连接已失效则换新票重连。
+      clearReconnectTimer();
+      awaitingResync = true;
+      if (!sendWs({ type: 'resync' })) return void connect(true);
+      reconnectTimer = setTimeout(() => void connect(true), PK_RESUME_TIMEOUT_MS);
     };
 
     window.addEventListener('online', onOnline);
@@ -778,6 +845,7 @@
     return () => {
       disposed = true;
       clearTimers();
+      clockSyncSocket = null;
       window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onVisibility);
       if (wsRef) {
@@ -825,8 +893,9 @@
     sendWs({ type: 'rematch_decline' });
   }
 
-  function submitChoices(index: number, keys: string[]) {
-    if (submittingQuestion !== null || !keys.length) return;
+  function submitChoices(index: number, keys: string[]): boolean {
+    if (submittingQuestion !== null || !keys.length) return false;
+    if (isDuel && (duelQuestion?.index !== index || !canAnswerDuelNow())) return false;
     if (advanceTimer !== null) {
       clearTimeout(advanceTimer);
       advanceTimer = null;
@@ -835,7 +904,9 @@
     submittingQuestion = index;
     if (!sendWs({ type: 'answer', questionIndex: index, choice: keys })) {
       submittingQuestion = null;
+      return false;
     }
+    return true;
   }
 
   function handleSelectSingleOrJudge(key: string) {
@@ -864,29 +935,20 @@
     submitChoices(currentQuestion.index, choice);
   }
 
+  function canAnswerDuelNow(): boolean {
+    // 点击可能落在两次界面刷新之间，按当前预测时间拦截。后续快照若延长截止时间，可自动解锁。
+    return !duelAnswerLocked && duelState !== null && refreshDuelClock() < duelState.phaseEndsAt;
+  }
+
   function handleDuelSelectSingleOrJudge(key: string) {
-    if (
-      !duelQuestion ||
-      roomState?.status !== 'round' ||
-      myDuelAnswered ||
-      submittingQuestion !== null
-    ) {
-      return;
-    }
+    if (!duelQuestion || !canAnswerDuelNow()) return;
     unlockPkSfx();
     triggerSfx('select');
     submitChoices(duelQuestion.index, [normKey(key)]);
   }
 
   function handleDuelToggleMulti(key: string) {
-    if (
-      !duelQuestion ||
-      roomState?.status !== 'round' ||
-      myDuelAnswered ||
-      submittingQuestion !== null
-    ) {
-      return;
-    }
+    if (!duelQuestion || !canAnswerDuelNow()) return;
     unlockPkSfx();
     triggerSfx('select');
     const norm = normKey(key);
@@ -897,14 +959,7 @@
   }
 
   function handleDuelSubmitMulti() {
-    if (
-      !duelQuestion ||
-      roomState?.status !== 'round' ||
-      myDuelAnswered ||
-      submittingQuestion !== null
-    ) {
-      return;
-    }
+    if (!duelQuestion || !canAnswerDuelNow()) return;
     const choice = multiDraft[duelQuestion.index] ?? [];
     if (choice.length === 0) return;
     unlockPkSfx();
@@ -964,7 +1019,7 @@
     const norm = normKey(optKey);
 
     if (roomState?.status === 'reveal') {
-      const correctKeys = (duelReveal?.correctAnswer ?? []).map(normKey);
+      const correctKeys = (duelLastResult?.correctAnswer ?? []).map(normKey);
       const pickedKeys = (myDuelRoundResult?.choice ?? []).map(normKey);
       const isCorrect = correctKeys.includes(norm);
       const isSelected = pickedKeys.includes(norm);
@@ -1026,17 +1081,6 @@
   }
 </script>
 
-{#snippet pixels(value: number | '✓' | '×')}
-  <span class="pk-pixels" aria-hidden="true">
-    <canvas
-      width={typeof value === 'number' ? String(value).length * 6 - 1 : 7}
-      height="7"
-      {@attach (canvas) => drawPixels(canvas, String(value))}
-    ></canvas>
-    <span>{value}</span>
-  </span>
-{/snippet}
-
 {#snippet duelArena()}
   {#if roomState && arenaPhase && arenaSides.left && arenaComponent}
     {#await arenaComponent}
@@ -1049,7 +1093,8 @@
         maxHp={duelMaxHp}
         phase={arenaPhase}
         phaseEndsAt={waiting || arenaPhase === 'finished' ? null : duelState?.phaseEndsAt ?? null}
-        serverNow={waiting ? Date.now() : Date.now() + clockOffsetMs}
+        {getClockOffsetMs}
+        roundLimitMs={duelState?.limitMs ?? 0}
         roundIndex={waiting ? 0 : duelState?.roundIndex ?? 0}
         questionCount={roomState.questionCount}
         lastResult={waiting ? null : duelLastResult}
@@ -1255,21 +1300,13 @@
           </p>
         </section>
       {:else if duelQuestion}
-        {@const round = (duelState?.roundIndex ?? duelQuestion.index) + 1}
-        <article class="pk-question-card" class:pk-duel-hit={myDuelRoundResult?.correct}>
+        <article class="pk-question-card">
           <div class="pk-q-head">
             <div class="pk-q-meta">
               <span class="quiz-type-chip">{PK_TYPE_LABELS[duelQuestion.type]}</span>
-              {#if round === totalQuestions}
-                <strong class="pk-final-round" role="status">
-                  <svg width="16" height="16" viewBox="0 0 8 8" fill="currentColor" aria-hidden="true">
-                    <path d="M0 0h1v8H0zM1 0h2v2H1zM3 2h2v2H3zM5 0h2v2H5zM1 4h2v1H1zM5 4h2v1H5z" />
-                  </svg>
-                  决胜局<span class="visually-hidden">第 {round} / {totalQuestions} 回合</span>
-                </strong>
-              {:else}
-                <span class="pk-q-index">第 {round} / {totalQuestions} 回合</span>
-              {/if}
+              <span class="pk-q-index">
+                第 {(duelState?.roundIndex ?? duelQuestion.index) + 1} / {totalQuestions} 回合
+              </span>
             </div>
 
             <div class="pk-duel-q-status">
@@ -1284,41 +1321,20 @@
                 {/if}
                 <span
                   class="pk-timer-pill pk-mono"
-                  class:is-urgent={duelUrgent}
+                  class:is-urgent={duelRemainingSec <= 3}
                   aria-live="off"
                 >
-                  {#if duelUrgent}
-                    <span class="visually-hidden">剩余 {duelRemainingSec} 秒</span>
-                    {#key duelRemainingSec}
-                      <span class="pk-pulse" aria-hidden="true">{@render pixels(duelRemainingSec)}s</span>
-                    {/key}
-                  {:else}
-                    {duelRemainingSec}s
-                  {/if}
+                  {duelRemainingSec}s
                 </span>
-              {:else if myDuelRoundResult && !myDuelRoundResult.timedOut}
-                <!-- 结果栏负责完整播报；这里只在同一回合首次揭晓时入场。 -->
-                {#key duelReveal?.questionIndex}
-                  <span class="pk-verdict" class:is-wrong={!myDuelRoundResult.correct} aria-hidden="true">
-                    {@render pixels(myDuelRoundResult.correct ? '✓' : '×')}
-                    {#if combo >= 2}
-                      <strong class="pk-combo" class:is-warm={combo >= 3} class:is-hot={combo >= 5}>
-                        {@render pixels(combo)}连击
-                      </strong>
-                    {:else}
-                      {myDuelRoundResult.correct ? '命中' : '答错'}
-                    {/if}
-                  </span>
-                {/key}
               {:else}
                 <span class="pk-timer-pill is-reveal">
-                  {myDuelRoundResult?.timedOut ? '超时未答' : '本回合揭晓'}
+                  {duelLastResult?.ko ? 'K.O.' : '本回合揭晓'}
                 </span>
               {/if}
             </div>
           </div>
 
-          <RichText text={duelQuestion.stem} class="drill-stem" />
+          <RichText {widgets} text={duelQuestion.stem} class="drill-stem" />
 
           {#if duelQuestion.type === 'single' || duelQuestion.type === 'judge'}
             <div
@@ -1329,13 +1345,11 @@
                 <button
                   type="button"
                   class={getDuelOptionClass(duelQuestion, opt.key)}
-                  disabled={roomState.status !== 'round' ||
-                    myDuelAnswered ||
-                    submittingQuestion === duelQuestion.index}
+                  disabled={duelAnswerLocked}
                   onclick={() => handleDuelSelectSingleOrJudge(opt.key)}
                 >
                   <span class="opt-key">{opt.key}</span>
-                  <span class="opt-text"><AiMathText text={opt.text} /></span>
+                  <RichText class="opt-text" text={opt.text} {widgets} readOnly />
                 </button>
               {/each}
             </div>
@@ -1345,13 +1359,11 @@
                 <button
                   type="button"
                   class={getDuelOptionClass(duelQuestion, opt.key)}
-                  disabled={roomState.status !== 'round' ||
-                    myDuelAnswered ||
-                    submittingQuestion === duelQuestion.index}
+                  disabled={duelAnswerLocked}
                   onclick={() => handleDuelToggleMulti(opt.key)}
                 >
                   <span class="opt-key">{opt.key}</span>
-                  <span class="opt-text"><AiMathText text={opt.text} /></span>
+                  <RichText class="opt-text" text={opt.text} {widgets} readOnly />
                 </button>
               {/each}
             </div>
@@ -1361,8 +1373,7 @@
                 <button
                   type="button"
                   class="btn btn-primary"
-                  disabled={duelSelectedMultiKeys.length === 0 ||
-                    submittingQuestion === duelQuestion.index}
+                  disabled={duelSelectedMultiKeys.length === 0 || duelAnswerLocked}
                   onclick={handleDuelSubmitMulti}
                 >
                   {submittingQuestion === duelQuestion.index
@@ -1373,35 +1384,40 @@
             {/if}
           {/if}
 
-          {#if roomState.status === 'round' && (myDuelAnswered || submittingQuestion === duelQuestion.index)}
+          {#if roomState.status === 'round' && duelRemainingMs <= 0}
+            <div class="pk-duel-lock-bar" role="status">
+              <span>等待揭晓…</span>
+            </div>
+          {:else if roomState.status === 'round' && (myDuelAnswered || submittingQuestion === duelQuestion.index)}
             <div class="pk-duel-lock-bar" role="status" aria-live="polite">
               <span>已锁定答案，蓄势待发</span>
               <span class="pk-duel-lock-sub">
                 {opponentDuelState?.answeredThisRound ? '双方已交卷，正在结算…' : '等待对手作答…'}
               </span>
             </div>
-          {:else if duelReveal && myDuelRoundResult}
+          {:else if roomState.status === 'reveal' && duelLastResult}
             <div
               class="pk-feedback-bar"
-              class:is-correct={myDuelRoundResult.correct}
-              class:is-wrong={!myDuelRoundResult.correct}
+              class:is-correct={myDuelRoundResult?.correct === true}
+              class:is-wrong={myDuelRoundResult?.correct !== true}
               role="status"
               aria-live="polite"
             >
               <span>
-                {#if myDuelRoundResult.correct}
-                  命中 · 造成 {myDuelRoundResult.damage} 伤害
-                  {#if combo >= 2}<span class="visually-hidden"> · {combo} 连击</span>{/if}
+                {#if myDuelRoundResult?.correct}
+                  命中 · 造成 {myDuelRoundResult.damage} 伤害{#if myDuelRoundResult.streakAfter >= 3} · {myDuelRoundResult.streakAfter} 连招{/if}
+                {:else if myDuelRoundResult?.timedOut}
+                  超时未答 · 正确：{formatPkAnswerLabel(duelQuestion.type, duelLastResult.correctAnswer)}
                 {:else}
-                  {myDuelRoundResult.timedOut ? '超时未答' : '答错'} · 正确：{formatPkAnswerLabel(duelQuestion.type, duelReveal.correctAnswer)}
+                  答错 · 正确：{formatPkAnswerLabel(duelQuestion.type, duelLastResult.correctAnswer)}
                 {/if}
               </span>
               <span class="pk-reveal-opp">
-                {#if duelReveal.ko}
+                {#if duelLastResult.ko}
                   K.O.!
                 {:else if oppDuelRoundResult?.correct}
                   对手命中 -{oppDuelRoundResult.damage} HP
-                {:else if !myDuelRoundResult.correct && oppDuelRoundResult && !oppDuelRoundResult.correct}
+                {:else if !myDuelRoundResult?.correct && oppDuelRoundResult && !oppDuelRoundResult.correct}
                   双双落空
                 {:else if oppDuelRoundResult?.timedOut}
                   对手超时
@@ -1554,7 +1570,7 @@
               {/if}
             </div>
 
-            <RichText text={currentQuestion.stem} class="drill-stem" />
+            <RichText {widgets} text={currentQuestion.stem} class="drill-stem" />
 
             {#if currentQuestion.type === 'single' || currentQuestion.type === 'judge'}
               <div
@@ -1569,7 +1585,7 @@
                     onclick={() => handleSelectSingleOrJudge(opt.key)}
                   >
                     <span class="opt-key">{opt.key}</span>
-                    <span class="opt-text"><AiMathText text={opt.text} /></span>
+                    <RichText class="opt-text" text={opt.text} {widgets} readOnly />
                   </button>
                 {/each}
               </div>
@@ -1583,7 +1599,7 @@
                     onclick={() => handleToggleMulti(opt.key)}
                   >
                     <span class="opt-key">{opt.key}</span>
-                    <span class="opt-text"><AiMathText text={opt.text} /></span>
+                    <RichText class="opt-text" text={opt.text} {widgets} readOnly />
                   </button>
                 {/each}
               </div>
@@ -1728,6 +1744,7 @@
           <button
             type="button"
             class="btn btn-ghost"
+            {...networkButton(online.current)}
             onclick={() => onCreateAgain(roomState!.bankId)}
           >
             换题重开
@@ -1791,7 +1808,7 @@
                 {/if}
               </div>
 
-              <RichText text={q.stem} class="q-stem" />
+              <RichText {widgets} text={q.stem} class="q-stem" />
 
               <div
                 class="opt-list"
@@ -1801,7 +1818,7 @@
                 {#each q.options as opt (opt.key)}
                   <div class={getReviewOptionClass(q, opt.key, rec)}>
                     <span class="opt-key">{opt.key}</span>
-                    <span class="opt-text"><AiMathText text={opt.text} /></span>
+                    <RichText class="opt-text" text={opt.text} {widgets} readOnly />
                   </div>
                 {/each}
               </div>
@@ -1814,7 +1831,7 @@
                   {/if}
                 </div>
                 {#if analysis}
-                  <RichText text={analysis} class="pk-review-analysis" />
+                  <RichText {widgets} text={analysis} class="pk-review-analysis" />
                 {/if}
               </div>
             </article>

@@ -10,3 +10,12 @@ dist/
 
 .tmp-local/
 /assets-src/videos/generated/
+
+# App 构建产物。Android 初始化后的工程需入库，仅忽略缓存、构建目录和本机配置。
+/dist-app/
+/src-tauri/target/
+/src-tauri/gen/schemas/
+/src-tauri/gen/android/.gradle/
+/src-tauri/gen/android/.idea/
+/src-tauri/gen/android/**/build/
+/src-tauri/gen/android/local.properties

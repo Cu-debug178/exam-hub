@@ -1,3 +1,4 @@
+import { isApplePlatform, isCoarsePointerDevice } from '../platform-adapter';
 import type { QuestionType } from '../../../shared/types';
 import { showToast } from '../modern-ui';
 import type { ExportFormat, ExportScope } from './types';
@@ -22,24 +23,6 @@ export interface ExportContextMenuRequest {
 }
 
 let pendingDiscoveryTimer: ReturnType<typeof setTimeout> | null = null;
-
-/** 检测是否为 Apple 桌面/平板平台，用于展示 ⌘ 或 Ctrl 快捷键徽章 */
-export function isApplePlatform(): boolean {
-  if (typeof navigator === 'undefined') return false;
-  const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
-  const plat = (nav.userAgentData?.platform || navigator.platform || navigator.userAgent || '').toLowerCase();
-  return /mac|iphone|ipad|ipod/.test(plat);
-}
-
-/** 检测主指针是否为粗粒度触控（手机/平板触屏），用于调整可发现性提示文案 */
-export function isCoarsePointerDevice(): boolean {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
-  try {
-    return window.matchMedia('(pointer: coarse)').matches;
-  } catch {
-    return false;
-  }
-}
 
 export function getModKeyLabel(): string {
   return isApplePlatform() ? '⌘' : 'Ctrl';
@@ -68,6 +51,18 @@ export function markExportDiscovered(): void {
   }
 }
 
+// 触控横屏、背题和模考都能从设置导出，不能假定底栏「更多」存在。
+export function exportDiscoveryMessage(trigger: 'mock-submit' | 'mistakes-threshold', coarse: boolean): string {
+  if (trigger === 'mock-submit') {
+    return coarse
+      ? '可在设置「数据与帮助」中导出本套模考卷 PDF / Word'
+      : '提示：按 Shift + E 可导出本套模考卷与复盘 PDF / Word';
+  }
+  return coarse
+    ? '错题已达 5 道 · 可在「设置 → 数据与帮助 → 导出试题」中导出错题'
+    : '错题已达 5 道 · 按 Shift + E 可一键导出错题 PDF / Word / Anki';
+}
+
 /**
  * 高意图时刻（交卷 / 错题本 ≥ 5）一次性轻量 Toast 提示：
  * - 全站仅展示一次，写 localStorage 后永久静默；
@@ -86,22 +81,7 @@ export function maybeShowExportDiscoveryToast(
     if (document.querySelector('dialog[open]')) return;
 
     markExportDiscovered();
-    const coarse = isCoarsePointerDevice();
-    if (trigger === 'mock-submit') {
-      showToast(
-        coarse
-          ? '可在设置「数据与帮助」中导出本套模考卷 PDF / Word'
-          : '提示：按 Shift + E 可导出本套模考卷与复盘 PDF / Word',
-        3800
-      );
-    } else {
-      showToast(
-        coarse
-          ? '错题已达 5 道 · 点底栏「更多」可一键导出错题 PDF / Word / Anki'
-          : '错题已达 5 道 · 按 Shift + E 可一键导出错题 PDF / Word / Anki',
-        3800
-      );
-    }
+    showToast(exportDiscoveryMessage(trigger, isCoarsePointerDevice()), 3800);
   };
 
   if (pendingDiscoveryTimer !== null) {

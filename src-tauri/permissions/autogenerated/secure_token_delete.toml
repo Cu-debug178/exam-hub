@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-secure-token-delete"
+description = "Enables the secure_token_delete command without any pre-configured scope."
+commands.allow = ["secure_token_delete"]
+
+[[permission]]
+identifier = "deny-secure-token-delete"
+description = "Denies the secure_token_delete command without any pre-configured scope."
+commands.deny = ["secure_token_delete"]

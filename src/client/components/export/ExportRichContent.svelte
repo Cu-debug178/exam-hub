@@ -60,7 +60,7 @@
       {/if}
     </figure>
   {:else if block.kind === 'widget'}
-    <ExportStaticWidget spec={block.spec} error={block.error} />
+    <ExportStaticWidget spec={block.spec} error={block.error ? '图解暂不可用' : null} />
   {:else}
     <div class="exp-prose">
       {#each parseInlineSegments(block.text) as seg, j (j)}

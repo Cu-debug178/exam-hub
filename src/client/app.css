@@ -988,6 +988,20 @@
     box-shadow: var(--shadow-glass);
   }
 
+  @media (width < 768px) {
+    .topbar.home-topbar {
+      background: var(--bg);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+      box-shadow: none;
+      border-block-end-color: var(--border);
+    }
+    .home-topbar :is(.brand-title-link, .nav-actions .btn) {
+      box-shadow: none;
+    }
+    .home-topbar button:focus:not(:focus-visible) { outline: none; }
+  }
+
   .topbar-inner {
     max-inline-size: var(--container-max);
     margin-inline: auto;
@@ -1124,8 +1138,10 @@
     transform: scale(0.965);
   }
 
-  .btn:disabled {
+  .btn:disabled,
+  button[aria-disabled="true"]:disabled {
     opacity: 0.45;
+    cursor: not-allowed;
   }
 
   .btn-primary {
@@ -1244,7 +1260,8 @@
   /* ==================== Cross-Device Remote Resume Banner ==================== */
   .remote-resume-banner {
     background: var(--primary-soft);
-    border-block-end: 1px solid var(--primary-border);
+    border: 0 solid var(--primary-border);
+    border-block-end-width: 1px;
     color: var(--text);
   }
 
@@ -1307,18 +1324,18 @@
   }
 
   .eh-ann-banner.is-level-success {
-    background: var(--green-soft);
-    border-block-end-color: var(--green-border);
+    background: color-mix(in srgb, var(--green-soft) 45%, var(--surface-2));
+    border-color: color-mix(in srgb, var(--green-border) 55%, var(--border));
   }
 
   .eh-ann-banner.is-level-warning {
     background: var(--amber-soft);
-    border-block-end-color: var(--amber-border);
+    border-color: var(--amber-border);
   }
 
   .eh-ann-banner.is-level-urgent {
     background: var(--red-soft);
-    border-block-end-color: var(--red-border);
+    border-color: var(--red-border);
   }
 
   .eh-ann-banner.is-preview {
@@ -1417,18 +1434,18 @@
   }
 
   .eh-ann-level-tag.is-level-success {
-    background: var(--green);
-    color: #ffffff;
+    background: color-mix(in srgb, var(--green) 42%, var(--text-2));
+    color: var(--surface);
   }
 
   .eh-ann-level-tag.is-level-warning {
     background: var(--amber);
-    color: #ffffff;
+    color: var(--surface);
   }
 
   .eh-ann-level-tag.is-level-urgent {
     background: var(--red);
-    color: #ffffff;
+    color: var(--surface);
   }
 
   .eh-ann-pin-chip {
@@ -3924,7 +3941,7 @@
   }
 
   /* Mobile bottom sheet with symmetric bottom entry/exit using iOS drawer easing */
-  @media (max-width: 600px) {
+  @media (width < 768px) {
     .eh-popover-panel[popover],
     .eh-popover-panel[popover].eh-popover-filter,
     .eh-popover-panel[popover].eh-popover-sheet {
@@ -3934,7 +3951,7 @@
       inset: auto max(10px, env(safe-area-inset-right, 0px)) calc(10px + env(safe-area-inset-bottom, 0px)) max(10px, env(safe-area-inset-left, 0px));
       inline-size: auto;
       max-inline-size: calc(100dvw - 20px);
-      max-block-size: 76dvh;
+      max-block-size: min(76dvh, calc(100dvh - 20px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)));
       margin: 0;
       z-index: 120;
       transform-origin: bottom center;
@@ -3948,7 +3965,7 @@
       inset: auto max(12px, env(safe-area-inset-right, 0px)) calc(74px + env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px));
       inline-size: auto;
       max-inline-size: calc(100dvw - 24px);
-      max-block-size: 62dvh;
+      max-block-size: min(62dvh, calc(100dvh - 86px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)));
       margin: 0;
       z-index: 120;
       transform-origin: bottom center;
@@ -3993,14 +4010,14 @@
   }
 
   /* Single-layer mobile overflow action tray content (zero card-in-card nesting) */
-  .more-sheet-inner {
-    padding: 12px 14px 14px;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
+  /* 关闭钮留在滚动区外，正文不能靠压缩每一行来满足外层高度。 */
+  .more-sheet-scroll > * {
+    flex-shrink: 0;
   }
 
   .more-sheet-head {
+    flex-shrink: 0;
+    padding: 12px 16px 0;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -6130,12 +6147,14 @@
     position: fixed;
     z-index: 35;
     inset-inline-end: 0;
-    inset-block-start: calc(var(--ai-drawer-top, 56px) + 8px);
-    inset-block-end: calc(var(--ai-drawer-bottom, 0px) + 8px);
+    inset-block-start: calc(max(var(--ai-drawer-top, 56px), env(safe-area-inset-top, 0px)) + 8px);
+    inset-block-end: calc(max(var(--ai-drawer-bottom, 0px), env(safe-area-inset-bottom, 0px)) + 8px);
     inline-size: var(--ai-drawer-actual-w);
     display: flex;
     flex-direction: column;
-    overflow: hidden;
+    /* 极短横屏下，页头与输入区本身就可能超过可见高度，允许整屉滚动。 */
+    overflow: hidden auto;
+    overscroll-behavior: contain;
     border: 1px solid var(--border);
     border-inline-end: 0;
     border-radius: 18px 0 0 18px;
@@ -6150,6 +6169,11 @@
     transition:
       transform var(--dur-sheet) var(--ease-drawer),
       visibility 0s linear var(--dur-sheet);
+  }
+
+  @media (min-width: 768px) {
+    /* 极短横屏允许抽屉覆盖顶栏时，确保抽屉的关闭钮也在顶栏之上。 */
+    .ai-drawer.is-cramped { z-index: 41; }
   }
 
   .ai-drawer.is-open,
@@ -6407,7 +6431,7 @@
   /* Solid reading canvas separated by hairlines from glass header/footer chrome */
   .ai-drawer-body {
     flex: 1 1 auto;
-    min-block-size: 0;
+    min-block-size: 80px;
     overflow-y: auto;
     overscroll-behavior: contain;
     background: var(--surface);
@@ -6910,7 +6934,7 @@
   }
 
   /* Mobile (<768px): inline button trigger + keyboard-aware dvh pull-to-dismiss bottom sheet */
-  @media (max-width: 767.98px) {
+  @media (width < 768px) {
     body:has(.ai-drawer.is-open) .eh-toast[popover] {
       inset: calc(58px + env(safe-area-inset-top, 0px)) auto auto 50%;
     }
@@ -6957,6 +6981,7 @@
     .ai-drawer {
       z-index: 50;
       inset: auto 0 var(--ai-kb-inset, 0px) 0;
+      padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
       inline-size: 100%;
       max-inline-size: none;
       /* Keep ~72dvh comfortably open on full screens, while expanding to >=380px when a virtual
@@ -8402,6 +8427,11 @@
     .eh-exp-chip {
       min-block-size: 40px;
     }
+
+    .eh-exp-chip.is-sm {
+      min-inline-size: 44px;
+      min-block-size: 44px;
+    }
   }
 }
 
@@ -8523,8 +8553,8 @@
     }
   }
 
-  /* Mobile single-row topbar (<=600px) */
-  @media (max-width: 600px) {
+  /* 粗指针在手机档用图标，精细指针保留原有文字密度。 */
+  @media (max-width: 600px), (pointer: coarse) and (width < 768px) {
     .quiz-topbar-inner {
       min-block-size: 50px;
       padding-block: 6px;
@@ -8648,6 +8678,48 @@
 
     .quiz-topbar-inner .mode-btn {
       font-size: 12px;
+    }
+  }
+
+  .sheet-compact-tools,
+  .sheet-compact-tools .sheet-search-btn {
+    display: none;
+  }
+
+  @media (pointer: coarse) and (width < 768px) {
+    .quiz-topbar-inner:has(.mode-switch) :is(.quiz-back-btn, .quiz-tool-iconable),
+    .quiz-topbar-inner:not(:has(.mode-switch)) .btn:is(.quiz-back-btn, .quiz-tool-iconable) {
+      min-inline-size: 44px;
+      min-block-size: 44px;
+    }
+
+    .quiz-topbar-inner:has(.mode-switch) .quiz-tool-iconable .tool-badge {
+      inset-inline-end: 0;
+    }
+
+    /* 模考保留进度，长返回标题先截断。 */
+    .quiz-topbar-inner:not(:has(.mode-switch)) .quiz-topbar-left {
+      flex-shrink: 1;
+    }
+  }
+
+  /* 六个 44px 图标、四个模式和安全边距放不下时逐个收起，避免扩大伪元素热区。 */
+  @media (pointer: coarse) and (width < 440px) {
+    .quiz-topbar-inner .quiz-checkpoint-btn {
+      display: none;
+    }
+    .sheet-compact-tools {
+      display: flex;
+      gap: 8px;
+    }
+  }
+
+  @media (pointer: coarse) and (width < 380px) {
+    .quiz-topbar-inner:has(.mode-switch) .quiz-search-btn {
+      display: none;
+    }
+    .sheet-compact-tools .sheet-search-btn {
+      display: inline-flex;
     }
   }
 
@@ -9225,8 +9297,8 @@
 
   @media (pointer: coarse) {
     .sheet-num {
-      min-inline-size: 40px;
-      min-block-size: 40px;
+      min-inline-size: 44px;
+      min-block-size: 44px;
     }
   }
 
@@ -9341,7 +9413,6 @@
     flex-wrap: wrap;
   }
 
-  .drill-mobile-icon,
   .drill-more-btn {
     display: none;
   }
@@ -9707,10 +9778,10 @@
     }
   }
 
-  /* Mobile quiz reading rhythm & single-row thumb-zone bottom bar (<=600px) */
-  @media (max-width: 600px) {
+  /* Mobile quiz reading rhythm & single-row thumb-zone bottom bar */
+  @media (width < 768px) {
     .drill-stage {
-      padding-block: 14px 22px;
+      padding-block: 14px 44px;
     }
 
     .drill-subbar {
@@ -9739,80 +9810,35 @@
 
     .drill-bottombar-inner {
       flex-wrap: nowrap;
-      gap: 8px;
-    }
-
-    .drill-bottombar .drill-group {
-      flex-wrap: nowrap;
-      gap: 7px;
-    }
-
-    .drill-bottombar .drill-group-left {
-      flex-shrink: 0;
-    }
-
-    .drill-bottombar .drill-group-right {
-      flex: 1 1 auto;
-      min-inline-size: 0;
-      justify-content: flex-end;
-    }
-
-    .drill-desktop-secondary,
-    .drill-prev-label {
-      display: none;
-    }
-
-    /* 手机端左右滑动切题，上一题/纯下一题按钮隐藏减杂乱（桌面保留） */
-    .drill-bottombar .drill-prev-btn,
-    .drill-bottombar .drill-next-btn.drill-nav-only {
-      display: none;
-    }
-
-    .drill-bottombar .drill-answer-btn {
-      min-block-size: 44px;
-      padding: 0 13px;
-      font-size: 13px;
-      flex-shrink: 0;
-    }
-
-    .drill-bottombar .drill-more-btn {
-      display: inline-flex;
-      min-block-size: 44px;
-      padding: 0 11px;
-      font-size: 13px;
-      gap: 4px;
-      flex-shrink: 0;
-    }
-
-    .drill-bottombar .drill-next-btn {
-      width: 100%;
-      min-inline-size: 0;
-      min-block-size: 44px;
-      padding: 0 14px;
-      font-size: 14px;
-    }
-
-    .drill-bottombar-inner.is-mock .btn {
-      min-block-size: 44px;
-    }
-  }
-
-  @media (max-width: 379px) {
-    .drill-bottombar-inner {
       gap: 6px;
     }
 
-    .drill-bottombar .drill-group {
-      gap: 5px;
+    /* Flatten the desktop groups so both outer navigation buttons share free space. */
+    .drill-bottombar .drill-group { display: contents; }
+    .drill-bottombar .drill-desktop-secondary { display: none; }
+    .drill-bottombar .btn {
+      min-block-size: 48px;
+      padding-inline: 8px;
+      font-size: 14px;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
+    .drill-bottombar :is(.drill-prev-btn, .drill-next-btn) {
+      flex: 1 1 0;
+      min-inline-size: max-content;
+    }
+    .drill-bottombar .drill-more-btn {
+      display: inline-flex;
+      position: relative;
+      min-inline-size: 44px;
+      gap: 4px;
+    }
+  }
 
-    .drill-bottombar .drill-answer-btn,
-    .drill-bottombar .drill-more-btn,
-    .drill-bottombar .drill-next-btn {
-      min-block-size: 42px;
-      padding: 0 10px;
-      font-size: 12.5px;
-    }
+  @media (width < 430px) {
+    .drill-more-label { display: none; }
+    .drill-more-dots { position: absolute; inset-block-end: 6px; }
+    .drill-bottombar .btn { font-size: 13px; padding-inline: 5px; }
   }
 
   /* ==================== Realtime PK Battle Mode ==================== */
@@ -12030,7 +12056,7 @@
     background: #fff;
   }
 
-  @media (max-width: 767.98px) {
+  @media (width < 768px) {
     html[data-eink="on"] .ai-drawer {
       border: 0;
       border-block-start: 2px solid #000;
@@ -12649,15 +12675,6 @@
     display: block;
     inline-size: 100%;
     block-size: 100%;
-  }
-
-  /* 胜利 confetti overlay：只覆盖擂台、不挡点击，像素方块与 in-loop 特效同层庆祝 */
-  .pk-arena-confetti-canvas {
-    position: absolute;
-    inset: 0;
-    inline-size: 100%;
-    block-size: 100%;
-    pointer-events: none;
   }
 
   .pk-arena-countdown {

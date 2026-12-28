@@ -10,11 +10,21 @@
     "verify:release": "node scripts/verify-release.mjs",
     "verify:worker": "wrangler deploy --dry-run",
     "build": "npm run verify:banks && vite build --configLoader native",
-    "check": "svelte-check --config ./svelte.config.js --tsconfig ./tsconfig.json && tsc -p tsconfig.worker.json --noEmit",
+    "check": "svelte-check --config ./svelte.config.js --tsconfig ./tsconfig.json && tsc -p tsconfig.worker.json --noEmit && npm run test:platform-adapter",
     "cf-typegen": "wrangler types",
-    "db:migrate:local": "wrangler d1 migrations apply exam-hub-db --local"
+    "db:migrate:local": "wrangler d1 migrations apply exam-hub-db --local",
+    "app:dev": "vite --config vite.app.config.ts --configLoader native",
+    "test:platform-adapter": "node scripts/test-platform-adapter.mjs",
+    "test:app-banks": "node scripts/test-app-banks.mjs",
+    "test:pk-clock": "node scripts/test-pk-clock.mjs",
+    "test:manifest-signature": "node scripts/test-manifest-signature.mjs",
+    "manifest:keygen": "node scripts/gen-manifest-key.mjs",
+    "app:build": "npm run verify:banks && vite build --config vite.app.config.ts --configLoader native && npm run app:manifest",
+    "app:tauri": "echo 请先安装 @tauri-apps/cli 2.x，再使用本地 tauri 命令。此脚本仅作占位。",
+    "app:manifest": "node scripts/app-bank-manifest.mjs"
   },
   "dependencies": {
+    "@tauri-apps/plugin-fs": "^2",
     "anki-apkg-export": "^5.0.0",
     "docx": "^9.16.2",
     "drizzle-orm": "^0.45.4",

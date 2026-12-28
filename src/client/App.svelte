@@ -1,4 +1,8 @@
 <script lang="ts">
+  import { online } from 'svelte/reactivity/window';
+  import { networkButton, OFFLINE_HINT } from './lib/online-status';
+  import { overlayStack, registerOverlay } from './lib/overlay-stack';
+  import { detectEinkDevice, isAppShell } from './lib/platform-adapter';
   import { tick } from 'svelte';
   import { MODES } from '../shared/sync-validation';
   import { isMember } from '../shared/validation';
@@ -50,7 +54,7 @@
   import { shouldAutoShowGuide } from './lib/guide-preference';
   import { normalizeKeyEvent } from './lib/shortcuts';
   import { reportBankLoadMetric, reportVisitHeartbeat } from './lib/telemetry';
-  import { applyCursorGlowToDom, applyThemeToDom, detectEinkDevice } from './lib/eink';
+  import { applyCursorGlowToDom, applyThemeToDom } from './lib/eink';
   import {
     attachCursorGlow,
     attachStickyTopbar,
@@ -195,6 +199,27 @@
     }
   }
 
+  // Web 保持浏览器原有前进/后退语义。每层独立订阅，底层内容变化不会把它提到栈顶。
+  if (isAppShell()) overlayStack.bindHistory(window.history);
+  $effect(() => {
+    if (settingsOpen) return registerOverlay(() => (settingsOpen = false));
+  });
+  $effect(() => {
+    if (exportOpen) return registerOverlay(() => (exportOpen = false));
+  });
+  $effect(() => {
+    if (guideOpen) return registerOverlay(() => (guideOpen = false));
+  });
+  $effect(() => {
+    if (pkEntryOpen) return registerOverlay(() => (pkEntryOpen = false));
+  });
+  $effect(() => {
+    if (kbdHelpOpen) return registerOverlay(() => (kbdHelpOpen = false));
+  });
+  $effect(() => {
+    if (cmdPaletteOpen) return registerOverlay(() => (cmdPaletteOpen = false));
+  });
+
   function markAnnouncementSeen(item: AnnouncementRecord) {
     const key = String(item.id);
     if ((seenAnnouncements[key] ?? 0) >= item.version) return;
@@ -228,7 +253,7 @@
     const url = (item.actionUrl ?? '').trim();
     if (!url || typeof window === 'undefined') return;
     if (url.startsWith('/') && !url.startsWith('//')) {
-      window.history.pushState(null, '', url);
+      overlayStack.writeRoute(url, true);
       void applyRouteFromUrl(true);
       return;
     }
@@ -284,8 +309,7 @@
 
       const next = url.pathname + url.search;
       if (next === window.location.pathname + window.location.search) return;
-      if (push) window.history.pushState(null, '', next);
-      else window.history.replaceState(null, '', next);
+      overlayStack.writeRoute(next, push);
     } catch {
       // Ignore history errors in restricted frames.
     }
@@ -628,6 +652,7 @@
   }
 
   function openSettings(section: SettingsSection = 'account') {
+    if (section === 'feedback' && online.current === false) return showToast(OFFLINE_HINT);
     // 书架、科目和做题页共用 /，用视图名标识页面，不带 URL 查询串和答题内容。
     const context: FeedbackContext = { page: view, subjectId: feedbackId(activeSubjectId) };
     if (view === 'quiz') {
@@ -670,6 +695,7 @@
   }
 
   function openPkEntry(bankId: string | null = null) {
+    if (online.current === false) return showToast(OFFLINE_HINT);
     // 管理员功能开关：PK 关闭时入口已隐藏，这里再兜底拦深链/旧缓存
     if (!featureStore.flags.pk_enabled) {
       showToast('PK 功能已关闭');
@@ -896,6 +922,8 @@
     });
 
     const onPopState = () => {
+      // 消费同页弹层标记时不能重走路由，否则会重新加载题组或断开 PK 连接。
+      if (overlayStack.onPopState()) return;
       void applyRouteFromUrl(true);
     };
     const onPageHide = () => {
@@ -1177,7 +1205,7 @@
       </div>
     </aside>
   {/if}
-  {#if visibleBannerAnnouncement}
+  {#if view !== 'home' && visibleBannerAnnouncement}
     {@const ann = visibleBannerAnnouncement}
     <aside
       class={`eh-ann-banner is-level-${ann.level}`}
@@ -1311,7 +1339,7 @@
     <button
       type="button"
       class="btn btn-sm pk-nav-btn"
-      title="创建或加入联机 PK 对战"
+      {...networkButton(online.current, '创建或加入联机 PK 对战')}
       onclick={() => openPkEntry(activeSubject ? getSubjectPrimaryBankId(activeSubject) : null)}
     >
       <span class="pk-nav-label-full">PK 对战</span>
@@ -1373,7 +1401,7 @@
     {/await}
   {/if}
 {:else if view === 'home'}
-  <header class="topbar">
+  <header class="topbar home-topbar">
     <div class="topbar-inner">
       <div class="brand-group">
         <button type="button" class="brand-title-link" onclick={() => void backToHome()}>
@@ -1388,11 +1416,17 @@
   {@render resumeBanner()}
 
   <Home
+    {scopedAnnouncements}
+    {seenAnnouncements}
+    {openNoticeCenter}
+    {markAnnouncementSeen}
     {catalog}
     {catalogLoading}
     {catalogError}
     onRetryCatalog={() => void fetchCatalog(true)}
     onOpenSubject={(subjectId) => void openSubject(subjectId)}
+    onOpenFullBank={handleOpenFullBank}
+    onOpenTypeBook={handleOpenTypeBook}
     onOpenContextMenu={openExportMenu}
   />
 {:else if view === 'guide'}

@@ -1390,7 +1390,7 @@
                 {@const ok = isOptionMarkedCorrect(opt.key)}
                 <li class:is-correct={ok}>
                   <span class="adm-mono adm-preview-opt-k">{opt.key}.</span>
-                  <span>{opt.text || '（未填写）'}</span>
+                  <RichText text={opt.text || '（未填写）'} widgets={editorBankWidgets} readOnly />
                 </li>
               {/each}
             </ul>

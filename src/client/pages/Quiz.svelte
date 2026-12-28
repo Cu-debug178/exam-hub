@@ -1,10 +1,21 @@
+<script lang="ts" module>
+  declare global {
+    interface Window {
+      __examhubVolumeKey?: (dir: 'up' | 'down') => boolean;
+    }
+  }
+</script>
+
 <script lang="ts">
+  import { isAppShell } from '../lib/platform-adapter';
+  import { online } from 'svelte/reactivity/window';
+  import { networkButton } from '../lib/online-status';
+  import { registerOverlay } from '../lib/overlay-stack';
   import { correctOptionKeys } from '../../shared/judge';
   import { normalizeOptionKey } from '../../shared/option-mapping';
   import { tick, untrack, type Snippet } from 'svelte';
   import type { Question, StudyMode } from '../../shared/types';
   import AiPanel from '../components/AiPanel.svelte';
-  import AiMathText from '../components/AiMathText.svelte';
   import AnswerBox from '../components/AnswerBox.svelte';
   import AnswerSheetPopover from '../components/AnswerSheetPopover.svelte';
   import CheckpointPanel from '../components/CheckpointPanel.svelte';
@@ -40,6 +51,7 @@
     getExpectedBlanks,
     isSubjectiveType,
     normalizeQuestionType,
+    questionFilterType,
     quizStore,
     readReciteViewPreference,
     writeReciteViewPreference,
@@ -79,6 +91,7 @@
   const modKey = getModKeyLabel();
 
   let searchOpen = $state(false);
+  let checkpointPanel: ReturnType<typeof CheckpointPanel>;
   let flashQid = $state<string | null>(null);
   let lastExternalJumpSeq = 0;
   let stageEl = $state<HTMLElement | null>(null);
@@ -133,6 +146,23 @@
   let morePopoverOpen = $state(false);
   let fallbackOpenPanel = $state<'filter' | 'sheet' | 'more' | null>(null);
 
+  let morePanelVisible = $derived(
+    morePopoverOpen || (!hasNativePopover && fallbackOpenPanel === 'more')
+  );
+
+  // 原生 toggle（包括点外部、Esc）和旧 WebView 的回退面板使用同一个栈。
+  $effect(() => {
+    if (morePanelVisible) return registerOverlay(() => hidePopover(morePopoverEl));
+    if (sheetPopoverOpen || fallbackOpenPanel === 'sheet') return registerOverlay(() => hidePopover(sheetPopoverEl));
+    if (filterPopoverOpen || fallbackOpenPanel === 'filter') return registerOverlay(() => hidePopover(filterPopoverEl));
+  });
+  $effect(() => {
+    if (searchOpen) return registerOverlay(() => (searchOpen = false));
+  });
+  $effect(() => {
+    if (online.current === false && aiDrawerOpen) setAiDrawerOpen(false);
+  });
+
   // Delay showing the loading skeleton by 200ms so fast memory/IndexedDB hits never flash.
   const SKELETON_DELAY_MS = 200;
   let showLoadingSkeleton = $state(false);
@@ -154,9 +184,6 @@
   let autoNextTimer: ReturnType<typeof setTimeout> | null = null;
   let autoNextPending = $state(false);
 
-  let morePanelVisible = $derived(
-    morePopoverOpen || (!hasNativePopover && fallbackOpenPanel === 'more')
-  );
   // Suppress transient AnswerBox mount during the brief auto-next beat to avoid layout flash;
   // canceling auto-next or returning via "上一题" reveals the saved answer immediately.
   let autoAnswer = $derived(quizStore.assistedPractice && syncStore.adminAutoAnswer);
@@ -521,6 +548,7 @@
 
   function setAiDrawerOpen(next: boolean) {
     if (next) {
+      if (online.current === false) return;
       cancelAutoNext();
       hidePopover(filterPopoverEl);
       hidePopover(sheetPopoverEl);
@@ -595,10 +623,27 @@
     }
   });
 
+  $effect(() => {
+    if (!isAppShell() || !syncStore.volumeKeys || quizStore.mode === 'recite') return;
+    const onVolumeKey: NonNullable<Window['__examhubVolumeKey']> = (dir) => {
+      // Consume boundary presses without changing volume, starting a new set or submitting a paper.
+      if (!quizStore.currentQuestion || loading || loadError || isAnyOverlayOpen() ||
+          (quizStore.mode === 'mock' && quizStore.mockSubmitted) || swipeTrack || swipeAnimating) return true;
+      cancelAutoNext();
+      if ((dir === 'up') !== syncStore.volumeKeysReversed) quizStore.prevQuestion();
+      else quizStore.nextQuestion();
+      return true;
+    };
+    window.__examhubVolumeKey = onVolumeKey;
+    return () => {
+      if (window.__examhubVolumeKey === onVolumeKey) window.__examhubVolumeKey = undefined;
+    };
+  });
+
   // Dismiss the mobile-only overflow tray cleanly if viewport widens to desktop layout.
   $effect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-    const mql = window.matchMedia('(min-width: 601px)');
+    const mql = window.matchMedia('(min-width: 768px)');
     const onChange = (e: MediaQueryListEvent) => {
       if (e.matches) hidePopover(morePopoverEl);
     };
@@ -1020,12 +1065,14 @@
     }
   }
 
-  function handleSubmitMulti() {
+  function handleSubmitChoice() {
     const q = quizStore.currentQuestion;
     if (!q) return;
     const wasAnswered = quizStore.hasAnswered;
     const wasAnswerVisible = quizStore.isAnswerVisible;
-    const res = quizStore.submitMultiAnswer();
+    const res = normalizeQuestionType(q.type) === 'multi'
+      ? quizStore.submitMultiAnswer() : quizStore.submitSingleAnswer();
+    if (!res) return;
     notifyGradeOutcome(res);
     if (!res.ok) checkMistakeThresholdTip();
     if (!wasAnswered && !wasAnswerVisible && res.ok) {
@@ -1103,7 +1150,7 @@
     quizStore.prevQuestion();
   }
 
-  // Mobile swipe: left = next question, right = previous. Vertical page
+  // Right swipe confirms or advances, left goes back. Vertical page
   // scrolling stays native via `touch-action: pan-y` on .drill-stage, so the
   // browser only hands us horizontal drags; a horizontal-dominance check is
   // still kept for browsers that deliver diagonal moves. Swipe never crosses
@@ -1186,7 +1233,8 @@
     }
     swipeAnimating = true;
     try {
-      const sign = direction === 'forward' ? -1 : 1; // drag direction
+      const sign = Math.sign(dx);
+      const question = quizStore.currentQuestion;
       const from = swipeFrame(dx);
       const exitX = sign * Math.max(110, Math.min(190, window.innerWidth * 0.42));
       // Faster flick = shorter exit, so the card keeps the finger's momentum.
@@ -1203,6 +1251,10 @@
         { duration: exitMs, easing: 'cubic-bezier(0.32, 0, 0.67, 0)', fill: 'forwards' }
       );
       await out.finished.catch(() => {});
+      if (!el.isConnected || quizStore.currentQuestion !== question) {
+        out.cancel();
+        return;
+      }
       // Swap at peak blur / zero opacity: the cut itself is invisible.
       if (direction === 'forward') quizStore.nextQuestion();
       else quizStore.prevQuestion();
@@ -1267,7 +1319,7 @@
   }
 
   function handleSwipePointerDown(e: PointerEvent) {
-    if (e.pointerType !== 'touch' || swipeTrack || swipeAnimating) return;
+    if (!syncStore.swipeConfirm || e.pointerType !== 'touch' || swipeTrack || swipeAnimating) return;
     if (aiDrawerOpen || isAnyOverlayOpen()) return;
     // Leave screen-edge gestures to the browser (back/forward navigation).
     if (e.clientX < 24 || e.clientX > window.innerWidth - 24) return;
@@ -1318,6 +1370,7 @@
         return;
       }
       swipeTrack.active = true;
+      cancelAutoNext();
     }
     // Coalesce to one style write per frame; pointermove can fire faster.
     swipePendingDx = dx;
@@ -1341,7 +1394,7 @@
     // Commit on distance, or on a short fast flick in the drag direction.
     const flick = Math.abs(dx) >= 26 && Math.abs(velocity) >= 0.42 && Math.sign(velocity) === Math.sign(dx);
     const commit =
-      e.type !== 'pointercancel' &&
+      syncStore.swipeConfirm && e.type !== 'pointercancel' &&
       elapsed <= 1200 &&
       Math.abs(dx) >= Math.abs(dy) * 1.4 &&
       (Math.abs(dx) >= 52 || flick);
@@ -1351,19 +1404,10 @@
     }
     // The release would otherwise click whatever option sits under the finger.
     suppressSwipeClickUntil = performance.now() + 450;
-    if (dx < 0) {
-      if (quizStore.isNextLocked) {
-        showToast('请先订正全部错误填空后再继续');
-        snapSwipeBack(dx);
-      } else if (quizStore.canGoNext) {
-        cancelAutoNext();
-        void animateSwipeOutIn('forward', dx, velocity);
-      } else {
-        snapSwipeBack(dx);
-      }
-    } else if (quizStore.canGoPrev) {
-      cancelAutoNext();
+    if (dx < 0 && quizStore.canGoPrev) {
       void animateSwipeOutIn('backward', dx, velocity);
+    } else if (dx > 0 && handleEnterAction('swipe') && quizStore.canGoNext) {
+      void animateSwipeOutIn('forward', dx, velocity);
     } else {
       snapSwipeBack(dx);
     }
@@ -1459,20 +1503,35 @@
     }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      if (quizStore.mode === 'mock') {
-        handleNextAction();
-        return;
+      handleEnterAction();
+    }
+  }
+
+  // A true result requests navigation. Only the keyboard may cross set/paper boundaries.
+  function handleEnterAction(source: 'keyboard' | 'swipe' = 'keyboard'): boolean {
+    const q = quizStore.currentQuestion;
+    if (!q || quizStore.mode === 'recite' || (quizStore.mode === 'mock' && quizStore.mockSubmitted)) return false;
+    if (quizStore.isDrillMode) {
+      const type = normalizeQuestionType(q.type);
+      const single = type === 'single' || type === 'judge';
+      // A pending selection can survive re-enabling instant grading mid-question.
+      if (!quizStore.hasAnswered && (type === 'multi' || (single &&
+          (!syncStore.instantGrade || quizStore.selectedOptions.length > 0)))) {
+        if (quizStore.selectedOptions.length) handleSubmitChoice();
+        else showToast('请至少选择一个选项');
+        return false;
       }
-      if (
-        quizStore.hasAnswered &&
-        quizStore.lastSubmissionCorrect === true &&
-        !quizStore.isNextLocked
-      ) {
-        handleNextAction();
-      } else {
+      if (type === 'blank' && (!quizStore.hasAnswered || quizStore.isNextLocked)) {
         handleSubmitBlank();
+        return false;
+      }
+      if (isSubjectiveType(type) && !quizStore.isAnswerVisible && !quizStore.hasAnswered) {
+        quizStore.showAnswer();
+        return false;
       }
     }
+    if (source === 'keyboard') handleNextAction();
+    return true;
   }
 
   function handleWindowKeydown(e: KeyboardEvent) {
@@ -1546,27 +1605,7 @@
 
     if (normKey === shortcuts.submitOrNext) {
       e.preventDefault();
-      if (quizStore.mode === 'mock') {
-        handleNextAction();
-        return;
-      }
-      if (qType === 'multi' && !quizStore.hasAnswered) {
-        if (quizStore.selectedOptions.length > 0) {
-          handleSubmitMulti();
-        } else {
-          showToast('请至少选择一个选项');
-        }
-        return;
-      }
-      if (qType === 'blank' && (!quizStore.hasAnswered || quizStore.isNextLocked)) {
-        handleSubmitBlank();
-        return;
-      }
-      if (isSubjectiveType(qType) && !quizStore.isAnswerVisible && !quizStore.hasAnswered) {
-        quizStore.showAnswer();
-        return;
-      }
-      handleNextAction();
+      handleEnterAction();
       return;
     }
 
@@ -1854,11 +1893,11 @@
         {/if}
       </button>
 
-      <CheckpointPanel {onModeSync} />
+      <CheckpointPanel bind:this={checkpointPanel} {onModeSync} />
 
       <button
         type="button"
-        class="btn btn-sm quiz-tool-btn quiz-tool-iconable"
+        class="btn btn-sm quiz-tool-btn quiz-tool-iconable quiz-search-btn"
         aria-label="搜索"
         title={`搜索 (${formatShortcutKey(shortcuts.search)})`}
         disabled={!quizStore.bank}
@@ -1953,7 +1992,20 @@
       onJumpQuestion={(idx, qid) => void handleSheetJump(idx, qid)}
       onSubmitMock={handleSubmitMock}
       onRedrawMock={handleRedrawMock}
-    />
+    >
+      {#snippet compactTools()}
+        <!-- 背题没有底栏「更多」，窄触屏统一在答题卡里保留收起的工具。 -->
+        {#if quizStore.mode !== 'mock'}
+          <div class="sheet-compact-tools">
+            <button type="button" class="btn"
+              {...networkButton(!syncStore.user || online.current !== false, '节点保存与复原')}
+              onclick={() => { hidePopover(sheetPopoverEl); void checkpointPanel.show(); }}>节点</button>
+            <button type="button" class="btn sheet-search-btn"
+              onclick={() => { hidePopover(sheetPopoverEl); searchOpen = true; }}>搜索</button>
+          </div>
+        {/if}
+      {/snippet}
+    </AnswerSheetPopover>
   {/if}
 </div>
 
@@ -1968,7 +2020,7 @@
   ontoggle={(e) => handlePopoverToggle('more', e)}
 >
   {#if quizStore.bank && quizStore.currentQuestion && quizStore.mode !== 'mock' && quizStore.mode !== 'recite' && morePanelVisible}
-    <div class="more-sheet-inner">
+    <div class="popover-panel-inner">
       <div class="more-sheet-head">
         <span class="more-sheet-title">本题操作</span>
         <button
@@ -1989,116 +2041,121 @@
         </button>
       </div>
 
-      <div class="more-sheet-grid" role="group" aria-label="题目标记">
-        <button
-          type="button"
-          class="btn more-sheet-toggle"
-          disabled={quizStore.assistedPractice}
-          class:btn-active-mistake={quizStore.currentIsMistake}
-          aria-pressed={quizStore.currentIsMistake}
-          onclick={() => handleToggleMistake()}
-        >
-          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-            <path
-              d="M6 4h11a1 1 0 0 1 1 1v15l-6-3.5L6 20V5a1 1 0 0 1 1-1z"
-              fill={quizStore.currentIsMistake ? 'currentColor' : 'none'}
-              stroke="currentColor"
-              stroke-width="1.9"
-              stroke-linejoin="round"
-            />
-          </svg>
-          <span>{quizStore.currentIsMistake ? '已加错题' : '加入错题'}</span>
-        </button>
-
-        <button
-          type="button"
-          class="btn more-sheet-toggle"
-          disabled={quizStore.assistedPractice}
-          class:btn-active-mastered={quizStore.currentIsMastered}
-          aria-pressed={quizStore.currentIsMastered}
-          onclick={() => handleToggleMastered()}
-        >
-          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-            <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.9" />
-            <path
-              d="M8.5 12.3l2.3 2.3 4.8-5"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
-          </svg>
-          <span>{quizStore.currentIsMastered ? '已掌握' : '标为掌握'}</span>
-        </button>
-      </div>
-
-      {#if quizStore.isDrillMode}
-        <div class="more-sheet-row">
-          <label class="more-sheet-switch-label" for="ehMoreAutoNext">
-            <span>做对自动下一题</span>
-          </label>
-          <AppleSwitch
-            id="ehMoreAutoNext"
-            checked={syncStore.autoNextOnCorrect}
-            onChange={(next) => syncStore.updateFilter({ autoNextOnCorrect: next })}
-          />
-        </div>
-      {/if}
-
-      <div class="more-sheet-row">
-        <label class="more-sheet-switch-label" for="ehMoreShuffleOptions">
-          <span>打乱选项顺序</span>
-        </label>
-        <AppleSwitch
-          id="ehMoreShuffleOptions"
-          checked={syncStore.shuffleOptions}
-          onChange={(next) => quizStore.setShuffleOptions(next)}
-        />
-      </div>
-
-      <div class="more-sheet-actions">
-        <button
-          type="button"
-          class="btn btn-sm flex-1"
-          disabled={!quizStore.hasSetDrafts}
-          onclick={() => {
-            hidePopover(morePopoverEl);
-            quizStore.clearSetDrafts();
-            showToast('已清空本组临时草稿');
-          }}
-        >
-          清空本组草稿
-        </button>
-        <button
-          type="button"
-          class="btn btn-sm flex-1"
-          disabled={quizStore.isNextLocked || quizStore.eligibleQuestions.length === 0}
-          onclick={() => {
-            hidePopover(morePopoverEl);
-            const res = quizStore.nextSet();
-            if (res.notice) showToast(res.notice, 2600);
-          }}
-        >
-          换一组 →
-        </button>
-      </div>
-
-      {#if onOpenExport}
-        <!-- 仅触屏设备（pointer: coarse）显示，桌面端保持零导出按钮 -->
-        <div class="more-sheet-touch-export">
+      <div class="popover-scroll more-sheet-scroll">
+        <div class="more-sheet-grid" role="group" aria-label="题目标记">
           <button
             type="button"
-            class="btn btn-sm w-full"
-            onclick={() => {
-              hidePopover(morePopoverEl);
-              onOpenExport();
-            }}
+            class="btn more-sheet-toggle"
+            disabled={quizStore.assistedPractice}
+            class:btn-active-mistake={quizStore.currentIsMistake}
+            aria-pressed={quizStore.currentIsMistake}
+            onclick={() => handleToggleMistake()}
           >
-            导出试题（PDF / Word / Anki）
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+              <path
+                d="M6 4h11a1 1 0 0 1 1 1v15l-6-3.5L6 20V5a1 1 0 0 1 1-1z"
+                fill={quizStore.currentIsMistake ? 'currentColor' : 'none'}
+                stroke="currentColor"
+                stroke-width="1.9"
+                stroke-linejoin="round"
+              />
+            </svg>
+            <span>{quizStore.currentIsMistake ? '已加错题' : '加入错题'}</span>
+          </button>
+
+          <button
+            type="button"
+            class="btn more-sheet-toggle"
+            disabled={quizStore.assistedPractice}
+            class:btn-active-mastered={quizStore.currentIsMastered}
+            aria-pressed={quizStore.currentIsMastered}
+            onclick={() => handleToggleMastered()}
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+              <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.9" />
+              <path
+                d="M8.5 12.3l2.3 2.3 4.8-5"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+            <span>{quizStore.currentIsMastered ? '已掌握' : '标为掌握'}</span>
           </button>
         </div>
-      {/if}
+
+        {#if quizStore.isDrillMode}
+          <div class="more-sheet-row">
+            <label class="more-sheet-switch-label" for="ehMoreAutoNext">
+              <span>做对自动下一题</span>
+            </label>
+            <AppleSwitch
+              id="ehMoreAutoNext"
+              checked={syncStore.autoNextOnCorrect}
+              onChange={(next) => {
+                syncStore.updateFilter({ autoNextOnCorrect: next });
+                showToast('设置已保存，即时生效', 1400);
+              }}
+            />
+          </div>
+        {/if}
+
+        <div class="more-sheet-row">
+          <label class="more-sheet-switch-label" for="ehMoreShuffleOptions">
+            <span>打乱选项顺序</span>
+          </label>
+          <AppleSwitch
+            id="ehMoreShuffleOptions"
+            checked={syncStore.shuffleOptions}
+            onChange={(next) => quizStore.setShuffleOptions(next)}
+          />
+        </div>
+
+        <div class="more-sheet-actions">
+          <button
+            type="button"
+            class="btn btn-sm flex-1"
+            disabled={!quizStore.hasSetDrafts}
+            onclick={() => {
+              hidePopover(morePopoverEl);
+              quizStore.clearSetDrafts();
+              showToast('已清空本组临时草稿');
+            }}
+          >
+            清空本组草稿
+          </button>
+          <button
+            type="button"
+            class="btn btn-sm flex-1"
+            disabled={quizStore.isNextLocked || quizStore.eligibleQuestions.length === 0}
+            onclick={() => {
+              hidePopover(morePopoverEl);
+              const res = quizStore.nextSet();
+              if (res.notice) showToast(res.notice, 2600);
+            }}
+          >
+            换一组 →
+          </button>
+        </div>
+
+        {#if onOpenExport}
+          <!-- 仅触屏设备（pointer: coarse）显示，桌面端保持零导出按钮 -->
+          <div class="more-sheet-touch-export">
+            <button
+              type="button"
+              class="btn btn-sm w-full"
+              onclick={() => {
+                hidePopover(morePopoverEl);
+                onOpenExport();
+              }}
+            >
+              导出试题（PDF / Word / Anki）
+            </button>
+          </div>
+        {/if}
+      </div>
     </div>
   {/if}
 </div>
@@ -2258,7 +2315,7 @@
                           {#each q.options as opt (opt.key)}
                             <div class={optionCssClass(q, opt.key, true, true)}>
                               <span class="opt-key">{opt.key}</span>
-                              <span class="opt-text"><AiMathText text={opt.text} /></span>
+                              <RichText class="opt-text" text={opt.text} widgets={quizStore.getWidgetsForQuestion(q.id)} readOnly />
                             </div>
                           {/each}
                         </div>
@@ -2305,7 +2362,7 @@
               <div class="q-head">
                 <div class="q-meta">
                   <span class="q-num">{idx + 1}.</span>
-                  <span class="q-type-pill">{QUESTION_TYPE_FULL_LABELS[qType]}</span>
+                  <span class="q-type-pill">{QUESTION_TYPE_FULL_LABELS[questionFilterType(q)]}</span>
                   {#if topicLabel}
                     <span class="q-topic-tag">{topicLabel}</span>
                   {/if}
@@ -2344,7 +2401,7 @@
                     class="ai-explain-trigger"
                     aria-label="查看本题 AI 讲解"
                     aria-controls="ehAiDrawer"
-                    title="直接打开 AI 讲解本题"
+                    {...networkButton(online.current, '直接打开 AI 讲解本题')}
                     onclick={() => handleOpenAiExplain(q.id)}
                   >
                     <svg
@@ -2367,6 +2424,7 @@
                   <button
                     type="button"
                     class="ai-mobile-trigger"
+                    {...networkButton(online.current)}
                     aria-label="打开 AI 辅导"
                     aria-expanded={aiDrawerOpen && aiTargetQuestion?.id === q.id}
                     aria-controls="ehAiDrawer"
@@ -2420,7 +2478,7 @@
                     {#each q.options as opt (opt.key)}
                       <div class={optionCssClass(q, opt.key, true, isAnsVisible)}>
                         <span class="opt-key">{opt.key}</span>
-                        <span class="opt-text"><AiMathText text={opt.text} /></span>
+                        <RichText class="opt-text" text={opt.text} widgets={quizStore.getWidgetsForQuestion(q.id)} readOnly />
                       </div>
                     {/each}
                   </div>
@@ -2478,7 +2536,7 @@
       <div
         class="drill-stage"
         role="group"
-        aria-label="题目区域，左右滑动切换上一题或下一题"
+        aria-label={syncStore.swipeConfirm ? '题目区域，右滑确认或下一题，左滑上一题' : '题目区域'}
         bind:this={stageEl}
         onpointerdown={handleSwipePointerDown}
         onpointermove={handleSwipePointerMove}
@@ -2560,7 +2618,7 @@
 
             <div class="drill-subbar">
               <div class="drill-meta-left">
-                <span class="q-type-pill">{QUESTION_TYPE_FULL_LABELS[qType]}</span>
+                <span class="q-type-pill">{QUESTION_TYPE_FULL_LABELS[questionFilterType(q)]}</span>
                 {#if quizStore.mode === 'mock' && mockItem}
                   <span class="mock-score-pill">{mockItem.score} 分</span>
                 {:else}
@@ -2588,7 +2646,7 @@
                     class="ai-explain-trigger"
                     aria-label="查看本题 AI 讲解"
                     aria-controls="ehAiDrawer"
-                    title="直接打开 AI 讲解本题"
+                    {...networkButton(online.current, '直接打开 AI 讲解本题')}
                     onclick={() => handleOpenAiExplain(q.id)}
                   >
                     <svg
@@ -2611,6 +2669,7 @@
                   <button
                     type="button"
                     class="ai-mobile-trigger"
+                    {...networkButton(online.current)}
                     aria-label="打开 AI 辅导"
                     aria-expanded={aiDrawerOpen}
                     aria-controls="ehAiDrawer"
@@ -2655,10 +2714,15 @@
                     onclick={() => handleOptionClick(opt.originKey)}
                   >
                     <span class="opt-key">{opt.displayKey}</span>
-                    <span class="opt-text"><AiMathText text={opt.text} /></span>
+                    <RichText class="opt-text" text={opt.text} widgets={quizStore.getWidgetsForQuestion(q.id)} readOnly />
                   </button>
                 {/each}
               </div>
+              {#if quizStore.mode !== 'mock' && !quizStore.hasAnswered && quizStore.selectedOptions.length > 0}
+                <div class="mt-3 flex justify-end">
+                  <button type="button" class="btn btn-primary" onclick={handleSubmitChoice}>提交</button>
+                </div>
+              {/if}
             {:else if qType === 'multi'}
               <div class="opt-list is-multi">
                 {#each displayedOptions as opt (opt.originKey)}
@@ -2669,7 +2733,7 @@
                     onclick={() => handleOptionClick(opt.originKey)}
                   >
                     <span class="opt-key">{opt.displayKey}</span>
-                    <span class="opt-text"><AiMathText text={opt.text} /></span>
+                    <RichText class="opt-text" text={opt.text} widgets={quizStore.getWidgetsForQuestion(q.id)} readOnly />
                   </button>
                 {/each}
               </div>
@@ -2679,7 +2743,7 @@
                     type="button"
                     class="btn btn-primary"
                     disabled={quizStore.selectedOptions.length === 0}
-                    onclick={handleSubmitMulti}
+                    onclick={handleSubmitChoice}
                   >
                     提交多选 ({quizStore.selectedOptions.length})
                   </button>
@@ -2860,23 +2924,7 @@
               disabled={!quizStore.canGoPrev}
               onclick={handlePrevAction}
             >
-              <svg
-                class="drill-mobile-icon"
-                viewBox="0 0 24 24"
-                width="18"
-                height="18"
-                aria-hidden="true"
-              >
-                <path
-                  d="M15 6l-6 6 6 6"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2.2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                />
-              </svg>
-              <span class="drill-prev-label">上一题</span>
+              上一题
             </button>
             {#if quizStore.mode === 'mock' && quizStore.hasExamBlueprint}
               <button type="button" class="btn" onclick={handleRedrawMock}>
@@ -2912,7 +2960,7 @@
                   <circle cx="12" cy="12" r="1.75" fill="currentColor" />
                   <circle cx="18.5" cy="12" r="1.75" fill="currentColor" />
                 </svg>
-                <span>更多</span>
+                <span class="drill-more-label">更多</span>
                 {#if quizStore.currentIsMistake || quizStore.currentIsMastered}
                   <span class="drill-more-dots" aria-hidden="true">
                     {#if quizStore.currentIsMistake}
@@ -2953,12 +3001,9 @@
               </button>
             {/if}
 
-            <!-- 手机端靠左右滑动切题：纯「下一题」时隐藏此钮减杂乱；
-                 交卷/订正/再来一组滑动做不了，仍保留按钮 -->
             <button
               type="button"
               class="btn btn-primary drill-next-btn"
-              class:drill-nav-only={quizStore.canGoNext && !quizStore.isNextLocked}
               disabled={!quizStore.currentQuestion || quizStore.isNextLocked}
               onclick={handleNextAction}
             >
@@ -2993,7 +3038,7 @@
     question={aiTargetQuestion}
     optionOrder={aiOptionOrder}
     questionLabel={aiTargetLabel}
-    open={aiDrawerOpen}
+    open={aiDrawerOpen && online.current !== false}
     loggedIn={syncStore.isAuthenticated}
     selection={aiSelection?.qid === aiTargetQuestion.id ? aiSelection.text : null}
     selectionSeq={aiSelection?.qid === aiTargetQuestion.id ? aiSelection.seq : 0}
@@ -3013,6 +3058,7 @@
   <button
     type="button"
     class="ai-sel-pill"
+    {...networkButton(online.current)}
     class:is-below={selectionPill.below}
     style={`left: ${selectionPill.x}px; top: ${selectionPill.y}px;`}
     onpointerdown={(e) => e.preventDefault()}

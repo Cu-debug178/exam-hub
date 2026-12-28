@@ -1,12 +1,13 @@
 import type { AnnouncementLevel, AnnouncementRecord } from '../../shared/types';
+import { apiFetch } from './platform-adapter';
 
 const SEEN_STORAGE_KEY = 'examhub_seen_announcements_v1';
 
 export const ANNOUNCEMENT_LEVEL_LABELS: Record<AnnouncementLevel, string> = {
-  info: '通知',
-  success: '更新',
-  warning: '提醒',
-  urgent: '重要',
+  info: '普通',
+  success: '提示',
+  warning: '重要',
+  urgent: '紧急',
 };
 
 export type SeenAnnouncementMap = Record<string, number>;
@@ -79,7 +80,7 @@ export function formatAnnouncementExcerpt(content: string, maxLen = 80): string 
 
 export async function loadActiveAnnouncements(signal?: AbortSignal): Promise<AnnouncementRecord[]> {
   try {
-    const res = await fetch('/api/announcements', {
+    const res = await apiFetch('/api/announcements', {
       headers: { Accept: 'application/json' },
       signal,
     });

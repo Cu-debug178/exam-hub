@@ -323,7 +323,7 @@ test('全量备份需单独选择目标，定时默认关闭，手动和 Cron �
   assert.equal(kv.stash.length, 0);
 });
 
-test('全库 JSON 复用 D1 读取，KV 与 HTTPS 内容一致，排除会话和重置码，可在空库重建', async t => {
+test('全库 JSON 复用 D1 读取，KV 与 HTTPS 内容一致，排除会话、设备令牌和重置码，可在空库重建', async t => {
   const { db, api, user, token, sync, finish } = await fixture(t);
   const plan = { ...fullConfig, full: { ...fullConfig.full, targets: [kvProvider.name, http.name] } };
   await api('/config', 'PUT', plan);
@@ -335,6 +335,9 @@ test('全库 JSON 复用 D1 读取，KV 与 HTTPS 内容一致，排除会话和
   await db.prepare('INSERT INTO feature_flags (key, enabled, updated_at) VALUES (?, 1, 10)').bind('demo').run();
   await db.prepare('INSERT INTO password_reset_codes (user_id, code_hash, created_at, expires_at) VALUES (?,?,?,?)')
     .bind(user.id, token, 1, 2).run();
+  const deviceHash = randomUUID();
+  await db.prepare('INSERT INTO device_tokens (user_id, token_hash, created_at, last_seen_at, expires_at) VALUES (?,?,1,1,2)')
+    .bind(user.id, deviceHash).run();
   const sent = [];
   t.mock.method(globalThis, 'fetch', async (url, init) => {
     sent.push({ url, init, body: await new Response(init.body).text() });
@@ -356,11 +359,12 @@ test('全库 JSON 复用 D1 读取，KV 与 HTTPS 内容一致，排除会话和
   assert.equal(Buffer.byteLength(raw), result.last.bytes);
   assert.equal(sent[0].body, raw);
   assert.ok(!raw.includes(token));
+  assert.ok(!raw.includes(deviceHash));
   const event = JSON.parse(raw);
   assert.equal(event.keep, 1);
   const { tables } = event;
   assert.deepEqual(Object.keys(tables).sort(), (await db.prepare(`SELECT name FROM sqlite_master WHERE type='table'
-    AND name NOT IN ('sessions','password_reset_codes','activation_rate_limits','admin_bank_catalog','ai_cache','sqlite_sequence') ORDER BY name`)
+    AND name NOT IN ('sessions','device_tokens','password_reset_codes','activation_rate_limits','admin_bank_catalog','ai_cache','sqlite_sequence') ORDER BY name`)
     .all()).results.map(r => r.name));
   assert.ok(tables.users[0].password_hash && tables.users[0].password_salt);
   assert.equal(tables.user_settings[0].last_qid, 'q2');
@@ -377,6 +381,7 @@ test('全库 JSON 复用 D1 读取，KV 与 HTTPS 内容一致，排除会话和
   assert.equal(restored.prepare('SELECT count(*) AS n FROM admin_bank_catalog').get().n, 1);
   assert.equal(restored.prepare('SELECT qid FROM question_states').get().qid, 'q1');
   assert.equal(restored.prepare('SELECT enabled FROM feature_flags').get().enabled, 1);
+  assert.equal(restored.prepare('SELECT count(*) AS n FROM device_tokens').get().n, 0);
   assert.deepEqual(restored.prepare('PRAGMA foreign_key_check').all(), []);
   event.tables.user_sync[0].version = 0;
   assert.throws(() => writeImportSql(event, () => {}), /同步版本/);

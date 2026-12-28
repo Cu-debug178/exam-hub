@@ -1,14 +1,18 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, gt, isNull, lte } from 'drizzle-orm';
 import { drizzle, type DrizzleD1Database } from 'drizzle-orm/d1';
 import { createMiddleware } from 'hono/factory';
-import { sessions, users } from '../db/schema';
+import { HTTPException } from 'hono/http-exception';
+import { deviceTokens, sessions, users } from '../db/schema';
 import type { AuthUser, PublicUser, WorkerAppEnv } from '../types';
 import { randomHex } from './crypto';
+import { sha256 } from './key-store';
 import { sanitizeNickname } from '../../shared/nickname';
 
 const SESSION_COOKIE = 'exam_sid';
 const SESSION_MAX_AGE_SECONDS = 30 * 86400;
 const SESSION_TOKEN_BYTES = 32;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const DEVICE_TTL_MS = 180 * DAY_MS;
 const ADMIN_USERNAME = 'zhoushoutong';
 
 function parseCookie(request: Request, name: string): string {
@@ -98,6 +102,7 @@ export function toPublicUser(user: PublicUser): PublicUser {
   };
 }
 
+// 后台 resolveAdminPrincipal 也调用这里。必须只认 cookie，不能让管理员的设备令牌进入后台。
 export async function getAuthUser(request: Request, env: Env): Promise<AuthUser | null> {
   if (!env?.DB) return null;
   const token = parseCookie(request, SESSION_COOKIE);
@@ -124,7 +129,65 @@ export async function getAuthUser(request: Request, env: Env): Promise<AuthUser 
     return null;
   }
 
-  return { ...toPublicUser(row), token };
+  return { ...toPublicUser(row), token, authMethod: 'cookie' };
+}
+
+// 重置密码要在消费重置码的同一批事务里插入设备，先生成凭证再由调用方提交。
+export async function prepareDeviceToken(userId: number, rawLabel?: string) {
+  const label = Array.from(rawLabel?.trim() || 'App 设备').slice(0, 64).join('');
+  const token = randomHex(32);
+  const now = Date.now();
+  const expiresAt = now + DEVICE_TTL_MS;
+  // 明文只随本次登录返回。D1 只存摘要，避免数据库副本直接成为登录凭据。
+  return { token, values: { userId, tokenHash: await sha256(token), label, createdAt: now, lastSeenAt: now, expiresAt } };
+}
+
+export async function issueDeviceToken(db: DrizzleD1Database, userId: number, rawLabel?: string) {
+  const { token, values } = await prepareDeviceToken(userId, rawLabel);
+  const device = await db.insert(deviceTokens).values(values).returning({
+    id: deviceTokens.id, label: deviceTokens.label, expiresAt: deviceTokens.expiresAt,
+  }).get();
+  return { token, device };
+}
+
+export async function revokeDeviceToken(db: DrizzleD1Database, userId: number, deviceId: number) {
+  const owned = and(eq(deviceTokens.id, deviceId), eq(deviceTokens.userId, userId));
+  const revoked = await db.update(deviceTokens).set({ revokedAt: Date.now() })
+    .where(and(owned, isNull(deviceTokens.revokedAt))).returning({ id: deviceTokens.id }).get();
+  // 重复吊销保留最初的时间。他人的设备和不存在的设备一律查不到。
+  return Boolean(revoked || await db.select({ id: deviceTokens.id }).from(deviceTokens).where(owned).get());
+}
+
+export function readBearerToken(request: Request): string | null {
+  const header = request.headers.get('Authorization');
+  // 空 Bearer 也是一次失败的令牌认证，只有缺少该方案才允许使用 cookie。
+  const match = header?.match(/^Bearer(?:\s+(.*))?$/i);
+  return match ? match[1] ?? '' : null;
+}
+
+export async function resolveAuthUser(request: Request, env: Env): Promise<AuthUser | null> {
+  const token = readBearerToken(request);
+  if (token === null) return getAuthUser(request, env);
+  if (!env?.DB || !/^[a-f0-9]{64}$/.test(token)) throw new HTTPException(401, { message: '请先登录' });
+
+  const db = drizzle(env.DB);
+  const now = Date.now();
+  const active = and(isNull(deviceTokens.revokedAt), gt(deviceTokens.expiresAt, now));
+  const row = await db.select({
+    id: users.id, username: users.username, displayName: users.displayName, role: users.role,
+    deviceTokenId: deviceTokens.id, lastSeenAt: deviceTokens.lastSeenAt,
+  }).from(deviceTokens).innerJoin(users, eq(users.id, deviceTokens.userId))
+    .where(and(eq(deviceTokens.tokenHash, await sha256(token)), active)).get();
+  if (!row) throw new HTTPException(401, { message: '请先登录' });
+
+  // 12-26 写额度事故：同步等高频请求不能逐次写 D1。满 24 小时才续期，
+  // 写入时再检查时间和吊销状态，避免并发重复写或给已吊销的设备续期。
+  const cutoff = now - DAY_MS;
+  if (row.lastSeenAt <= cutoff) {
+    await db.update(deviceTokens).set({ lastSeenAt: now, expiresAt: now + DEVICE_TTL_MS })
+      .where(and(eq(deviceTokens.id, row.deviceTokenId), active, lte(deviceTokens.lastSeenAt, cutoff)));
+  }
+  return { ...toPublicUser(row), authMethod: 'bearer', deviceTokenId: row.deviceTokenId, token: '' };
 }
 
 /**
@@ -140,7 +203,7 @@ function isAdminUser(user: PublicUser | null | undefined): boolean {
 }
 
 export const requireAuth = createMiddleware<WorkerAppEnv>(async (c, next) => {
-  const user = await getAuthUser(c.req.raw, c.env);
+  const user = await resolveAuthUser(c.req.raw, c.env);
   if (!user) {
     return c.json({ error: '请先登录' }, 401);
   }
@@ -149,7 +212,8 @@ export const requireAuth = createMiddleware<WorkerAppEnv>(async (c, next) => {
 });
 
 export const requireAdminRole = createMiddleware<WorkerAppEnv>(async (c, next) => {
-  if (!isAdminUser(c.get('authUser'))) {
+  const user = c.get('authUser');
+  if (user.authMethod === 'bearer' || !isAdminUser(user)) {
     return c.json({ error: '需要管理员权限' }, 403);
   }
   await next();

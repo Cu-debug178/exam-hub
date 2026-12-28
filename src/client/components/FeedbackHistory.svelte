@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { FEEDBACK_STATUSES, FEEDBACK_TYPES, type FeedbackItem, type FeedbackPage } from '../../shared/types';
-  import { requestJson } from '../lib/request-json';
+  import { requestJson } from '../lib/platform-adapter';
   import FeedbackBody from './FeedbackBody.svelte';
 
   let { onSeen }: { onSeen: (timestamp: number) => void } = $props();

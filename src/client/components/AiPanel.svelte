@@ -28,6 +28,10 @@
 </script>
 
 <script lang="ts">
+  import { online } from 'svelte/reactivity/window';
+  import { networkButton } from '../lib/online-status';
+  import { aiViewportBounds } from '../lib/ai-viewport';
+  import { registerOverlay } from '../lib/overlay-stack';
   import { tick } from 'svelte';
   import { aiQuestionSessionKey } from '../../shared/ai';
   import type { AiQuotaInfo, Question } from '../../shared/types';
@@ -114,8 +118,7 @@
   // plus visualViewport keyboard-inset tracking so iOS Safari lifts the sheet cleanly.
   let sheetDragY = $state(0);
   let sheetDragging = $state(false);
-  let mobileKbInset = $state(0);
-  let mobileVvHeight = $state<number | null>(null);
+  let bounds = $state<ReturnType<typeof aiViewportBounds> | null>(null);
   let dragPointerId: number | null = null;
   let dragStartY = 0;
   let dragLastY = 0;
@@ -170,11 +173,17 @@
     });
   }
 
+  // 软键盘弹出和多行输入都会挤压可见高度。只滚抽屉自身，避免带动题目页。
+  function revealComposer(): void {
+    if (drawerEl && document.activeElement === inputEl) drawerEl.scrollTop = drawerEl.scrollHeight;
+  }
+
   function resizeInput(): void {
     const el = inputEl;
     if (!el) return;
     el.style.height = 'auto';
     el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
+    revealComposer();
   }
 
   // Subscribe to shared quota cache.
@@ -183,6 +192,10 @@
       quota = next;
     });
     return unsubscribe;
+  });
+
+  $effect(() => {
+    if (open) return registerOverlay(() => onClose?.());
   });
 
   // Load KaTeX (and its fonts/CSS) only once the AI drawer is actually opened, so the first screen stays unchanged.
@@ -257,30 +270,23 @@
     }
   });
 
-  // Track visualViewport on mobile while open so iOS Safari's software keyboard lifts the
-  // bottom sheet cleanly instead of covering the composer (Android resizes `dvh` natively).
+  // 有的 WebView 只缩视觉视口，有的已缩布局视口。只补两者的差，右抽屉再与上下栏取交集。
   $effect(() => {
     if (!open || typeof window === 'undefined' || !window.visualViewport) {
-      mobileKbInset = 0;
-      mobileVvHeight = null;
+      bounds = null;
       return;
     }
     const vv = window.visualViewport;
     const syncViewport = () => {
-      if (!isMobileViewport()) {
-        mobileKbInset = 0;
-        mobileVvHeight = null;
-        return;
-      }
-      const inset = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
-      // Ignore small browser chrome shifts (<48px) so address-bar collapse never jitters the sheet.
-      mobileKbInset = inset >= 48 ? inset : 0;
-      mobileVvHeight = inset >= 48 ? Math.round(vv.height) : null;
+      bounds = aiViewportBounds(window.innerHeight, vv, topOffset, bottomOffset);
+      void tick().then(revealComposer);
     };
     syncViewport();
+    window.addEventListener('resize', syncViewport);
     vv.addEventListener('resize', syncViewport);
     vv.addEventListener('scroll', syncViewport);
     return () => {
+      window.removeEventListener('resize', syncViewport);
       vv.removeEventListener('resize', syncViewport);
       vv.removeEventListener('scroll', syncViewport);
     };
@@ -607,7 +613,7 @@
   // Mobile bottom-sheet pull-down gesture on grabber / header (strictly <768px).
   function isMobileViewport(): boolean {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
-    return window.matchMedia('(max-width: 767.98px)').matches;
+    return !window.matchMedia('(min-width: 768px)').matches;
   }
 
   function resetSheetDrag(): void {
@@ -680,15 +686,15 @@
     messages.some((m) => m.kind === 'explain' && !m.loading && m.content.trim().length > 0)
   );
   let drawerStyle = $derived.by(() => {
-    const vars = [`--ai-drawer-top: ${topOffset}px`, `--ai-drawer-bottom: ${bottomOffset}px`];
+    const vars = [
+      `--ai-drawer-top: ${bounds?.drawerTop ?? topOffset}px`,
+      `--ai-drawer-bottom: ${bounds?.drawerBottom ?? bottomOffset}px`,
+    ];
     if (sheetDragY > 0) {
       vars.push(`--ai-sheet-drag-y: ${Math.round(sheetDragY)}px`);
     }
-    if (mobileKbInset > 0) {
-      vars.push(`--ai-kb-inset: ${mobileKbInset}px`);
-    }
-    if (mobileVvHeight !== null) {
-      vars.push(`--ai-vv-h: ${mobileVvHeight}px`);
+    if (bounds) {
+      vars.push(`--ai-kb-inset: ${bounds.sheetInset}px`, `--ai-vv-h: ${bounds.height}px`);
     }
     return vars.join('; ');
   });
@@ -719,7 +725,7 @@
   aria-expanded={open}
   aria-controls="ehAiDrawer"
   aria-label={open ? '收起 AI 辅导' : '打开 AI 辅导'}
-  title={open ? '收起 AI 辅导 (Esc)' : '打开 AI 辅导'}
+  {...networkButton(online.current, open ? '收起 AI 辅导 (Esc)' : '打开 AI 辅导')}
   onclick={() => onToggle?.()}
 >
   <svg
@@ -747,7 +753,8 @@
   class="ai-drawer"
   class:is-open={open}
   class:is-dragging={sheetDragging}
-  class:is-kb-open={mobileKbInset > 0}
+  class:is-kb-open={!!bounds?.sheetInset}
+  class:is-cramped={bounds !== null && bounds.drawerTop < topOffset}
   style={drawerStyle}
   aria-label="AI 辅导"
   aria-hidden={!open}
@@ -1138,6 +1145,7 @@
         aria-label="向 AI 提问"
         placeholder={activeSelection ? '针对选中内容输入问题…' : '围绕这道题向 AI 提问…'}
         bind:value={inputText}
+        onfocus={revealComposer}
         oninput={resizeInput}
         onkeydown={handleInputKeydown}
       ></textarea>

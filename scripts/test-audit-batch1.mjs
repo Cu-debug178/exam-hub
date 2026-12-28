@@ -315,9 +315,44 @@ test('配额耗尽时新建和更新均报未保存，内存保留，快照待�
   assert.match(readFileSync('src/client/pages/Quiz.svelte', 'utf8'), /if \(created\.persisted\) showToast\(.*保存到科目书架/);
 });
 
+test('App 登录后同步走远端并带设备令牌，Web 仍使用同源 cookie', async t => {
+  const calls = [];
+  const options = {
+    storage: new LocalStorage(), autoAttachListeners: false,
+    async fetch(url, init) {
+      const res = await worker.request(url, init, env);
+      const bearer = new Headers(init.headers).get('Authorization')?.startsWith('Bearer ') ?? false;
+      calls.push({ url, credentials: init.credentials, bearer, status: res.status });
+      return res;
+    },
+  };
+  const web = createSyncStore(options);
+  t.after(() => web.destroy());
+  await web.ready;
+  await web.checkSession();
+  assert.deepEqual(calls.pop(), { url: '/api/auth/me', credentials: 'same-origin', bearer: false, status: 200 });
+
+  globalThis.window = { __TAURI_INTERNALS__: {} };
+  t.after(() => { delete globalThis.window; });
+  const app = createSyncStore({ ...options, baseUrl: 'https://other.example/' });
+  t.after(() => app.destroy());
+  await app.ready;
+  assert.equal((await app.register('sync-device', randomUUID())).ok, true);
+  assert.deepEqual(calls.at(-1), {
+    url: 'https://exam.zhoushoutong.us.ci/api/sync', credentials: 'omit', bearer: true, status: 200,
+  });
+  await app.logout();
+  await app.checkSession();
+  assert.deepEqual(calls.at(-1), {
+    url: 'https://exam.zhoushoutong.us.ci/api/auth/me', credentials: 'omit', bearer: false, status: 200,
+  });
+});
+
 test('PK 终止码不因 online / visibility 复活，1006 按退避时间最多重连 8 次', async () => {
+  const { pkReconnectDelayMs } = await import('../src/client/lib/pk.ts');
   const page = readFileSync('src/client/pages/PkRoom.svelte', 'utf8');
   const constants = page.slice(page.indexOf('const TERMINAL_CLOSE_CODES'), page.indexOf('type ConnStatus'));
+  const cleanup = page.slice(page.indexOf('function clearReconnectTimer'), page.indexOf('function resetMatchLocalState'));
   const effect = page.slice(page.lastIndexOf('$effect(', page.indexOf('let disposed = false')), page.indexOf('function submitNameGate'));
   // 执行页面的连接副作用，另检查终止变量在副作用内且未绑定 rune（VM 不模拟响应式调度）。
   assert.match(effect, /let terminalClose = false;/);
@@ -327,15 +362,17 @@ test('PK 终止码不因 online / visibility 复活，1006 按退避时间最多
     const sockets = [], timers = [];
     const window = new EventTarget(), document = Object.assign(new EventTarget(), { visibilityState: 'visible' });
     let dispose;
-    runInNewContext(stripTypeScriptTypes(constants + effect), {
+    class TestSocket { constructor() { sockets.push(this); } }
+    runInNewContext(stripTypeScriptTypes(constants + cleanup + effect), {
+      pkReconnectDelayMs, isAppShell: () => false, advanceTimer: null, copyTimer: null,
       normalizedCode: 'ROOM01', activeName: '玩家', playerId: 'test', needsNameGate: false,
       $effect(fn) { dispose = fn(); }, untrack(fn) { return fn(); }, window, document, reconnectTimer: null, wsRef: null,
-      fetchPkRoomMeta: async () => ({}), getPkSessionToken: () => null, getPkRoomSession: () => ({ playerId: 'test', token: null }), savePkRoomSession() {}, resetPkRoomSession() {}, buildPkWsUrl: () => '',
-      WebSocket: class { constructor() { sockets.push(this); } },
-      setTimeout(fn, ms) { timers.push({ fn, ms }); return 1; }, clearTimeout() {}, clearTimers() {},
+      fetchPkRoomMeta: async () => ({}), getPkSessionToken: () => null, getPkRoomSession: () => ({ playerId: 'test', token: null }), savePkRoomSession() {}, resetPkRoomSession() {}, openPkRoomSocket: () => new TestSocket(),
+      WebSocket: TestSocket,
+      setTimeout(fn, ms) { timers.push({ fn, ms }); return 1; }, clearTimeout() {},
     });
     await step();
-    const delays = code === 1006 ? [1000, 2000, 4000, 8000, 8000, 8000, 8000, 8000] : [];
+    const delays = code === 1006 ? [500, 1000, 2000, 4000, 8000, 8000, 8000, 8000] : [];
     for (let i = 0; i <= delays.length; i++) {
       assert.equal(sockets.length, i + 1);
       sockets[i].onopen();

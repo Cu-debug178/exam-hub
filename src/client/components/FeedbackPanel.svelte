@@ -5,7 +5,7 @@
     type FeedbackContext, type FeedbackInput, type FeedbackResult, type FeedbackType,
   } from '../../shared/types';
   import { STUDY_MODE_LABELS } from '../lib/banks';
-  import { requestJson } from '../lib/request-json';
+  import { requestJson } from '../lib/platform-adapter';
   import FeedbackHistory from './FeedbackHistory.svelte';
 
   interface Props {

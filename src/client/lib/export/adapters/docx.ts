@@ -35,6 +35,7 @@ import { parseInlineSegments, parseRichBlocks } from '../../text-blocks';
 import { isSubjectiveType } from '../../question-types';
 import { describeWidgetAsText, splitMathSegments } from '../text-utils';
 import type { ExportFontSize, ExportIR, ExportQuestionItem } from '../types';
+import { fetchExportImage } from '../fetch-image';
 
 const BODY_FONT: IFontAttributesProperties = {
   ascii: 'Calibri',
@@ -103,11 +104,9 @@ function clampImageDimensions(w: number, h: number): { width: number; height: nu
 
 /** 读取图片原始宽高；若为 WebP/SVG 等 Word 不直接支持的光栅格式则用 Canvas 转码为 PNG */
 async function fetchImageForDocx(src: string): Promise<LoadedDocxImage | null> {
-  if (typeof fetch !== 'function') return null;
   try {
-    const res = await fetch(src);
-    if (!res.ok) return null;
-    const blob = await res.blob();
+    const blob = await fetchExportImage(src);
+    if (!blob) return null;
     const rawBytes = new Uint8Array(await blob.arrayBuffer());
     const nativeType = detectImageType(rawBytes);
 

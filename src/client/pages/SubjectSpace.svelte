@@ -1,4 +1,7 @@
 <script lang="ts">
+  import ShelfFilter from '../components/ShelfFilter.svelte';
+  import { online } from 'svelte/reactivity/window';
+  import { networkButton } from '../lib/online-status';
   import type {
     ExamBank,
     FilterQuestionType,
@@ -529,6 +532,7 @@
           <button
             type="button"
             class="btn btn-sm"
+            {...networkButton(online.current)}
             onclick={() => onOpenPk(activeBankEntry.id)}
           >
             联机 PK
@@ -552,10 +556,15 @@
 
   <!-- 书架一：全量题库（首位） + 每个题型独立成书；多题库科目支持切换 -->
   <section class="shelf-group" aria-labelledby="shelf-banks-heading">
-    <div class="shelf-group-head">
+    <ShelfFilter
+      subjectName={subject.shortName || subject.name}
+      bank={activeBankEntry} types={typeBooks}
+      undone={activeBankStats.total - activeBankStats.answered} mistakes={activeBankStats.mistakes}
+      {onOpenFullBank} {onOpenTypeBook}
+    >
       <h2 id="shelf-banks-heading" class="shelf-group-title">题库书架</h2>
       <span class="shelf-sub">{3 + typeBooks.length + (authoritativeMockBank ? 1 : 0)} 本</span>
-    </div>
+    </ShelfFilter>
 
     {#if regularBanks.length > 1}
       <div class="bank-switcher-bar" role="tablist" aria-label="切换当前题库">

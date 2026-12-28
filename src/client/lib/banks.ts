@@ -15,7 +15,8 @@ import { ACTIVE_USER_KEY, LEGACY_SYNC_KEY, PREVIEW_PREFIX } from './sync-storage
 import { normalizeOptionKey, toDisplayKeys, type OptionKeys } from '../../shared/option-mapping';
 import { FILTER_QUESTION_TYPES, normalizeQuestionType, questionFilterType } from './question-types';
 import { deleteCachedBank, readCachedBank, writeCachedBank } from './bank-cache';
-import { activationHeaders, applyRenewedActivations, readSubjectActivations } from './subject-activation';
+import { apiFetch, fetchBundledAsset, fetchPublicAsset, isAppShell } from './platform-adapter';
+import { applyRenewedActivations, readSubjectActivations } from './subject-activation';
 import { correctOptionKeys, normalizeObjectiveQuestions } from '../../shared/judge';
 
 export type { BankCatalog, BankLoadMode, BankLoadSource, CatalogBankEntry, CatalogSubject };
@@ -397,16 +398,19 @@ export function invalidateBankCache(bankId?: string): void {
   }
 }
 
+/** 更新不触碰当前组持有的对象，也不取消前台加载。旧请求仍可完成，但不能再写回缓存。 */
+export function invalidateUpdatedBank(bankId: string): Promise<void> {
+  cachedBanks.delete(bankId);
+  preloadedBankIds.delete(bankId);
+  inFlightLoads.delete(bankId);
+  return deleteCachedBank(bankId);
+}
+
 async function fetchJsonSafe<T>(
-  url: string,
-  signal?: AbortSignal,
-  extraHeaders?: Record<string, string>
+  read: () => Promise<Response>
 ): Promise<T | null> {
   try {
-    const res = await fetch(url, {
-      headers: { Accept: 'application/json', ...(extraHeaders ?? {}) },
-      signal,
-    });
+    const res = await read();
     if (!res.ok) return null;
     const ct = res.headers.get('content-type') || '';
     if (!ct.includes('json')) return null;
@@ -443,7 +447,7 @@ const RELAY_DOWN_UNTIL_KEY = 'exam_hub_relay_down_until';
 const RELAY_ENABLED = true;
 
 function relayApplicable(): boolean {
-  // Production host only: local dev, previews, and mirrors keep direct fetches.
+  // 只有生产站走中继。壳的 hostname 是 tauri.localhost 或 localhost，和本地开发一样直连源站。
   return RELAY_ENABLED && typeof location !== 'undefined' && location.hostname === 'exam.zhoushoutong.us.ci';
 }
 
@@ -469,9 +473,9 @@ function markRelayDown(): void {
  * fall back), while a caller-initiated abort still propagates as AbortError.
  */
 async function fetchJsonWithTimeout<T>(
-  url: string,
+  read: (signal: AbortSignal) => Promise<Response>,
   signal: AbortSignal | undefined,
-  timeoutMs: number
+  timeoutMs: number,
 ): Promise<T | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -484,7 +488,7 @@ async function fetchJsonWithTimeout<T>(
     signal.addEventListener('abort', forwardAbort, { once: true });
   }
   try {
-    return await fetchJsonSafe<T>(url, controller.signal);
+    return await fetchJsonSafe<T>(() => read(controller.signal));
   } catch (err) {
     if (signal?.aborted) throw err;
     return null;
@@ -500,14 +504,21 @@ async function fetchJsonWithTimeout<T>(
  * dead relay adds at most one short timeout per session window, then the
  * direct origin fetch serves the request unchanged.
  */
-async function fetchJsonRelayFirst<T>(path: string, signal?: AbortSignal): Promise<T | null> {
+async function fetchJsonRelayFirst<T>(
+  path: string,
+  direct: (path: string, init: RequestInit) => Promise<Response>,
+  signal?: AbortSignal,
+): Promise<T | null> {
+  const headers = { Accept: 'application/json' };
   if (relayApplicable() && !relayCoolingDown()) {
-    const viaRelay = await fetchJsonWithTimeout<T>(`${RELAY_ORIGIN}${path}`, signal, RELAY_TIMEOUT_MS);
+    const viaRelay = await fetchJsonWithTimeout<T>(
+      relaySignal => fetchPublicAsset(RELAY_ORIGIN + path, { headers, signal: relaySignal }), signal, RELAY_TIMEOUT_MS,
+    );
     if (viaRelay !== null) return viaRelay;
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     markRelayDown();
   }
-  return fetchJsonSafe<T>(path, signal);
+  return fetchJsonSafe<T>(() => direct(path, { headers, signal }));
 }
 
 /**
@@ -527,16 +538,22 @@ export async function loadCatalog(
 
   // 有密钥激活时目录是个性化的，必须直连源站带凭证头，不能走中继共享缓存。
   const sent = readSubjectActivations();
-  const actHeaders = activationHeaders(sent);
+  const hasActivations = Object.keys(sent).length > 0;
   type CatalogResponse = BankCatalog & {
     activeSubjectIds?: string[];
     renewedActivations?: SubjectActivation[];
     degraded?: boolean;
     degradedLevel?: number;
   };
-  let raw = actHeaders
-    ? await fetchJsonSafe<CatalogResponse>('/api/catalog', signal, actHeaders)
-    : await fetchJsonRelayFirst<CatalogResponse>('/api/catalog', signal);
+  const app = isAppShell();
+  const readCatalog = (signal?: AbortSignal) => apiFetch('/api/catalog', {
+    headers: { Accept: 'application/json' }, subjectActivations: sent, signal,
+  });
+  let raw = app
+    ? await fetchJsonWithTimeout<CatalogResponse>(readCatalog, signal, 3000)
+    : hasActivations
+      ? await fetchJsonSafe<CatalogResponse>(() => readCatalog(signal))
+      : await fetchJsonRelayFirst<CatalogResponse>('/api/catalog', apiFetch, signal);
 
   let degraded = false;
   let budgetLevel = 0;
@@ -546,13 +563,15 @@ export async function loadCatalog(
         ? Math.max(0, Math.min(3, Math.floor(raw.degradedLevel)))
         : 0;
     degraded = raw.degraded === true || budgetLevel >= 2;
-    if (!degraded && actHeaders && Array.isArray(raw.activeSubjectIds)) {
+    if (!degraded && hasActivations && Array.isArray(raw.activeSubjectIds)) {
       applyRenewedActivations(sent, raw.activeSubjectIds, raw.renewedActivations ?? []);
     }
   } else {
-    const staticRaw = await fetchJsonRelayFirst<BankCatalog>('/banks/catalog.json', signal);
+    const staticRaw = app
+      ? await fetchJsonSafe<BankCatalog>(() => fetchBundledAsset('banks/catalog.json', { signal }))
+      : await fetchJsonRelayFirst<BankCatalog>('/banks/catalog.json', fetchPublicAsset, signal);
     if (!staticRaw || !Array.isArray(staticRaw.subjects)) throw new Error('加载题库目录失败');
-    if (import.meta.env.DEV) {
+    if (!app && import.meta.env.DEV) {
       if (cachedCatalog && cachedCatalog.subjects.length > staticRaw.subjects.length) return cachedCatalog;
       raw = staticRaw;
       degraded = false;
@@ -599,7 +618,7 @@ export async function loadExamBankByFile(
   fileUrl: string,
   signal?: AbortSignal
 ): Promise<ExamBank> {
-  const res = await fetch(fileUrl, {
+  const res = await fetchPublicAsset(fileUrl, {
     headers: { Accept: 'application/json' },
     signal,
   });
@@ -648,24 +667,20 @@ async function fetchBankFromNetwork(
   signal?: AbortSignal
 ): Promise<{ bank: ExamBank; loadSource: 'static' | 'api' }> {
   const contentVersion = entry?.contentVersion ?? '';
-  const loadMode: BankLoadMode = entry?.loadMode === 'api' ? 'api' : 'static';
+  const loadMode: BankLoadMode = entry?.requiresActivation || entry?.loadMode === 'api' ? 'api' : 'static';
 
   if (loadMode === 'static') {
     const staticUrl = buildStaticBankUrl(entry, examId, contentVersion);
-    const staticBank = await fetchJsonRelayFirst<ExamBank>(staticUrl, signal);
+    const staticBank = await fetchJsonRelayFirst<ExamBank>(staticUrl, fetchPublicAsset, signal);
     if (isValidExamBank(staticBank)) {
       return { bank: staticBank, loadSource: 'static' };
     }
-    // Fallback to Worker API if static asset path missed (e.g. newly uploaded D1-only bank).
-    const apiBank = await fetchJsonSafe<ExamBank>(buildApiBankUrl(examId, contentVersion), signal, activationHeaders());
-    if (isValidExamBank(apiBank)) {
-      return { bank: apiBank, loadSource: 'api' };
-    }
-    throw new Error(`加载题库失败 (${examId})`);
   }
 
-  // `loadMode === 'api'` (D1 override or hidden-topic filtering).
-  const apiBank = await fetchJsonSafe<ExamBank>(buildApiBankUrl(examId, contentVersion), signal, activationHeaders());
+  // D1 覆盖与激活题库直连 API，静态路径缺失时也由 API 兜底。
+  const apiBank = await fetchJsonSafe<ExamBank>(() => apiFetch(buildApiBankUrl(examId, contentVersion), {
+    headers: { Accept: 'application/json' }, subjectActivations: readSubjectActivations(), signal,
+  }));
   if (isValidExamBank(apiBank)) {
     return { bank: apiBank, loadSource: 'api' };
   }
@@ -674,8 +689,9 @@ async function fetchBankFromNetwork(
 }
 
 /**
- * Loads an ExamBank using the 3-tier pipeline:
+ * Loads an ExamBank using the cache pipeline:
  * 1. Memory Map (verified against `contentVersion`)
+ *    App only: downloaded and bundled files before any browser/network fallback
  * 2. IndexedDB structured-clone cache (verified against `contentVersion`)
  * 3. Routed network fetch (`static` -> `/banks/<file>?v=<hash>`, `api` -> `/api/banks/:id?v=<ver>`)
  *    followed by non-blocking background write-back to IndexedDB.
@@ -747,10 +763,23 @@ export async function loadExamBankWithMeta(
     cancelIdleHandle();
   }
 
+  let fromLocalFile = false;
   const taskPromise = (async (): Promise<{
     bank: ExamBank;
     loadSource: Exclude<BankLoadSource, 'memory'>;
   }> => {
+    // 本地文件沿用 static 上报，但不能把随包版按远端 contentVersion 写入 IndexedDB。
+    if (allowCache && isAppShell()) {
+      const local = await import('./app-bank-updates')
+        .then(({ readLocalBank }) => readLocalBank(entry, effectiveSignal))
+        .catch(() => null);
+      if (effectiveSignal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      if (local) {
+        fromLocalFile = true;
+        return { bank: normalizeObjectiveQuestions(local), loadSource: 'static' };
+      }
+    }
+
     // Tier 2: IndexedDB (exact contentVersion match only)
     if (allowCache && !forceRefresh && expectedVersion) {
       const idbBank = await readCachedBank(examId, expectedVersion);
@@ -758,20 +787,13 @@ export async function loadExamBankWithMeta(
         throw new DOMException('Aborted', 'AbortError');
       }
       if (idbBank) {
-        const bank = normalizeObjectiveQuestions(idbBank);
-        cachedBanks.set(bank.id, { bank, contentVersion: expectedVersion });
-        return { bank, loadSource: 'idb' };
+        return { bank: normalizeObjectiveQuestions(idbBank), loadSource: 'idb' };
       }
     }
 
     // Tier 3: Network (static direct vs Worker API) + async IndexedDB write-back
     const netRes = await fetchBankFromNetwork(examId, entry, effectiveSignal);
     netRes.bank = normalizeObjectiveQuestions(netRes.bank);
-    if (!allowCache) return netRes;
-    cachedBanks.set(netRes.bank.id, { bank: netRes.bank, contentVersion: expectedVersion });
-    if (expectedVersion) {
-      void writeCachedBank(netRes.bank.id, expectedVersion, netRes.bank);
-    }
     return netRes;
   })();
 
@@ -786,7 +808,13 @@ export async function loadExamBankWithMeta(
 
   try {
     const res = await taskPromise;
-    if (isPreload && !flight.promoted) {
+    if (allowCache && inFlightLoads.get(examId) === flight) {
+      cachedBanks.set(res.bank.id, { bank: res.bank, contentVersion: expectedVersion });
+      if (expectedVersion && res.loadSource !== 'idb' && !fromLocalFile) {
+        void writeCachedBank(res.bank.id, expectedVersion, res.bank);
+      }
+    }
+    if (isPreload && !flight.promoted && inFlightLoads.get(examId) === flight) {
       preloadedBankIds.add(res.bank.id);
     } else if (!isPreload) {
       preloadedBankIds.delete(res.bank.id);

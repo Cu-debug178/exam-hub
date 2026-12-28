@@ -3,11 +3,14 @@
 </script>
 
 <script lang="ts">
+  import { online } from 'svelte/reactivity/window';
+  import { networkButton, OFFLINE_HINT } from '../lib/online-status';
   import { DISPLAY_NAME_MAX_LENGTH } from '../../shared/nickname';
   import type {
     AnswerFormat,
     CatalogSubject,
     FeedbackContext,
+    FilterConfig,
     MasteryThreshold,
     PracticeOrder,
     ShortcutAction,
@@ -38,8 +41,8 @@
     clearSubjectActivations,
   } from '../lib/subject-activation';
   import { invalidateBankCache } from '../lib/banks';
+  import { isAppShell, requestJson } from '../lib/platform-adapter';
   import { featureStore } from '../lib/features.svelte';
-  import { requestJson } from '../lib/request-json';
   import { quizStore, readReciteViewPreference, writeReciteViewPreference, type ReciteView } from '../stores/quiz.svelte';
   import { syncStore } from '../stores/sync.svelte';
   import AppleSwitch from './AppleSwitch.svelte';
@@ -73,6 +76,20 @@
   }: Props = $props();
 
   const modKey = getModKeyLabel();
+  const appShell = isAppShell();
+  let practiceSaveMessage = $state('');
+  let practiceSaveTimer: ReturnType<typeof setTimeout> | undefined;
+
+  $effect(() => () => clearTimeout(practiceSaveTimer));
+
+  function savePracticeControl(patch: Partial<Pick<FilterConfig,
+    'autoNextOnCorrect' | 'instantGrade' | 'swipeConfirm' | 'volumeKeys' | 'volumeKeysReversed'>>) {
+    syncStore.updateFilter(patch);
+    // Global toasts wait until the modal closes. Keep the confirmation in the dialog.
+    practiceSaveMessage = '设置已保存，即时生效';
+    clearTimeout(practiceSaveTimer);
+    practiceSaveTimer = setTimeout(() => { practiceSaveMessage = ''; }, 1400);
+  }
 
   let dialogEl = $state<HTMLDialogElement | null>(null);
   let activeSection = $state<SettingsSection>('account');
@@ -87,12 +104,34 @@
   let authError = $state('');
   let authSubmitting = $state(false);
   let syncingNow = $state(false);
+  let checkingBanks = $state(false);
+  let bankUpdateMessage = $state('');
   let subjectKeyInput = $state('');
   let subjectKeyBusy = $state(false);
   let subjectKeyError = $state('');
   let activatedCount = $state(0);
   let confirmingClear = $state(false);
   let nowTs = $state(Date.now());
+
+  async function handleBankUpdate() {
+    if (checkingBanks) return;
+    checkingBanks = true;
+    bankUpdateMessage = '';
+    const failure = '检查失败请检查网络（已保留本地题库）';
+    try {
+      const { checkForBankUpdates } = await import('../lib/app-bank-updates');
+      const { offline, updated, failed, manifestRejected } = await checkForBankUpdates({ manual: true });
+      bankUpdateMessage = manifestRejected
+        ? '题库清单签名校验失败，已保留本地题库'
+        : updated.length
+        ? `已更新 ${updated.length} 个题库（下次进入科目生效）` + (failed.length ? '，部分更新失败，已保留旧版' : '')
+        : offline || failed.length ? failure : '已是最新';
+    } catch {
+      bankUpdateMessage = failure;
+    } finally {
+      checkingBanks = false;
+    }
+  }
 
   // Interactive shortcut recorder state
   let recordingAction = $state<ShortcutAction | null>(null);
@@ -117,6 +156,8 @@
   let sections = $derived(allSections.filter((s) =>
     (s.id !== 'feedback' || feedbackEnabled) && (s.id !== 'admin' || syncStore.isAdmin)
   ));
+  // 正在编辑时断网仍保留草稿，同时给键盘用户一个可以重新进入分类栏的焦点。
+  const focusSection = $derived(activeSection === 'feedback' && online.current === false ? 'account' : activeSection);
   let feedbackLogin = $state(false);
   let feedbackLatest = $state(0);
   let feedbackSeen = $state(0);
@@ -145,14 +186,14 @@
   $effect(() => {
     if (!sections.some((s) => s.id === activeSection)) activeSection = 'account';
     if (!open || activeSection !== 'account' || !feedbackEnabled) feedbackLogin = false;
-    if (feedbackLogin && syncStore.isAuthenticated) activeSection = 'feedback';
+    if (feedbackLogin && syncStore.isAuthenticated && online.current !== false) activeSection = 'feedback';
   });
 
   $effect(() => {
     const userId = syncStore.user?.id;
     feedbackLatest = 0;
     feedbackSeen = 0;
-    if (!open || !feedbackEnabled || !userId) return;
+    if (!open || !feedbackEnabled || !userId || online.current === false) return;
     // 设置打开时只读最近处理时间，正文留到「我的反馈」按需加载。
     try {
       feedbackSeen = Number(localStorage.getItem('examhub_feedback_seen_' + userId)) || 0;
@@ -355,6 +396,10 @@
     }
     if (nextIdx >= 0) {
       e.preventDefault();
+      // 方向键与点击共用禁用规则，跳过离线的反馈页签。
+      if (sections[nextIdx].id === 'feedback' && online.current === false) {
+        nextIdx += e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 1;
+      }
       activeSection = sections[nextIdx].id;
       queueMicrotask(() => {
         document.getElementById('ehSettingsTab-' + activeSection)?.focus();
@@ -595,9 +640,10 @@
             type="button"
             class="settings-nav-item"
             role="tab"
+            {...sec.id === 'feedback' ? networkButton(online.current) : {}}
             aria-selected={activeSection === sec.id}
             aria-controls={`ehSettingsPanel-${sec.id}`}
-            tabindex={activeSection === sec.id ? 0 : -1}
+            tabindex={focusSection === sec.id ? 0 : -1}
             onclick={() => (activeSection = sec.id)}
             onkeydown={(e) => handleNavKeydown(e, idx)}
           >
@@ -686,7 +732,7 @@
                 />
               </svg>
             {/if}
-            <span>{sec.label}</span>
+            <span>{sec.label}{sec.id === 'feedback' && online.current === false ? '（离线）' : ''}</span>
             {#if sec.id === 'feedback' && feedbackUnread}
               <span class="eh-ann-unread-dot" aria-hidden="true"></span>
               <span class="visually-hidden">有新进展</span>
@@ -1115,9 +1161,59 @@
               <AppleSwitch
                 id="ehSettingsAutoNext"
                 checked={syncStore.autoNextOnCorrect}
-                onChange={(next) => syncStore.updateFilter({ autoNextOnCorrect: next })}
+                onChange={(next) => savePracticeControl({ autoNextOnCorrect: next })}
               />
             </div>
+
+            <div class="settings-row">
+              <label class="settings-label" for="ehSettingsInstantGrade">单选/判断点选即判定</label>
+              <AppleSwitch
+                id="ehSettingsInstantGrade"
+                checked={syncStore.instantGrade}
+                onChange={(next) => savePracticeControl({ instantGrade: next })}
+              />
+            </div>
+
+            <div class="settings-row">
+              <div>
+                <label class="settings-label" for="ehSettingsSwipeConfirm">右滑确认/下一题</label>
+                <p class="settings-control-hint">右滑=确认/下一题，左滑=上一题</p>
+              </div>
+              <AppleSwitch
+                id="ehSettingsSwipeConfirm"
+                checked={syncStore.swipeConfirm}
+                onChange={(next) => savePracticeControl({ swipeConfirm: next })}
+              />
+            </div>
+
+            <div class="settings-row">
+              <div>
+                <label class="settings-label" for="ehSettingsVolumeKeys">音量键上下题</label>
+                {#if !appShell}<p class="settings-control-hint">网页版无法拦截音量键，请在 App 内使用</p>{/if}
+              </div>
+              <AppleSwitch
+                id="ehSettingsVolumeKeys"
+                checked={appShell && syncStore.volumeKeys}
+                disabled={!appShell}
+                onChange={(next) => savePracticeControl({ volumeKeys: next })}
+              />
+            </div>
+
+            {#if appShell}
+              <div class="settings-row settings-row-wrap">
+                <span class="settings-label" id="ehVolumeDirectionLabel">音量键方向</span>
+                <div class="eh-seg-pill" role="group" aria-labelledby="ehVolumeDirectionLabel">
+                  {#each [false, true] as reversed (reversed)}
+                    <button
+                      type="button"
+                      class="eh-seg-opt"
+                      aria-pressed={syncStore.volumeKeysReversed === reversed}
+                      onclick={() => savePracticeControl({ volumeKeysReversed: reversed })}
+                    >{reversed ? '上=下一题' : '上=上一题'}</button>
+                  {/each}
+                </div>
+              </div>
+            {/if}
 
             <div class="settings-row">
               <label class="settings-label" for="ehSettingsShuffleOptions">打乱选项顺序</label>
@@ -1167,11 +1263,15 @@
             仅本机生效。刷题不计入学习记录，两个开关都关闭后恢复原进度。PK 正常计入本局比分。
           </p>
         {:else if activeSection === 'feedback'}
+          {#if online.current === false}<p role="status">{OFFLINE_HINT}</p>{/if}
           {#if open && feedbackEnabled && syncStore.user}
             {#key syncStore.user.id}
-              <FeedbackPanel context={feedbackContext} unread={feedbackUnread} onSeen={markFeedbackSeen} />
+              <!-- 断网时保留未提交的反馈草稿。 -->
+              <div class="contents" inert={online.current === false}>
+                <FeedbackPanel context={feedbackContext} unread={feedbackUnread} onSeen={markFeedbackSeen} />
+              </div>
             {/key}
-          {:else if open && feedbackEnabled}
+          {:else if open && feedbackEnabled && online.current !== false}
             <div class="flex flex-wrap items-center justify-between gap-3">
               <p class="text-sm">登录后可提交反馈、查看处理进度和回复。</p>
               <button type="button" class="btn btn-primary btn-sm" onclick={() => {
@@ -1299,6 +1399,14 @@
           </div>
         {:else}
           <div class="settings-group">
+            {#if isAppShell()}
+              <div class="settings-row settings-row-wrap">
+                <span class="settings-label" role="status">{bankUpdateMessage || '本地题库'}</span>
+                <button type="button" class="btn btn-sm" {...networkButton(online.current, undefined, checkingBanks)} onclick={handleBankUpdate}>
+                  {checkingBanks ? '检查中…' : '检查题库更新'}
+                </button>
+              </div>
+            {/if}
             {#if onOpenExport}
               <div class="settings-row eh-touch-only-row">
                 <span class="settings-label">导出试题（PDF / Word / Anki）</span>
@@ -1329,4 +1437,28 @@
       </div>
     </div>
   </div>
+  <div class="settings-save-status" role="status" class:is-visible={practiceSaveMessage && activeSection === 'practice'}>
+    {activeSection === 'practice' ? practiceSaveMessage : ''}
+  </div>
 </dialog>
+
+<style>
+  .settings-control-hint { color: var(--text-2); font-size: 0.75rem; }
+  .settings-save-status {
+    position: absolute;
+    inset-inline: 12px;
+    inset-block-end: 12px;
+    margin-inline: auto;
+    width: fit-content;
+    pointer-events: none;
+    font-size: 0.8125rem;
+  }
+  .settings-save-status.is-visible {
+    padding: 6px 12px;
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+  }
+  :global(html[data-eink="on"]) .settings-save-status.is-visible { border-radius: 4px; }
+</style>

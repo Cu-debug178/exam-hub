@@ -1,4 +1,5 @@
-import { activationHeaders } from './subject-activation';
+import { PK_WS_PROTOCOL } from '../../shared/types.ts';
+import { readSubjectActivations } from './subject-activation';
 import type {
   PkCreateRoomRequest,
   PkCreateRoomResponse,
@@ -7,6 +8,7 @@ import type {
 } from '../../shared/types';
 import type { BankCatalog, CatalogBankEntry } from './banks';
 import { nicknameBlockError, normalizePkName } from '../../shared/nickname';
+import { apiFetch, openApiSocket } from './platform-adapter';
 
 const PLAYER_ID_KEY = 'examhub_pk_player_id';
 const PLAYER_NAME_KEY = 'examhub_pk_name';
@@ -16,6 +18,8 @@ const SESSION_TOKEN_RE = /^[a-f0-9]{64}$/;
 
 export const PK_ROOM_CODE_RE = /^[A-Z0-9]{6}$/;
 export const PK_COUNT_OPTIONS = [5, 10, 20] as const;
+/** App 回前台后等待旧连接回复快照的最长时间。 */
+export const PK_RESUME_TIMEOUT_MS = 2_000;
 
 export const PK_TYPE_LABELS: Record<PkQuestionType, string> = {
   single: '单选',
@@ -197,10 +201,11 @@ export function listPkBankOptions(catalog: BankCatalog | null): PkBankOption[] {
 export async function createPkRoom(
   req: PkCreateRoomRequest
 ): Promise<PkCreateRoomResponse> {
-  const res = await fetch('/api/pk/create', {
+  const res = await apiFetch('/api/pk/create', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...activationHeaders() },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(req),
+    subjectActivations: readSubjectActivations(),
   });
   const data = (await res.json().catch(() => ({}))) as Partial<PkCreateRoomResponse> & {
     error?: string;
@@ -216,9 +221,9 @@ export async function createPkRoom(
 
 export async function fetchPkRoomMeta(roomCode: string, connect = false): Promise<PkRoomMetaResponse> {
   const code = normalizeRoomCode(roomCode);
-  const res = await fetch(`/api/pk/${encodeURIComponent(code)}/meta` + (connect ? '?connect=1' : ''), {
+  const res = await apiFetch(`/api/pk/${encodeURIComponent(code)}/meta` + (connect ? '?connect=1' : ''), {
     method: 'GET',
-    headers: activationHeaders(),
+    subjectActivations: readSubjectActivations(),
     cache: 'no-store',
   });
   const data = (await res.json().catch(() => ({}))) as Partial<PkRoomMetaResponse> & {
@@ -230,13 +235,13 @@ export async function fetchPkRoomMeta(roomCode: string, connect = false): Promis
   return data as PkRoomMetaResponse;
 }
 
-export function buildPkWsUrl(
+export function openPkRoomSocket(
   roomCode: string,
   name: string,
   playerId: string,
-  token?: string | null
-): string {
-  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  token?: string | null,
+  ticket?: string,
+): WebSocket {
   const params = new URLSearchParams({
     name: normalizePkName(name),
     playerId,
@@ -246,9 +251,13 @@ export function buildPkWsUrl(
   if (trimmedToken) {
     params.set('token', trimmedToken);
   }
-  return `${proto}//${window.location.host}/api/pk/${encodeURIComponent(
-    normalizeRoomCode(roomCode)
-  )}/ws?${params.toString()}`;
+  // 旧服务端只下发 HttpOnly Cookie，不要求它协商新协议。
+  return openApiSocket(`/api/pk/${encodeURIComponent(normalizeRoomCode(roomCode))}/ws?${params}`, ticket ? [PK_WS_PROTOCOL, ticket] : undefined);
+}
+
+/** 房间和大厅共用退避，attempt 从第 1 次重连开始。 */
+export function pkReconnectDelayMs(attempt: number): number {
+  return Math.min(8_000, 500 * 2 ** (attempt - 1));
 }
 
 export function formatElapsedMs(ms: number): string {

@@ -1,31 +1,33 @@
 <script lang="ts">
-  import type { QuestionType } from '../../shared/types';
+  import type { Snippet } from 'svelte';
+  import type { FilterQuestionType } from '../../shared/types';
   import { QUESTION_TYPE_FULL_LABELS } from '../lib/banks';
   import { showToast } from '../lib/modern-ui';
   import {
     isSubjectiveType,
-    normalizeQuestionType,
+    questionFilterType,
     quizStore,
-    STANDARD_QUESTION_TYPES,
+    FILTER_QUESTION_TYPES,
     type SetQuestionOutcome,
   } from '../stores/quiz.svelte';
   import { syncStore } from '../stores/sync.svelte';
 
   interface Props {
     onClose: () => void;
+    compactTools?: Snippet;
     onJumpQuestion?: (index: number, qid: string) => void;
     onSubmitMock?: () => void;
     onRedrawMock?: () => void;
   }
 
   interface DrillSheetGroup {
-    type: QuestionType;
+    type: FilterQuestionType;
     title: string;
     answeredCount: number;
     items: Array<{ qid: string; index: number; outcome: SetQuestionOutcome }>;
   }
 
-  let { onClose, onJumpQuestion, onSubmitMock, onRedrawMock }: Props = $props();
+  let { onClose, compactTools, onJumpQuestion, onSubmitMock, onRedrawMock }: Props = $props();
 
   let summary = $derived(quizStore.setProgressSummary);
   let mockSummary = $derived(quizStore.mockScoreSummary);
@@ -34,8 +36,8 @@
   // real 1-based position in `currentSet` (works cleanly across all `practiceOrder` modes).
   let drillTypeGroups = $derived.by<DrillSheetGroup[]>(() => {
     if (quizStore.mode === 'mock' || quizStore.mode === 'recite') return [];
-    const buckets = new Map<QuestionType, DrillSheetGroup>();
-    for (const qType of STANDARD_QUESTION_TYPES) {
+    const buckets = new Map<FilterQuestionType, DrillSheetGroup>();
+    for (const qType of FILTER_QUESTION_TYPES) {
       buckets.set(qType, {
         type: qType,
         title: QUESTION_TYPE_FULL_LABELS[qType],
@@ -45,7 +47,7 @@
     }
 
     quizStore.currentSet.forEach((item, idx) => {
-      const qType = normalizeQuestionType(item.type);
+      const qType = questionFilterType(item);
       const outcome = quizStore.getSetQuestionOutcome(item.id);
       const group = buckets.get(qType);
       if (!group) return;
@@ -159,6 +161,7 @@
   </div>
 
   <div class="popover-scroll">
+    {@render compactTools?.()}
     {#if quizStore.currentSet.length === 0}
       <div class="empty-state empty-state--compact">
         <div class="empty-state-icon" aria-hidden="true">

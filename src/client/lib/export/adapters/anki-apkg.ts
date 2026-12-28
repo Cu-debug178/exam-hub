@@ -12,6 +12,7 @@ import AnkiExport from 'anki-apkg-export';
 import sqlWasmUrl from 'sql.js/dist/sql-wasm.wasm?url';
 import type { AnkiBuildResult, ExportIR } from '../types';
 import { buildAnkiExport } from './anki-tsv';
+import { fetchExportImage } from '../fetch-image';
 
 const ANKI_CARD_CSS = `
 .card {
@@ -169,24 +170,20 @@ export async function buildAnkiApkgBlob(
     }
 
     const mediaMap = new Map<string, string>();
-    if (typeof fetch === 'function') {
-      const uniqueList = Array.from(uniqueSrcs);
-      await Promise.all(
-        uniqueList.map(async (src, idx) => {
-          try {
-            const res = await fetch(src);
-            if (!res.ok) return;
-            const bytes = new Uint8Array(await res.arrayBuffer());
-            if (bytes.byteLength === 0) return;
-            const filename = makeSafeMediaFilename(src, idx + 1);
-            mediaMap.set(src, filename);
-            exporter.addMedia(filename, bytes);
-          } catch {
-            // 单张外链图片失败不影响整个牌组打包
-          }
-        })
-      );
-    }
+    await Promise.all(
+      Array.from(uniqueSrcs, async (src, idx) => {
+        try {
+          const blob = await fetchExportImage(src);
+          if (!blob) return;
+          const bytes = new Uint8Array(await blob.arrayBuffer());
+          const filename = makeSafeMediaFilename(src, idx + 1);
+          mediaMap.set(src, filename);
+          exporter.addMedia(filename, bytes);
+        } catch {
+          // 单张外链图片失败不影响整个牌组打包
+        }
+      })
+    );
 
     // 2. 按牌型写入全部卡片（`noteId` 绑定 GUID 防止二次导入重复）
     const hasValidCloze = ankiData.rows.some(

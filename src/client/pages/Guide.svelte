@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { online } from 'svelte/reactivity/window';
+  import { networkButton } from '../lib/online-status';
   import introVideo from '../../../assets-src/videos/generated/guide-intro.mp4';
   import pkVideo from '../../../assets-src/videos/generated/guide-pk.mp4';
   import feedbackVideo from '../../../assets-src/videos/generated/guide-feedback.mp4';
@@ -36,7 +38,7 @@
       intro: '单选和判断选完就能看结果。多选题点「提交多选」，填空题点「核对填空」。',
       points: [
         '打开「筛选」，按题型、考点和每组题量安排练习。',
-        '手机上左滑到下一题，右滑回上一题。打开「答题卡」，点题号就能跳题。',
+        '手机上右滑确认或进入下一题，左滑回上一题。打开「答题卡」，点题号就能跳题。',
         '熟悉的题可以标记为「掌握」，下次练习时可在筛选里跳过已掌握的题。',
         '回到科目页点「继续上次」。同一浏览器保留了上次记录时，会恢复整组题序、答题位置和已答记录。',
       ],
@@ -218,12 +220,12 @@
 
           {#if section.id === 'pk' && onOpenPk}
             <div class="guide-actions">
-              <button type="button" class="btn btn-primary" onclick={onOpenPk}>去 PK 大厅</button>
+              <button type="button" class="btn btn-primary" {...networkButton(online.current)} onclick={onOpenPk}>去 PK 大厅</button>
             </div>
           {:else if section.id === 'feedback' && onOpenFeedback}
             <div class="guide-actions">
-              <button type="button" class="btn btn-primary" onclick={onOpenFeedback}>提交反馈</button>
-              <button type="button" class="btn" onclick={onOpenFeedback}>查看我的反馈进度</button>
+              <button type="button" class="btn btn-primary" {...networkButton(online.current)} onclick={onOpenFeedback}>提交反馈</button>
+              <button type="button" class="btn" {...networkButton(online.current)} onclick={onOpenFeedback}>查看我的反馈进度</button>
             </div>
           {:else if section.id === 'announcements'}
             {#each announcements as item (item.id)}

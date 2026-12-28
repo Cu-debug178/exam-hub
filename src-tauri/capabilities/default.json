@@ -1,0 +1,47 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "仅本地主窗口可访问设备令牌和缓存题库。替换和回滚在 banks 内重命名 .json、.json.tmp 和 .json.bak。更新停用期间不授予 updater 和 process 权限。",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "allow-secure-token-get",
+    "allow-secure-token-set",
+    "allow-secure-token-delete",
+    {
+      "identifier": "fs:allow-exists",
+      "allow": [{ "path": "$APPDATA/banks/*.json" }]
+    },
+    {
+      "identifier": "fs:allow-mkdir",
+      "allow": [{ "path": "$APPDATA/banks" }]
+    },
+    {
+      "identifier": "fs:allow-read-text-file",
+      "allow": [{ "path": "$APPDATA/banks/*.json" }]
+    },
+    {
+      "identifier": "fs:allow-write-text-file",
+      "allow": [
+        { "path": "$APPDATA/banks/*.json" },
+        { "path": "$APPDATA/banks/*.json.tmp" }
+      ]
+    },
+    {
+      "identifier": "fs:allow-rename",
+      "allow": [
+        { "path": "$APPDATA/banks/*.json" },
+        { "path": "$APPDATA/banks/*.json.tmp" },
+        { "path": "$APPDATA/banks/*.json.bak" }
+      ]
+    },
+    {
+      "identifier": "fs:allow-remove",
+      "allow": [
+        { "path": "$APPDATA/banks/*.json" },
+        { "path": "$APPDATA/banks/*.json.tmp" },
+        { "path": "$APPDATA/banks/*.json.bak" }
+      ]
+    }
+  ]
+}

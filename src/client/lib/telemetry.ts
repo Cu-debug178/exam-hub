@@ -1,4 +1,5 @@
 import type { BankLoadSource, TelemetryBeaconPayload } from '../../shared/types';
+import { apiFetch } from './platform-adapter.ts';
 
 /**
  * Lightweight, non-blocking client telemetry helper.
@@ -60,14 +61,11 @@ export function getOrCreateClientId(): string {
 }
 
 function sendBeaconPayload(payload: TelemetryBeaconPayload): void {
-  if (typeof window === 'undefined' || typeof fetch !== 'function') return;
+  if (typeof window === 'undefined') return;
   try {
     const body = JSON.stringify(payload);
-    // Use `fetch` with `credentials: 'same-origin'` & `keepalive: true` so the HttpOnly
-    // `exam_sid` cookie is always sent reliably and errors are swallowed cleanly.
-    void fetch(BEACON_ENDPOINT, {
+    void apiFetch(BEACON_ENDPOINT, {
       method: 'POST',
-      credentials: 'same-origin',
       keepalive: true,
       headers: { 'Content-Type': 'application/json' },
       body,
@@ -106,7 +104,7 @@ export function reportVisitHeartbeat(): void {
 
 /**
  * Associates the current browser `client_id` with the newly signed-in or registered user.
- * The Worker extracts the verified `user_id` directly from the `exam_sid` session cookie.
+ * 身份由服务端校验设备令牌或会话后确定，不接受客户端传入的用户编号。
  */
 export function reportAuthLink(): void {
   if (typeof window === 'undefined') return;

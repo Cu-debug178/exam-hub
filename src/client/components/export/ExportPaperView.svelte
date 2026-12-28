@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { parseInlineSegments } from '../../lib/text-blocks';
   import { isSubjectiveType } from '../../lib/question-types';
   import type { ExportIR, ExportQuestionItem, ExportSection } from '../../lib/export/types';
   import ExportRichContent from './ExportRichContent.svelte';
@@ -221,13 +220,9 @@
             {#if item.displayOptions.length > 0}
               <ul class="exp-opts" class:is-two-col={canUseTwoColOptions(item)}>
                 {#each item.displayOptions as opt (opt.displayKey + '-' + opt.originKey)}
-                  <li class="exp-opt-row">
+                  <li class="exp-opt-row" style="display: flex; align-items: baseline">
                     <span class="exp-opt-key">{opt.displayKey}.</span>
-                    <span>
-                      {#each parseInlineSegments(opt.text) as seg, si (si)}
-                        {#if seg.kind === 'inlineCode'}<code class="exp-inline-code">{seg.code}</code>{:else if seg.kind === 'bold'}<strong>{seg.text}</strong>{:else}{seg.text}{/if}
-                      {/each}
-                    </span>
+                    <div style="min-width: 0"><ExportRichContent text={opt.text} widgets={item.widgets} /></div>
                   </li>
                 {/each}
               </ul>

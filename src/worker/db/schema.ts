@@ -30,6 +30,17 @@ export const sessions = sqliteTable('sessions', {
   createdAt: text('created_at').notNull(),
 }, (table) => [index('idx_sessions_user_expires').on(table.userId, table.expiresAt)]);
 
+export const deviceTokens = sqliteTable('device_tokens', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  tokenHash: text('token_hash').notNull().unique(),
+  label: text('label').notNull().default(''),
+  createdAt: integer('created_at').notNull(),
+  lastSeenAt: integer('last_seen_at').notNull(),
+  expiresAt: integer('expires_at').notNull(),
+  revokedAt: integer('revoked_at'),
+}, (table) => [index('idx_device_tokens_user').on(table.userId)]);
+
 // 新增：用户全局偏好与多端断点恢复锚点（解决后台挂起恢复最新进度 + 答案展示形式设置）
 export const userSettings = sqliteTable('user_settings', {
   userId: integer('user_id')

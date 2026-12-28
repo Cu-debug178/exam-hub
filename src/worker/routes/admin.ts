@@ -5,6 +5,7 @@ import type { AdminBankBaseVersion, ExamBank, Question } from '../../shared/type
 import {
   aiQuota,
   aiUsage,
+  deviceTokens,
   legacyProgress,
   userSync,
   passwordResetCodes,
@@ -13,7 +14,7 @@ import {
   userSettings,
   users,
 } from '../db/schema';
-import { requireAuth, requireAdminRole } from '../lib/auth';
+import { readBearerToken, requireAuth, requireAdminRole } from '../lib/auth';
 import { getAiDefaults, setAiDefaults, todayUtc8 } from '../lib/ai-quota';
 import { getFeatureFlags, isFeatureFlagKey, setFeatureFlag } from '../lib/feature-flags';
 import {
@@ -1114,12 +1115,13 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     if (!target) {
       return c.json({ error: '未找到指定用户' }, 404);
     }
-    const removed = await db
-      .delete(sessions)
-      .where(eq(sessions.userId, userId))
-      .returning({ token: sessions.token })
-      .all();
-    return c.json({ ok: true, userId, username: target.username, revoked: removed.length }, 200);
+    const [removed, revoked] = await db.batch([
+      db.delete(sessions).where(eq(sessions.userId, userId)),
+      db.update(deviceTokens).set({ revokedAt: Date.now() })
+        .where(and(eq(deviceTokens.userId, userId), isNull(deviceTokens.revokedAt))),
+    ]);
+    const count = Number(removed.meta.changes) + Number(revoked.meta.changes);
+    return c.json({ ok: true, userId, username: target.username, revoked: count }, 200);
   })
   // 该操作会让离线设备丢弃待发进度，必须绑定指定管理员的账号会话。
   .post('/users/:id/reset', requireAuth, requireAdminRole, async (c) => {
@@ -1284,6 +1286,11 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
 let warnedSecret = false;
 
 export const adminRoutes = new Hono<WorkerAppEnv>()
+  .use('*', async (c, next) => {
+    // 后台只信任 Web 会话，混带有效 cookie 的 Bearer 请求也不能进入。
+    if (readBearerToken(c.req.raw) !== null) return c.json({ error: '请使用网页登录后台' }, 401);
+    await next();
+  })
   .post('/login', async (c) => {
     if (!isAdminSecretConfigured(c.env)) {
       return c.json(

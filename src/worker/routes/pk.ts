@@ -121,6 +121,7 @@ export const pkRoutes = new Hono<WorkerAppEnv>()
   // 大厅（二期）：须在 /:room/* 之前注册，否则 lobby 会被当房间码匹配。
   // pk_lobby 开关关时拒绝连接（pk_enabled 总闸已在上方中间件校验）。
   .get('/lobby/ws', async (c) => {
+    const url = new URL(c.req.url);
     if (!(await isFeatureEnabled(c.env, 'pk_lobby'))) {
       return c.json({ error: 'PK 大厅已关闭' }, 403);
     }
@@ -128,7 +129,6 @@ export const pkRoutes = new Hono<WorkerAppEnv>()
     if (!upgradeHeader || upgradeHeader.toLowerCase() !== 'websocket') {
       return c.json({ error: 'Expected WebSocket upgrade' }, 426);
     }
-    const url = new URL(c.req.url);
     const stub = c.env.PK_LOBBY.get(c.env.PK_LOBBY.idFromName('global'));
     return stub.fetch(`http://pk-lobby/ws${url.search}`, {
       method: 'GET',
@@ -265,6 +265,7 @@ export const pkRoutes = new Hono<WorkerAppEnv>()
     return response;
   })
   .get('/:room/ws', async (c) => {
+    const url = new URL(c.req.url);
     const roomCode = c.req.param('room').trim().toUpperCase();
     if (!ROOM_CODE_RE.test(roomCode)) {
       return c.json({ error: '房间码格式错误' }, 400);
@@ -274,11 +275,7 @@ export const pkRoutes = new Hono<WorkerAppEnv>()
       return c.json({ error: 'Expected WebSocket upgrade' }, 426);
     }
 
-    const url = new URL(c.req.url);
     const stub = c.env.PK_ROOM.get(c.env.PK_ROOM.idFromName(roomCode));
-    if (c.req.header('Origin') && c.req.header('Origin') !== url.origin) {
-      return c.json({ error: '仅允许本站连接' }, 403);
-    }
     const forwardUrl = `http://pk-room/ws${url.search}`;
     return stub.fetch(forwardUrl, {
       method: 'GET',
