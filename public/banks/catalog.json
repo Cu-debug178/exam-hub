@@ -51,17 +51,17 @@
           "file": "/banks/javaee-exam.json",
           "hasExamBlueprint": false,
           "id": "javaee-exam",
-          "questionCount": 633,
-          "title": "JavaEE · 线上测试+期中+资料+学习通自测+模拟卷（633题）",
+          "questionCount": 475,
+          "title": "JavaEE · zip权威单选判断+填空+分录（475题）",
           "typeCounts": {
-            "application": 9,
-            "blank": 96,
-            "judge": 298,
-            "single": 230
+            "single": 134,
+            "judge": 238,
+            "blank": 94,
+            "fenlu": 9
           }
         }
       ],
-      "description": "主库 633 题（627+分录变体6）（简答/多选不考已删）（含学习通模拟考试固定卷42题、学习通自测266题、第一次线上测试39题、资料98题、第2–7次线上测试与期中238题）。模拟卷部分答案存疑，已标注。",
+      "description": "主库 475 题：zip权威单选 134 题、判断 238 题（zip内部重复已合并），填空 94 题，分录 9 题（含2道模拟母题与6道变体）。固定卷42题，引用已校准。",
       "id": "javaee",
       "name": "JavaEE",
       "shortName": "JavaEE"
@@ -109,5 +109,5 @@
       "shortName": "云计算"
     }
   ],
-  "version": 2
+  "version": 3
 }
