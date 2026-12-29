@@ -207,7 +207,7 @@
   }
 </script>
 
-<section class="recite-container mock-review-container" aria-label="期末模拟卷估分与解析">
+<section class="recite-container mock-review-container" aria-label={syncStore.showAnalysis ? '期末模拟卷估分与解析' : '期末模拟卷估分'}>
   <!-- 单层估分总览区（零卡片嵌套） -->
   <div class="mock-score-hero">
     <div class="mock-score-top">
@@ -315,7 +315,7 @@
         <p class="empty-state-hint">当前模拟卷均为客观题，系统已自动完成批改。</p>
       {:else}
         <p class="empty-state-title">该筛选下暂无题目</p>
-        <p class="empty-state-hint">切换筛选即可回看本卷完整题目与解析。</p>
+        <p class="empty-state-hint">切换筛选可回看全卷。</p>
       {/if}
       {#if reviewFilter !== 'all'}
         <button type="button" class="btn btn-primary btn-sm" onclick={() => (reviewFilter = 'all')}>

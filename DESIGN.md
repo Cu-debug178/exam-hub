@@ -61,6 +61,7 @@ Squircle looks **squarer than a plain arc at the same value** (its bend starts e
 - **Segmented controls**: sliding thumb (`.eh-seg-sliding` + `.eh-seg-thumb`), spring-settled opaque pill (Liquid Glass is reserved for switches only); track/thumb radii concentric.
 - **Switches** (`AppleSwitch.svelte` / `.eh-switch`): Apple Liquid Glass toggle — quiet opaque white pill on neutral/green capsule track at rest (zero permanent `backdrop-filter`, honoring the single-glass rule); on press, drag (1:1 pointer tracking + rubber-banding + momentum projection), or click-glide, the thumb briefly blooms into a translucent refractive glass lens overhanging the track before settling back to solid white. E-ink renders crisp `#000`/`#fff` 4px/2px square toggle with zero motion or glass.
 - **Bookshelf**: hardcover book covers (spine inset shadows, page-edge, 8 cloth palettes `--book-*`), shelf ledge; covers are the home view's cards and already squircle.
+- **Knowledge cards** use three columns at 1000px and above, two at 700–999px, and one active card below 700px. Two unfocusable paper edges represent the cards beneath it. Keep the flip and grading controls in view while the contents of a long card scroll. Pair ✓ and × with accessible labels in every color mode.
 - **Widgets** (`eh-widget` blocks in answers): grid-stepper, cfg diagrams, code wraps — radii follow the table above; answer GFM tables render as real tables.
 
 ## Modes & Parity

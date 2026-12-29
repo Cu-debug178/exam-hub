@@ -94,6 +94,21 @@ test('filter.practiceOrder accepts by-type-topic and rejects unknown values', as
   assert.equal(invalid.status, 400);
 });
 
+test('analysis and AI button preferences default on and round-trip independently', async () => {
+  const { cookie } = await register('analysis-settings');
+  const base = { includeTypes: [], excludeTypes: [], topics: [], skipMastered: false };
+  const save = (values, updatedAt) => post('/api/sync', { settings: { filter: { ...base, ...values }, updatedAt } }, cookie);
+  for (const [i, patch] of [{}, { showAnalysis: false }, { showAiExplainButton: false }].entries()) {
+    const response = await save(patch, 100 + i);
+    assert.equal(response.status, 200);
+    const { settings: { filter } } = await response.json();
+    assert.equal(filter.showAnalysis, patch.showAnalysis ?? true);
+    assert.equal(filter.showAiExplainButton, patch.showAiExplainButton ?? true);
+  }
+  assert.equal((await save({ showAnalysis: 'off' }, 200)).status, 400);
+  assert.equal((await save({ showAiExplainButton: 1 }, 201)).status, 400);
+});
+
 test('filter.shuffleOptions defaults to true, accepts booleans, and rejects non-booleans', async () => {
   const { cookie } = await register('shuffle-options-test');
   const baseFilter = {

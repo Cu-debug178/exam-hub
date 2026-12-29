@@ -1,7 +1,7 @@
 <script lang="ts">
   import { correctOptionKeys } from '../../shared/judge';
   import { normalizeOptionKey } from '../../shared/option-mapping';
-  import { tick, untrack, type Snippet } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
   import type { Question, StudyMode } from '../../shared/types';
   import AiPanel from '../components/AiPanel.svelte';
   import AiMathText from '../components/AiMathText.svelte';
@@ -15,7 +15,7 @@
   import SearchModal from '../components/SearchModal.svelte';
   import type { SettingsSection } from '../components/SettingsModal.svelte';
   import { QUESTION_TYPE_FULL_LABELS, QUESTION_TYPE_LABELS } from '../lib/banks';
-  import { buildKnowledgeCards, type KnowledgeSelfGrade } from '../lib/knowledge-cards';
+  import RecitePanel from '../components/RecitePanel.svelte';
   import { isEinkActive, isMotionSuppressed } from '../lib/eink';
   import {
     getModKeyLabel,
@@ -41,10 +41,6 @@
     isSubjectiveType,
     normalizeQuestionType,
     quizStore,
-    readReciteViewPreference,
-    writeReciteViewPreference,
-    RECITE_VIEW_CHANGE_EVENT,
-    type ReciteView,
   } from '../stores/quiz.svelte';
   import { syncStore } from '../stores/sync.svelte';
 
@@ -165,143 +161,7 @@
     quizStore.isAnswerVisible && !autoNextPending && !(autoAnswer && quizStore.canGoNext)
   );
 
-  // Progressive rendering in Recite mode: mount an initial 6-item viewport slice on the switch
-  // frame so the mode-switch spring never stalls, then expand to 15 items on an idle frame and
-  // keep expanding via IntersectionObserver as the user scrolls.
-  const RECITE_INITIAL_SIZE = 6;
-  const RECITE_PAGE_SIZE = 15;
-  let reciteLimit = $state(RECITE_INITIAL_SIZE);
-  let reciteSentinelEl = $state<HTMLElement | null>(null);
-
-  let reciteVisibleItems = $derived(
-    quizStore.mode === 'recite' ? quizStore.currentSet.slice(0, reciteLimit) : []
-  );
-  let reciteRemainingCount = $derived(
-    quizStore.mode === 'recite' ? Math.max(0, quizStore.currentSet.length - reciteLimit) : 0
-  );
-
-  // 背题双模式：原模式（逐题显示答案，保留不变）与知识点记忆（整理成知识点卡片）。
-  // 偏好只存本机（eh-recite-view），回退原版在设置里改；背题页只留低调切换。
-  // 设置页经 writeReciteViewPreference 广播事件，已挂载的背题页即时跟随。
-  let reciteView = $state<ReciteView>(readReciteViewPreference());
-  // 展开/自评标记按题库隔离：不同题库同名知识点不能串状态。
-  let knowledgeExpanded = $state<Record<string, boolean>>({});
-  let knowledgeGraded = $state<Record<string, KnowledgeSelfGrade>>({});
-  // 知识点用法只首次提示一次，关闭后本机记住，画面不常驻说明文字。
-  let knowledgeHintSeen = $state(
-    (() => {
-      try {
-        return localStorage.getItem('eh-knowledge-hint-seen') === '1';
-      } catch {
-        return false;
-      }
-    })()
-  );
-  function setReciteView(view: ReciteView) {
-    reciteView = view;
-    writeReciteViewPreference(view);
-  }
-  $effect(() => {
-    const onChange = (event: Event) => {
-      const view = (event as CustomEvent<ReciteView>).detail;
-      if (view === 'classic' || view === 'knowledge') reciteView = view;
-    };
-    window.addEventListener(RECITE_VIEW_CHANGE_EVENT, onChange);
-    return () => window.removeEventListener(RECITE_VIEW_CHANGE_EVENT, onChange);
-  });
-  function knowledgeKey(cardId: string): string {
-    return `${quizStore.bank?.id ?? ''}::${cardId}`;
-  }
-  function dismissKnowledgeHint() {
-    knowledgeHintSeen = true;
-    try {
-      localStorage.setItem('eh-knowledge-hint-seen', '1');
-    } catch {
-      /* 本机偏好存不了不影响使用 */
-    }
-  }
-  // 分组和要点只依赖题集，自评后仅重算各卡掌握数，避免重复提炼文本。
-  let knowledgeGroups = $derived(quizStore.mode === 'recite' ? buildKnowledgeCards(quizStore.currentSet) : []);
-  // 掌握数与自评落账同口径：跨题库题集按题目归属库读，避免读 A 库写 B 库数字不涨。
-  let knowledgeCardsRaw = $derived.by(() => {
-    if (quizStore.mode !== 'recite' || !quizStore.bank) return [];
-    const bankId = quizStore.bank.id;
-    return knowledgeGroups.map((card) => ({
-      ...card,
-      mastered: card.questions.filter((q) =>
-        syncStore.isMastered(quizStore.getOwnerBankId(q.id) || bankId, q.id)
-      ).length,
-    }));
-  });
-  // 未掌握优先定序只在进入知识点视图/题集变化时做一次：自评后进度数字实时更新，
-  // 但卡片不实时重排跳位；切回原模式再切回来会按最新掌握情况重新定序。
-  const KNOWLEDGE_PAGE_SIZE = 30;
-  let knowledgeLimit = $state(KNOWLEDGE_PAGE_SIZE);
-  let knowledgeOrder = $state<{ sig: string; ids: string[] } | null>(null);
-  let knowledgeSetSig = $derived(
-    quizStore.mode === 'recite' && quizStore.bank
-      ? `${quizStore.bank.id}\n${quizStore.currentSetIds.join(',')}`
-      : ''
-  );
-  let prevKnowledgeSig = '';
-  // svelte-ignore state_referenced_locally（定序快照只需初始值，后续在 effect 里手动同步）
-  let prevReciteView: ReciteView = reciteView;
-  $effect(() => {
-    const sig = knowledgeSetSig;
-    const view = reciteView;
-    const entered = view === 'knowledge' && prevReciteView !== 'knowledge';
-    const sigChanged = sig !== prevKnowledgeSig;
-    prevReciteView = view;
-    if (sigChanged) {
-      prevKnowledgeSig = sig;
-      knowledgeLimit = KNOWLEDGE_PAGE_SIZE;
-    }
-    if (view !== 'knowledge' || !sig) return;
-    if (!entered && !sigChanged && untrack(() => knowledgeOrder)?.sig === sig) return;
-    const sorted = untrack(() => knowledgeCardsRaw)
-      .slice()
-      .sort(
-        (a, b) =>
-          a.mastered / a.questions.length - b.mastered / b.questions.length ||
-          b.questions.length - b.mastered - (a.questions.length - a.mastered)
-      );
-    knowledgeOrder = { sig, ids: sorted.map((card) => card.id) };
-  });
-  let knowledgeCards = $derived.by(() => {
-    const raw = knowledgeCardsRaw;
-    const order = knowledgeOrder;
-    if (!order || order.sig !== knowledgeSetSig) {
-      return raw
-        .slice()
-        .sort(
-          (a, b) =>
-            a.mastered / a.questions.length - b.mastered / b.questions.length ||
-            b.questions.length - b.mastered - (a.questions.length - a.mastered)
-        );
-    }
-    const byId = new Map(raw.map((card) => [card.id, card]));
-    const ordered = order.ids
-      .map((id) => byId.get(id))
-      .filter((card): card is (typeof raw)[number] => Boolean(card));
-    const seen = new Set(order.ids);
-    for (const card of raw) if (!seen.has(card.id)) ordered.push(card);
-    return ordered;
-  });
-  // 卡数多时增量渲染（与原模式 reciteLimit 同思路）；进度统计始终按全集。
-  let knowledgeVisibleCards = $derived(knowledgeCards.slice(0, knowledgeLimit));
-  let knowledgeRemainingCount = $derived(Math.max(0, knowledgeCards.length - knowledgeLimit));
-  let knowledgeMasteredCount = $derived(knowledgeCards.reduce((n, c) => n + c.mastered, 0));
-  function gradeKnowledgeCard(cardId: string, qids: string[], level: KnowledgeSelfGrade) {
-    const key = knowledgeKey(cardId);
-    const prev = knowledgeGraded[key];
-    // 同等级重复点击不重复落账，避免连点「记得」刷连对；已落账后再点「模糊」
-    // 不改标记，避免 UI 与已落账状态矛盾。改主意切记得/忘了仍可纠正。
-    if (prev === level) return;
-    if (level === 'fuzzy' && (prev === 'remember' || prev === 'forgot')) return;
-    const result = quizStore.knowledgeSelfGrade(qids, level);
-    if (result.ok) knowledgeGraded[key] = level;
-    if (result.notifyAutoClearedMistake) notifyGradeOutcome(result);
-  }
+  let recitePanel = $state<ReturnType<typeof RecitePanel>>();
 
   // Measure bottom bar height only while the AI drawer is open (avoids ResizeObserver churn on
   // every 刷题 <-> 背题 mode switch when the drawer is closed).
@@ -316,49 +176,6 @@
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  });
-
-  // Reset progressive render window whenever bank, mode, or filtered question set changes,
-  // then lazily top up the initial 6-item viewport slice to RECITE_PAGE_SIZE after paint settles.
-  $effect(() => {
-    const _bankId = quizStore.bank?.id;
-    const mode = quizStore.mode;
-    const setIds = quizStore.currentSetIds;
-    reciteLimit = RECITE_INITIAL_SIZE;
-    void _bankId;
-    if (mode !== 'recite' || setIds.length <= RECITE_INITIAL_SIZE) return;
-
-    let rafId = 0;
-    let timerId: ReturnType<typeof setTimeout> | null = null;
-    rafId = requestAnimationFrame(() => {
-      rafId = 0;
-      timerId = setTimeout(() => {
-        timerId = null;
-        if (reciteLimit < RECITE_PAGE_SIZE) {
-          reciteLimit = Math.min(setIds.length, RECITE_PAGE_SIZE);
-        }
-      }, 48);
-    });
-    return () => {
-      if (rafId) cancelAnimationFrame(rafId);
-      if (timerId !== null) clearTimeout(timerId);
-    };
-  });
-
-  // Auto-append next recite chunk smoothly as user nears the bottom of rendered cards.
-  $effect(() => {
-    if (quizStore.mode !== 'recite' || reciteRemainingCount <= 0 || !reciteSentinelEl) return;
-    if (typeof IntersectionObserver !== 'function') return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          reciteLimit = Math.min(quizStore.currentSet.length, reciteLimit + RECITE_PAGE_SIZE);
-        }
-      },
-      { rootMargin: '500px 0px' }
-    );
-    observer.observe(reciteSentinelEl);
-    return () => observer.disconnect();
   });
 
   const MODE_TABS: Array<{ id: StudyMode; label: string }> = [
@@ -531,22 +348,15 @@
   }
 
   export function visibleQuestionId(): string | null {
-    // 背题和交卷复盘按滚动位置定位，currentIndex 只跟踪逐题作答。
-    const review = quizStore.mode === 'mock' && quizStore.mockSubmitted;
-    if (!review && quizStore.mode !== 'recite') return quizStore.currentQuestion?.id ?? null;
-    if (typeof document !== 'undefined') {
-      const prefix = review ? 'mock-q-' : 'q-';
-      const cards = document.querySelectorAll<HTMLElement>('.q-item[id^="' + prefix + '"]');
-      const threshold = (topbarHeight || 56) + 24;
-      for (const card of cards) {
-        const rect = card.getBoundingClientRect();
-        if (rect.top >= window.innerHeight) break;
-        if (rect.bottom > threshold) {
-          return card.id.slice(prefix.length);
-        }
-      }
+    if (quizStore.mode === 'recite') return recitePanel?.visibleQuestionId() ?? quizStore.currentQuestion?.id ?? null;
+    if (quizStore.mode !== 'mock' || !quizStore.mockSubmitted) return quizStore.currentQuestion?.id ?? null;
+    const cards = document.querySelectorAll<HTMLElement>('.q-item[id^="mock-q-"]');
+    for (const card of cards) {
+      const rect = card.getBoundingClientRect();
+      if (rect.top >= window.innerHeight) break;
+      if (rect.bottom > (topbarHeight || 56) + 24) return card.id.slice('mock-q-'.length);
     }
-    return review ? null : quizStore.currentSet[0]?.id ?? null;
+    return null;
   }
 
   function handleToggleAiDrawer() {
@@ -793,10 +603,7 @@
 
   function scrollAndFlashElement(elementId: string, qid: string) {
     flashQid = qid;
-    // The recite list is windowed: after a search jump raises reciteLimit, the
-    // target row may need a few frames to mount and settle. Retry the scroll
-    // across frames (and once more after layout settles) so the jump lands on
-    // the question instead of stopping short.
+    // 交卷复盘可能尚未完成布局，在目标挂载后修正跳转位置。
     let frames = 0;
     const attempt = () => {
       const target = document.getElementById(elementId);
@@ -846,22 +653,14 @@
       return;
     }
     if (quizStore.mode === 'recite') {
-      const targetIdx = quizStore.currentSetIds.indexOf(qid);
-      if (targetIdx >= reciteLimit) {
-        reciteLimit = Math.min(quizStore.currentSet.length, targetIdx + 12);
-        await tick();
-      }
-      scrollAndFlashElement(`q-${qid}`, qid);
+      await tick();
+      recitePanel?.jumpTo(qid);
     }
   }
 
-  async function handleSheetJump(idx: number, qid: string) {
+  function handleSheetJump(qid: string) {
     if (quizStore.mode === 'recite') {
-      if (idx >= reciteLimit) {
-        reciteLimit = Math.min(quizStore.currentSet.length, idx + 12);
-        await tick();
-      }
-      scrollAndFlashElement(`q-${qid}`, qid);
+      recitePanel?.jumpTo(qid);
       return;
     }
     if (quizStore.mode === 'mock' && quizStore.mockSubmitted) {
@@ -973,20 +772,10 @@
     maybeShowExportDiscoveryToast('mock-submit', 3400);
   }
 
-  function optionCssClass(
-    question: Question,
-    optKey: string,
-    isReadonly = false,
-    answerShown = false
-  ): string {
+  function optionCssClass(question: Question, optKey: string): string {
     const qType = normalizeQuestionType(question.type);
     const normKey = normalizeOptionKey(optKey);
     const isCorrectOpt = correctOptionKeys(question).includes(normKey);
-
-    if (isReadonly) {
-      if (!answerShown) return 'opt-item is-readonly';
-      return isCorrectOpt ? 'opt-item is-readonly opt-correct' : 'opt-item is-readonly opt-dim';
-    }
 
     const isSelected = quizStore.selectedOptions.includes(normKey);
     const revealColors =
@@ -1167,7 +956,12 @@
 
   function paintSwipeDrag() {
     swipeRaf = 0;
-    if (swipePendingDx === null || !drillInnerEl || !swipeMotionOk()) return;
+    if (swipePendingDx === null || !swipeMotionOk()) return;
+    if (quizStore.mode === 'recite') {
+      recitePanel?.dragCard(swipePendingDx);
+      return;
+    }
+    if (!drillInnerEl) return;
     const frame = swipeFrame(swipePendingDx);
     drillInnerEl.style.transition = 'none';
     drillInnerEl.style.willChange = 'transform, opacity, filter';
@@ -1268,7 +1062,9 @@
   }
 
   function handleSwipePointerDown(e: PointerEvent) {
-    if (e.pointerType !== 'touch' || swipeTrack || swipeAnimating) return;
+    if (e.pointerType !== 'touch' || !e.isPrimary || swipeTrack || swipeAnimating) return;
+    // 新的一次真实触摸不属于上一次横滑合成的点击。
+    suppressSwipeClickUntil = 0;
     if (aiDrawerOpen || isAnyOverlayOpen()) return;
     // Leave screen-edge gestures to the browser (back/forward navigation).
     if (e.clientX < 24 || e.clientX > window.innerWidth - 24) return;
@@ -1277,6 +1073,7 @@
     // Inputs, editable text, and horizontally scrollable blocks (code,
     // tables, widgets) own their horizontal drags.
     if (target.closest('input, textarea, select, [contenteditable="true"], pre, table')) return;
+    if (quizStore.mode === 'recite' && target.closest('button, .recite-toolbar, .eh-gs-widget, .eh-cfg-widget')) return;
     let node: HTMLElement | null = target;
     while (node && node !== stageEl) {
       if (node.scrollWidth > node.clientWidth + 4) {
@@ -1346,6 +1143,13 @@
       elapsed <= 1200 &&
       Math.abs(dx) >= Math.abs(dy) * 1.4 &&
       (Math.abs(dx) >= 52 || flick);
+    if (quizStore.mode === 'recite') {
+      // 横拖结束时浏览器可能再合成一次点击，避免新卡被意外翻面。
+      suppressSwipeClickUntil = performance.now() + 320;
+      recitePanel?.dragCard(0);
+      if (commit) recitePanel?.move(dx < 0 ? 1 : -1);
+      return;
+    }
     if (!commit) {
       snapSwipeBack(dx);
       return;
@@ -1483,12 +1287,12 @@
 
   function handleWindowKeydown(e: KeyboardEvent) {
     // 长按连发不算多次按键：否则长按方向键/Enter 连跳多题、长按选项键多选反复 toggle。
-    if (e.isComposing || e.keyCode === 229 || e.repeat) return;
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.repeat) return;
 
-    const target = e.target as HTMLElement | null;
+    const target = e.target instanceof Element ? e.target : null;
     const isTyping =
       target !== null &&
-      (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable);
+      (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || (target instanceof HTMLElement && target.isContentEditable));
     const openDialog = document.querySelector('dialog[open]');
     const hasOpenPopover = hasNativePopover
       ? Boolean(
@@ -1531,7 +1335,11 @@
       return;
     }
 
-    if (quizStore.mode === 'recite') return;
+    if (quizStore.mode === 'recite') {
+      if (aiDrawerOpen || target?.closest('.eh-gs-widget, .eh-cfg-widget, .ai-drawer, pre, .eh-table-wrap') || e.shiftKey) return;
+      if (recitePanel?.handleShortcut(normKey)) e.preventDefault();
+      return;
+    }
     if (quizStore.mode === 'mock' && quizStore.mockSubmitted) return;
 
     const q = quizStore.currentQuestion;
@@ -1705,6 +1513,59 @@
 
 <svelte:window onkeydown={handleWindowKeydown} />
 
+{#snippet aiActions(q: Question)}
+  {#if syncStore.showAiExplainButton}
+    <button
+      type="button"
+      class="ai-explain-trigger"
+      aria-label="查看本题 AI 讲解"
+      aria-controls="ehAiDrawer"
+      title="直接打开 AI 讲解本题"
+      onclick={() => handleOpenAiExplain(q.id)}
+    >
+      <svg
+        viewBox="0 0 24 24"
+        width="13"
+        height="13"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M9 18h6" />
+        <path d="M10 22h4" />
+        <path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z" />
+      </svg>
+      <span>AI讲解</span>
+    </button>
+  {/if}
+  <button
+    type="button"
+    class="ai-mobile-trigger"
+    aria-label="打开 AI 辅导"
+    aria-expanded={aiDrawerOpen && aiTargetQuestion?.id === q.id}
+    aria-controls="ehAiDrawer"
+    onclick={() => handleOpenAiForQuestion(q.id)}
+  >
+    <svg
+      viewBox="0 0 24 24"
+      width="13"
+      height="13"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" />
+    </svg>
+    <span>AI辅导</span>
+  </button>
+{/snippet}
+
 <!-- 极简单行顶部栏：模式切换 + 筛选 / 答题卡 / 搜索 / 设置（不放独立快捷键按钮） -->
 <header class="topbar quiz-topbar" bind:offsetHeight={topbarHeight}>
   <div class="topbar-inner quiz-topbar-inner">
@@ -1756,7 +1617,11 @@
             role="tab"
             aria-selected={quizStore.mode === tab.id}
             tabindex={quizStore.mode === tab.id ? 0 : -1}
-            onclick={() => handleModeSwitch(tab.id)}
+            onclick={(e) => {
+              handleModeSwitch(tab.id);
+              // 指针点完标签就把方向键交还题目，Tab 进入的用户仍可用左右键选模式。
+              if (e.detail > 0) e.currentTarget.blur();
+            }}
             onkeydown={(e) => handleModeKeydown(e, idx)}
           >
             {tab.label}
@@ -1870,7 +1735,13 @@
         {/if}
       </button>
 
-      <CheckpointPanel {onModeSync} />
+      <CheckpointPanel {onModeSync} {visibleQuestionId}
+        captureRecite={() => recitePanel?.capture()}
+        restoreRecite={async (position) => {
+          // 跨题库复原时，先让新题集对应的背题组件挂载。
+          await tick();
+          recitePanel?.restore(position);
+        }} />
 
       <button
         type="button"
@@ -1966,7 +1837,8 @@
   {#if quizStore.bank && (sheetPopoverOpen || (!hasNativePopover && fallbackOpenPanel === 'sheet'))}
     <AnswerSheetPopover
       onClose={() => hidePopover(sheetPopoverEl)}
-      onJumpQuestion={(idx, qid) => void handleSheetJump(idx, qid)}
+      reciteCards={recitePanel?.sheetCards()}
+      onJumpQuestion={(_, qid) => handleSheetJump(qid)}
       onSubmitMock={handleSubmitMock}
       onRedrawMock={handleRedrawMock}
     />
@@ -2168,310 +2040,15 @@
     </div>
   {:else if quizStore.bank}
     {#if quizStore.mode === 'recite'}
-      <!-- ==================== 背题模式：无答题框，单题与全局眼睛显隐 ==================== -->
-      <section class="recite-container" aria-label="背题列表">
-        <div class="recite-toolbar">
-          <div class="text-sm font-semibold" style="color: var(--text-2);">
-            {quizStore.bank.title} · 共 {quizStore.currentSet.length} 题
-            {#if reciteView === 'knowledge'}
-              · {knowledgeCards.length} 个知识点 · 已掌握 {knowledgeMasteredCount}/{quizStore.currentSet.length} 题
-            {/if}
-          </div>
-
-          <div class="recite-view-switch" role="group" aria-label="背题方式">
-            <button type="button" class:active={reciteView === 'classic'} aria-pressed={reciteView === 'classic'} onclick={() => setReciteView('classic')}>原版</button>
-            <button type="button" class:active={reciteView === 'knowledge'} aria-pressed={reciteView === 'knowledge'} onclick={() => setReciteView('knowledge')}>知识点</button>
-          </div>
-
-          {#if reciteView === 'classic'}
-          <button
-            type="button"
-            class="btn btn-sm"
-            class:btn-primary={quizStore.reciteAllRevealed}
-            aria-pressed={quizStore.reciteAllRevealed}
-            onclick={() => quizStore.toggleReciteAllRevealed()}
-          >
-            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-              <path
-                d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12z"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-              />
-              <circle cx="12" cy="12" r="2.6" fill="none" stroke="currentColor" stroke-width="2" />
-              {#if !quizStore.reciteAllRevealed}
-                <path
-                  d="M4 20L20 4"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                />
-              {/if}
-            </svg>
-            <span>{quizStore.reciteAllRevealed ? '隐藏全部' : '显示全部'}</span>
-          </button>
-          {/if}
-        </div>
-
-        {#if quizStore.currentSet.length === 0}
-          <div class="empty-state">
-            <div class="empty-state-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg></div>
-            <p class="empty-state-title">当前筛选下暂无题目</p>
-            <p class="empty-state-hint">章节、题型或掌握状态的组合把题目都滤掉了，放宽筛选就能继续。</p>
-            <button type="button" class="btn btn-primary" onclick={() => quizStore.resetFilter()}>
-              重置筛选
-            </button>
-          </div>
-        {:else if reciteView === 'knowledge'}
-          <!-- 知识点记忆：先回忆要点，再展开核对，自评落账到掌握/错题状态 -->
-          {#if !knowledgeHintSeen}
-            <div class="knowledge-hint">
-              <span>先回忆要点，再展开核对并自评。</span>
-              <button type="button" class="btn btn-sm btn-ghost" onclick={dismissKnowledgeHint}>知道了</button>
-            </div>
-          {/if}
-          {#each knowledgeVisibleCards as card (card.id)}
-            {@const stateKey = knowledgeKey(card.id)}
-            {@const expanded = Boolean(knowledgeExpanded[stateKey])}
-            {@const graded = knowledgeGraded[stateKey]}
-            <article class="knowledge-card">
-              <div class="knowledge-head">
-                <h3>{card.title}</h3>
-                <span class="knowledge-meta">
-                  {#if card.topic && card.topic !== card.title}{card.topic} · {/if}
-                  关联 {card.questions.length} 题 · 已掌握 {card.mastered}
-                </span>
-              </div>
-              <div class="knowledge-progress" aria-hidden="true">
-                <span style={`transform: scaleX(${card.questions.length ? card.mastered / card.questions.length : 0})`}></span>
-              </div>
-              {#if !expanded}
-                <button type="button" class="btn btn-sm btn-primary" aria-expanded="false" onclick={() => (knowledgeExpanded[stateKey] = true)}>展开要点</button>
-              {:else}
-                {#if card.points.length > 0}
-                  <ul class="knowledge-points">
-                    {#each card.points as point (point)}<li>{point}</li>{/each}
-                  </ul>
-                {/if}
-                {#if card.pitfalls.length > 0}
-                  <div class="knowledge-pitfalls">
-                    <span>易错点</span>
-                    <ul>{#each card.pitfalls as pitfall (pitfall)}<li>{pitfall}</li>{/each}</ul>
-                  </div>
-                {/if}
-                <div class="knowledge-questions">
-                  {#each card.questions as q (q.id)}
-                    {@const qType = normalizeQuestionType(q.type)}
-                    <div class="knowledge-q">
-                      <RichText text={q.stem} widgets={quizStore.getWidgetsForQuestion(q.id)} class="q-stem" />
-                      {#if q.options && q.options.length > 0}
-                        <div
-                          class="opt-list"
-                          class:is-multi={qType === 'multi'}
-                          class:tf-grid={qType === 'judge'}
-                        >
-                          {#each q.options as opt (opt.key)}
-                            <div class={optionCssClass(q, opt.key, true, true)}>
-                              <span class="opt-key">{opt.key}</span>
-                              <span class="opt-text"><AiMathText text={opt.text} /></span>
-                            </div>
-                          {/each}
-                        </div>
-                      {/if}
-                      <AnswerBox question={q} mode="recite" visible={true} showPeekToggle={false} widgets={quizStore.getWidgetsForQuestion(q.id)} />
-                    </div>
-                  {/each}
-                </div>
-                <div class="knowledge-grade" role="group" aria-label="自评掌握程度">
-                  <button type="button" class="btn btn-sm" class:btn-primary={graded === 'remember'} aria-pressed={graded === 'remember'} onclick={() => gradeKnowledgeCard(card.id, card.questions.map((q) => q.id), 'remember')}>记得</button>
-                  <button type="button" class="btn btn-sm" class:btn-primary={graded === 'fuzzy'} aria-pressed={graded === 'fuzzy'} onclick={() => gradeKnowledgeCard(card.id, card.questions.map((q) => q.id), 'fuzzy')}>模糊</button>
-                  <button type="button" class="btn btn-sm" class:btn-primary={graded === 'forgot'} aria-pressed={graded === 'forgot'} onclick={() => gradeKnowledgeCard(card.id, card.questions.map((q) => q.id), 'forgot')}>忘了</button>
-                  <button type="button" class="btn btn-sm btn-ghost" aria-expanded="true" onclick={() => (knowledgeExpanded[stateKey] = false)}>收起</button>
-                </div>
-              {/if}
-            </article>
-          {/each}
-          {#if knowledgeRemainingCount > 0}
-            <div class="recite-load-more">
-              <button
-                type="button"
-                class="btn btn-sm"
-                onclick={() => {
-                  knowledgeLimit = Math.min(knowledgeCards.length, knowledgeLimit + KNOWLEDGE_PAGE_SIZE);
-                }}
-              >
-                继续加载（剩余 {knowledgeRemainingCount} 个知识点）
-              </button>
-            </div>
-          {/if}
-        {:else}
-          {#each reciteVisibleItems as q, idx (q.id)}
-            {@const qType = normalizeQuestionType(q.type)}
-            {@const topicLabel = getQuestionTopicLabel(q, qType)}
-            {@const isAnsVisible = quizStore.isReciteAnswerVisible(q.id)}
-            {@const isMistake = syncStore.isMistake(quizStore.bank.id, q.id)}
-            {@const isMastered = syncStore.isMastered(quizStore.bank.id, q.id)}
-
-            <article
-              id={`q-${q.id}`}
-              class="q-item"
-              class:jump-flash={flashQid === q.id}
-            >
-              <div class="q-head">
-                <div class="q-meta">
-                  <span class="q-num">{idx + 1}.</span>
-                  <span class="q-type-pill">{QUESTION_TYPE_FULL_LABELS[qType]}</span>
-                  {#if topicLabel}
-                    <span class="q-topic-tag">{topicLabel}</span>
-                  {/if}
-                  <button
-                    type="button"
-                    class="tag-eye"
-                    aria-pressed={isAnsVisible}
-                    aria-label={isAnsVisible ? '隐藏本题答案' : '显示本题答案'}
-                    title={isAnsVisible ? '隐藏本题答案' : '显示本题答案'}
-                    onclick={() => quizStore.toggleReciteAnswerVisible(q.id)}
-                  >
-                    <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
-                      <path
-                        d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12z"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="2"
-                      />
-                      <circle cx="12" cy="12" r="2.6" fill="none" stroke="currentColor" stroke-width="2" />
-                      {#if !isAnsVisible}
-                        <path
-                          d="M4 20L20 4"
-                          fill="none"
-                          stroke="currentColor"
-                          stroke-width="2"
-                          stroke-linecap="round"
-                        />
-                      {/if}
-                    </svg>
-                  </button>
-                </div>
-
-                <div class="q-actions">
-                  <button
-                    type="button"
-                    class="ai-explain-trigger"
-                    aria-label="查看本题 AI 讲解"
-                    aria-controls="ehAiDrawer"
-                    title="直接打开 AI 讲解本题"
-                    onclick={() => handleOpenAiExplain(q.id)}
-                  >
-                    <svg
-                      viewBox="0 0 24 24"
-                      width="13"
-                      height="13"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="M9 18h6" />
-                      <path d="M10 22h4" />
-                      <path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z" />
-                    </svg>
-                    <span>AI讲解</span>
-                  </button>
-                  <button
-                    type="button"
-                    class="ai-mobile-trigger"
-                    aria-label="打开 AI 辅导"
-                    aria-expanded={aiDrawerOpen && aiTargetQuestion?.id === q.id}
-                    aria-controls="ehAiDrawer"
-                    onclick={() => handleOpenAiForQuestion(q.id)}
-                  >
-                    <svg
-                      viewBox="0 0 24 24"
-                      width="13"
-                      height="13"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" />
-                    </svg>
-                    <span>AI辅导</span>
-                  </button>
-                  <button
-                    type="button"
-                    class="btn btn-sm"
-                    class:btn-active-mistake={isMistake}
-                    aria-pressed={isMistake}
-                    onclick={() => handleToggleMistake(q.id)}
-                  >
-                    错题
-                  </button>
-                  <button
-                    type="button"
-                    class="btn btn-sm"
-                    class:btn-active-mastered={isMastered}
-                    aria-pressed={isMastered}
-                    onclick={() => handleToggleMastered(q.id)}
-                  >
-                    掌握
-                  </button>
-                </div>
-              </div>
-
-              <div class="quiz-question-content" data-ai-qid={q.id}>
-                <RichText text={q.stem} widgets={quizStore.getWidgetsForQuestion(q.id)} class="q-stem" />
-
-                {#if q.options && q.options.length > 0}
-                  <div
-                    class="opt-list"
-                    class:is-multi={qType === 'multi'}
-                    class:tf-grid={qType === 'judge'}
-                  >
-                    {#each q.options as opt (opt.key)}
-                      <div class={optionCssClass(q, opt.key, true, isAnsVisible)}>
-                        <span class="opt-key">{opt.key}</span>
-                        <span class="opt-text"><AiMathText text={opt.text} /></span>
-                      </div>
-                    {/each}
-                  </div>
-                {/if}
-
-                <AnswerBox
-                  question={q}
-                  mode="recite"
-                  visible={isAnsVisible}
-                  showPeekToggle={false}
-                  widgets={quizStore.getWidgetsForQuestion(q.id)}
-                />
-              </div>
-            </article>
-          {/each}
-
-          {#if reciteRemainingCount > 0}
-            <div class="recite-load-more" bind:this={reciteSentinelEl}>
-              <button
-                type="button"
-                class="btn btn-sm"
-                onclick={() => {
-                  reciteLimit = Math.min(quizStore.currentSet.length, reciteLimit + RECITE_PAGE_SIZE);
-                }}
-              >
-                继续加载（剩余 {reciteRemainingCount} 题）
-              </button>
-            </div>
-          {/if}
-        {/if}
-
-        <footer class="eh-subtle-footer" aria-label="快捷操作提示">
-          <span>按 <kbd>Shift</kbd>+<kbd>E</kbd> 或 <kbd>{modKey}</kbd>+<kbd>P</kbd> 导出背诵版试卷 · <kbd>{modKey}</kbd>+<kbd>K</kbd> 命令面板 · <kbd>?</kbd> 快捷键</span>
-        </footer>
-      </section>
+      <div class="recite-stage" role="group" aria-label="背题区域"
+        onpointerdown={handleSwipePointerDown} onpointermove={handleSwipePointerMove}
+        onpointerup={handleSwipePointerEnd} onpointercancel={handleSwipePointerEnd}
+        onclickcapture={handleSwipeClickCapture}>
+        {#key quizStore.bank.id}
+          <RecitePanel bind:this={recitePanel} {topbarHeight} {aiActions} isOverlayOpen={isAnyOverlayOpen}
+            onMistake={handleToggleMistake} onMastered={handleToggleMastered} onGradeNotice={notifyGradeOutcome} />
+        {/key}
+      </div>
     {:else if quizStore.mode === 'mock' && quizStore.mockSubmitted}
       <!-- ==================== 期末模拟卷：交卷估分与全卷核对自评 ==================== -->
       <MockReviewView
@@ -2598,56 +2175,7 @@
                     {autoAnswer ? '停止自动答题' : '关闭高亮'}
                   </button>
                 {/if}
-                {#if quizStore.mode !== 'mock'}
-                  <button
-                    type="button"
-                    class="ai-explain-trigger"
-                    aria-label="查看本题 AI 讲解"
-                    aria-controls="ehAiDrawer"
-                    title="直接打开 AI 讲解本题"
-                    onclick={() => handleOpenAiExplain(q.id)}
-                  >
-                    <svg
-                      viewBox="0 0 24 24"
-                      width="13"
-                      height="13"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="M9 18h6" />
-                      <path d="M10 22h4" />
-                      <path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z" />
-                    </svg>
-                    <span>AI讲解</span>
-                  </button>
-                  <button
-                    type="button"
-                    class="ai-mobile-trigger"
-                    aria-label="打开 AI 辅导"
-                    aria-expanded={aiDrawerOpen}
-                    aria-controls="ehAiDrawer"
-                    onclick={() => handleOpenAiForQuestion()}
-                  >
-                    <svg
-                      viewBox="0 0 24 24"
-                      width="13"
-                      height="13"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" />
-                    </svg>
-                    <span>AI辅导</span>
-                  </button>
-                {/if}
+                {#if quizStore.mode !== 'mock'}{@render aiActions(q)}{/if}
                 <span class="drill-count">
                   {quizStore.currentIndex + 1} / {quizStore.currentSet.length}
                 </span>

@@ -97,7 +97,7 @@
         <span><kbd>{formatShortcutKey(s.prev)}</kbd> / <kbd>{formatShortcutKey(s.next)}</kbd></span>
       </div>
       <div>
-        <span>查看 / 隐藏答案</span>
+        <span>显隐答案 / 知识点翻面</span>
         <span><kbd>{formatShortcutKey(s.toggleAnswer)}</kbd></span>
       </div>
       <div>
@@ -105,7 +105,7 @@
         <span><kbd>{formatShortcutKey(s.toggleMistake)}</kbd> / <kbd>{formatShortcutKey(s.toggleMastered)}</kbd></span>
       </div>
       <div>
-        <span>主观题自评：答对 / 没记住</span>
+        <span>主观题与知识点自评 ✓ / ×</span>
         <span><kbd>{formatShortcutKey(s.selfCorrect)}</kbd> / <kbd>{formatShortcutKey(s.selfWrong)}</kbd></span>
       </div>
       <div>

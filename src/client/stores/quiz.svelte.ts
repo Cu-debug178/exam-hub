@@ -470,6 +470,8 @@ export class QuizStore {
   /** Recite mode (背题模式) eye-icon visibility controls: default revealed, with global + per-card overrides. */
   reciteAllRevealed = $state(true);
   reciteRevealOverrides = $state<Record<string, boolean>>({});
+  // 新进入背题时的默认索引 0 与明确跳到原题 1 不同。知识点重排只能移动前者。
+  reciteHasAnchor = $state(false);
 
   /** Mock Exam (期末模拟卷) state: drawn blueprint items, submission flag, objective results & subjective self-scores. */
   mockPaper = $state<MockPaperItem[]>([]);
@@ -987,6 +989,7 @@ export class QuizStore {
   }
 
   #startBatch(ordered: boolean, seeds = freshSeeds()): void {
+    this.reciteHasAnchor = false;
     this.#seeds = { ...seeds };
     this.#ordered = ordered;
     this.flaggedIds = [];
@@ -2057,6 +2060,7 @@ export class QuizStore {
       const previousQid = this.currentQuestion?.id ?? null;
       this.currentSetIds = this.eligibleQuestions.map((q) => q.id);
       const preservedIdx = previousQid ? this.currentSetIds.indexOf(previousQid) : -1;
+      if (preservedIdx < 0) this.reciteHasAnchor = false;
       this.#attempt.index = preservedIdx >= 0 ? preservedIdx : 0;
     }
   }
@@ -2643,6 +2647,7 @@ export class QuizStore {
     if (index < 0 || index >= this.currentSetIds.length) {
       return false;
     }
+    if (this.mode === 'recite') this.reciteHasAnchor = true;
     if (index === this.currentIndex) {
       return true;
     }
@@ -2683,6 +2688,7 @@ export class QuizStore {
       idx = 0;
     }
 
+    if (this.mode === 'recite') this.reciteHasAnchor = true;
     this.#attempt.index = idx;
     this.#restoreOrInitDraftForCurrent();
     this.#persistQuizSession();
@@ -3090,6 +3096,7 @@ export class QuizStore {
     this.#sync.showCheckpointStates(snapshot, ids);
     this.#restoredStreaks = Object.fromEntries(ids.map((id) => [makeQuestionStateKey(bank.id, id), snapshot.streaks[id] ?? 0]));
     this.#startBatch(snapshot.ordered, snapshot.seeds);
+    this.reciteHasAnchor = snapshot.mode === 'recite';
     this.#startClock(snapshot.elapsedMs, snapshot.paused);
     this.reciteAllRevealed = snapshot.reciteAllRevealed;
     this.reciteRevealOverrides = { ...snapshot.reciteRevealOverrides };

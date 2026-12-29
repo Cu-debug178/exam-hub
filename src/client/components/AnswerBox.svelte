@@ -46,6 +46,7 @@
   let qType = $derived(normalizeQuestionType(question.type));
   // Both short-answer and application questions share the 分点/速记/完整 toggle.
   let isSubjective = $derived(isSubjectiveType(qType));
+  let showAnalysis = $derived(syncStore.showAnalysis);
   // Gate subscription on `isSubjective` so toggling formats never invalidates objective cards.
   let activeFormat = $derived<AnswerFormat>(isSubjective ? syncStore.answerFormat : 'points');
   let shortcuts = $derived(syncStore.shortcuts);
@@ -74,7 +75,7 @@
     visible ? (widgets ?? quizStore.getWidgetsForQuestion(question.id)) : undefined
   );
   let detailWidgets = $derived(
-    visible && isSubjective ? extractWidgetSpecs(rawDetail, effectiveWidgets) : []
+    visible && isSubjective && showAnalysis ? extractWidgetSpecs(rawDetail, effectiveWidgets) : []
   );
   let pointsAlreadyHasWidget = $derived(
     visible && isSubjective && pointsList.some((p) => p.includes('eh-widget'))
@@ -87,7 +88,7 @@
   });
 
   let objectiveAnalysis = $derived(
-    formats && !isSubjective ? objectiveAnalysisText(formats, refKey) : ''
+    showAnalysis && formats && !isSubjective ? objectiveAnalysisText(formats, refKey) : ''
   );
 
   function normalizeForOverlap(text: string): string {
@@ -127,6 +128,11 @@
     const cleanDetail = rawDetail;
     const fallbackPoints = pointsList.join('\n');
 
+    // 有的题把唯一的完整答案放在 detail，隐藏补充解析时仍要保留可用的作答依据。
+    if (!showAnalysis) {
+      return { primary: cleanRef || fallbackPoints || formats?.brief || cleanDetail, analysis: '' };
+    }
+
     if (cleanDetail && (!cleanRef || isSubstantiallyDuplicated(cleanRef, cleanDetail))) {
       return { primary: cleanDetail, analysis: '' };
     }
@@ -153,8 +159,8 @@
       if (lastSubmissionCorrect === true) return '回答正确';
       if (lastSubmissionCorrect === false) return '回答有误';
     }
-    if (qType === 'application') return '应用题解析';
-    return isSubjective ? '简答解析' : '答案与解析';
+    if (isSubjective) return '参考答案';
+    return '标准答案';
   });
 
   function switchFormat(format: AnswerFormat) {
@@ -201,10 +207,17 @@
     class="ans-box"
     class:wrong={boxTone === 'wrong'}
     class:neutral={boxTone === 'neutral'}
-    aria-label="答案与解析"
+    aria-label={showAnalysis ? '答案与解析' : '答案'}
   >
     <div class="ans-head">
-      <div class="ans-title">{boxTitle}</div>
+      <div class="ans-title">
+        {#if mode !== 'recite' && lastSubmissionCorrect !== null}
+          <span aria-hidden="true">{lastSubmissionCorrect ? '✓' : '✕'}</span>
+          <span class="visually-hidden">{boxTitle}</span>
+        {:else}
+          {boxTitle}
+        {/if}
+      </div>
 
       {#if isSubjective}
         <div class="ans-format-toggle" role="group" aria-label="切换答案形式">
@@ -227,7 +240,9 @@
       <!-- 客观题（单选 / 多选 / 判断 / 填空）：统一展示标准答案 + 解析 -->
       {#if refKey}
         <div class="ans-section">
-          <div class="ans-section-label">标准答案</div>
+          {#if mode !== 'recite' && lastSubmissionCorrect !== null}
+            <div class="ans-section-label">标准答案</div>
+          {/if}
           <div class="ans-ref-row">
             <div class="ans-ref-key">{refKey}</div>
             {#if resolvedAnswer.isRemapped}
@@ -312,7 +327,7 @@
       {/if}
     {/if}
 
-    {#if questionTags.length > 0 || questionSource}
+    {#if showAnalysis && (questionTags.length > 0 || questionSource)}
       <div class="ans-meta-footer">
         {#if questionTags.length > 0}
           <div class="ans-tags-row" aria-label="知识点标签">
@@ -337,7 +352,7 @@
           title={`答对 (${formatShortcutKey(shortcuts.selfCorrect)})`}
           onclick={() => handleSelfGrade(true)}
         >
-          答对
+          <span aria-hidden="true">✓</span><span class="visually-hidden">答对</span>
         </button>
         <button
           type="button"
@@ -347,20 +362,9 @@
           title={`没记住，记入错题 (${formatShortcutKey(shortcuts.selfWrong)})`}
           onclick={() => handleSelfGrade(false)}
         >
-          没记住
+          <span aria-hidden="true">✕</span><span class="visually-hidden">没记住</span>
         </button>
       </div>
     {/if}
   </section>
-{:else if mode === 'recite'}
-  <div class="ans-hidden-placeholder">
-    <span>答案已隐藏</span>
-    <button
-      type="button"
-      class="btn btn-sm"
-      onclick={() => quizStore.toggleReciteAnswerVisible(question.id)}
-    >
-      显示答案
-    </button>
-  </div>
 {/if}

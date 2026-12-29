@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import type { QuestionType } from '../../shared/types';
+  import type { KnowledgeSelfGrade } from '../lib/knowledge-cards';
   import { QUESTION_TYPE_FULL_LABELS } from '../lib/banks';
   import { showToast } from '../lib/modern-ui';
   import {
@@ -13,6 +15,7 @@
 
   interface Props {
     onClose: () => void;
+    reciteCards?: Array<{ id: string; sourceIndex: number; grade?: KnowledgeSelfGrade }>;
     onJumpQuestion?: (index: number, qid: string) => void;
     onSubmitMock?: () => void;
     onRedrawMock?: () => void;
@@ -25,7 +28,17 @@
     items: Array<{ qid: string; index: number; outcome: SetQuestionOutcome }>;
   }
 
-  let { onClose, onJumpQuestion, onSubmitMock, onRedrawMock }: Props = $props();
+  let { onClose, onJumpQuestion, onSubmitMock, onRedrawMock, reciteCards }: Props = $props();
+
+  let scroller: HTMLElement;
+  onMount(() => {
+    if (quizStore.mode !== 'recite') return;
+    // 只滚动答题卡，不让 scrollIntoView 连带改变背题正文的锚点。
+    const active = scroller.querySelector<HTMLElement>('[aria-current="step"]');
+    if (!active) return;
+    const offset = active.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    scroller.scrollTop = offset - (scroller.clientHeight - active.offsetHeight) / 2;
+  });
 
   let summary = $derived(quizStore.setProgressSummary);
   let mockSummary = $derived(quizStore.mockScoreSummary);
@@ -115,7 +128,7 @@
         {#if quizStore.mode === 'mock'}
           模拟卷答题卡
         {:else if quizStore.mode === 'recite'}
-          题目导航
+          {reciteCards ? '知识卡导航' : '题目导航'}
         {:else}
           本组答题卡
         {/if}
@@ -141,7 +154,7 @@
           <span class="sheet-stat is-unanswered">余 {summary.unanswered}</span>
         </span>
       {:else}
-        <span class="text-xs" style="color: var(--text-3);">共 {quizStore.currentSet.length} 题</span>
+        <span class="text-xs" style="color: var(--text-3);">共 {quizStore.currentSet.length} {reciteCards ? '张' : '题'}</span>
       {/if}
     </div>
 
@@ -158,7 +171,7 @@
     </button>
   </div>
 
-  <div class="popover-scroll">
+  <div class="popover-scroll" bind:this={scroller}>
     {#if quizStore.currentSet.length === 0}
       <div class="empty-state empty-state--compact">
         <div class="empty-state-icon" aria-hidden="true">
@@ -206,17 +219,23 @@
         {/each}
       </div>
     {:else if quizStore.mode === 'recite'}
-      <div class="answer-sheet-grid" role="group" aria-label="题目跳转">
-        {#each quizStore.currentSet as item, idx (item.id)}
-          {@const isMistake = quizStore.bank ? syncStore.isMistake(quizStore.bank.id, item.id) : false}
-          {@const isMastered = quizStore.bank ? syncStore.isMastered(quizStore.bank.id, item.id) : false}
-          {@const outcome = isMistake ? 'other' : isMastered ? 'correct' : 'unanswered'}
+      <div class="answer-sheet-grid" role="group" aria-label={reciteCards ? '知识卡跳转' : '题目跳转'}>
+        {#each reciteCards ?? quizStore.currentSet as item, idx (item.id)}
+          {@const card = reciteCards?.[idx]}
+          {@const source = card?.sourceIndex ?? idx}
+          {@const owner = quizStore.getOwnerBankId(item.id)}
+          {@const isMistake = syncStore.isMistake(owner, item.id)}
+          {@const isMastered = syncStore.isMastered(owner, item.id)}
+          {@const outcome = card?.grade === 'remember' ? 'correct' : card?.grade === 'forgot' || isMistake ? 'other' : isMastered ? 'correct' : 'unanswered'}
           <button
             type="button"
             class="sheet-num"
             data-outcome={outcome}
-            aria-label={`跳转到第 ${idx + 1} 题`}
-            onclick={() => handleJump(idx, item.id)}
+            aria-current={source === quizStore.currentIndex ? 'step' : undefined}
+            data-current={source === quizStore.currentIndex}
+            title={card ? `原题 ${source + 1}` : undefined}
+            aria-label={card ? `跳转到第 ${idx + 1} 张知识卡` : `跳转到第 ${idx + 1} 题`}
+            onclick={() => handleJump(source, item.id)}
           >
             {idx + 1}
           </button>

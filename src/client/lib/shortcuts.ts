@@ -61,13 +61,13 @@ export const SHORTCUT_META_LIST: readonly ShortcutMeta[] = [
   { action: 'submitOrNext', label: '提交 / 校验填空 / 下一题', group: 'navigation' },
   { action: 'prev', label: '上一题', group: 'navigation' },
   { action: 'next', label: '下一题', group: 'navigation' },
-  { action: 'toggleAnswer', label: '查看 / 隐藏答案', group: 'navigation' },
+  { action: 'toggleAnswer', label: '显隐答案 / 知识点翻面', group: 'navigation' },
   { action: 'search', label: '全文搜索', group: 'navigation' },
   { action: 'help', label: '快捷键帮助', group: 'navigation' },
   { action: 'toggleMistake', label: '加入 / 移出错题', group: 'grading' },
   { action: 'toggleMastered', label: '标为 / 取消掌握', group: 'grading' },
-  { action: 'selfCorrect', label: '主观题自评：答对', group: 'grading' },
-  { action: 'selfWrong', label: '主观题自评：没记住', group: 'grading' },
+  { action: 'selfCorrect', label: '自评 ✓ 答对 / 记住', group: 'grading' },
+  { action: 'selfWrong', label: '自评 × 答错 / 没记住', group: 'grading' },
 ];
 
 export const ALL_SHORTCUT_ACTIONS: readonly ShortcutAction[] = SHORTCUT_META_LIST.map(

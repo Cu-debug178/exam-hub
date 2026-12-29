@@ -2956,19 +2956,6 @@
     }
   }
 
-  .ans-hidden-placeholder {
-    margin-block-start: 12px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 10px 14px;
-    border-radius: 14px;
-    border: 1px dashed var(--border-strong);
-    font-size: 0.75rem;
-    color: var(--text-3);
-  }
-
   .recite-load-more {
     display: flex;
     justify-content: center;
@@ -3090,44 +3077,6 @@
     color: var(--text);
     white-space: pre-line;
     text-wrap: pretty;
-  }
-
-  /* Recite mode eye-toggle button */
-  .tag-eye {
-    position: relative;
-    inline-size: 34px;
-    block-size: 30px;
-    padding: 0;
-    border: 1px solid var(--border-strong);
-    border-radius: 11px;
-    background: var(--surface);
-    color: var(--text);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 4px;
-    flex-shrink: 0;
-    transition:
-      background-color var(--dur-fast) var(--ease-out),
-      border-color var(--dur-fast) var(--ease-out),
-      color var(--dur-fast) var(--ease-out),
-      transform var(--dur-tap) var(--ease-out);
-  }
-
-  .tag-eye::after {
-    content: '';
-    position: absolute;
-    inset: -7px -5px;
-  }
-
-  .tag-eye:active {
-    transform: scale(0.94);
-  }
-
-  .tag-eye[aria-pressed="true"] {
-    background: var(--primary-soft);
-    border-color: var(--primary-border);
-    color: var(--primary);
   }
 
   /* ==================== Search Results ==================== */
@@ -5944,9 +5893,6 @@
       border-color: var(--border-strong);
       background: var(--surface-2);
       box-shadow: var(--shadow-book);
-    }
-    .tag-eye:hover {
-      background: var(--surface-2);
     }
     .search-hit:hover {
       background: var(--surface-2);
@@ -9403,140 +9349,296 @@
     border-block-end: 1px solid var(--border);
   }
 
-  /* 背题双模式切换：不透明分段控件（液态玻璃只给开关），原模式与知识点并存 */
+  /* 背题和模考复盘共用外框。吸顶工具和横滑只作用于背题，避免给模考加第二行导航。 */
+  /* 卡面本身可纵向滚动，需在这个滚动容器上也把横滑交给切题手势。 */
+  .recite-stage, .recall-face { touch-action: pan-y pinch-zoom; }
+  .recite-stage { overflow-x: clip; }
+  .recite-stage .recite-container { padding-block-start: 0; }
+  .recite-container.is-knowledge { max-inline-size: var(--container-max); }
+  .recite-stage .recite-toolbar {
+    position: sticky;
+    inset-block-start: var(--recite-top);
+    z-index: 8;
+    background: var(--bg);
+    display: block;
+    padding-block: 12px;
+  }
+  .recite-row {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 8px;
+  }
   .recite-view-switch {
     display: inline-flex;
+    justify-self: start;
     gap: 2px;
     padding: 3px;
     border-radius: 13px;
-    background: var(--surface-2);
-    border: 1px solid var(--border);
+    background: var(--seg-track);
   }
-  .recite-view-switch button {
+  .recite-view-switch button, .recite-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    min-block-size: 34px;
+    min-inline-size: 36px;
     border: 0;
     background: transparent;
     color: var(--text-2);
     font: inherit;
     font-size: 13px;
     font-weight: 600;
-    padding: 6px 14px;
-    border-radius: 9px;
-    cursor: pointer;
-    transition: background var(--dur-tap) var(--ease-out), color var(--dur-tap) var(--ease-out), transform var(--dur-tap) var(--ease-out);
+    line-height: 1.25;
+    padding: 0;
+    border-radius: 11px;
+    transition: transform var(--dur-tap) var(--ease-out), background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
   }
-  .recite-view-switch button:active { transform: scale(0.965); }
-  .recite-view-switch button.active {
-    background: var(--surface);
-    color: var(--text);
-    box-shadow: var(--shadow-sm);
+  .recite-view-switch button { padding-inline: 14px; border-radius: 9px; }
+  .recite-view-switch button.active { background: var(--seg-thumb); color: var(--text); box-shadow: var(--seg-thumb-shadow); }
+  .recite-view-switch button:active, .recite-icon:active:not(:disabled) { transform: scale(0.965); }
+  .recite-nav { display: inline-flex; align-items: center; gap: 5px; }
+  .recite-nav button:disabled { opacity: .32; }
+  .recite-counter {
+    min-inline-size: 76px;
+    font-size: .875rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    text-align: center;
+    color: var(--text-3);
   }
-
-  /* 知识点卡：单层表面，内部靠留白与发丝线分层，不嵌套卡片 */
-  .knowledge-card {
-    margin-block-start: 16px;
-    padding: 18px 20px;
-    border-radius: var(--radius);
-    background: var(--surface);
-    border: 1px solid var(--border);
-  }
-  .knowledge-head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
-  }
-  .knowledge-head h3 { margin: 0; font-size: 16px; text-wrap: balance; }
-  .knowledge-meta { font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
-  .knowledge-progress {
-    height: 4px;
-    margin-block: 12px;
-    border-radius: 999px;
-    background: var(--surface-2);
-    overflow: hidden;
-  }
-  .knowledge-progress span {
-    display: block;
-    height: 100%;
-    border-radius: 999px;
-    background: var(--green);
-    transform-origin: left;
-    transition: transform 240ms var(--ease-out);
-  }
-  /* 首次使用一次性提示：关闭后不再出现，卡片上不常驻说明文字 */
-  .knowledge-hint {
+  .recite-counter b { color: var(--text); }
+  .recite-all { justify-self: end; }
+  .recite-icon[aria-pressed="true"], .recite-icon[aria-expanded="true"] { color: var(--primary); }
+  .recite-group-row, .recite-tally, .recite-tally span, .recite-topic-picker {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
-    margin-block-start: 16px;
-    color: var(--text-2);
-    font-size: 14px;
+    gap: 6px;
   }
-  .knowledge-points { margin: 0 0 6px; padding-inline-start: 20px; line-height: 1.7; max-inline-size: 72ch; }
-  .knowledge-pitfalls { margin-block: 10px 4px; }
-  .knowledge-pitfalls span { font-size: 12px; font-weight: 700; color: var(--amber); }
-  .knowledge-pitfalls ul { margin: 4px 0 0; padding-inline-start: 20px; line-height: 1.7; color: var(--text-2); }
-  .knowledge-q { padding-block: 14px; border-block-start: 1px solid var(--border); }
-  .knowledge-grade {
-    display: flex;
-    gap: 8px;
-    flex-wrap: wrap;
-    padding-block-start: 14px;
-    border-block-start: 1px solid var(--border);
-  }
-
-  /* 背题双模式的 e-ink / forced-colors / reduced-motion 兜底：
-     active 态与进度填充不能只靠背景色和阴影区分 */
-  html[data-eink="on"] .recite-view-switch {
-    background: #fff;
-    border: 2px solid #000;
-    border-radius: 4px;
-  }
-  html[data-eink="on"] .recite-view-switch button {
-    color: #000;
-    background: #fff;
-    border-radius: 2px;
+  .recite-group-row { margin-block-start: 6px; }
+  .recite-topic-picker {
+    position: relative;
+    min-inline-size: 0;
+    font-size: 1.125rem;
+    font-weight: 720;
+    letter-spacing: -.015em;
     min-block-size: 36px;
+    border-radius: 10px;
   }
-  html[data-eink="on"] .recite-view-switch button.active {
-    background: #000;
-    color: #fff;
-    box-shadow: none;
+  .recite-topic-picker span, .recall-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .recite-topic-picker svg { flex: none; color: var(--text-3); }
+  .recite-topic-picker select {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    opacity: 0;
+    cursor: pointer;
+    font-size: 1rem;
   }
-  html[data-eink="on"] .knowledge-card {
-    background: #fff;
-    border: 2px solid #000;
-    border-radius: 4px;
-    box-shadow: none;
-  }
-  html[data-eink="on"] .knowledge-progress {
-    background: #fff;
-    border: 1px solid #000;
-  }
-  html[data-eink="on"] .knowledge-progress span { background: #000; }
+  .recite-topic-picker:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+  .recite-topic-picker:active { color: var(--primary); }
+  .recite-summary-toggle { color: var(--text-3); }
+  .recite-tally { margin-inline-start: auto; gap: 12px; font-variant-numeric: tabular-nums; font-size: .875rem; font-weight: 650; }
+  .recite-tally .recite-icon { gap: 4px; font-size: inherit; color: var(--red); padding-inline: 6px; }
+  .recite-tally span { color: var(--green); gap: 4px; padding-inline-end: 6px; }
+  .recite-tally .recite-icon:disabled { color: var(--text-3); }
+  .recite-summary { padding-block: 12px; border-block-start: 1px solid var(--border); overflow-wrap: anywhere; max-block-size: 44dvh; overflow-y: auto; overscroll-behavior: contain; }
+  .recite-summary ul { padding-inline-start: 20px; margin: 0; max-inline-size: 75ch; list-style: disc; }
+  .recite-summary li + li { margin-block-start: 5px; }
+  .recite-summary li::marker { color: var(--text-3); }
+  .recite-summary .recite-pitfalls { color: var(--amber); margin-block-start: 6px; }
+  .recite-list .q-head { gap: 4px; }
+  .recite-list .q-actions { gap: 4px; }
+  .recite-list .q-item[aria-current="step"] .q-num { color: var(--primary); }
+  /* 最后一题也可以独立对齐到工具栏下方，短题不会因滚到底而被识别成上一题。 */
+  .recite-list .q-item:last-child { min-block-size: calc(100dvh - var(--recite-top) - 80px); border: 0; }
+  .recite-list .ans-head { margin: 0; }
+  .recite-list .ans-head + .ans-section { margin-block-start: 4px; }
 
-  @media (forced-colors: active) {
-    .recite-view-switch,
-    .knowledge-card {
-      border: 1px solid CanvasText;
-    }
-    .recite-view-switch button.active {
-      background: Highlight;
-      color: HighlightText;
-      box-shadow: none;
-    }
-    .knowledge-progress { border: 1px solid CanvasText; }
-    .knowledge-progress span { background: Highlight; }
+  .recall-deck { position: relative; margin-block-start: 16px; }
+  .recall-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .knowledge-card {
+    display: flex;
+    flex-direction: column;
+    min-inline-size: 0;
+    min-block-size: 272px;
+    /* 编程题翻面时只滚动题面，避免一长题把同排的自评区推到几屏以外。 */
+    max-block-size: clamp(310px, calc(100dvh - var(--recite-top) - 170px), 500px);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 21px;
+    box-shadow: var(--shadow-sm);
+    padding-inline: 20px;
+    scroll-margin-block: calc(var(--recite-top) + 128px) 16px;
+    transition: border-color var(--dur-fast) var(--ease-out);
   }
-
+  .knowledge-card:nth-of-type(n + 19) { content-visibility: auto; contain-intrinsic-block-size: auto 280px; }
+  .knowledge-card.is-current { border-color: var(--primary); }
+  .knowledge-card[data-grade="remember"] { --mark: var(--green); }
+  .knowledge-card[data-grade="forgot"] { --mark: var(--red); }
+  .recall-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-block-size: 48px;
+    font-size: .8125rem;
+    color: var(--text-3);
+  }
+  .recall-number {
+    flex: none;
+    align-self: flex-start;
+    padding: 11px 5px 7px;
+    min-inline-size: 32px;
+    border-radius: 0 0 10px 10px;
+    font-weight: 750;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .is-current .recall-number { background: var(--primary-soft); color: var(--primary); }
+  .knowledge-card[data-grade] .recall-number { background: var(--mark); color: var(--surface); }
+  .recall-title { font-weight: 650; color: var(--text-2); }
+  .recall-type { flex: none; font-size: .75rem; }
+  .recall-head button { margin-inline: auto -8px; color: var(--text-3); }
+  .recall-face {
+    cursor: pointer;
+    position: relative;
+    flex: 1 1 auto;
+    min-block-size: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    display: flex;
+    flex-direction: column;
+    padding-block: 18px 24px;
+    line-height: 1.68;
+    overflow-wrap: anywhere;
+    border-radius: 10px;
+    -webkit-user-select: text;
+    user-select: text;
+  }
+  .recall-face:focus-visible { outline-offset: 3px; }
+  .recall-face :is(.eh-code-wrap, .eh-table-wrap) { border: 0; box-shadow: none; border-radius: 0; }
+  .recall-face[role="group"], .recall-face :is(.eh-code-block, .eh-table-wrap) { cursor: auto; }
+  .recall-copy { flex: none; margin-block: auto; transition: transform var(--dur-tap) var(--ease-out); }
+  .recall-face[role="button"]:active .recall-copy { transform: scale(.985); }
+  .recall-note { font-size: 1.0625rem; font-weight: 500; text-wrap: pretty; }
+  .recall-answer { display: flex; align-items: center; gap: 6px; margin-block-start: 14px; font-weight: 650; color: var(--text-2); font-size: .875rem; }
+  .recall-answer-label { flex: none; font-size: .75rem; color: var(--text-3); font-weight: 500; }
+  .recall-answer.standalone { font-size: 1.15rem; color: var(--text); margin-block-start: 0; }
+  .recall-options { margin-block-start: 12px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 10px; color: var(--text-2); font-size: .875rem; }
+  .recall-options > span:nth-child(odd) { font-weight: 700; color: var(--text-3); }
+  .recall-actions { display: flex; align-items: center; justify-content: space-between; gap: 16px; border-block-start: 1px solid var(--border); padding-block: 12px; }
+  .recall-actions .recite-icon { min-block-size: 40px; inline-size: 29%; border-radius: 14px; }
+  .recall-actions .recall-flip { color: var(--text-3); }
+  .recite-icon.is-forgot { color: var(--red); --mark: var(--red); --mark-bg: var(--red-soft); }
+  .recite-icon.is-remember { color: var(--green); --mark: var(--green); --mark-bg: var(--green-soft); }
+  .recall-actions :is(.is-forgot, .is-remember) { background: var(--mark-bg); }
+  .recite-icon:is(.is-forgot, .is-remember)[aria-pressed="true"] { background: var(--mark); color: var(--surface); }
+  @media (hover: hover) and (pointer: fine) {
+    .recite-icon:hover:not(:disabled) { background-color: var(--surface-hover); }
+    .recite-icon:is(.is-forgot, .is-remember):hover { color: var(--surface); background-color: var(--mark); }
+    .recite-view-switch button:hover, .recite-topic-picker:hover { color: var(--primary); }
+    .knowledge-card:not(.is-current):hover { border-color: var(--primary-border); }
+  }
+  @media (max-width: 999px) {
+    .recall-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (pointer: coarse), (max-width: 699px) {
+    .recite-icon, .recite-view-switch button { min-block-size: 44px; min-inline-size: 44px; }
+    .recite-topic-picker { min-block-size: 44px; }
+  }
+  @media (max-width: 699px) {
+    .recite-stage .recite-container.is-knowledge { padding-block-end: calc(32px + env(safe-area-inset-bottom, 0px)); }
+    .recite-row { grid-template-columns: auto 1fr auto; gap: 2px; }
+    .recite-stage .recite-toolbar { padding-block: 6px; }
+    .recite-view-switch button { padding-inline: 10px; }
+    .recite-nav { gap: 0; justify-self: center; }
+    .recite-counter { font-size: .8125rem; min-inline-size: 60px; }
+    .recite-group-row { margin-block-start: 0; }
+    .recite-topic-picker { font-size: 1rem; }
+    .recite-tally { gap: 6px; }
+    .recite-list .q-item { padding-block: 12px 20px; }
+    .recite-list .q-actions { gap: 0; }
+    .recite-list .q-actions :is(.ai-explain-trigger, .ai-mobile-trigger) {
+      justify-content: center; inline-size: 44px; min-block-size: 44px; padding: 0;
+      background: none; box-shadow: none; border: 0;
+    }
+    .recite-list .q-actions :is(.ai-explain-trigger, .ai-mobile-trigger)::after { inset: 0; }
+    .recite-list .q-actions :is(.ai-explain-trigger, .ai-mobile-trigger) svg { width: 18px; height: 18px; }
+    .recite-list .q-actions :is(.ai-explain-trigger, .ai-mobile-trigger) span { display: none; }
+    .recite-list .q-head { flex-wrap: nowrap; }
+    .recite-list .q-meta { gap: 3px 6px; min-inline-size: 0; }
+    .recite-list .q-actions { flex: none; }
+    .recite-list .q-topic-tag { overflow-wrap: anywhere; }
+    .recall-grid { grid-template-columns: minmax(0, 1fr); }
+    /* 真实卡片只有一张；背后两层没有内容和焦点，最后两题随剩余数量自然收束。 */
+    .recall-deck.is-stacked { margin: 16px 3px 0; padding-block-end: 32px; isolation: isolate; }
+    .recall-deck.is-stacked:not([data-depth="0"])::before,
+    .recall-deck.is-stacked[data-depth="2"]::after {
+      content: '';
+      position: absolute;
+      z-index: -1;
+      inset: 20px 10px 17px;
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      background: var(--book-slate-cover);
+      box-shadow: var(--shadow-sm);
+      pointer-events: none;
+    }
+    .recall-deck.is-stacked[data-depth="2"]::after {
+      z-index: -2;
+      inset: 40px 23px 2px;
+      background: var(--book-ochre-cover);
+    }
+    .is-stacked .knowledge-card {
+      block-size: clamp(314px, calc(100dvh - var(--recite-top) - 204px - env(safe-area-inset-bottom, 0px)), 580px);
+      max-block-size: none;
+      border-color: var(--border);
+      box-shadow: var(--shadow-book);
+      padding-inline: clamp(18px, 6vw, 30px);
+      border-radius: 24px;
+    }
+    .is-stacked .recall-head { min-block-size: 57px; }
+    .is-stacked .recall-number { padding: 16px 7px 10px; min-inline-size: 36px; }
+    .is-stacked .recall-note { font-size: clamp(1.125rem, 4.9vw, 1.375rem); line-height: 1.8; }
+    .is-stacked .recall-options { font-size: 1rem; }
+    .is-stacked .recall-actions { padding-block: 18px; }
+    .is-stacked .recall-actions .recite-icon { min-block-size: 50px; inline-size: 31%; }
+    .is-stacked .recall-actions .recall-flip { inline-size: 22%; }
+  }
+  @media (max-width: 359px) {
+    /* 极窄屏上为五个触控目标留足一行，专题名使用下一行的完整宽度。 */
+    .recite-list .q-head { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 8px; }
+    .recite-list .q-meta { display: contents; }
+    .recite-list .q-num { grid-area: 1 / 1; }
+    .recite-list .q-actions { grid-area: 1 / 2; justify-self: end; }
+    .recite-list .q-type-pill { grid-area: 2 / 1; justify-self: start; }
+    .recite-list .q-topic-tag { grid-area: 2 / 2; }
+    .recite-view-switch button { font-size: .75rem; padding-inline: 5px; }
+    .recite-counter { min-inline-size: 44px; font-size: .75rem; }
+    .recite-row { margin-inline: -7px; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .recall-copy { animation: ehRecallTurn 190ms var(--ease-out); }
+    .is-stacked .knowledge-card {
+      animation: ehRecallEnter 225ms var(--ease-out);
+      transition: transform 190ms var(--ease-out);
+    }
+  }
+  @keyframes ehRecallTurn {
+    from { opacity: .3; transform: translateY(4px); }
+  }
+  @keyframes ehRecallEnter {
+    from { opacity: .65; transform: translateY(10px) scale(.98); }
+  }
   @media (prefers-reduced-motion: reduce) {
-    .recite-view-switch button,
-    .knowledge-progress span {
+    .recite-stage :is(.recite-icon, .recite-view-switch button, .knowledge-card, .recall-copy) {
       transition: none;
+      transform: none;
     }
-    .recite-view-switch button:active { transform: none; }
   }
 
   .q-item {
@@ -9549,6 +9651,9 @@
     content-visibility: auto;
     contain-intrinsic-block-size: auto 18rem;
   }
+
+  /* 远跳锚点前最多有 11 题。首次测量就用真实高度，否则解开占位会把目标挤出屏幕。 */
+  .recite-list .q-item:nth-of-type(-n + 18) { content-visibility: visible; }
 
   @supports not (content-visibility: auto) {
     .q-item:nth-of-type(n + 5) {
@@ -11361,7 +11466,7 @@
     border-block-end: 2px solid #000;
   }
 
-  html[data-eink="on"] :is(.btn, .mode-btn, .type-tri-btn, .topic-chip, .tag-eye, .eh-seg-opt, .settings-nav-item) {
+  html[data-eink="on"] :is(.btn, .mode-btn, .type-tri-btn, .topic-chip, .eh-seg-opt, .settings-nav-item) {
     min-block-size: 44px;
     font-weight: 700;
     border-radius: 4px;
@@ -11390,7 +11495,7 @@
     border-radius: 4px;
   }
 
-  html[data-eink="on"] :is(.mode-btn.active, .btn-primary, .btn-active-mistake, .btn-active-mastered, .type-tri-btn[data-state="include"], .topic-chip.active, .settings-nav-item[aria-selected="true"], .eh-auth-tab.active, .eh-seg-opt[aria-pressed="true"], .tag-eye[aria-pressed="true"]) {
+  html[data-eink="on"] :is(.mode-btn.active, .btn-primary, .btn-active-mistake, .btn-active-mastered, .type-tri-btn[data-state="include"], .topic-chip.active, .settings-nav-item[aria-selected="true"], .eh-auth-tab.active, .eh-seg-opt[aria-pressed="true"]) {
     background: #000;
     color: #fff;
     border-color: #000;
@@ -11580,11 +11685,33 @@
     border-style: dashed;
   }
 
-  html[data-eink="on"] .ans-hidden-placeholder {
+  html[data-eink="on"] :is(.recite-icon, .recite-view-switch, .recite-view-switch button, .knowledge-card, .recall-number),
+  html[data-eink="on"] .recall-deck.is-stacked::before,
+  html[data-eink="on"] .recall-deck.is-stacked::after {
     background: #fff;
     color: #000;
-    border: 1.5px dashed #000;
+    border: 1px solid #000;
     border-radius: 4px;
+    box-shadow: none;
+    transform: none;
+  }
+  html[data-eink="on"] .recall-number { border-block-start: 0; }
+  html[data-eink="on"] .recall-face:active .recall-copy { transform: none; }
+  html[data-eink="on"] .recite-icon:disabled { border-style: dashed; opacity: 1; }
+  html[data-eink="on"] .recite-view-switch button.active,
+  html[data-eink="on"] .recite-icon:is([aria-pressed="true"], [aria-expanded="true"]),
+  html[data-eink="on"] .knowledge-card.is-current .recall-number { background: #000; color: #fff; }
+  @media (forced-colors: active) {
+    .recite-view-switch, .recite-icon, .knowledge-card, .recall-deck.is-stacked::before,
+    .recall-deck.is-stacked::after { border: 1px solid CanvasText; }
+    .knowledge-card.is-current { outline: 2px solid Highlight; }
+    .recite-view-switch button.active, .recite-icon[aria-pressed="true"] {
+      /* 只保留系统高亮配色，避免强制颜色在选中文字下再画一层实色背景。 */
+      forced-color-adjust: none;
+      background: Highlight;
+      color: HighlightText;
+      box-shadow: none;
+    }
   }
 
   html[data-eink="on"] .book-cover {

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { CheckpointSlot, CheckpointSummary, QuizCheckpoint, StudyMode } from '../../shared/types';
+  import type { CheckpointSlot, CheckpointSummary, QuizCheckpoint, RecitePosition, StudyMode } from '../../shared/types';
   import { loadCatalog, loadExamBankById, findSubjectById } from '../lib/banks';
   import {
     readLocalSlots, writeLocalSlots, localSummaries, fetchRemoteSummaries,
@@ -9,8 +9,13 @@
   import { quizStore } from '../stores/quiz.svelte';
   import { syncStore } from '../stores/sync.svelte';
 
-  interface Props { onModeSync?: (mode: StudyMode) => void; }
-  let { onModeSync }: Props = $props();
+  interface Props {
+    onModeSync?: (mode: StudyMode) => void;
+    captureRecite?: () => RecitePosition | undefined;
+    visibleQuestionId?: () => string | null;
+    restoreRecite?: (position?: RecitePosition) => void;
+  }
+  let { onModeSync, captureRecite, visibleQuestionId, restoreRecite }: Props = $props();
 
   let dialogEl = $state<HTMLDialogElement | null>(null);
   let open = $state(false);
@@ -61,7 +66,7 @@
     busy = true; error = '';
     try {
       const name = (names[slot]?.trim() || existing?.name || `节点 ${slot}`).slice(0, 64);
-      const snap = snapshot ?? quizStore.captureCheckpoint(name, await subjectName());
+      const snap = snapshot ?? quizStore.captureCheckpoint(name, await subjectName(), captureRecite?.(), visibleQuestionId?.());
       snap.name = name;
       if (syncStore.user) {
         const summary = await putRemoteSlot(syncStore.user.id, slot, existing?.savedAt ?? 0, snap);
@@ -89,6 +94,7 @@
       const bank = quizStore.bank?.id === snap.bankId ? quizStore.bank : await loadExamBankById(snap.bankId);
       const missing = quizStore.restoreCheckpoint(bank, snap);
       onModeSync?.(quizStore.mode);
+      if (quizStore.mode === 'recite') restoreRecite?.(snap.recitePosition);
       showToast(missing ? `已恢复，${missing} 题已被题库移除` : '已完整恢复到保存时的状态');
       close();
     } catch (e) { error = e instanceof Error ? e.message : '恢复失败，当前进度未改变。'; }

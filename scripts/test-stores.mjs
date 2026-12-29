@@ -1027,6 +1027,11 @@ async function runTests() {
 
       // resetFilter() must preserve masteryThreshold, batchSize, crossDeviceResume, autoNextOnCorrect, cursorGlow
       assert.equal(sync.autoNextOnCorrect, true);
+      assert.equal(sync.showAnalysis, true);
+      assert.equal(sync.showAiExplainButton, true);
+      sync.updateFilter({ showAnalysis: false });
+      assert.equal(sync.showAiExplainButton, true, '题库解析和 AI 讲解按钮互相独立');
+      sync.updateFilter({ showAiExplainButton: false });
       quiz.setMasteryThreshold(3);
       quiz.setBatchSize(20);
       sync.updateFilter({ crossDeviceResume: false, autoNextOnCorrect: false, cursorGlow: false });
@@ -1038,6 +1043,12 @@ async function runTests() {
       assert.equal(sync.crossDeviceResumeEnabled, false);
       assert.equal(sync.autoNextOnCorrect, false);
       assert.equal(sync.cursorGlowEnabled, false);
+      assert.equal(sync.showAnalysis, false);
+      assert.equal(sync.showAiExplainButton, false);
+      const reloaded = createSyncStore({ storage: syncStorage, documentTarget: null, windowTarget: null, autoAttachListeners: false });
+      assert.equal(reloaded.showAnalysis, false);
+      assert.equal(reloaded.showAiExplainButton, false);
+      reloaded.destroy();
 
       sync.destroy();
       console.log('✓ Test 9 passed: Auto-mastery threshold, correctStreak persistence & filter pref preservation');
@@ -2251,7 +2262,7 @@ async function runTests() {
     // Test 22: 知识点记忆卡归组/提炼 + 背题自评落账守卫（原模式保留不受影响）
     // -------------------------------------------------------------------------
     {
-      const { buildKnowledgeCards } = await server.ssrLoadModule('/src/client/lib/knowledge-cards.ts');
+      const { buildKnowledgeCards, buildRecallDeck, recallNote } = await server.ssrLoadModule('/src/client/lib/knowledge-cards.ts');
       const mk = (id, topic, tags, brief, extra = {}) => ({
         id, type: extra.type ?? 'single', topic, tags, stem: extra.stem ?? id, correctAnswer: 'A',
         answerFormats: { points: extra.points ?? [`1. ${brief}`], brief, detail: extra.detail ?? '' },
@@ -2334,16 +2345,49 @@ async function runTests() {
       }
       assert.equal(coarse.reduce((n, c) => n + c.questions.length, 0), 40, '拆分不丢题不重题');
 
+      const source = [
+        mk('a', 'AOP', [], '切点与连接点不同'),
+        mk('b', 'JavaWeb', [], '错误。请求可以转发。', { type: 'judge' }),
+        mk('c', 'JavaWeb', [], '正确答案：A', { points: ['请求对象的生命周期'] }),
+      ];
+      const deck = buildRecallDeck(source, () => false);
+      assert.deepEqual(deck.cards.map((c) => c.sourceIndex), [1, 2, 0], '按知识点排列，保留原题下标');
+      assert.deepEqual(source.map((q) => q.id), ['a', 'b', 'c'], '卡片排序不改动原题顺序');
+      assert.equal(deck.indexById.get('a'), 2);
+      const restored = buildRecallDeck(source, (id) => id !== 'a', deck.groups.map((g) => g.id));
+      assert.deepEqual(restored.cards.map((c) => c.question.id), ['b', 'c', 'a'], '复原节点保持卡序');
+      assert.equal(recallNote(source[1], '错误'), '请求可以转发。');
+      assert.equal(recallNote(source[2], 'A'), '请求对象的生命周期');
+      assert.equal(recallNote(mk('d', 'Java', [], 'API 中的 A 不是答案'), 'A'), 'API 中的 A 不是答案');
+      const diagram = ['```eh-widget', '{"title":"注意避免把图解设置显示在提要里"}', '```'].join('\n');
+      const withDiagram = mk('figure', '存储系统', [], diagram, { points: [], detail: diagram + '\n缓存命中会缩短平均访问时间。' });
+      assert.equal(recallNote(withDiagram, 'A'), '缓存命中会缩短平均访问时间。');
+      const [summary] = buildKnowledgeCards([withDiagram]);
+      assert.deepEqual(summary.points, ['缓存命中会缩短平均访问时间']);
+      assert.deepEqual(summary.pitfalls, []);
+      const matching = buildKnowledgeCards(Array.from({ length: 40 }, (_, i) =>
+        mk('pair' + i, '存储系统', [], '缓存映射方式的特点', { type: 'blank', stem: i % 2 ? '【连线匹配】' : '填空' })
+      ));
+      assert.deepEqual(matching.map((g) => g.title), ['存储系统 / 填空', '存储系统 / 连线']);
+
       const sync = createSyncStore({ storage: new MemoryStorage(), documentTarget: null, windowTarget: null, autoAttachListeners: false });
       const quiz = createQuizStore({ sync });
       quiz.loadBank(mockBank, { ordered: true });
       // 非背题模式不许自评落账
       assert.equal(quiz.knowledgeSelfGrade(['demo-1'], 'forgot').ok, false);
       quiz.setMode('recite');
+      assert.equal(quiz.reciteHasAnchor, false);
+      assert.equal(quiz.goToIndex(0), true);
+      assert.equal(quiz.reciteHasAnchor, true, '明确跳到第一题也必须保留锚点');
+      assert.equal(quiz.nextQuestion(), true);
+      assert.equal(sync.settings.lastQid, 'demo-2');
+      assert.equal(quiz.prevQuestion(), true);
+      assert.equal(sync.getQuestionState(mockBank.id, 'demo-1'), undefined, '纯翻页不判分');
       assert.equal(quiz.knowledgeSelfGrade(['demo-1'], 'fuzzy').graded, 0);
       assert.equal(sync.isMistake(mockBank.id, 'demo-1'), false, '模糊不改状态');
       quiz.knowledgeSelfGrade(['demo-1'], 'forgot');
       assert.equal(sync.isMistake(mockBank.id, 'demo-1'), true, '忘了进错题本');
+      assert.equal(sync.getQuestionState(mockBank.id, 'demo-2'), undefined, '单卡自评不能影响另一道题');
       quiz.knowledgeSelfGrade(['demo-1'], 'remember');
       assert.equal(sync.getQuestionState(mockBank.id, 'demo-1')?.result, 'correct');
       sync.destroy();

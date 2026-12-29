@@ -208,6 +208,8 @@
   $effect(() => {
     if (open) {
       activeSection = initialSection;
+      // 背题页也能直接切换视图，重新打开常驻设置弹窗时要读最新选择。
+      reciteView = readReciteViewPreference();
       authError = '';
       resetCode = '';
       resetConfirm = '';
@@ -381,7 +383,7 @@
   function setPracticeOrder(order: PracticeOrder) {
     quizStore.setPracticeOrder(order);
   }
-  // 背题方式回退在设置里改（Cu 要求）：知识点 / 原版，只记本机，广播事件让背题页即时跟随。
+  // 背题方式只记本机，广播事件让背题页即时跟随。
   let reciteView = $state<ReciteView>(readReciteViewPreference());
   function setReciteView(view: ReciteView) {
     reciteView = view;
@@ -1095,11 +1097,28 @@
             <div class="settings-row settings-row-wrap">
               <span class="settings-label" id="ehReciteViewLabel">背题方式</span>
               <div class="eh-seg-pill" role="group" aria-labelledby="ehReciteViewLabel">
-                <button type="button" class="eh-seg-opt" aria-pressed={reciteView === 'knowledge'} onclick={() => setReciteView('knowledge')}>知识点</button>
                 <button type="button" class="eh-seg-opt" aria-pressed={reciteView === 'classic'} onclick={() => setReciteView('classic')}>原版</button>
+                <button type="button" class="eh-seg-opt" aria-pressed={reciteView === 'knowledge'} onclick={() => setReciteView('knowledge')}>知识点</button>
               </div>
             </div>
 
+            <div class="settings-row">
+              <label class="settings-label" for="ehShowAnalysis">显示题目解析</label>
+              <AppleSwitch
+                id="ehShowAnalysis"
+                checked={syncStore.showAnalysis}
+                onChange={(next) => syncStore.updateFilter({ showAnalysis: next })}
+              />
+            </div>
+
+            <div class="settings-row">
+              <label class="settings-label" for="ehShowAiExplainButton">AI 讲解按钮</label>
+              <AppleSwitch
+                id="ehShowAiExplainButton"
+                checked={syncStore.showAiExplainButton}
+                onChange={(next) => syncStore.updateFilter({ showAiExplainButton: next })}
+              />
+            </div>
 
             <div class="settings-row">
               <label class="settings-label" for="ehSettingsSkipMastered">默认跳过已掌握</label>

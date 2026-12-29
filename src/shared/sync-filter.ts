@@ -29,6 +29,8 @@ const defaults = {
   crossDeviceResume: true,
   autoNextOnCorrect: true,
   shuffleOptions: true,
+  showAnalysis: true,
+  showAiExplainButton: true,
   cursorGlow: true,
   widgetsEnabled: false,
   shelfSortMode: 'recent',
@@ -114,7 +116,10 @@ export function validateFilterConfig(value: unknown): ValidationResult<FilterCon
     batchSize: Math.floor(batchSize),
     practiceOrder,
   };
-  for (const key of ['crossDeviceResume', 'autoNextOnCorrect', 'shuffleOptions', 'cursorGlow', 'widgetsEnabled'] as const) {
+  for (const key of [
+    'crossDeviceResume', 'autoNextOnCorrect', 'shuffleOptions', 'showAnalysis',
+    'showAiExplainButton', 'cursorGlow', 'widgetsEnabled',
+  ] as const) {
     const flag = value[key];
     if (flag === undefined) continue;
     if (typeof flag !== 'boolean') {

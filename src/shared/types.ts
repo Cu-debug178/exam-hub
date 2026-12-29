@@ -302,6 +302,10 @@ export interface FilterConfig {
   autoNextOnCorrect?: boolean;
   /** 单选/多选题作答时自动打乱选项顺序（默认 true）；随 user_settings.filter_json 同步 */
   shuffleOptions?: boolean;
+  /** 控制答案后的题库解析，不影响标准答案、主观题自评和知识点本身。 */
+  showAnalysis?: boolean;
+  /** 题面的一键 AI 讲解入口，与抽屉内主动提问相互独立。 */
+  showAiExplainButton?: boolean;
   /** 鼠标跟随微光开关（默认 true）；随 user_settings.filter_json 同步 */
   cursorGlow?: boolean;
   /** 可视化交互图（eh-widget）开关，默认开启，用户可在设置中关闭。 */
@@ -1069,6 +1073,8 @@ export interface PkRoomStatePayload {
   status: PkStatus;
   createdAt: number;
   startedAt: number | null;
+  /** 旧快照不含此字段，非竞速或未开始时无截止时间。 */
+  raceEndsAt?: number | null;
   finishedAt: number | null;
   players: PkPlayer[];
   /** 当前连接玩家自己的作答记录（防刷新丢进度，不泄露他人选择）；决斗回合内不含本回合记录（未揭晓前不露对错） */
@@ -1223,7 +1229,7 @@ export type PkLobbyDelta =
   | { type: 'lobby_delta'; seq: number; op: 'leave'; playerId: string };
 
 export type PkLobbyServerMessage =
-  | { type: 'lobby_state'; entries: PkLobbyEntry[]; youId: string; seq?: number }
+  | { type: 'lobby_state'; entries: PkLobbyEntry[]; youId: string; seq?: number; lobbyToken?: string }
   | PkLobbyDelta
   | { type: 'join_request'; requestId: string; fromId: string; fromName: string }
   /** 申请人撤回了申请，房主据此收起横幅 */

@@ -1847,11 +1847,11 @@
       </section>
 
       <section class="pk-review-section" aria-labelledby="pkReviewHeading">
-        <h2 id="pkReviewHeading" class="shelf-group-title">题目核对与解析</h2>
+        <h2 id="pkReviewHeading" class="shelf-group-title">{syncStore.showAnalysis ? '题目核对与解析' : '题目核对'}</h2>
         <div class="pk-review-list">
           {#each reviewQuestions as q (q.index)}
             {@const rec = myAnswersByIndex[q.index]}
-            {@const analysis = resolveAnalysisText(q)}
+            {@const analysis = syncStore.showAnalysis ? resolveAnalysisText(q) : ''}
             <article class="pk-review-card">
               <div class="pk-q-head">
                 <div class="pk-q-meta">

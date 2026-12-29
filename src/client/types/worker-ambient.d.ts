@@ -76,7 +76,7 @@ declare module 'cloudflare:workers' {
       put(key: string, value: unknown): Promise<void>;
       delete(key: string): Promise<boolean>;
       delete(keys: string[]): Promise<number>;
-      list<T>(options: { prefix: string; limit: number }): Promise<Map<string, T>>;
+      list<T>(options: { prefix: string; limit?: number }): Promise<Map<string, T>>;
       deleteAll(): Promise<void>;
       setAlarm(time: number): Promise<void>;
     };

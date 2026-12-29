@@ -149,6 +149,8 @@ export function createDefaultFilter(): FilterConfig {
     crossDeviceResume: true,
     autoNextOnCorrect: true,
     shuffleOptions: true,
+    showAnalysis: true,
+    showAiExplainButton: true,
     cursorGlow: true,
     widgetsEnabled: false,
     shelfSortMode: 'recent',
@@ -209,6 +211,8 @@ function cloneFilter(filter: FilterConfig): FilterConfig {
     crossDeviceResume: filter.crossDeviceResume !== false,
     autoNextOnCorrect: filter.autoNextOnCorrect !== false,
     shuffleOptions: filter.shuffleOptions !== false,
+    showAnalysis: filter.showAnalysis !== false,
+    showAiExplainButton: filter.showAiExplainButton !== false,
     cursorGlow: filter.cursorGlow !== false,
     widgetsEnabled: filter.widgetsEnabled === true,
     shelfSortMode: sanitizeShelfSortMode(filter.shelfSortMode),
@@ -315,6 +319,8 @@ function sanitizeFilter(raw: unknown): FilterConfig {
     crossDeviceResume: raw.crossDeviceResume !== false,
     autoNextOnCorrect: raw.autoNextOnCorrect !== false,
     shuffleOptions: raw.shuffleOptions !== false,
+    showAnalysis: raw.showAnalysis !== false,
+    showAiExplainButton: raw.showAiExplainButton !== false,
     cursorGlow: raw.cursorGlow !== false,
     widgetsEnabled: raw.widgetsEnabled === true,
     shelfSortMode: sanitizeShelfSortMode(raw.shelfSortMode),
@@ -488,6 +494,8 @@ export class SyncStore {
   crossDeviceResumeEnabled = $derived<boolean>(this.settings.filter.crossDeviceResume !== false);
   autoNextOnCorrect = $derived<boolean>(this.effectiveFilter.autoNextOnCorrect !== false);
   shuffleOptions = $derived<boolean>(this.effectiveFilter.shuffleOptions !== false);
+  showAnalysis = $derived(this.settings.filter.showAnalysis !== false);
+  showAiExplainButton = $derived(this.settings.filter.showAiExplainButton !== false);
   cursorGlowEnabled = $derived<boolean>(this.settings.filter.cursorGlow !== false);
   widgetsEnabled = $derived<boolean>(this.settings.filter.widgetsEnabled === true);
   shortcuts = $derived<ShortcutMap>(resolveShortcutMap(this.settings.filter.shortcuts));

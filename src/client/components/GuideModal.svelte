@@ -91,7 +91,7 @@
     <ul class="eh-guide-list">
       <li>
         <strong>刷题 · 背题 · 错题 · 期末模拟卷</strong>
-        <span>刷题即时反馈，背题直出答案支持单题/全局显隐，模拟卷按期末蓝图随机抽题并支持 100 分估分。</span>
+        <span>背题可左右切题，点知识卡翻面，✓ 记住，× 记入错题。模拟卷支持 100 分估分。</span>
       </li>
       <li>
         <strong>顶部「筛选」与「答题卡」</strong>
@@ -104,7 +104,7 @@
       <li>
         <strong>主键行快捷操作（可在设置中自定义）</strong>
         <span>
-          <code>{optRangeText}</code>（兼容 <code>1–4</code>）选答案，<code>{formatShortcutKey(shortcuts.submitOrNext)}</code> 提交/下一题，<code>{formatShortcutKey(shortcuts.prev)}</code> <code>{formatShortcutKey(shortcuts.next)}</code> 切题，<code>{formatShortcutKey(shortcuts.toggleAnswer)}</code> 看答案，<code>{formatShortcutKey(shortcuts.toggleMistake)}</code> 错题，<code>{formatShortcutKey(shortcuts.toggleMastered)}</code> 掌握，<code>{formatShortcutKey(shortcuts.search)}</code> 搜索。
+          <code>{optRangeText}</code>（兼容 <code>1–4</code>）选答案，<code>{formatShortcutKey(shortcuts.submitOrNext)}</code> 提交/下一题，<code>{formatShortcutKey(shortcuts.prev)}</code> <code>{formatShortcutKey(shortcuts.next)}</code> 切题，<code>{formatShortcutKey(shortcuts.toggleAnswer)}</code> 翻面 / 看答案，<code>{formatShortcutKey(shortcuts.toggleMistake)}</code> 错题，<code>{formatShortcutKey(shortcuts.toggleMastered)}</code> 掌握，<code>{formatShortcutKey(shortcuts.search)}</code> 搜索。
         </span>
       </li>
     </ul>

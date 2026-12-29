@@ -1,4 +1,7 @@
 import type { Question } from '../../shared/types';
+import { stripLeadingAnswer } from '../../shared/option-references';
+import { questionFilterType } from './question-types';
+import { stripWidgetBlocks } from './widgets';
 
 /**
  * 知识点记忆卡：把当前一组题按知识点归组，核心要点与易错点从已有解析
@@ -11,7 +14,7 @@ import type { Question } from '../../shared/types';
  * 因此先识别并剔除来源/题型标签，优先真知识点标签，无则退回章节 topic。
  */
 export interface KnowledgeCard {
-  /** 稳定键：规范化标题（拆分卡带次级后缀），Quiz 用作展开/自评状态键 */
+  /** 分组稳定键。自评始终按题目 ID 记录，筛选后不把结果套到同名分组上。 */
   id: string;
   title: string;
   /** 章节来源（组内最常见 topic），与标题不同才展示 */
@@ -53,7 +56,7 @@ const SOURCE_PATTERNS = [
 const BATCH_PATTERN = /^(单元测试\d+|第.+次(线上)?测试|期中测试|期末测试|模拟卷|模拟考试)$/;
 const TYPE_LABELS: Record<string, string> = {
   single: '单选', multi: '多选', judge: '判断',
-  blank: '填空', short: '简答', application: '应用',
+  blank: '填空', matching: '连线', short: '简答', application: '应用',
 };
 
 /** 标题展示形态：NFKC 统一全半角、折叠空白、修剪首尾标点 */
@@ -167,7 +170,7 @@ function splitCoarse(seed: GroupSeed, depth: number): GroupSeed[] {
     Math.max(...groups.map((g) => g.questions.length)) <= seed.questions.length * 0.7;
   let groups = partition(seed, (q) => secondaryTitle(q, seed.key, freq));
   if (!meaningful(groups)) {
-    groups = partition(seed, (q) => TYPE_LABELS[q.type] ?? '');
+    groups = partition(seed, (q) => TYPE_LABELS[questionFilterType(q)] ?? '');
   }
   if (!meaningful(groups)) return [seed];
   return groups.flatMap((g) => splitCoarse(g, depth + 1));
@@ -183,7 +186,7 @@ function stripBoilerplate(text: string): string {
     .replace(/^\s*(?:参考答案|正确答案|标准答案|答案|解析)\s*[:：]\s*/, '')
     .replace(/^\s*(?:故选|应选|选)\s*[A-Da-d](?:\s*[、,，]\s*[A-Da-d])*\s*(?:[。．.；;，,：:]\s*)?/, '')
     .replace(/^\s*[A-Da-d]\s*(?:正确|错误)\s*[，,：:；;]\s*/, '')
-    .replace(/^\s*(?:正确|错误|对|错)\s*[:：]\s*/, '')
+    .replace(/^\s*(?:正确|错误|对|错)\s*[:：。；;]\s*/, '')
     .replace(/[，,；;]?\s*(?:故|因此|所以)\s*(?:选\s*)?[A-Da-d]\s*(?:正确|错误)?\s*[。．.]?\s*$/, '')
     .replace(/\s*[（(][A-Da-d]\s*(?:正确|对)?[)）]\s*[。．.]?\s*$/, '')
     .replace(/^\s*仅?[IVX]+(?:\s*[、和]\s*[IVX]+)*\s*正确\s*[:：]\s*/, '')
@@ -226,12 +229,13 @@ function cleanPoint(raw: string, stemKey: string): string {
  */
 function pointCandidates(q: Question): string[] {
   const stemKey = dedupeKey(q.stem ?? '');
-  const detailSentences = (q.answerFormats?.detail ?? '').split(/[。；;\n]/).slice(0, 2);
+  // 先去除完整交互图，再分句，避免把图解的 JSON 片段当作知识点。
+  const detailSentences = stripWidgetBlocks(q.answerFormats?.detail ?? '').split(/[。；;\n]/).slice(0, 2);
   const out: string[] = [];
   const seen = new Set<string>();
   const raws = [q.answerFormats?.brief ?? '', ...(q.answerFormats?.points ?? []), ...detailSentences];
   for (const raw of raws) {
-    const point = cleanPoint(raw ?? '', stemKey);
+    const point = cleanPoint(stripWidgetBlocks(raw ?? ''), stemKey);
     if (!point) continue;
     const key = dedupeKey(point);
     if (seen.has(key)) continue;
@@ -256,7 +260,7 @@ function pitfallCandidates(q: Question): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
   for (const raw of sources) {
-    for (const sentence of (raw ?? '').split(/[。；;\n]/)) {
+    for (const sentence of stripWidgetBlocks(raw ?? '').split(/[。；;\n]/)) {
       if (!PITFALL_CUE.test(sentence)) continue;
       // 「不要与第6题混淆」脱离原题无意义，不收
       if (/第\s*\d+\s*题/.test(sentence)) continue;
@@ -347,3 +351,48 @@ export function buildKnowledgeCards(questions: Question[]): KnowledgeCard[] {
 }
 
 export type KnowledgeSelfGrade = 'remember' | 'fuzzy' | 'forgot';
+
+export interface RecallCard {
+  question: Question;
+  group: KnowledgeCard;
+  /** 卡片与原题共用题目 ID，答题卡跳转须从卡序号映射到题集原序。 */
+  sourceIndex: number;
+}
+
+/** 在进入题集时排一次序。卡片按知识点相邻排列，单次自评只影响一道题。 */
+export function buildRecallDeck(
+  questions: Question[],
+  isMastered: (qid: string) => boolean,
+  savedOrder: readonly string[] = [],
+) {
+  const indices = new Map(questions.map((q, i) => [q.id, i]));
+  const rank = new Map(savedOrder.map((id, i) => [id, i]));
+  const groups = buildKnowledgeCards(questions)
+    .map((group) => ({
+      group,
+      rank: rank.get(group.id) ?? Infinity,
+      remaining: group.questions.filter((q) => !isMastered(q.id)).length,
+    }))
+    .sort((a, b) => a.rank - b.rank ||
+      b.remaining / b.group.questions.length - a.remaining / a.group.questions.length ||
+      b.remaining - a.remaining)
+    .map(({ group }) => group);
+  const cards: RecallCard[] = groups.flatMap((group) => group.questions.map((question) => ({
+    question, group, sourceIndex: indices.get(question.id)!,
+  })));
+  return { groups, cards, indexById: new Map(cards.map((c, i) => [c.question.id, i])) };
+}
+
+/** 单卡优先读作者写的速记。只去掉与标准答案重复的前缀，保留代码、公式与否定词。 */
+export function recallNote(q: Question, answer: string): string {
+  const formats = q.answerFormats;
+  const candidates = [formats?.brief, formats?.points?.join('\n'), formats?.detail];
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    const text = stripWidgetBlocks(candidate).trim().replace(/^(?:【(?:正确答案|参考答案|答案)】|(?:正确答案|参考答案|答案)\s*[:：])\s*/, '');
+    const note = stripLeadingAnswer(text, answer);
+    if (!note || note.replace(/[。；;]$/, '') === answer) continue;
+    return note;
+  }
+  return '';
+}
