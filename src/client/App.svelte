@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { MODES } from '../shared/sync-validation';
   import { isMember } from '../shared/validation';
+  import { isStudyLabelId } from '../shared/study-labels';
   import type { AnnouncementRecord, FeedbackContext, FilterQuestionType, StudyMode, UserSettingsRecord } from '../shared/types';
   import AnnouncementModals from './components/AnnouncementModals.svelte';
   import CommandPaletteModal from './components/CommandPaletteModal.svelte';
@@ -67,6 +68,7 @@
   import { mockPaperStore, type SavedMockPaper } from './stores/mock-papers.svelte';
   import { quizStore, type FilterPreset } from './stores/quiz.svelte';
   import { syncStore, type RemoteResumeAnchor } from './stores/sync.svelte';
+  import { studyLabelStore } from './stores/study-labels.svelte';
 
   type ActiveView = 'home' | 'subject' | 'quiz' | 'pk' | 'pk-lobby' | 'admin' | 'guide';
 
@@ -111,6 +113,7 @@
   let bankLoading = $state(false);
   // openBank 代次：同库快速切模式/定位时旧请求回包不得覆盖新状态。
   let openBankSeq = 0;
+  let sessionReady: Promise<unknown> | undefined;
   let bankLoadError = $state<string | null>(null);
   let quizView = $state<ReturnType<typeof Quiz>>();
 
@@ -256,6 +259,7 @@
       exam?: string | null;
       mode?: StudyMode | null;
       type?: FilterQuestionType | null;
+      tag?: string | null;
       paper?: string | null;
       pk?: string | null;
       lobby?: boolean;
@@ -281,6 +285,7 @@
       setOrDel('exam', params.pk || params.lobby ? null : params.exam);
       setOrDel('mode', !params.pk && !params.lobby && params.exam ? params.mode : null);
       setOrDel('type', !params.pk && !params.lobby && params.exam ? params.type : null);
+      setOrDel('tag', !params.pk && !params.lobby && params.exam && params.mode !== 'mock' ? params.tag : null);
       setOrDel(
         'paper',
         !params.pk && !params.lobby && params.exam && params.mode === 'mock' ? params.paper : null
@@ -330,6 +335,7 @@
       mockDisabledTopics?: string[];
       subjectId?: string | null;
       typeParam?: FilterQuestionType | null;
+      studyLabelId?: string | null;
       pushHistory?: boolean;
       animate?: boolean;
     } = {}
@@ -347,9 +353,19 @@
       pushHistory = true,
       animate = true,
     } = options;
+    const studyLabelId = mode === 'mock' ? null : options.studyLabelId ?? null;
+    const labelReady = studyLabelId && (!syncStore.authReady || studyLabelStore.owner !== (syncStore.user?.id ?? 0) ||
+      !studyLabelStore.byId.has(studyLabelId) || studyLabelStore.syncError)
+      ? (async () => {
+          if (!syncStore.authReady) await sessionReady;
+          studyLabelStore.selectOwner(syncStore.user?.id ?? 0);
+          if (!studyLabelStore.byId.has(studyLabelId) || studyLabelStore.syncError) await studyLabelStore.refresh({ force: true });
+        })()
+      : null;
 
     const resolvedSubjectId =
-      options.subjectId ?? activeSubjectId ?? findSubjectForBank(examId, catalog)?.id ?? null;
+      options.subjectId ?? findSubjectForBank(examId, catalog)?.id ??
+      (examId === activeExamId ? activeSubjectId : null);
     const cachedBank = getCachedExamBank(examId);
 
     // When opening a saved multi-bank mock paper, ensure all supplementary source banks are loaded.
@@ -411,6 +427,7 @@
       } else {
         quizStore.loadBank(bank, {
           mode,
+          studyLabelId,
           ...(startQid ? { startQid } : {}),
           ...(filterPreset ? { filterPreset } : {}),
           ...(savedMockPaper ? { savedMockPaper } : {}),
@@ -422,6 +439,7 @@
             exam: examId,
             mode: quizStore.mode,
             type: typeParam,
+            tag: studyLabelId,
             paper: quizStore.activeMockPaperId,
           },
           pushHistory
@@ -429,7 +447,7 @@
       }
     };
 
-    const readyImmediately = Boolean(cachedBank && allExtraCached);
+    const readyImmediately = Boolean(cachedBank && allExtraCached && !labelReady);
 
     const immediateLoadedInfo =
       readyImmediately && cachedBank
@@ -441,6 +459,7 @@
         : null;
 
     const enterQuiz = async () => {
+      if (seq !== openBankSeq) return;
       view = 'quiz';
       activeSubjectId = resolvedSubjectId;
       activeExamId = examId;
@@ -471,12 +490,14 @@
             const c = getCachedExamBank(id);
             return c ? Promise.resolve(c) : loadExamBankById(id).catch(() => null);
           }),
-        ]).then(
-          ([primaryRes, ...extras]) => ({
+        ]).then(async ([primaryRes, ...extras]) => {
+          await labelReady;
+          return {
             ok: true as const,
             primaryRes,
             extraBanks: extras.filter((b): b is ExamBank => b !== null),
-          }),
+          };
+        },
           (err: unknown) => ({
             ok: false as const,
             error: err instanceof Error ? err.message : '加载题库失败',
@@ -500,7 +521,7 @@
       scheduleIdleSubjectPreload(parentSubj, [immediateLoadedInfo.bankId]);
     }
 
-    if (readyImmediately || !bankFetchPromise) return;
+    if (seq !== openBankSeq || view !== 'quiz' || activeExamId !== examId || readyImmediately || !bankFetchPromise) return;
 
     syncUrl(
       {
@@ -508,6 +529,7 @@
         exam: examId,
         mode,
         type: typeParam,
+        tag: studyLabelId,
         paper: savedMockPaper?.id ?? null,
       },
       pushHistory
@@ -589,6 +611,22 @@
       },
       subjectId: activeSubjectId,
       typeParam: type,
+    });
+  }
+
+  function handleOpenStudyLabel(bankId: string, studyLabelId: string) {
+    void openBank(bankId, 'practice', {
+      studyLabelId,
+      filterPreset: { includeTypes: [], excludeTypes: [], examTags: [], topics: [] },
+      subjectId: activeSubjectId,
+    });
+  }
+
+  function handleResumeLast(bankId: string, mode: StudyMode, qid: string | null) {
+    void openBank(bankId, mode, {
+      startQid: qid,
+      studyLabelId: quizStore.getPersistedStudyLabelId(bankId, mode, qid),
+      subjectId: activeSubjectId,
     });
   }
 
@@ -790,27 +828,33 @@
     paletteJumpReq = { qid, seq: paletteJumpSeq };
   }
 
-  async function handleAcceptRemoteResume() {
-    const anchor = quizStore.applyRemoteResumeAndJump();
-    if (!anchor) return;
-    await navigateToAnchor(anchor);
+  function handleAcceptRemoteResume() {
+    syncStore.applyRemoteResume();
   }
 
   async function navigateToAnchor(anchor: RemoteResumeAnchor) {
     if (!anchor.lastExamId) return;
     const targetMode = anchor.lastMode ?? 'practice';
-    if (view === 'quiz' && quizStore.bank?.id === anchor.lastExamId) {
+    if (view === 'quiz' && !bankLoading && !bankLoadError && quizStore.bank?.id === anchor.lastExamId &&
+      (!quizStore.studyLabelId || (targetMode !== 'mock' &&
+        (!anchor.lastQid || quizStore.scopedQuestions.some((q) => q.id === anchor.lastQid))))) {
       if (quizStore.mode !== targetMode) {
         quizStore.setMode(targetMode);
       }
-      if (anchor.lastQid && quizStore.mode !== 'mock') {
-        quizStore.goToQuestion(anchor.lastQid);
-      }
-      showToast('已跳转到最新进度');
+      const jumped = !anchor.lastQid || quizStore.mode === 'mock' || quizStore.goToQuestion(anchor.lastQid);
+      syncUrl({ subject: activeSubjectId, exam: activeExamId, mode: quizStore.mode,
+        tag: quizStore.studyLabelId, paper: quizStore.activeMockPaperId });
+      if (jumped) showToast('已跳转到最新进度');
       return;
     }
-    await openBank(anchor.lastExamId, targetMode, { startQid: anchor.lastQid });
-    showToast('已跳转到最新进度');
+    await openBank(anchor.lastExamId, targetMode, {
+      startQid: anchor.lastQid,
+      filterPreset: quizStore.studyLabelId ? { includeTypes: [], excludeTypes: [], examTags: [], topics: [] } : null,
+    });
+    if (!bankLoadError && activeExamId === anchor.lastExamId &&
+      (!anchor.lastQid || quizStore.mode === 'mock' || quizStore.currentQuestion?.id === anchor.lastQid)) {
+      showToast('已跳转到最新进度');
+    }
   }
 
   function openGuide(pushHistory = true) {
@@ -871,8 +915,10 @@
     const rawMode = params.get('mode');
     const rawType = params.get('type');
     const urlPaper = params.get('paper');
+    const rawLabel = params.get('tag');
 
     const urlMode: StudyMode = isMember(MODES, rawMode) ? rawMode : 'practice';
+    const studyLabelId = urlMode !== 'mock' && isStudyLabelId(rawLabel) ? rawLabel : null;
     const typeParam =
       rawType && VALID_TYPES.has(rawType) ? (rawType as FilterQuestionType) : null;
 
@@ -881,6 +927,7 @@
       await openBank(urlExam, urlMode, {
         subjectId: urlSubject,
         typeParam,
+        studyLabelId,
         savedMockPaper: savedPaper,
         filterPreset: typeParam
           ? { includeTypes: [typeParam], excludeTypes: [], examTags: [], topics: [] }
@@ -898,6 +945,29 @@
 
     await backToHome({ pushHistory: false, animate });
   }
+
+  $effect(() => {
+    if (!syncStore.authReady) return;
+    const owner = syncStore.user?.id ?? 0;
+    untrack(() => {
+      if (studyLabelStore.owner === owner) return;
+      studyLabelStore.selectOwner(owner);
+      if (view === 'quiz' && new URLSearchParams(location.search).has('tag') && !bankLoading) {
+        // 账号切换后不能沿用上一账号的标签题目和草稿。
+        void applyRouteFromUrl(false);
+      } else {
+        void studyLabelStore.refresh();
+      }
+    });
+  });
+
+  $effect(() => {
+    if (view !== 'quiz' || bankLoading || bankLoadError || !quizStore.studyLabelId ||
+      studyLabelStore.owner !== (syncStore.user?.id ?? 0)) return;
+    // 只在标签数据改变时核对范围，避免把筛选和临时作答状态作为依赖。
+    studyLabelStore.data;
+    untrack(() => quizStore.reconcileStudyLabel());
+  });
 
   $effect(() => {
     const stopGlow = attachCursorGlow();
@@ -919,8 +989,11 @@
       } else if (document.visibilityState === 'visible' && view !== 'admin') {
         void fetchAnnouncements(false);
         void loadFeatureFlags();
+        void studyLabelStore.refresh();
       }
     };
+    const onPageShow = () => { void studyLabelStore.refresh(); };
+    const onOnline = () => { void studyLabelStore.refresh({ force: true }); };
     const onGlobalKeydown = (e: KeyboardEvent) => {
       if (view === 'admin') return;
       // 严守 IME 输入法合成期与长按连发守卫
@@ -992,11 +1065,13 @@
     };
     window.addEventListener('popstate', onPopState);
     window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('pageshow', onPageShow);
+    window.addEventListener('online', onOnline);
     document.addEventListener('visibilitychange', onVisibilityChange);
     // 捕获阶段注册全局快捷键，确保 Shift+E 等组合键先于子页面单键快捷键处理
     window.addEventListener('keydown', onGlobalKeydown, true);
 
-    void syncStore.checkSession();
+    sessionReady = syncStore.checkSession();
     if (!isAdminPathname()) {
       reportVisitHeartbeat();
     }
@@ -1032,6 +1107,8 @@
       stopResume();
       window.removeEventListener('popstate', onPopState);
       window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('pageshow', onPageShow);
+      window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('keydown', onGlobalKeydown, true);
     };
@@ -1101,6 +1178,8 @@
   // 与书架 computeSubjectStats 同口径封顶：删题留下的孤儿 qid 不让命令面板/导出计数超现存题数。
   let currentMistakeCount = $derived.by(() => {
     if (view === 'quiz' && quizStore.bank) {
+      if (quizStore.studyLabelId) return quizStore.scopedQuestions.filter((q) =>
+        syncStore.getQuestionState(quizStore.getOwnerBankId(q.id), q.id)?.isMistake).length;
       return capCountToBank(
         syncStore.getExamStats(quizStore.bank.id).mistakes,
         quizStore.bank.questions.length
@@ -1121,7 +1200,7 @@
     view: studyView,
     catalog,
     subject: activeSubject,
-    bank: view === 'quiz' ? quizStore.bank : null,
+    bank: view === 'quiz' ? quizStore.searchBank : null,
     extraBanks: view === 'quiz' ? [...quizStore.mockExtraBanks] : [],
     studyMode: view === 'quiz' ? quizStore.mode : null,
     currentSetIds: view === 'quiz' ? [...quizStore.currentSetIds] : [],
@@ -1503,11 +1582,11 @@
       serverDefaultMockSource={catalog?.defaultMockSources?.[activeSubject.id] ?? null}
       onOpenFullBank={handleOpenFullBank}
       onOpenTypeBook={handleOpenTypeBook}
+      onOpenStudyLabel={handleOpenStudyLabel}
       onGenerateMockPaper={handleGenerateMockPaper}
       onOpenSavedMockPaper={handleOpenSavedMockPaper}
       onStartPresetPaper={handleStartPresetPaper}
-      onResumeLast={(examId, mode, qid) =>
-        void openBank(examId, mode, { startQid: qid, subjectId: activeSubject.id })}
+      onResumeLast={handleResumeLast}
       onOpenPk={(bankId) => openPkEntry(bankId)}
       onOpenContextMenu={openExportMenu}
     />
@@ -1571,7 +1650,7 @@
     loadError={bankLoadError}
     backLabel={quizBackLabel}
     onBackHome={() => void handleBackFromQuiz()}
-    onRetryLoad={() => activeExamId && void openBank(activeExamId, quizStore.mode, { animate: false })}
+    onRetryLoad={() => void applyRouteFromUrl(false)}
     onOpenSettings={openSettings}
     onModeSync={(mode) =>
       activeExamId &&
@@ -1580,6 +1659,7 @@
           subject: activeSubjectId,
           exam: activeExamId,
           mode,
+          tag: quizStore.studyLabelId,
           paper: quizStore.activeMockPaperId,
         },
         false
@@ -1663,7 +1743,7 @@
   <CommandPaletteModal
     open={cmdPaletteOpen}
     view={studyView}
-    bank={view === 'quiz' ? quizStore.bank : null}
+    bank={view === 'quiz' ? quizStore.searchBank : null}
     subjectName={activeSubject?.name ?? ''}
     themeLabel={THEME_LABEL_MAP[syncStore.settings.theme]}
     mistakeCount={currentMistakeCount}

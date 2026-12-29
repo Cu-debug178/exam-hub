@@ -97,6 +97,10 @@
         <span><kbd>{formatShortcutKey(s.prev)}</kbd> / <kbd>{formatShortcutKey(s.next)}</kbd></span>
       </div>
       <div>
+        <span>题库标签</span>
+        <span><kbd>{formatShortcutKey(s.questionLabels)}</kbd></span>
+      </div>
+      <div>
         <span>显隐答案 / 知识点翻面</span>
         <span><kbd>{formatShortcutKey(s.toggleAnswer)}</kbd></span>
       </div>

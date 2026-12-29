@@ -8,6 +8,7 @@
   import { showToast } from '../lib/modern-ui';
   import { quizStore } from '../stores/quiz.svelte';
   import { syncStore } from '../stores/sync.svelte';
+  import { studyLabelStore } from '../stores/study-labels.svelte';
 
   interface Props {
     onModeSync?: (mode: StudyMode) => void;
@@ -109,6 +110,7 @@
     if (!confirm(`恢复节点 ${slot}「${existing.name}」？当前进度将被覆盖，节点本身不会改变。`)) return;
     busy = true; error = '';
     try {
+      const owner = syncStore.user?.id ?? 0;
       let usedLocalFallback = false;
       const snap = syncStore.user && !error
         ? await fetchRemoteSlot(syncStore.user.id, slot).catch(() => {
@@ -119,6 +121,12 @@
         : local[slot];
       if (!snap) throw new Error('节点不存在，请刷新后重试。');
       const bank = quizStore.bank?.id === snap.bankId ? quizStore.bank : await loadExamBankById(snap.bankId);
+      if (snap.studyLabelId && studyLabelStore.owner === owner && !studyLabelStore.byId.has(snap.studyLabelId)) {
+        await studyLabelStore.refresh({ force: true });
+      }
+      if ((syncStore.user?.id ?? 0) !== owner || (snap.studyLabelId && studyLabelStore.owner !== owner)) {
+        throw new Error('账号已变更，已保留当前进度。');
+      }
       const missing = quizStore.restoreCheckpoint(bank, snap);
       onModeSync?.(quizStore.mode);
       if (quizStore.mode === 'recite') restoreRecite?.(snap.recitePosition);

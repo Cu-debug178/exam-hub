@@ -12,7 +12,6 @@
   import { showToast } from '../lib/modern-ui';
   import {
     getExpectedBlanks,
-    isSubjectiveType,
     normalizeQuestionType,
     quizStore,
   } from '../stores/quiz.svelte';
@@ -333,8 +332,8 @@
       {#if q}
         {@const prevItem = listIdx > 0 ? visibleItems[listIdx - 1] : null}
         {@const showSectionBanner = !prevItem || prevItem.sectionId !== item.sectionId}
-        {@const qType = quizStore.getFenluAnswers(q) ? 'fenlu' : normalizeQuestionType(q.type)}
-        {@const subj = isSubjectiveType(qType)}
+        {@const qType = quizStore.getFenluReferenceAnswers(q) ? 'fenlu' : normalizeQuestionType(q.type)}
+        {@const subj = quizStore.isMockSubjective(q.id)}
         {@const draft = quizStore.getMockDraft(q.id)}
         {@const earned = Math.round(item.score * (quizStore.mockObjectiveFractions[q.id] ?? 0) * 10) / 10}
         {@const isObjOk = !subj ? Boolean(quizStore.mockObjectiveResults[q.id]) : null}

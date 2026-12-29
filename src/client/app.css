@@ -599,6 +599,31 @@
     color: var(--text);
   }
 
+  .study-label-dialog { inline-size: min(400px, calc(100% - 32px)); }
+  .study-label-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+  .study-label-form .eh-input { min-inline-size: 0; }
+  .study-label-add { inline-size: 44px; font-size: 1.25rem; }
+  .study-label-list { display: grid; gap: 3px; margin: 10px 0 0; padding: 0; max-block-size: min(38dvh, 320px); overflow-y: auto; list-style: none; }
+  .study-label-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    inline-size: 100%; min-block-size: 44px; padding: 6px 12px;
+    color: var(--text); background: transparent; border: 1px solid transparent;
+    border-radius: 12px; text-align: start; overflow-wrap: anywhere;
+  }
+  .study-label-row > :last-child { flex: none; color: var(--text-2); }
+  .study-label-row[aria-pressed="true"] { background: var(--primary-soft); border-color: var(--primary-border); }
+  @media (hover: hover) { .study-label-row:hover { border-color: var(--border-strong); } }
+  .study-label-row:focus-visible { outline-offset: -2px; }
+  .study-label-hint { margin: 12px 0 0; color: var(--text-2); font-size: .875rem; }
+  .study-label-trigger { position: relative; }
+  .study-label-count {
+    position: absolute; inset: 0 0 auto auto; display: grid; place-items: center;
+    min-inline-size: 15px; block-size: 15px; padding-inline: 2px;
+    color: var(--surface); background: var(--primary); border-radius: 50%; font: 700 .625rem/1 system-ui;
+  }
+  html[data-eink="on"] .study-label-row[aria-pressed="true"] { color: #000; background: #fff; border-color: #000; }
+  html[data-eink="on"] .study-label-count { color: #fff; background: #000; }
+
   .eh-modal-foot {
     display: flex;
     align-items: center;
@@ -2764,6 +2789,11 @@
     color: var(--text);
     scroll-margin-block: 7rem;
   }
+
+  input.fenlu-blank { min-block-size: 2.5rem; }
+  .fenlu-mark { margin-inline: 0.35ch; font-weight: 700; color: var(--red); }
+  .fenlu-blank.is-correct + .fenlu-mark { color: var(--green); }
+  .fenlu-reference > summary { cursor: pointer; font-weight: 650; }
 
   .fenlu-blank::placeholder { color: var(--text-2); text-align: center; }
   .fenlu-blank.is-reference { color: var(--text-2); background: transparent; border-color: var(--border-strong); }
@@ -9538,9 +9568,10 @@
   }
   .is-current .recall-number { background: var(--primary-soft); color: var(--primary); }
   .knowledge-card[data-grade] .recall-number { background: var(--mark); color: var(--surface); }
-  .recall-title { font-weight: 650; color: var(--text-2); }
+  .recall-title { flex: 1 1 auto; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; color: var(--text-2); }
   .recall-type { flex: none; font-size: .75rem; }
-  .recall-head button { margin-inline: auto -8px; color: var(--text-3); }
+  .recall-head button { flex: none; color: var(--text-3); }
+  .recall-head button + button { margin-inline: -7px -8px; }
   .recall-face {
     cursor: pointer;
     position: relative;
@@ -9559,9 +9590,8 @@
   }
   .recall-face:focus-visible { outline-offset: 3px; }
   .recall-face :is(.eh-code-wrap, .eh-table-wrap) { border: 0; box-shadow: none; border-radius: 0; }
-  .recall-face[role="group"], .recall-face :is(.eh-code-block, .eh-table-wrap) { cursor: auto; }
+  .recall-face :is(.eh-code-block, .eh-table-wrap) { cursor: auto; }
   .recall-copy { flex: none; margin-block: auto; transition: transform var(--dur-tap) var(--ease-out); }
-  .recall-face[role="button"]:active .recall-copy { transform: scale(.985); }
   .recall-note { font-size: 1.0625rem; font-weight: 500; text-wrap: pretty; }
   .recall-answer { display: flex; align-items: center; gap: 6px; margin-block-start: 14px; font-weight: 650; color: var(--text-2); font-size: .875rem; }
   .recall-answer-label { flex: none; font-size: .75rem; color: var(--text-3); font-weight: 500; }

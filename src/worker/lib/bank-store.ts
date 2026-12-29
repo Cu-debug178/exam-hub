@@ -1,3 +1,4 @@
+import { validFenluPayload } from '../../shared/fenlu';
 import { logWorkerError } from './error-log';
 import { and, desc, eq, inArray, max } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
@@ -55,6 +56,7 @@ const VALID_QUESTION_TYPES = new Set<string>([
   'blank',
   'short',
   'application',
+  'fenlu',
 ]);
 const SAFE_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 // Entry-preload default when the admin has not picked a bank (see sanitizeAdminConfig).
@@ -433,7 +435,8 @@ export async function fetchStaticBank(
 
 export function validateSingleQuestion(
   raw: unknown,
-  indexLabel?: string
+  indexLabel?: string,
+  subjectId?: string
 ): { ok: true; question: Question } | { ok: false; error: string } {
   const prefix = indexLabel ? `${indexLabel}: ` : '';
   if (!isPlainObject(raw)) {
@@ -449,7 +452,7 @@ export function validateSingleQuestion(
   if (!VALID_QUESTION_TYPES.has(rawType)) {
     return {
       ok: false,
-      error: `${prefix}题目 ${id} 的题型 "${rawType}" 无效（仅支持 single/multi/judge/blank/short/application）`,
+      error: `${prefix}题目 ${id} 的题型 "${rawType}" 无效（仅支持 single/multi/judge/blank/short/application/fenlu）`,
     };
   }
   const type = rawType as QuestionType;
@@ -560,6 +563,12 @@ export function validateSingleQuestion(
     if (blanks.length === 0 || blanks.some((v) => !gradable(v))) {
       return { ok: false, error: `${prefix}题目 ${id} 的填空答案不能为空（每一空都需可判分）` };
     }
+  }
+
+  if (type === 'fenlu' && (!Array.isArray(raw.correctAnswer) ||
+      raw.correctAnswer.some((value) => typeof value !== 'string') ||
+      !validFenluPayload(subjectId, question))) {
+    return { ok: false, error: `${prefix}题目 ${id} 的分录题仅限 JavaWeb，须在代码块内连续编号，并逐空提供单行答案` };
   }
 
   if (type === 'short' || type === 'application') {
@@ -1117,7 +1126,7 @@ export function validateExamBankPayload(
   const questions: Question[] = [];
 
   for (let i = 0; i < raw.questions.length; i++) {
-    const res = validateSingleQuestion(raw.questions[i], `第 ${i + 1} 题`);
+    const res = validateSingleQuestion(raw.questions[i], `第 ${i + 1} 题`, subjectId);
     if (!res.ok) return res;
     if (seenIds.has(res.question.id)) {
       duplicateIds.push(res.question.id);

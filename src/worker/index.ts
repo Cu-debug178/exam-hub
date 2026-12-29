@@ -11,6 +11,7 @@ import { authRoutes } from './routes/auth';
 import { getD1BudgetState } from './lib/d1-budget';
 import { PRIVATE_STATIC_PATHS } from './lib/private-banks';
 import { checkpointRoutes } from './routes/checkpoints';
+import { studyLabelRoutes } from './routes/study-labels';
 import { contentRoutes } from './routes/content';
 import { feedbackNotifyRoutes, feedbackRoutes } from './routes/feedback';
 import { pkRoutes } from './routes/pk';
@@ -88,7 +89,7 @@ const api = app
     c.header('Vary', 'Origin', { append: true });
     if (preflight) {
       c.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-      c.header('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Subject-Activations, X-Checkpoint-User, If-None-Match');
+      c.header('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Subject-Activations, X-Checkpoint-User, X-Study-Label-User, If-None-Match');
       c.header('Access-Control-Max-Age', '86400');
       return c.body(null, 204);
     }
@@ -130,6 +131,7 @@ const api = app
   .route('/auth', authRoutes)
   .route('/sync', syncRoutes)
   .route('/checkpoints', checkpointRoutes)
+  .route('/study-labels', studyLabelRoutes)
   .route('/telemetry', telemetryRoutes)
   .route('/timetable', timetableRoutes)
   .route('/ai', aiRoutes)

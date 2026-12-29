@@ -17,7 +17,7 @@ const MAX_SHELF_IDS = 64;
 const MASTERY_THRESHOLDS = new Set<MasteryThreshold>([0, 1, 2, 3]);
 const SHORTCUT_ACTIONS = new Set<ShortcutAction>([
   'opt1', 'opt2', 'opt3', 'opt4', 'opt5', 'opt6', 'submitOrNext', 'next', 'prev',
-  'toggleAnswer', 'toggleMistake', 'toggleMastered', 'selfCorrect', 'selfWrong', 'search', 'help',
+  'toggleAnswer', 'toggleMistake', 'toggleMastered', 'selfCorrect', 'selfWrong', 'questionLabels', 'search', 'help',
 ]);
 
 const MAX_TOPICS = 200;

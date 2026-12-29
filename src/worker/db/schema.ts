@@ -1,4 +1,4 @@
-import { sqliteTable, integer, text, primaryKey, index, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { sqliteTable, integer, text, primaryKey, index, uniqueIndex, foreignKey } from 'drizzle-orm/sqlite-core';
 import type { AdminFeedbackItem, BankCatalogSummary, FeedbackStatus, FeedbackType } from '../../shared/types';
 
 // 保留现有 users 表，确保旧账号密码哈希无缝兼容
@@ -62,6 +62,22 @@ export const quizCheckpoints = sqliteTable('quiz_checkpoints', {
   summaryJson: text('summary_json').notNull(),
   snapshotJson: text('snapshot_json').notNull(),
 }, (table) => [primaryKey({ columns: [table.userId, table.slot] })]);
+
+export const studyLabels = sqliteTable('study_labels', {
+  userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  id: text('id').notNull(),
+  name: text('name').notNull(),
+}, (table) => [primaryKey({ columns: [table.userId, table.id] })]);
+
+export const studyLabelLinks = sqliteTable('study_label_links', {
+  userId: integer('user_id').notNull(),
+  labelId: text('label_id').notNull(),
+  bankId: text('bank_id').notNull(),
+  qid: text('qid').notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.userId, table.labelId, table.bankId, table.qid] }),
+  foreignKey({ columns: [table.userId, table.labelId], foreignColumns: [studyLabels.userId, studyLabels.id] }).onDelete('cascade'),
+]);
 
 // 新增：按单题粒度的极简进度表（解决多端整包覆盖，且只保留“正确/其他”和错题/掌握标记）
 // 行存在即已处理 v1 迁移。清空只递增代次，保留提交序号上界。

@@ -247,7 +247,7 @@ test('create、meta 向 Tauri 三源开放预检及实际响应，错误也可�
       if (allowed) {
         assert.equal(preflight.status, 204);
         assert.equal(preflight.headers.get('Access-Control-Allow-Methods'), 'GET, POST, PUT, DELETE, OPTIONS');
-        assert.equal(preflight.headers.get('Access-Control-Allow-Headers'), 'Authorization, Content-Type, X-Subject-Activations, X-Checkpoint-User, If-None-Match');
+        assert.equal(preflight.headers.get('Access-Control-Allow-Headers'), 'Authorization, Content-Type, X-Subject-Activations, X-Checkpoint-User, X-Study-Label-User, If-None-Match');
         assert.equal(preflight.headers.get('Access-Control-Max-Age'), '86400');
       }
     }

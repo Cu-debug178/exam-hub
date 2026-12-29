@@ -336,7 +336,7 @@ async function runTests() {
     await server.ssrLoadModule('/src/client/lib/banks.ts');
     const { evaluateMockPool, matchesBlueprintSection } = await server.ssrLoadModule('/src/client/lib/mock-sources.ts');
     const pool = evaluateMockPool(null, [mockBank]);
-    assert.deepEqual(pool.typeCounts, { single: 1, multi: 1, judge: 1, blank: 1, short: 1, application: 0 });
+    assert.deepEqual(pool.typeCounts, { single: 1, multi: 1, judge: 1, blank: 1, short: 1, application: 0, fenlu: 0 });
     assert.equal(matchesBlueprintSection(mockBank.questions[0], { type: 'judge', examTag: '单选' }), false);
     const syncMod = await server.ssrLoadModule('/src/client/stores/sync.svelte.ts');
     const quizMod = await server.ssrLoadModule('/src/client/stores/quiz.svelte.ts');
@@ -1412,6 +1412,44 @@ async function runTests() {
       assert.equal(quiz2.activeMockPaperId, fixed.id);
       assert.deepEqual(quiz2.selectedOptions, ['T']);
       assert.equal(quiz2.submitMockExam().summary.objectiveScore, 1.5);
+
+      // Old handwritten drafts remain self-scored. New code blanks earn partial credit.
+      const fenlu = {
+        id: 'fenlu-mock', type: 'fenlu', stem: '\x60\x60\x60java\n______1______.______2______;\n\x60\x60\x60',
+        correctAnswer: ['System', 'out'], answerFormats: { points: [], brief: '', detail: '' },
+      };
+      const javaPreset = {
+        ...preset, sections: [{ ...preset.sections[0], scorePerQuestion: 3, questionIds: [fenlu.id] }],
+      };
+      const javaBank = { ...FIXTURE_BANK, subjectId: 'javaee', questions: [fenlu], presetPapers: [javaPreset] };
+      quiz2.loadBank(javaBank, { mode: 'practice' });
+      const javaPaper = quiz2.createPresetMockPaper(javaPreset.id);
+      assert.ok(javaPaper);
+      const savedJava = hydratedPapers.getById(javaPaper.id);
+      const legacyJava = {
+        ...savedJava,
+        items: savedJava.items.map((item) => ({ ...item, type: 'application' })),
+        drafts: { [fenlu.id]: { shortDraft: 'System.out', blankInputs: [], selectedOptions: [] } },
+      };
+      assert.equal(quiz2.loadSavedMockPaper(legacyJava), true);
+      assert.equal(quiz2.currentFenluAnswers, null);
+      assert.equal(quiz2.shortDraft, 'System.out');
+      assert.equal(quiz2.submitMockExam().summary.subjectiveMax, 3);
+      quiz2.setMockSelfScore(fenlu.id, 2.5);
+      assert.equal(quiz2.mockScoreSummary.totalScore, 2.5);
+      assert.equal(quiz2.loadSavedMockPaper(hydratedPapers.getById(javaPaper.id)), true);
+      assert.equal(quiz2.mockScoreSummary.subjectiveScore, 2.5);
+      assert.deepEqual(quiz2.getFenluReferenceAnswers(fenlu), ['System', 'out']);
+
+      const freshJava = quiz2.createPresetMockPaper(javaPreset.id);
+      assert.ok(freshJava);
+      assert.deepEqual(quiz2.currentFenluAnswers, ['System', 'out']);
+      quiz2.setBlankInput(0, 'System');
+      quiz2.setBlankInput(1, 'err');
+      assert.equal(quiz2.submitMockExam().summary.objectiveScore, 1.5);
+      assert.equal(quiz2.loadSavedMockPaper(hydratedPapers.getById(freshJava.id)), true);
+      assert.equal(quiz2.isMockSubjective(fenlu.id), false);
+      assert.equal(quiz2.mockScoreSummary.objectiveScore, 1.5);
 
       sync.destroy();
       console.log('✓ Test 14 passed: Saved mock paper shelf persistence, restore, delete & per-type book presets');

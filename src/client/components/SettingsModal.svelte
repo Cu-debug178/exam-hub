@@ -1098,7 +1098,7 @@
               <span class="settings-label" id="ehReciteViewLabel">背题方式</span>
               <div class="eh-seg-pill" role="group" aria-labelledby="ehReciteViewLabel">
                 <button type="button" class="eh-seg-opt" aria-pressed={reciteView === 'classic'} onclick={() => setReciteView('classic')}>原版</button>
-                <button type="button" class="eh-seg-opt" aria-pressed={reciteView === 'knowledge'} onclick={() => setReciteView('knowledge')}>知识点</button>
+                <button type="button" class="eh-seg-opt" aria-pressed={reciteView === 'knowledge'} onclick={() => setReciteView('knowledge')}>知识卡</button>
               </div>
             </div>
 

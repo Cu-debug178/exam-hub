@@ -33,7 +33,7 @@ function text(value: unknown, name: string, max: number, optional = false): stri
 function parseQuestion(input: unknown, index: number): Question {
   const raw = record(input);
   const type = raw.type as QuestionType;
-  check(STANDARD_QUESTION_TYPES.includes(type), '不支持的题型');
+  check(STANDARD_QUESTION_TYPES.includes(type) && type !== 'fenlu', '不支持的题型');
   const formats = raw.answerFormats === undefined ? {} : record(raw.answerFormats);
   const points = formats.points === undefined ? [] : formats.points;
   check(Array.isArray(points) && points.length <= 100, '分点答案应为数组，最多 100 项');

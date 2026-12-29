@@ -15,19 +15,21 @@
   import AiMathText from './AiMathText.svelte';
   import AnswerBox from './AnswerBox.svelte';
   import RecallCard from './RecallCard.svelte';
+  import StudyLabelButton from './StudyLabelButton.svelte';
   import ReciteIcon from './ReciteIcon.svelte';
   import QuestionStem from './QuestionStem.svelte';
 
   interface Props {
     topbarHeight: number;
     aiActions: Snippet<[Question]>;
+    onLabels: (qid: string) => void;
     onMistake: (qid: string) => void;
     onMastered: (qid: string) => void;
     onMarkShortcut: (action: 'toggleMistake' | 'toggleMastered', qid: string) => void;
     onGradeNotice: (outcome: { notifyAutoClearedMistake?: boolean }) => void;
     isOverlayOpen: () => boolean;
   }
-  let { topbarHeight, aiActions, onMistake, onMastered, onMarkShortcut, onGradeNotice, isOverlayOpen }: Props = $props();
+  let { topbarHeight, aiActions, onLabels, onMistake, onMastered, onMarkShortcut, onGradeNotice, isOverlayOpen }: Props = $props();
 
   // 6 同时是两列和三列的完整行。向前补页时旧卡片不会左右换列。
   const PAGE_SIZE = 18;
@@ -40,6 +42,9 @@
   let start = $state(0);
   let limit = $state(6);
   let grades = $state<Record<string, KnowledgeSelfGrade>>({});
+  let cardAllRevealed = $state(false);
+  let cardFaceOverrides = $state<Record<string, boolean>>({});
+  let allRevealed = $derived(view === 'knowledge' ? cardAllRevealed : quizStore.reciteAllRevealed);
   let savedOrder = $state.raw<string[]>([]);
   let summaryOpen = $state(false);
   let keys = $derived(syncStore.shortcuts);
@@ -245,6 +250,8 @@
     void setSignature;
     grades = {};
     savedOrder = [];
+    cardAllRevealed = false;
+    cardFaceOverrides = {};
   });
 
   $effect(() => {
@@ -291,9 +298,23 @@
 
   function loadMore() { limit = Math.min(questions.length, limit + PAGE_SIZE); }
 
+  function cardRevealed(id: string) {
+    return cardFaceOverrides[id] ?? cardAllRevealed;
+  }
+
+  function toggleAll() {
+    summaryOpen = false;
+    if (view === 'knowledge') {
+      cardAllRevealed = !cardAllRevealed;
+      cardFaceOverrides = {};
+    } else quizStore.toggleReciteAllRevealed();
+    if (qid) void align(qid);
+  }
+
   function flip(id: string) {
     activate(id);
-    quizStore.toggleReciteAnswerVisible(id);
+    if (view === 'knowledge') cardFaceOverrides[id] = !cardRevealed(id);
+    else quizStore.toggleReciteAnswerVisible(id);
   }
 
   function grade(id: string, value: 'remember' | 'forgot', advance: boolean) {
@@ -306,7 +327,7 @@
       grades[id] = value;
       if (result.notifyAutoClearedMistake) onGradeNotice(result);
     }
-    if (!quizStore.isReciteAnswerVisible(id)) quizStore.toggleReciteAnswerVisible(id);
+    cardFaceOverrides[id] = true;
     if (advance && index + 1 < questions.length) goTo(index + 1);
   }
 
@@ -338,7 +359,7 @@
     <div class="recite-row">
       <div class="recite-view-switch" role="group" aria-label="背题方式">
         <button type="button" class:active={view === 'classic'} aria-pressed={view === 'classic'} onclick={() => chooseView('classic')}>原版</button>
-        <button type="button" class:active={view === 'knowledge'} aria-pressed={view === 'knowledge'} onclick={() => chooseView('knowledge')}>知识点</button>
+        <button type="button" class:active={view === 'knowledge'} aria-pressed={view === 'knowledge'} onclick={() => chooseView('knowledge')}>知识卡</button>
       </div>
       {#if questions.length}
         <div class="recite-nav" role="group" aria-label="逐题浏览">
@@ -348,11 +369,11 @@
           <button type="button" class="recite-icon" aria-label="下一题" title={'下一题 (' + formatShortcutKey(keys.next) + ')'}
             disabled={index >= questions.length - 1} onclick={() => move(1)}><ReciteIcon name="next" /></button>
         </div>
-        <button type="button" class="recite-icon recite-all" aria-pressed={quizStore.reciteAllRevealed}
-          aria-label={quizStore.reciteAllRevealed ? '隐藏全部答案' : '显示全部答案'}
-          title={quizStore.reciteAllRevealed ? '隐藏全部答案' : '显示全部答案'}
-          onclick={() => { summaryOpen = false; quizStore.toggleReciteAllRevealed(); if (qid) void align(qid); }}>
-          <ReciteIcon name={quizStore.reciteAllRevealed ? 'eye' : 'hidden'} size={21} />
+        <button type="button" class="recite-icon recite-all" aria-pressed={allRevealed}
+          aria-label={allRevealed ? '隐藏全部答案' : '显示全部答案'}
+          title={allRevealed ? '隐藏全部答案' : '显示全部答案'}
+          onclick={toggleAll}>
+          <ReciteIcon name={allRevealed ? 'eye' : 'hidden'} size={21} />
         </button>
       {/if}
     </div>
@@ -409,7 +430,7 @@
       <div class="recall-grid" bind:this={items}>
         {#each cards as card, offset (card.question.id)}
           {@const id = card.question.id}
-          <RecallCard {card} ordinal={(stacked ? index : start + offset) + 1} active={id === qid} grade={grades[id]}
+          <RecallCard {card} onLabels={() => { activate(id); onLabels(id); }} ordinal={(stacked ? index : start + offset) + 1} active={id === qid} grade={grades[id]} revealed={cardRevealed(id)}
             onActivate={() => activate(id)} onFlip={() => flip(id)}
             onOpen={() => { activate(id); chooseView('classic'); }}
             onGrade={(value) => grade(id, value, stacked)} />
@@ -437,6 +458,7 @@
               {/if}
             </div>
             <div class="q-actions">
+              <StudyLabelButton bankId={owner} qid={q.id} onclick={() => { activate(q.id); onLabels(q.id); }} />
               {@render aiActions(q)}
               <button type="button" class="recite-icon" aria-pressed={visible}
                 aria-label={visible ? '隐藏本题答案' : '显示本题答案'} title={visible ? '隐藏本题答案' : '显示本题答案'}

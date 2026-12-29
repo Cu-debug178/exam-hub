@@ -156,14 +156,16 @@
   );
 
   let allBanksList = $derived.by(() => {
-    const out: Array<{ id: string; title: string; baseVersion: AdminBankBaseVersion }> = [];
+    const out: Array<{ id: string; title: string; baseVersion: AdminBankBaseVersion; subjectId: string }> = [];
     for (const subj of catalogData?.subjects ?? []) {
       for (const b of subj.banks) {
-        out.push({ id: b.id, baseVersion: b.baseVersion, title: `${subj.shortName} · ${b.title}` });
+        out.push({ id: b.id, subjectId: subj.id, baseVersion: b.baseVersion, title: `${subj.shortName} · ${b.title}` });
       }
     }
     return out;
   });
+
+  let editorSubjectId = $derived(allBanksList.find((b) => b.id === editorBankId)?.subjectId);
 
   let hasActiveFilters = $derived(
     Boolean(
@@ -432,7 +434,9 @@
     editorBankId = defaultBank;
     editorOriginalQid = '';
     formId = `${defaultBank}-${Date.now().toString(36).slice(-4)}`;
-    formType = (filterType as QuestionType) || 'single';
+    formType = QUESTION_TYPE_RAW_ORDER.includes(filterType as QuestionType) &&
+      (filterType !== 'fenlu' || allBanksList.find((b) => b.id === defaultBank)?.subjectId === 'javaee')
+      ? filterType as QuestionType : 'single';
     formTopic = filterTopic || facetTopics[0] || '';
     formExamTag = filterExamTag || '';
     formSource = '';
@@ -450,7 +454,7 @@
             { key: 'C', text: '' },
             { key: 'D', text: '' },
           ];
-    formCorrectAnswer = formType === 'judge' ? 'T' : 'A';
+    formCorrectAnswer = formType === 'judge' ? 'T' : formType === 'fenlu' ? '' : 'A';
     formPointsText = '';
     formBrief = '';
     formDetail = '';
@@ -572,6 +576,9 @@
         .split(/[,，、\s]+/)
         .map((s) => s.trim().toUpperCase())
         .filter(Boolean);
+    } else if (formType === 'fenlu') {
+      // 保留中途空行，避免漏写一行后把后面的答案全部错配。
+      correctAnswer = formCorrectAnswer.trimEnd().split(/\r?\n/).map((s) => s.trim());
     } else if (formType === 'blank') {
       correctAnswer = formCorrectAnswer
         .split('\n')
@@ -1140,7 +1147,7 @@
               value={formType}
               onchange={(e) => handleTypeChange(e.currentTarget.value as QuestionType)}
             >
-              {#each QUESTION_TYPE_RAW_ORDER as t (t)}
+              {#each QUESTION_TYPE_RAW_ORDER.filter((t) => t !== 'fenlu' || editorSubjectId === 'javaee') as t (t)}
                 <option value={t}>{QUESTION_TYPE_FULL_LABELS[t]}</option>
               {/each}
             </select>
@@ -1270,10 +1277,10 @@
         <label class="adm-field">
           <span class="adm-field-label">
             标准答案
-            {#if formType === 'multi'}（逗号分隔，如 A,C）{:else if formType === 'blank'}（每空一行）{:else if formType === 'judge'}（T 或 F）{/if}
+            {#if formType === 'multi'}（逗号分隔，如 A,C）{:else if formType === 'blank' || formType === 'fenlu'}（每空一行）{:else if formType === 'judge'}（T 或 F）{/if}
           </span>
-          {#if formType === 'blank'}
-            <textarea class="adm-textarea" rows="2" bind:value={formCorrectAnswer}></textarea>
+          {#if formType === 'blank' || formType === 'fenlu'}
+            <textarea class="adm-textarea" rows={formType === 'fenlu' ? 8 : 2} bind:value={formCorrectAnswer}></textarea>
           {:else}
             <input type="text" class="adm-input" bind:value={formCorrectAnswer} />
           {/if}

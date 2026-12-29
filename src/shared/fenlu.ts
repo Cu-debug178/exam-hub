@@ -27,13 +27,23 @@ export function parseFenluAnswers(correctAnswer: Question['correctAnswer']): str
 
 type FenluCandidate = Pick<Question, 'type' | 'stem' | 'correctAnswer'> & { tags?: string[] };
 
-// 构建脚本 verify-and-hash-banks.mjs 直接复用此判定。缺答案时保留应用题，避免锁死订正。
+// 兼容已下载的旧题库和历史回滚版本。
 export function fenluAnswersFor(subjectId: string | undefined, question: FenluCandidate): string[] | null {
-  if (subjectId !== 'javaee' || question.type !== 'application' || typeof question.stem !== 'string') return null;
+  if (subjectId !== 'javaee' || !['application', 'fenlu'].includes(question.type) || typeof question.stem !== 'string') return null;
   const numbers = fenluBlankNumbers(question.stem);
   if (numbers.length < 2 || numbers.some((n, i) => n !== i + 1)) return null;
   const answers = parseFenluAnswers(question.correctAnswer);
-  return answers?.length === numbers.length ? answers : null;
+  return answers?.length === numbers.length && answers.every(answer => normalizeCode(answer)) ? answers : null;
+}
+
+/** 新数据必须把空位放在代码块中，并保存按序排列的单行片段。 */
+export function validFenluPayload(subjectId: string | undefined, question: FenluCandidate): boolean {
+  if (question.type !== 'fenlu' || !Array.isArray(question.correctAnswer)) return false;
+  if (!question.correctAnswer.every(a => typeof a === 'string' && a.trim() && !/[\r\n]|^\s*[（(]\d+[）)]/.test(a))) return false;
+  if (!fenluAnswersFor(subjectId, question)) return false;
+  const codeFences = /\x60{3}([a-zA-Z0-9_+#.-]*)[ \t]*\r?\n([\s\S]*?)\x60{3}/g;
+  const count = [...question.stem.matchAll(codeFences)].reduce((total, m) => total + fenluBlankNumbers(m[2]).length, 0);
+  return count === question.correctAnswer.length;
 }
 
 export function isFenluQuestion(subjectId: string | undefined, question: FenluCandidate): boolean {

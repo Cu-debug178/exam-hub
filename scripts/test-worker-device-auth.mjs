@@ -274,7 +274,7 @@ test('CORS 仅允许三个壳来源，预检略过鉴权，实际响应保留既
     assert.equal(res.status, 204);
     assert.equal(res.headers.get('Access-Control-Max-Age'), '86400');
     assert.deepEqual(res.headers.get('Access-Control-Allow-Headers').split(/,\s*/),
-      ['Authorization', 'Content-Type', 'X-Subject-Activations', 'X-Checkpoint-User', 'If-None-Match']);
+      ['Authorization', 'Content-Type', 'X-Subject-Activations', 'X-Checkpoint-User', 'X-Study-Label-User', 'If-None-Match']);
     assert.deepEqual(res.headers.get('Access-Control-Allow-Methods').split(/,\s*/), ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS']);
     const actual = await me({ Origin: origin });
     const denied = await sync({ Origin: origin, ...bearer('invalid') });

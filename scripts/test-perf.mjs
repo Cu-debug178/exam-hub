@@ -1,7 +1,7 @@
 // npm run build && node scripts/test-perf.mjs
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
@@ -71,17 +71,17 @@ test('缺片、次序错误和多余分片均在输出前报错', () => {
     const assemble = () => assembleGuideVideos(pathToFileURL(temp + '/'));
     const first = 'guide-intro.00.txt';
     const second = 'guide-intro.01.txt';
-    const link = (src, dest = src) => symlinkSync(resolve(source, src), parts + dest);
-    for (const name of readdirSync(source)) if (name !== first && name !== second) link(name);
+    const copy = (src, dest = src) => copyFileSync(resolve(source, src), parts + dest);
+    for (const name of readdirSync(source)) if (name !== first && name !== second) copy(name);
     assert.throws(assemble, /缺少分片/);
-    link(second, first);
-    link(first, second);
+    copy(second, first);
+    copy(first, second);
     assert.throws(assemble, /内容、顺序或长度不符/);
     rmSync(parts + first);
     rmSync(parts + second);
-    link(first);
-    link(second);
-    link(first, 'guide-intro.99.txt');
+    copy(first);
+    copy(second);
+    copy(first, 'guide-intro.99.txt');
     assert.throws(assemble, /多余分片/);
     assert.equal(existsSync(temp + '/assets-src/videos/generated'), false);
   } finally {

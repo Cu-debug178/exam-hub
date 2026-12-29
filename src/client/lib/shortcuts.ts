@@ -41,6 +41,7 @@ export const DEFAULT_SHORTCUTS: Readonly<ShortcutMap> = {
   toggleMastered: 'c',
   selfCorrect: 'e',
   selfWrong: 'w',
+  questionLabels: 'l',
   search: '/',
   help: '?',
 };
@@ -62,6 +63,7 @@ export const SHORTCUT_META_LIST: readonly ShortcutMeta[] = [
   { action: 'prev', label: '上一题', group: 'navigation' },
   { action: 'next', label: '下一题', group: 'navigation' },
   { action: 'toggleAnswer', label: '显隐答案 / 知识点翻面', group: 'navigation' },
+  { action: 'questionLabels', label: '本题标签', group: 'navigation' },
   { action: 'search', label: '全文搜索', group: 'navigation' },
   { action: 'help', label: '快捷键帮助', group: 'navigation' },
   { action: 'toggleMistake', label: '加入 / 移出错题', group: 'grading' },

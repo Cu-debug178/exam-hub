@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isFenluAnswerCorrect } from '../../shared/fenlu';
   import { correctOptionKeys } from '../../shared/judge';
   import { normalizeOptionKey } from '../../shared/option-mapping';
   import { tick, type Snippet } from 'svelte';
@@ -12,6 +13,8 @@
   import FilterBar from '../components/FilterBar.svelte';
   import MockReviewView from '../components/MockReviewView.svelte';
   import QuestionStem from '../components/QuestionStem.svelte';
+  import StudyLabelButton from '../components/StudyLabelButton.svelte';
+  import StudyLabelsDialog from '../components/StudyLabelsDialog.svelte';
   import SearchModal from '../components/SearchModal.svelte';
   import type { SettingsSection } from '../components/SettingsModal.svelte';
   import { capCountToBank, QUESTION_TYPE_FULL_LABELS, QUESTION_TYPE_LABELS } from '../lib/banks';
@@ -46,6 +49,7 @@
     quizStore,
   } from '../stores/quiz.svelte';
   import { syncStore } from '../stores/sync.svelte';
+  import { studyLabelStore } from '../stores/study-labels.svelte';
 
   interface Props {
     loading: boolean;
@@ -76,6 +80,13 @@
   }: Props = $props();
 
   const modKey = getModKeyLabel();
+
+  let labelTarget = $state<{ bankId: string; qid: string; focusSearch: boolean } | null>(null);
+  function openLabels(qid: string, focusSearch = false) {
+    if (studyLabelStore.owner === null) return;
+    cancelAutoNext();
+    labelTarget = { bankId: quizStore.getOwnerBankId(qid), qid, focusSearch };
+  }
 
   let searchOpen = $state(false);
   let flashQid = $state<string | null>(null);
@@ -1283,9 +1294,20 @@
         if (inputs) {
           for (let step = 1; step <= inputs.length; step++) {
             const next = inputs[(fenluIndex + step) % inputs.length];
-            if (!next.value.trim()) {
+            if (!next.readOnly && !next.value.trim()) {
               next.focus();
               return;
+            }
+          }
+          // 订正时从当前空位继续找错空，尚未核对的更改直接进入下一次核对。
+          if (quizStore.isNextLocked) {
+            for (let step = 1; step < inputs.length; step++) {
+              const index = (fenluIndex + step) % inputs.length;
+              const expected = quizStore.currentFenluAnswers?.[index];
+              if (!inputs[index].readOnly && expected && !isFenluAnswerCorrect(inputs[index].value, expected)) {
+                inputs[index].focus();
+                return;
+              }
             }
           }
         }
@@ -1362,6 +1384,15 @@
 
     // Avoid firing quiz shortcuts while any top-layer popover is open.
     if (hasOpenPopover) return;
+
+    if (normKey === shortcuts.questionLabels && quizStore.mode !== 'mock') {
+      const id = visibleQuestionId();
+      if (id && !loading && !loadError) {
+        e.preventDefault();
+        openLabels(id, true);
+      }
+      return;
+    }
 
     if (normKey === shortcuts.search) {
       if (quizStore.bank) {
@@ -2028,7 +2059,7 @@
   <h1 class="visually-hidden">
     {quizStore.activeMockPaperTitle
       ? `${quizStore.activeMockPaperTitle} · ${quizStore.bank?.title ?? '学习空间'}`
-      : (quizStore.bank?.title ?? '刷题空间')}
+      : (quizStore.studyLabelName ?? quizStore.bank?.title ?? '刷题空间')}
   </h1>
   {#if loading}
     <div class="drill-stage" aria-busy="true" aria-label="正在加载题库">
@@ -2072,13 +2103,24 @@
       </div>
     </div>
   {:else if quizStore.bank}
-    {#if quizStore.mode === 'recite'}
+    {#if quizStore.studyLabelName}
+      <div class="quiz-label-title" title={quizStore.studyLabelName}><span>{quizStore.studyLabelName}</span></div>
+    {/if}
+    {#if quizStore.studyLabelId && quizStore.scopedQuestions.length === 0}
+      <div class="empty-state">
+        <p class="empty-state-title">{quizStore.studyLabelName ? '标签下暂无题目' : '找不到此标签'}</p>
+        <div class="flex flex-wrap justify-center gap-2">
+          {#if studyLabelStore.syncError}<button type="button" class="btn btn-sm" onclick={onRetryLoad}>重试同步</button>{/if}
+          <button type="button" class="btn btn-sm" onclick={onBackHome}>返回书架</button>
+        </div>
+      </div>
+    {:else if quizStore.mode === 'recite'}
       <div class="recite-stage" role="group" aria-label="背题区域"
         onpointerdown={handleSwipePointerDown} onpointermove={handleSwipePointerMove}
         onpointerup={handleSwipePointerEnd} onpointercancel={handleSwipePointerEnd}
         onclickcapture={handleSwipeClickCapture}>
-        {#key quizStore.bank.id}
-          <RecitePanel bind:this={recitePanel} {topbarHeight} {aiActions} isOverlayOpen={isAnyOverlayOpen}
+        {#key quizStore.bank.id + ':' + (quizStore.studyLabelId ?? '')}
+          <RecitePanel bind:this={recitePanel} onLabels={openLabels} {topbarHeight} {aiActions} isOverlayOpen={isAnyOverlayOpen}
             onMistake={handleToggleMistake} onMastered={handleToggleMastered}
             onMarkShortcut={handleMarkShortcut} onGradeNotice={notifyGradeOutcome} />
         {/key}
@@ -2171,7 +2213,7 @@
             </section>
           {:else}
             {@const q = quizStore.currentQuestion}
-            {@const qType = quizStore.getFenluAnswers(q) ? 'fenlu' : normalizeQuestionType(q.type)}
+            {@const qType = quizStore.getFenluReferenceAnswers(q) ? 'fenlu' : normalizeQuestionType(q.type)}
             {@const topicLabel = getQuestionTopicLabel(q, qType)}
             {@const mockItem = quizStore.currentMockItem}
             {@const displayedOptions = quizStore.getDisplayOptions(q)}
@@ -2209,7 +2251,10 @@
                     {autoAnswer ? '停止自动答题' : '关闭高亮'}
                   </button>
                 {/if}
-                {#if quizStore.mode !== 'mock'}{@render aiActions(q)}{/if}
+                {#if quizStore.mode !== 'mock'}
+                  <StudyLabelButton bankId={quizStore.getOwnerBankId(q.id)} qid={q.id} onclick={() => openLabels(q.id)} />
+                  {@render aiActions(q)}
+                {/if}
                 <span class="drill-count">
                   {quizStore.currentIndex + 1} / {quizStore.currentSet.length}
                 </span>
@@ -2263,7 +2308,7 @@
                   </button>
                 </div>
               {/if}
-            {:else if qType === 'blank' || qType === 'fenlu'}
+            {:else if qType === 'blank' || (qType === 'fenlu' && quizStore.currentFenluAnswers)}
               {@const blanks = qType === 'blank' ? getExpectedBlanks(q) : []}
               {@const submitLabel = qType === 'fenlu' ? '核对分录' : '核对填空'}
               {@const letterOptions = getBlankLetterOptions(q, blanks)}
@@ -2559,9 +2604,13 @@
   {/if}
 </main>
 
+{#if labelTarget}
+  <StudyLabelsDialog {...labelTarget} onClose={() => (labelTarget = null)} />
+{/if}
+
 <SearchModal
   open={searchOpen}
-  bank={quizStore.bank}
+  bank={quizStore.searchBank}
   onClose={() => (searchOpen = false)}
   onSelectQuestion={(qid) => void jumpToQuestionFromSearch(qid)}
   {onOpenExport}

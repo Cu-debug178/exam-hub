@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
-  fenluBlankNumbers, isFenluAnswerCorrect, isFenluQuestion, parseFenluAnswers,
+  fenluBlankNumbers, isFenluAnswerCorrect, isFenluQuestion, parseFenluAnswers, validFenluPayload,
 } from '../src/shared/fenlu.ts';
 
 const question = {
@@ -24,9 +24,22 @@ test('JavaEE 475 题：分录题书 3 道（模拟2+自测1），AI补充书 6 �
   const book = fenlu.filter(q => !q.tags?.includes('AI补充'));
   assert.deepEqual(book.map(q => q.id).sort(), ['javaee-mock-41', 'javaee-mock-42', 'javaee-selftest-471']);
   for (const q of fenlu) {
+    assert.ok(validFenluPayload(bank.subjectId, q), q.id);
     const answers = parseFenluAnswers(q.correctAnswer);
     assert.equal(answers.length, q.id === 'javaee-selftest-471' ? 14 : 15, q.id);
     assert.ok(answers.every(a => isFenluAnswerCorrect(a, a)), q.id);
+  }
+});
+
+test('新分录题只接受 JavaWeb 代码块内按序编号的空位和同长的单行答案数组', () => {
+  const stem = ['示例', '\x60\x60\x60java', '______1______ + ______2______', '\x60\x60\x60'].join('\n');
+  const q = { type: 'fenlu', stem, correctAnswer: ['new Map()', 'getName()'] };
+  assert.equal(validFenluPayload('javaee', q), true);
+  assert.equal(validFenluPayload('other', q), false);
+  assert.equal(validFenluPayload('javaee', { ...q, stem: question.stem }), false);
+  assert.equal(validFenluPayload('javaee', { ...q, stem: stem + '\n______3______' }), false);
+  for (const correctAnswer of ['(1) a\n(2) b', ['(1) a', '(2) b'], ['a\nb', 'c'], ['a', ''], ['a', '""']]) {
+    assert.equal(validFenluPayload('javaee', { ...q, correctAnswer }), false);
   }
 });
 

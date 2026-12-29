@@ -660,7 +660,7 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       return c.json({ error: '未找到指定题库' }, 404);
     }
 
-    const qRes = validateSingleQuestion(body);
+    const qRes = validateSingleQuestion(body, undefined, resolved.bank.subjectId);
     if (!qRes.ok) {
       return c.json({ error: qRes.error }, 400);
     }
@@ -708,7 +708,7 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       return c.json({ error: `未找到题目 ${targetQid}` }, 404);
     }
 
-    const qRes = validateSingleQuestion(body);
+    const qRes = validateSingleQuestion(body, undefined, resolved.bank.subjectId);
     if (!qRes.ok) {
       return c.json({ error: qRes.error }, 400);
     }

@@ -17,7 +17,7 @@
  * and per-topic catalog summaries for the Cloudflare Worker.
  */
 
-import { isFenluQuestion } from '../src/shared/fenlu.ts';
+import { isFenluQuestion, validFenluPayload } from '../src/shared/fenlu.ts';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -34,7 +34,7 @@ const PRIVATE_BANKS_DIR = path.join(ROOT_DIR, 'src', 'worker', 'private-banks');
 const PRIVATE_CATALOG_PATH = path.join(PRIVATE_BANKS_DIR, 'catalog.json');
 const OUTPUT_HASHES_PATH = path.join(ROOT_DIR, 'src', 'shared', 'bank-hashes.generated.ts');
 
-const VALID_QUESTION_TYPES = new Set(['single', 'multi', 'judge', 'blank', 'short', 'application']);
+const VALID_QUESTION_TYPES = new Set(['single', 'multi', 'judge', 'blank', 'short', 'application', 'fenlu']);
 const WIDGET_FENCE_RE = /```eh-widget[ \t]*\r?\n?([\s\S]*?)```/gi;
 
 function isPlainObject(v) {
@@ -606,6 +606,9 @@ function main() {
         }
         if (!VALID_QUESTION_TYPES.has(q.type)) {
           errors.push(`${bankLabel}: 题目 ${qid} 的题型 "${q.type}" 无效`);
+        }
+        if (q.type === 'fenlu' && !validFenluPayload(bank.subjectId, q)) {
+          errors.push(`${bankLabel}: 分录题 ${qid} 须在 JavaWeb 代码块内连续编号，并逐空提供单行答案`);
         }
         validateQuestionAnswer(q, qid, bankLabel, errors);
 

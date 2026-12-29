@@ -13,6 +13,7 @@
   } from '../stores/quiz.svelte';
   import { syncStore } from '../stores/sync.svelte';
   import RichText from './RichText.svelte';
+  import QuestionStem from './QuestionStem.svelte';
   import WidgetRenderer from './WidgetRenderer.svelte';
 
   interface Props {
@@ -44,7 +45,7 @@
   ];
 
   let qType = $derived(normalizeQuestionType(question.type));
-  let fenlu = $derived(!!quizStore.getFenluAnswers(question));
+  let fenlu = $derived(!!quizStore.getFenluReferenceAnswers(question));
   // Both short-answer and application questions share the 分点/速记/完整 toggle.
   let isSubjective = $derived(isSubjectiveType(qType));
   let showAnalysis = $derived(syncStore.showAnalysis);
@@ -203,7 +204,19 @@
   </div>
 {/if}
 
-{#if visible}
+{#if visible && fenlu}
+  {#if mode !== 'recite' && (hasAnswered || mode === 'mock')}
+    <details class="fenlu-reference">
+      <summary>参考代码</summary>
+      <QuestionStem {question} view="reference" />
+    </details>
+  {/if}
+  {#if showAnalysis && rawDetail}
+    <section class="ans-section ans-section-analysis" aria-label="解析">
+      <RichText text={rawDetail} widgets={effectiveWidgets} class="ans-detail-text" />
+    </section>
+  {/if}
+{:else if visible}
   <section
     class="ans-box"
     class:wrong={boxTone === 'wrong'}

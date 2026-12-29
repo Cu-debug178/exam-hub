@@ -1,3 +1,4 @@
+import { isStudyLabelId } from './study-labels';
 import { FILTER_QUESTION_TYPES, type CheckpointSlot, type CheckpointSummary, type QuizCheckpoint, type QuizSeeds } from './types';
 
 export const CHECKPOINT_SLOTS = [1, 2, 3] as const;
@@ -61,6 +62,7 @@ export function isQuizCheckpoint(s: unknown): s is QuizCheckpoint {
   if (!object(s) || s.v !== 2 || s.algorithmVersion !== 1 || !validBatch(s) ||
       !label(s.name, CHECKPOINT_NAME_LENGTH) || !uint(s.savedAt) || !s.savedAt || s.savedAt > 8.64e15 ||
       !id(s.bankId) || !id(s.subjectId) || !label(s.bankTitle) || !label(s.subjectName) ||
+      (s.studyLabelId !== undefined && !isStudyLabelId(s.studyLabelId)) ||
       !(s.bookType === null || (typeof s.bookType === 'string' && types.has(s.bookType))) ||
       !(s.mode === 'practice' || s.mode === 'wrong' || s.mode === 'recite') || !validCheckpointFilter(s.filter) ||
       !ids(s.seenInCycleIds) || !uint(s.cycleCount) || !s.cycleCount || !bool(s.reciteAllRevealed)) return false;

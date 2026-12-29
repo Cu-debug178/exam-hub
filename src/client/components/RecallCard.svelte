@@ -1,6 +1,5 @@
 <script lang="ts">
   import type { RecallCard, KnowledgeSelfGrade } from '../lib/knowledge-cards';
-  import { recallNote } from '../lib/knowledge-cards';
   import { correctOptionKeys } from '../../shared/judge';
   import { normalizeOptionKey } from '../../shared/option-mapping';
   import { formatCorrectAnswerText, QUESTION_TYPE_LABELS } from '../lib/banks';
@@ -10,35 +9,39 @@
   import { syncStore } from '../stores/sync.svelte';
   import AiMathText from './AiMathText.svelte';
   import RichText from './RichText.svelte';
+  import QuestionStem from './QuestionStem.svelte';
+  import StudyLabelButton from './StudyLabelButton.svelte';
   import ReciteIcon from './ReciteIcon.svelte';
 
   interface Props {
     card: RecallCard;
     ordinal: number;
     active: boolean;
+    revealed: boolean;
     grade?: KnowledgeSelfGrade;
     onFlip: () => void;
+    onLabels: () => void;
     onOpen: () => void;
     onGrade: (value: 'remember' | 'forgot') => void;
     onActivate: () => void;
   }
-  let { card, ordinal, active, grade, onFlip, onOpen, onGrade, onActivate }: Props = $props();
+  let { card, ordinal, active, grade, revealed, onFlip, onLabels, onOpen, onGrade, onActivate }: Props = $props();
   let q = $derived(card.question);
-  let revealed = $derived(quizStore.isReciteAnswerVisible(q.id));
-  let answer = $derived(revealed ? formatCorrectAnswerText(q) : '');
-  let note = $derived(revealed ? recallNote(q, answer) : '');
-  let showContext = $derived(revealed && !note && q.type !== 'short' && q.type !== 'application');
-  let choiceText = $derived.by(() => {
-    if (!showContext || !q.options || q.type === 'judge') return '';
+  let fenlu = $derived(!!quizStore.getFenluAnswers(q));
+  let points = $derived(q.answerFormats?.points ?? []);
+  let detail = $derived(q.answerFormats?.detail?.trim() ?? '');
+  let canonical = $derived(revealed ? formatCorrectAnswerText(q) : '');
+  let answer = $derived(canonical || (!points.length ? detail || q.answerFormats?.brief : '') || '');
+  let analysis = $derived(revealed && syncStore.showAnalysis && detail !== answer ? detail : '');
+  let choices = $derived.by(() => {
+    if (!revealed || (q.type !== 'single' && q.type !== 'multi')) return [];
     const keys = correctOptionKeys(q);
-    return q.options.filter((o) => keys.includes(normalizeOptionKey(o.key))).map((o) => o.text).join('、');
+    return q.options?.filter((o) => keys.includes(normalizeOptionKey(o.key))) ?? [];
   });
-  // 题干可能自带交互图。此时将卡面作为分组，保留图解自己的键盘焦点和按钮语义。
-  let hasWidget = $derived(((!revealed || showContext) && q.stem.includes('eh-widget')) || answer.includes('eh-widget'));
   let type = $derived(QUESTION_TYPE_LABELS[questionFilterType(q, quizStore.bank?.subjectId)]);
   let title = $derived(card.group.title.endsWith(' / ' + type)
     ? card.group.title.slice(0, -(type.length + 3)) : card.group.title);
-  let flipLabel = $derived(revealed ? '看题面' : '看知识点');
+  let flipLabel = $derived(revealed ? '看问题' : '看答案');
   let keys = $derived(syncStore.shortcuts);
   let widgets = $derived(quizStore.getWidgetsForQuestion(q.id));
   let face = $state<HTMLElement>();
@@ -49,13 +52,10 @@
     if (face) face.scrollTop = 0;
   });
 
-  function flipFromFace(e: MouseEvent | KeyboardEvent) {
+  function flipFromFace(e: MouseEvent) {
     // 交互图解和选中文字有自己的操作，不能顺带把卡翻回去。
     if ((e.target as Element).closest('button, a, input, select, textarea, summary, .eh-gs-widget, .eh-cfg-widget, .eh-code-wrap, .eh-table-wrap')) return;
-    if (e instanceof KeyboardEvent) {
-      if (e.repeat || (e.key !== 'Enter' && e.key !== ' ')) return;
-      e.preventDefault();
-    } else if (!window.getSelection()?.isCollapsed) return;
+    if (!window.getSelection()?.isCollapsed) return;
     onFlip();
   }
 </script>
@@ -73,6 +73,7 @@
     <span class="recall-number">{String(ordinal).padStart(2, '0')}</span>
     <span class="recall-title" title={title}>{title}</span>
     {#if title !== type}<span class="recall-type">{type}</span>{/if}
+    <StudyLabelButton bankId={quizStore.getOwnerBankId(q.id)} qid={q.id} onclick={onLabels} />
     <button type="button" class="recite-icon" aria-label="打开原题" title={'打开原题 · 第 ' + (card.sourceIndex + 1) + ' 题'} onclick={onOpen}>
       <ReciteIcon name="open" size={16} />
     </button>
@@ -82,24 +83,39 @@
     {#key revealed}
       <div class="recall-copy" id={'recall-text-' + q.id}>
         {#if revealed}
-          {#if note || showContext}
-            <!-- 没有速记和解析的旧题也需要上下文，单看一个选项字母无法复习。 -->
-            <RichText text={note || q.stem} {widgets} class="recall-note" />
-          {/if}
-          {#if answer && (!note || (q.type !== 'short' && q.type !== 'application'))}
-            <div class="recall-answer" class:standalone={!note && !showContext}>
-              <!-- 判断题的速记可能已纠正原命题。判定只属于原题，不能看作速记的正误。 -->
-              <span class="recall-answer-label">原题</span>
-              {#if q.type === 'judge' && (answer === '正确' || answer === '错误')}
-                <ReciteIcon name={answer === '正确' ? 'check' : 'cross'} size={17} />
-                <span class="visually-hidden">{answer}</span>
-              {:else}
-                <RichText text={choiceText ? answer + ' · ' + choiceText : answer} {widgets} />
-              {/if}
+          {#if fenlu}
+            <QuestionStem question={q} view="reference" />
+          {:else if q.type === 'judge' && (answer === '正确' || answer === '错误')}
+            <div class="recall-answer standalone">
+              <ReciteIcon name={answer === '正确' ? 'check' : 'cross'} size={22} />
+              <span class="visually-hidden">{answer}</span>
             </div>
+          {:else if choices.length}
+            <div class="recall-options">
+              {#each choices as opt (opt.key)}
+                <span>{opt.key}</span><span><AiMathText text={opt.text} /></span>
+              {/each}
+            </div>
+          {:else if q.type === 'blank' && Array.isArray(q.correctAnswer) && q.correctAnswer.length > 1}
+            <ol class="recall-code-answers">
+              {#each q.correctAnswer as value}<li><RichText text={value} {widgets} /></li>{/each}
+            </ol>
+          {:else if answer}
+            <RichText text={answer} {widgets} />
+          {:else if points.length}
+            <ul class="recall-code-answers">
+              {#each points as point}<li><RichText text={point} {widgets} /></li>{/each}
+            </ul>
+          {/if}
+          {#if analysis}
+            <details class="recall-analysis"><summary>解析</summary><RichText text={analysis} {widgets} /></details>
           {/if}
         {:else}
-          <RichText text={q.stem} {widgets} class="recall-note" />
+          {#if fenlu}
+            <QuestionStem question={q} view="recite" />
+          {:else}
+            <RichText text={q.stem} {widgets} class="recall-note" />
+          {/if}
           {#if q.type !== 'judge' && q.options?.length}
             <div class="recall-options">
               {#each q.options as opt (opt.key)}
@@ -112,27 +128,19 @@
     {/key}
   {/snippet}
 
-  {#if hasWidget}
-    <div class="recall-face quiz-question-content" data-ai-qid={q.id} bind:this={face}
-      role="group" aria-label={revealed ? '知识点' : '原题'}>
-      {@render content()}
-    </div>
-  {:else}
-    <div class="recall-face quiz-question-content" data-ai-qid={q.id} bind:this={face}
-      role="button" tabindex="0" aria-pressed={revealed}
-      aria-label={flipLabel} aria-describedby={'recall-text-' + q.id}
-      title={flipLabel + ' (' + formatShortcutKey(keys.toggleAnswer) + ')'}
-      onclick={flipFromFace} onkeydown={flipFromFace}>
-      {@render content()}
-    </div>
-  {/if}
+  <!-- 保持卡面语义不变，允许里面的代码、解析和图解各自获焦。卡脚按钮可用键盘翻面。 -->
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+  <div class="recall-face quiz-question-content" data-ai-qid={q.id} bind:this={face}
+    role="group" aria-label={revealed ? '答案' : '问题'} onclick={flipFromFace}>
+    {@render content()}
+  </div>
 
   <div class="recall-actions" role="group" aria-label="自评">
     <button type="button" class="recite-icon is-forgot" aria-pressed={grade === 'forgot'}
       aria-label="没记住" title={'没记住，记入错题 (' + formatShortcutKey(keys.selfWrong) + ')'} onclick={() => onGrade('forgot')}>
       <ReciteIcon name="cross" size={23} />
     </button>
-    <button type="button" class="recite-icon recall-flip" aria-label="翻面" aria-pressed={revealed}
+    <button type="button" class="recite-icon recall-flip" aria-label="翻面" aria-pressed={revealed} aria-controls={'recall-text-' + q.id}
       title={flipLabel + ' (' + formatShortcutKey(keys.toggleAnswer) + ')'} onclick={onFlip}>
       <ReciteIcon name="turn" size={19} />
     </button>

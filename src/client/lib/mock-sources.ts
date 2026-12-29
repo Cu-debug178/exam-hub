@@ -237,6 +237,7 @@ export function evaluateMockPool(
     multi: 0,
     judge: 0,
     blank: 0,
+    fenlu: 0,
     short: 0,
     application: 0,
   };

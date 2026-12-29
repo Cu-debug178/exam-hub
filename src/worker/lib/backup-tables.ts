@@ -11,6 +11,8 @@ const tables = [
   schema.subjectActivations, schema.visitorDevices, schema.bankLoadMetrics,
   // 设备令牌只存摘要，与 users 密码摘要同级；课表为用户共享数据，一并备份恢复。
   schema.deviceTokens, schema.timetableEvents, schema.timetableMeta, schema.timetableTombstones, schema.poolMembers,
+  // 追加到底部，避免打乱可能正在续跑的旧备份游标。引用在名称后恢复。
+  schema.studyLabels, schema.studyLabelLinks,
 ];
 
 export const backupTables = tables.map(table => ({

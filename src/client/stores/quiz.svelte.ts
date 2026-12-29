@@ -56,6 +56,8 @@ import {
   normalizeChoiceList,
   normalizeOptionKey,
 } from '../../shared/option-mapping';
+import { isStudyLabelId } from '../../shared/study-labels';
+import { studyLabelStore } from './study-labels.svelte';
 import { isQuizCheckpoint, validCheckpointFilter, validSeeds } from '../../shared/checkpoints';
 import { createSeededRng, shuffleItems, shuffleOptionKeys } from '../../shared/shuffle';
 
@@ -212,6 +214,7 @@ export interface FilterPreset {
 }
 
 export interface LoadBankOptions {
+  studyLabelId?: string | null;
   mode?: StudyMode;
   seeds?: QuizSeeds;
   bookType?: FilterQuestionType | null;
@@ -332,11 +335,11 @@ function cloneDraftMap(source: Record<string, QuestionDraft>, ids: readonly stri
 }
 
 /** 原题移除时顺延到下一道仍在组内的题，末尾缺失时回退到最后一道。 */
-function retainBatch(batch: CheckpointBatch, available: Set<string>): CheckpointBatch {
+function retainBatch(batch: CheckpointBatch, available: ReadonlySet<string>): CheckpointBatch {
   const currentSetIds = batch.currentSetIds.filter((id) => available.has(id));
   const before = batch.currentSetIds.slice(0, batch.currentIndex).filter((id) => available.has(id)).length;
   return {
-    currentSetIds, currentIndex: Math.min(currentSetIds.length - 1, before),
+    currentSetIds, currentIndex: Math.max(0, Math.min(currentSetIds.length - 1, before)),
     flaggedIds: batch.flaggedIds.filter((id) => available.has(id)),
     seeds: { ...batch.seeds }, ordered: batch.ordered, elapsedMs: batch.elapsedMs, paused: batch.paused,
   };
@@ -363,6 +366,7 @@ class QuizAttempt {
 
 /** 本地持久化的刷题会话（仅 localStorage，不进 D1）：「继续上次」恢复整组题序+已答记录。 */
 interface PersistedQuizSession {
+  studyLabelId?: string | null;
   v: 1;
   /** 写入时账号（0=游客）；换账号不恢复他人的「继续上次」。旧版无此字段归游客。 */
   ownerId?: number;
@@ -444,6 +448,7 @@ export class QuizStore {
   #optionOrders = $state<Record<string, string[]>>({});
   #seeds = $state<QuizSeeds>(freshSeeds());
   #ordered = false;
+  studyLabelId = $state<string | null>(null);
   bookType = $state<FilterQuestionType | null>(null);
   flaggedIds = $state<string[]>([]);
   #now: () => number = Date.now;
@@ -481,6 +486,7 @@ export class QuizStore {
   mockObjectiveResults = $state<Record<string, boolean>>({});
   /** Earned fraction (0..1) per multi-blank question; full-correct blanks stay 1. */
   mockObjectiveFractions = $state<Record<string, number>>({});
+  #legacyMockFenlu = $state<ReadonlySet<string>>(new Set());
   activeMockPaperId = $state<string | null>(null);
   activeMockPaperTitle = $state<string | null>(null);
   sessionSaveError = $state<string | null>(null);
@@ -529,7 +535,7 @@ export class QuizStore {
 
   /** True when the loaded bank defines a multi-section `examBlueprint` for final mock exams. */
   hasExamBlueprint = $derived<boolean>(
-    Boolean(this.bank?.examBlueprint && this.bank.examBlueprint.sections.length > 0)
+    Boolean(!this.studyLabelId && this.bank?.examBlueprint && this.bank.examBlueprint.sections.length > 0)
   );
 
   examBlueprint = $derived<ExamBlueprint | null>(this.bank?.examBlueprint ?? null);
@@ -607,9 +613,19 @@ export class QuizStore {
   /** Reactive Set view of QIDs already drawn in the current non-repeating cycle. */
   seenInCycle = $derived<ReadonlySet<string>>(new Set(this.#seenInCycleIds));
 
+  studyLabelName = $derived(this.studyLabelId ? studyLabelStore.byId.get(this.studyLabelId)?.name ?? null : null);
+  #labelQuestions = $derived(this.bank && this.studyLabelId ? studyLabelStore.booksFor(this.bank.id).get(this.studyLabelId) : undefined);
+  scopedQuestions = $derived.by(() => {
+    const questions = this.bank?.questions ?? [];
+    return this.studyLabelId ? questions.filter((q) => this.#labelQuestions?.has(q.id)) : questions;
+  });
+  searchBank = $derived(this.bank && this.studyLabelId
+    ? { ...this.bank, title: this.studyLabelName ?? '题库标签', questions: this.scopedQuestions }
+    : this.bank);
+
   // 筛选计数和下次抽题共用实时题池，本组答题卡仍保留刚答过的题供回看。
   modeQuestions = $derived.by(() => {
-    const questions = this.bank?.questions ?? [];
+    const questions = this.scopedQuestions;
     if (this.mode === 'undone') {
       return questions.filter(q => !this.#sync.hasQuestionRecord(this.getOwnerBankId(q.id), q.id));
     }
@@ -624,7 +640,7 @@ export class QuizStore {
     if (!this.bank) return [] as string[];
     const seen = new Set<string>();
     const out: string[] = [];
-    for (const q of this.bank.questions) {
+    for (const q of this.scopedQuestions) {
       for (const tag of questionFilterTags(q)) {
         if (!seen.has(tag)) { seen.add(tag); out.push(tag); }
       }
@@ -646,7 +662,7 @@ export class QuizStore {
     if (!this.bank) return [] as string[];
     const seen = new Set<string>();
     const out: string[] = [];
-    for (const q of this.mode === 'undone' ? this.modeQuestions : this.bank.questions) {
+    for (const q of this.mode === 'undone' ? this.modeQuestions : this.scopedQuestions) {
       const topic = q.topic.trim();
       if (topic && !seen.has(topic)) {
         seen.add(topic);
@@ -786,13 +802,15 @@ export class QuizStore {
   );
 
   // 模拟卷可合并多个来源，分录判定必须取题目所属库的科目，不能凭题干猜测。
-  getFenluAnswers(q: Question): string[] | null {
-    if (q.type !== 'application') return null;
-    // 老版本已交的卷只有自评分和文字草稿，不能把历史成绩按缺失的空位重算成零分。
-    if (this.mode === 'mock' && this.mockSubmitted && !Object.hasOwn(this.mockObjectiveResults, q.id)) return null;
+  getFenluReferenceAnswers(q: Question): string[] | null {
+    if (q.type !== 'application' && q.type !== 'fenlu') return null;
     const owner = this.getOwnerBankId(q.id);
     const bank = owner === this.bank?.id ? this.bank : this.#mockExtraBanks.find((b) => b.id === owner);
     return fenluAnswersFor(bank?.subjectId, q);
+  }
+
+  getFenluAnswers(q: Question): string[] | null {
+    return this.mode === 'mock' && this.#legacyMockFenlu.has(q.id) ? null : this.getFenluReferenceAnswers(q);
   }
 
   #blankCount(q?: Question | null): number {
@@ -805,7 +823,8 @@ export class QuizStore {
 
   isMockSubjective(qid: string): boolean {
     const q = this.#questionMap.get(qid);
-    return !!q && isSubjectiveType(normalizeQuestionType(q.type)) && !this.getFenluAnswers(q);
+    return !!q && (this.#legacyMockFenlu.has(qid) ||
+      (isSubjectiveType(normalizeQuestionType(q.type)) && !this.getFenluAnswers(q)));
   }
 
   canGoPrev = $derived(this.currentIndex > 0);
@@ -1192,6 +1211,7 @@ export class QuizStore {
       this.mockSelfScores = {};
       this.mockObjectiveResults = {};
       this.mockObjectiveFractions = {};
+      this.#legacyMockFenlu = new Set();
       this.#persistActiveMockPaper();
     }
     this.#persistQuizSession();
@@ -1211,11 +1231,13 @@ export class QuizStore {
     this.#sync.clearCheckpointStates();
     this.#restoredStreaks = {};
     this.bookType = options.bookType ?? null;
+    this.studyLabelId = options.studyLabelId ?? null;
     this.mockPaper = [];
     this.mockSubmitted = false;
     this.mockSelfScores = {};
     this.mockObjectiveResults = {};
     this.mockObjectiveFractions = {};
+    this.#legacyMockFenlu = new Set();
     this.activeMockPaperId = null;
     this.activeMockPaperTitle = null;
     this.#mockExtraBanks = (options.extraBanks ?? []).filter((b) => b.id !== bank.id).map(normalizeObjectiveQuestions);
@@ -1227,9 +1249,11 @@ export class QuizStore {
 
   loadBank(bank: ExamBank, options: LoadBankOptions = {}): void {
     const switchingBank = this.bank !== null && this.bank.id !== bank.id;
+    if (options.mode === 'mock' && options.studyLabelId) options = { ...options, studyLabelId: null };
+    const switchingScope = this.studyLabelId !== (options.studyLabelId ?? null);
     bank = normalizeObjectiveQuestions(bank);
     this.#prepareBank(bank, options);
-    if (switchingBank) {
+    if (switchingBank || switchingScope) {
       this.#seenInCycleIds = [];
       this.cycleCount = 1;
       this.cycleJustReset = false;
@@ -1313,6 +1337,39 @@ export class QuizStore {
     }
   }
 
+  reconcileStudyLabel(): void {
+    if (!this.bank || !this.studyLabelId || this.mode === 'mock') return;
+    if (!this.currentSetIds.length) {
+      if (this.eligibleQuestions.length) this.setMode(this.mode);
+      return;
+    }
+    const allowed = this.#labelQuestions ?? new Set<string>();
+    if (this.currentSetIds.every((id) => allowed.has(id))) return;
+
+    // 手动摘标签与跨设备移除共用同一条路径，保留仍在书中的作答和题序。
+    this.#saveCurrentDraftToSet('navigation');
+    const current = [...this.currentSetIds];
+    const active = this.#attempt;
+    const base = this.#regular;
+    this.currentSetIds = current.filter((id) => allowed.has(id));
+    this.flaggedIds = this.flaggedIds.filter((id) => allowed.has(id));
+    for (const attempt of new Set([base, active])) {
+      const before = current.slice(0, attempt.index).filter((id) => allowed.has(id)).length;
+      attempt.index = Math.max(0, Math.min(this.currentSetIds.length - 1, before));
+      attempt.drafts = cloneDraftMap(attempt.drafts, this.currentSetIds);
+      this.#restoreOrInitDraftForCurrent(attempt);
+    }
+    this.#seenInCycleIds = this.#seenInCycleIds.filter((id) => allowed.has(id));
+    this.#optionOrders = this.getCurrentOptionOrders();
+    // 书里还有符合筛选的题时继续抽题，整本空了则留下标签书空态。
+    if (!this.currentSetIds.length && this.eligibleQuestions.length) {
+      this.setMode(this.mode);
+      return;
+    }
+    this.#persistQuizSession();
+    this.#recordResume(this.currentQuestion?.id ?? null);
+  }
+
   setMode(nextMode: StudyMode, options?: { ordered?: boolean }): void {
     if (nextMode === 'mock' && !this.hasExamBlueprint) return;
     if (this.mode === nextMode && this.currentSetIds.length > 0) return;
@@ -1377,6 +1434,7 @@ export class QuizStore {
     this.mockSelfScores = {};
     this.mockObjectiveResults = {};
     this.mockObjectiveFractions = {};
+    this.#legacyMockFenlu = new Set();
     this.activeMockPaperId = null;
     this.activeMockPaperTitle = null;
 
@@ -1389,13 +1447,14 @@ export class QuizStore {
     ) {
       const saved = this.#savedPracticeSession;
       this.#savedPracticeSession = null;
-      const validIds = saved.currentSetIds.filter((id) => this.#questionMap.has(id));
+      const available = new Set(this.scopedQuestions.map((q) => q.id));
+      const { currentSetIds: validIds, currentIndex, flaggedIds } = retainBatch(saved, available);
       if (validIds.length > 0) {
         this.#startBatch(saved.ordered, saved.seeds);
         this.#startClock(saved.elapsedMs, saved.paused);
-        this.flaggedIds = saved.flaggedIds;
+        this.flaggedIds = flaggedIds;
         this.currentSetIds = validIds;
-        this.#regular.index = Math.max(0, Math.min(saved.currentIndex, validIds.length - 1));
+        this.#regular.index = currentIndex;
         this.#regular.drafts = cloneDraftMap(saved.setDrafts, validIds);
         this.#optionOrders = cloneOptionOrders(saved.optionOrders);
         if (this.shuffleOptions) {
@@ -1537,6 +1596,7 @@ export class QuizStore {
     this.mockSelfScores = {};
     this.mockObjectiveResults = {};
     this.mockObjectiveFractions = {};
+    this.#legacyMockFenlu = new Set();
     this.activeMockPaperId = null;
     this.activeMockPaperTitle = null;
 
@@ -1754,6 +1814,7 @@ export class QuizStore {
     this.mockSelfScores = {};
     this.mockObjectiveResults = {};
     this.mockObjectiveFractions = {};
+    this.#legacyMockFenlu = new Set();
     this.#mockExtraBanks = [];
     this.mockPaper = items;
     this.currentSetIds = items.map((item) => item.qid);
@@ -1805,6 +1866,16 @@ export class QuizStore {
     this.mockSelfScores = { ...paper.selfScores };
     this.mockObjectiveResults = { ...paper.objectiveResults };
     this.mockObjectiveFractions = { ...(paper.objectiveFractions ?? {}) };
+    // 旧卷的文字作答和自评分仍按主观题保留，未填的旧草稿可直接切换为代码空位。
+    this.#legacyMockFenlu = new Set(validItems.flatMap(({ qid }) => {
+      const q = this.#questionMap.get(qid);
+      if (!q || !this.getFenluReferenceAnswers(q)) return [];
+      const draft = paper.drafts[qid];
+      const isLegacy = paper.submitted
+        ? !Object.hasOwn(paper.objectiveResults, qid)
+        : !!draft?.shortDraft.trim() && !draft.blankInputs.some((value) => value.trim());
+      return isLegacy ? [qid] : [];
+    }));
     this.activeMockPaperId = paper.id;
     this.activeMockPaperTitle = paper.title;
 
@@ -2101,6 +2172,7 @@ export class QuizStore {
 
   #eligibleFilterSignature(f: FilterConfig): string {
     return JSON.stringify({
+      studyLabelId: this.studyLabelId,
       includeTypes: [...f.includeTypes].sort(),
       excludeTypes: [...f.excludeTypes].sort(),
       examTags: [...(f.examTags ?? [])].sort(),
@@ -2696,6 +2768,7 @@ export class QuizStore {
 
     // 允许本组回看，但旧的本机或跨设备锚点不能把已答题插进新组。
     let idx = this.currentSetIds.indexOf(qid);
+    if (idx === -1 && this.studyLabelId && !this.#labelQuestions?.has(qid)) return false;
     if (idx === -1 && this.mode === 'undone' && !this.eligibleQuestions.some(q => q.id === qid)) {
       return false;
     }
@@ -3064,6 +3137,7 @@ export class QuizStore {
       v: 2, algorithmVersion: 1, seeds: { ...this.#seeds }, ordered: this.#ordered,
       savedAt: this.#now(), name: name.trim(), subjectName, subjectId: bank.subjectId,
       bankTitle: bank.title, bankId: bank.id, bookType: this.bookType, mode: this.mode,
+      ...(this.studyLabelId ? { studyLabelId: this.studyLabelId } : {}),
       currentIndex: visible >= 0 ? visible : this.currentIndex, currentSetIds: ids,
       seenInCycleIds: [...this.#seenInCycleIds], cycleCount: this.cycleCount,
       filter: this.#checkpointFilter(), drafts, optionOrders,
@@ -3079,6 +3153,14 @@ export class QuizStore {
 
   getLastSession() {
     return this.#readPersistedQuizSession();
+  }
+
+  getPersistedStudyLabelId(bankId: string, mode: StudyMode, qid: string | null): string | null {
+    if (!qid || mode === 'mock') return null;
+    const saved = this.#readPersistedQuizSession();
+    if (saved?.bankId !== bankId || saved.mode !== mode || saved.currentSetIds[saved.currentIndex] !== qid) return null;
+    const labelId = saved.studyLabelId;
+    return labelId ?? null;
   }
 
   /** 导入不加载新题库、不移动当前游标，也不改写原来的「继续上次」。 */
@@ -3103,6 +3185,7 @@ export class QuizStore {
       v: 2, algorithmVersion: 1, seeds: saved.seeds ?? freshSeeds(), ordered: saved.ordered ?? true,
       savedAt: this.#now(), name: name.trim(), subjectName, subjectId: bank.subjectId,
       bankTitle: bank.title, bankId: bank.id, bookType: saved.bookType ?? null, mode: saved.mode,
+      ...(saved.studyLabelId ? { studyLabelId: saved.studyLabelId } : {}),
       currentIndex: Math.max(0, ids.indexOf(saved.currentSetIds[saved.currentIndex])), currentSetIds: ids,
       seenInCycleIds: [...new Set(saved.seenInCycleIds)], cycleCount: saved.cycleCount, filter, drafts,
       optionOrders: cloneOptionOrders(Object.fromEntries(Object.entries(saved.optionOrders).filter(([id]) => inSet.has(id)))),
@@ -3119,11 +3202,14 @@ export class QuizStore {
     if (snapshot.mode === 'practice' && (this.#sync.adminAutoAnswer || this.#sync.adminHighlight)) {
       throw new Error('请先关闭管理员辅助答题。');
     }
-    const available = new Set(bank.questions.map((q) => q.id));
+    const label = snapshot.studyLabelId ? studyLabelStore.byId.get(snapshot.studyLabelId) : null;
+    if (snapshot.studyLabelId && !label) throw new Error('此节点的题库标签暂不可用，已保留当前进度。');
+    const scope = label ? studyLabelStore.booksFor(bank.id).get(label.id) : null;
+    const available = new Set(bank.questions.filter((q) => !label || scope?.has(q.id)).map((q) => q.id));
     const { currentSetIds: ids, currentIndex: index } = retainBatch(snapshot, available);
     const missing = snapshot.currentSetIds.length - ids.length;
-    if (!ids.length) throw new Error('节点中的 ' + missing + ' 题均已移除，已保留当前进度。');
-    this.#prepareBank(normalizeObjectiveQuestions(bank), { bookType: snapshot.bookType });
+    if (!ids.length) throw new Error(label ? '节点中的题目已不在此标签下，已保留当前进度。' : '节点中的 ' + missing + ' 题均已移除，已保留当前进度。');
+    this.#prepareBank(normalizeObjectiveQuestions(bank), { bookType: snapshot.bookType, studyLabelId: label?.id });
     this.mode = snapshot.mode;
     this.#explicitBatchSize = null;
     this.#sync.showCheckpointStates(snapshot, ids);
@@ -3191,6 +3277,7 @@ export class QuizStore {
     const session: PersistedQuizSession = {
       v: 1,
       ownerId: this.#sync.user?.id ?? 0,
+      studyLabelId: this.studyLabelId,
       seeds: { ...this.#seeds }, filter: this.#checkpointFilter(), bookType: this.bookType,
       ordered: this.#ordered, elapsedMs: this.elapsedMs, paused: this.paused, flaggedIds: [...this.flaggedIds],
       bankId: this.bank.id,
@@ -3258,6 +3345,7 @@ export class QuizStore {
       return {
         v: 1,
         ownerId,
+        studyLabelId: isStudyLabelId(o.studyLabelId) ? o.studyLabelId : null,
         seeds: validSeeds(o.seeds) ? o.seeds : undefined,
         filter: validCheckpointFilter(o.filter) ? o.filter : undefined,
         ordered: typeof o.ordered === 'boolean' ? o.ordered : undefined,
@@ -3286,11 +3374,11 @@ export class QuizStore {
   #tryRestorePersistedSession(startQid: string): boolean {
     const saved = this.#readPersistedQuizSession();
     if (!saved || !this.bank) return false;
-    if (saved.bankId !== this.bank.id || saved.mode !== this.mode) return false;
+    if (saved.bankId !== this.bank.id || saved.mode !== this.mode || (saved.studyLabelId ?? null) !== this.studyLabelId) return false;
     // 去重：旧会话/手改 localStorage 里的重复 qid 会让同一题在一组里出现两次、
     // 草稿互相覆盖，恢复时只保留首次出现。
     const validIds = Array.from(
-      new Set(saved.currentSetIds.filter((id) => this.#questionMap.has(id)))
+      new Set(saved.currentSetIds.filter((id) => this.#questionMap.has(id) && (!this.studyLabelId || this.#labelQuestions?.has(id))))
     );
     if (validIds.length === 0 || !validIds.includes(startQid)) return false;
     this.#startBatch(saved.ordered ?? true, saved.seeds);

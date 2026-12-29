@@ -8,8 +8,9 @@ const QUESTION_TYPE_RANK: Record<QuestionType, number> = {
   multi: 1,
   judge: 2,
   blank: 3,
-  short: 4,
-  application: 5,
+  fenlu: 4,
+  short: 5,
+  application: 6,
 };
 
 export function sortQuestionsByType(
@@ -50,7 +51,7 @@ export function questionFilterType(question: Question, subjectId?: string): Filt
   if (normalizeQuestionType(question.type) === 'blank' && question.stem.includes('【连线匹配】')) {
     return 'matching';
   }
-  return normalizeQuestionType(question.type);
+  return question.type === 'fenlu' ? 'application' : normalizeQuestionType(question.type);
 }
 
 /** 导出既有连线筛选仍归填空，分录可以独立选题。大题分组另按原始题型。 */

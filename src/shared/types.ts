@@ -23,9 +23,9 @@ export interface BankManifest {
 }
 
 // 题库、刷题与组卷共用同一顺序，不能让组卷模块反向导入题库加载器形成初始化环。
-export const STANDARD_QUESTION_TYPES = ['single', 'multi', 'judge', 'blank', 'short', 'application'] as const;
+export const STANDARD_QUESTION_TYPES = ['single', 'multi', 'judge', 'blank', 'fenlu', 'short', 'application'] as const;
 export type QuestionType = (typeof STANDARD_QUESTION_TYPES)[number];
-/** 筛选、书架和同步共用此顺序。连线仍存 blank，JavaWeb 分录仍存 application。 */
+/** 筛选、书架和同步共用此顺序。连线仍存 blank，JavaWeb 分录单列。 */
 export const FILTER_QUESTION_TYPES = ['single', 'multi', 'judge', 'blank', 'matching', 'fenlu', 'ai-supplement', 'short', 'application'] as const;
 export type FilterQuestionType = (typeof FILTER_QUESTION_TYPES)[number];
 export type AnswerFormat = 'points' | 'brief' | 'detail';
@@ -51,10 +51,31 @@ export type ShortcutAction =
   | 'toggleMastered'
   | 'selfCorrect'
   | 'selfWrong'
+  | 'questionLabels'
   | 'search'
   | 'help';
 
 export type ShortcutMap = Record<ShortcutAction, string>;
+
+export interface StudyLabel {
+  id: string;
+  name: string;
+}
+
+export interface StudyLabelLink {
+  labelId: string;
+  bankId: string;
+  qid: string;
+}
+
+export interface StudyLabelsSnapshot {
+  labels: StudyLabel[];
+  links: StudyLabelLink[];
+}
+
+export type StudyLabelChange =
+  | ({ kind: 'create'; name: string } & StudyLabelLink)
+  | ({ kind: 'link'; selected: boolean } & StudyLabelLink);
 
 export interface AnswerFormats {
   /** 分点答案（默认展示，彻底告别整段糊成一团） */
@@ -86,7 +107,7 @@ export interface Question {
   tags?: string[];
   stem: string;
   options?: { key: string; text: string }[];
-  /** 客观题/填空题标准答案（填空题多空按数组顺序校验） */
+  /** 填空和分录按空号存储。分录使用每空一个代码片段的数组。 */
   correctAnswer: string | string[];
   answerFormats: AnswerFormats;
 }
@@ -371,6 +392,7 @@ export interface CheckpointBatch {
 }
 
 export interface QuizCheckpoint extends CheckpointBatch {
+  studyLabelId?: string;
   v: 2;
   algorithmVersion: 1;
   name: string;

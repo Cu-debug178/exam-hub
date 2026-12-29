@@ -27,8 +27,8 @@ const blank = { id: 'b', type: 'blank', topic: 'T', stem: '协议名', correctAn
 const matching = { ...blank, id: 'm', stem: '【连线匹配】网络层', correctAnswer: ['B', 'A'] };
 const bank = { id: 'test', title: '样例', subjectId: 't', version: 1, questions: [matching, blank] };
 
-test('六种原始题型和旧题型回退，只有简答与应用题自评', () => {
-  const types = ['single', 'multi', 'judge', 'blank', 'short', 'application'];
+test('标准题型和旧题型回退，只有简答与应用题自评', () => {
+  const types = ['single', 'multi', 'judge', 'blank', 'fenlu', 'short', 'application'];
   assert.deepEqual(types.map(normalizeQuestionType), types);
   assert.deepEqual(types.filter(isSubjectiveType), ['short', 'application']);
   assert.equal(normalizeQuestionType('legacy-essay'), 'short');
@@ -36,7 +36,7 @@ test('六种原始题型和旧题型回退，只有简答与应用题自评', ()
 });
 
 test('连线与普通填空在书架分别计数，模拟卷与导出都按原始 blank 处理', () => {
-  assert.deepEqual(FILTER_QUESTION_TYPES, ['single', 'multi', 'judge', 'blank', 'matching', 'fenlu', 'short', 'application']);
+  assert.deepEqual(FILTER_QUESTION_TYPES, ['single', 'multi', 'judge', 'blank', 'matching', 'fenlu', 'ai-supplement', 'short', 'application']);
   assert.deepEqual(QUESTION_TYPE_BOOK_ORDER, FILTER_QUESTION_TYPES);
   const counts = computeBankTypeStats(bank, () => undefined);
   assert.deepEqual([counts.blank.total, counts.matching.total], [1, 1]);

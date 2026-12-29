@@ -47,6 +47,7 @@
     type SavedMockPaper,
   } from '../stores/mock-papers.svelte';
   import { syncStore } from '../stores/sync.svelte';
+  import { studyLabelStore } from '../stores/study-labels.svelte';
 
   export interface GenerateMockPayload {
     blueprintBankId: string;
@@ -59,6 +60,7 @@
     serverDefaultMockSource?: MockSourceConfig | null;
     onOpenFullBank: (bankId: string, mode?: StudyMode) => void;
     onOpenTypeBook: (bankId: string, type: FilterQuestionType) => void;
+    onOpenStudyLabel: (bankId: string, labelId: string) => void;
     onGenerateMockPaper: (payload: GenerateMockPayload) => void;
     onOpenSavedMockPaper: (paper: SavedMockPaper) => void;
     onStartPresetPaper: (bankId: string, presetId: string) => void;
@@ -72,6 +74,7 @@
     serverDefaultMockSource = null,
     onOpenFullBank,
     onOpenTypeBook,
+    onOpenStudyLabel,
     onGenerateMockPaper,
     onOpenSavedMockPaper,
     onStartPresetPaper,
@@ -144,6 +147,25 @@
   let loadedBlueprintBank = $derived<ExamBank | null>(
     blueprintBankEntry ? (loadedBanks[blueprintBankEntry.id] ?? null) : null
   );
+
+  let labelBooks = $derived.by(() => {
+    const bank = loadedActiveBank;
+    if (!bank) return [];
+    const qids = new Set(bank.questions.map((q) => q.id));
+    return [...studyLabelStore.booksFor(bank.id)].flatMap(([labelId, linkedIds]) => {
+      const label = studyLabelStore.byId.get(labelId);
+      if (!label) return [];
+      let count = 0;
+      let answered = 0;
+      for (const qid of linkedIds) {
+        if (!qids.has(qid)) continue;
+        count++;
+        if (syncStore.getQuestionState(bank.id, qid)) answered++;
+      }
+      // 标签继续留在选择列表。没有现存题目时，书架不显示空书。
+      return count ? [{ ...label, count, answered, pct: Math.round(answered * 100 / count) }] : [];
+    }).sort((a, b) => a.name.localeCompare(b.name, 'zh-CN') || a.id.localeCompare(b.id));
+  });
 
   async function ensureBanksLoaded(bankIds: readonly string[]): Promise<void> {
     const missing = bankIds.filter((id) => !loadedBanks[id]);
@@ -556,7 +578,7 @@
   <section class="shelf-group" aria-labelledby="shelf-banks-heading">
     <div class="shelf-group-head">
       <h2 id="shelf-banks-heading" class="shelf-group-title">题库书架</h2>
-      <span class="shelf-sub">{3 + typeBooks.length + (authoritativeMockBank ? 1 : 0)} 本</span>
+      <span class="shelf-sub">{(activeBankEntry ? 3 + typeBooks.length + labelBooks.length : 0) + (authoritativeMockBank ? 1 : 0)} 本</span>
     </div>
 
     {#if regularBanks.length > 1}
@@ -669,6 +691,21 @@
             <span class="book-prog-pct">{activeBankStats.pct}%</span>
           </div>
         </div>
+
+        {#each labelBooks as book, idx (book.id)}
+          <div class="book-slot book-stagger book-c-teal" style={'--stagger-i:' + Math.min(idx + (authoritativeMockBank ? 2 : 1), 12)}>
+            <button type="button" class="book-cover" onclick={() => onOpenStudyLabel(activeBankEntry.id, book.id)}>
+              <span class="book-ribbon">标签</span>
+              <span class="book-cover-rule" aria-hidden="true"></span>
+              <span class="book-cover-title" title={book.name}>{book.name}</span>
+              <span class="book-cover-meta">{book.count} 题</span>
+            </button>
+            <div class="book-prog" title={'已做 ' + book.answered + '/' + book.count}>
+              <progress class="eh-progress" max="100" value={book.pct} aria-label={book.name + ' 进度 ' + book.pct + '%'}></progress>
+              <span class="book-prog-pct">{book.pct}%</span>
+            </div>
+          </div>
+        {/each}
 
         <!-- 每个题型单独成书 -->
         {#each typeBooks as tb, idx (tb.type)}

@@ -449,7 +449,7 @@ test('每用户行数上限：超限丢新增、已有行更新照常', async ()
     '缓存建立后从其他实例写满，仍应拦住下一批新增');
   const rows = await db.prepare('SELECT qid, updated_at FROM question_states WHERE user_id = ? AND qid LIKE ?')
     .bind(userId, 'cap-%').all();
-  assert.deepEqual(rows.results, [{ qid: 'cap-keep', updated_at: 20 }], '新增被丢、已有更新落库');
+  assert.deepEqual(rows.results.map(row => ({ ...row })), [{ qid: 'cap-keep', updated_at: 20 }], '新增被丢、已有更新落库');
 });
 
 test('sync 超大 body 在解析前 413', async () => {

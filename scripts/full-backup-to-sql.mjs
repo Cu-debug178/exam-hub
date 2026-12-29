@@ -5,8 +5,13 @@ import { backupTables } from '../src/worker/lib/backup-tables.ts';
 
 export function writeImportSql(backup, emit) {
   const { tables } = backup;
+  const newTables = ['study_labels', 'study_label_links'];
+  // 早期全量备份是同一格式版本，两张标签表从 0022 起一起出现。
+  const legacyLabels = tables && newTables.every(name => !Object.hasOwn(tables, name));
+  const sourceTables = legacyLabels ? backupTables.filter(t => !newTables.includes(t.name)) : backupTables;
   if (backup.kind !== 'full' || backup.version !== 1 || !tables ||
-      Object.keys(tables).length !== backupTables.length || !backupTables.every(t => Array.isArray(tables[t.name]))) {
+      Object.keys(tables).length !== sourceTables.length ||
+      !sourceTables.every(t => Object.hasOwn(tables, t.name) && Array.isArray(tables[t.name]))) {
     throw new Error('全量备份格式或表清单无效');
   }
   const versions = new Map(tables.user_sync.map(row => [row.user_id, row.version]));
@@ -18,7 +23,7 @@ export function writeImportSql(backup, emit) {
   // 新库跑完迁移已种入种子课表，先清空再导入备份行，避免同 id 冲突且不复活源库已删种子。
   emit('DELETE FROM "timetable_events";');
   emit('DELETE FROM "timetable_meta";');
-  for (const { name, columns } of backupTables) {
+  for (const { name, columns } of sourceTables) {
     for (const row of tables[name]) {
       if (!row || Object.keys(row).length !== columns.length || !columns.every(k => Object.hasOwn(row, k))) {
         throw new Error('列不匹配 ' + name);
