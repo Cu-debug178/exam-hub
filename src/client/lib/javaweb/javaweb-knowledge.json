@@ -1,0 +1,597 @@
+{
+  "subject": "JavaEE",
+  "bankId": "javaee-exam",
+  "subjectId": "javaee",
+  "generatedFrom": "src/client/lib/javaweb/cards.json + outline.md（scripts/generate-javaweb-knowledge.mjs）",
+  "cards": [
+    {
+      "id": "javaweb-card-SSM请求全链路",
+      "title": "SSM请求全链路",
+      "topic": "SSM 框架整合",
+      "weight": 27,
+      "brief": "请求进门到出门一条链：DispatcherServlet→Controller→Service→Mapper→DB→视图/JSON。",
+      "detail": "V2图谱吸收项：入口SpringMVC、容器Spring、数据MyBatis三臂全连通。DispatcherServlet前端控制器分发，HandlerMapping找Controller，Service层事务代理，Mapper映射SQL，返回ModelAndView或@ResponseBody JSON。对象谁创建？IoC容器装Bean默认singleton。事务在哪层？Service。SQL写哪？Mapper XML或注解。",
+      "points": [
+        "链路顺序 DispatcherServlet→HandlerMapping→Controller→Service→Mapper→DB",
+        "三臂权重 MyBatis189/Spring186/MVC105，地基JavaWeb99"
+      ],
+      "pitfalls": [
+        "以为Controller直连DB，实际经Service事务层"
+      ],
+      "hook": "进门MVC、管家Spring、仓库MyBatis",
+      "representativeQuestionIds": [
+        "javaee-mock-41",
+        "javaee-mock-42"
+      ]
+    },
+    {
+      "id": "javaweb-card-MyBatis核心配置",
+      "title": "MyBatis核心配置",
+      "topic": "MyBatis",
+      "weight": 141,
+      "brief": "SqlSessionFactory是总开关：properties+typeAliases+environments+mappers四件套。",
+      "detail": "environments default必须与environment id一致；transactionManager JDBC、dataSource POOLED；占位符${key}读properties；typeAliases包扫描注册别名；mapper resource路径点换斜杠。",
+      "points": [
+        "default=id 一致性空",
+        "JDBC+POOLED 固定词",
+        "${}填key不填值"
+      ],
+      "pitfalls": [
+        "以为default填固定词environment，实际跟本题id一致"
+      ],
+      "hook": "四件套：属性、别名、环境、映射",
+      "representativeQuestionIds": [
+        "javaee-mock-42"
+      ]
+    },
+    {
+      "id": "javaweb-card-Mapper映射与动态SQL",
+      "title": "Mapper映射与动态SQL",
+      "topic": "MyBatis",
+      "weight": 141,
+      "brief": "namespace=接口全限定名，语句id=方法名，foreach拼IN。",
+      "detail": "resultType写每行实体别名；传参决定collection：array/list/Map的key/@Param名；item名与#{ }内名同步；XML映射≈注解@Select+script；selectList(\"id\")≈getMapper().方法()。",
+      "points": [
+        "collection三变 array/list/key",
+        "item=#{ }一致性空",
+        "namespace全限定名"
+      ],
+      "pitfalls": [
+        "以为collection永远array，实际看传参"
+      ],
+      "hook": "传什么填什么，item和占位符同名",
+      "representativeQuestionIds": [
+        "javaee-mock-42",
+        "javaee-variant-2-1",
+        "javaee-variant-2-2",
+        "javaee-variant-2-3"
+      ]
+    },
+    {
+      "id": "javaweb-card-MyBatis-Plus三层",
+      "title": "MyBatis-Plus三层",
+      "topic": "MyBatis-Plus",
+      "weight": 19,
+      "brief": "实体映射→BaseMapper/IService→ServiceImpl→Controller，selectById按主键查。",
+      "detail": "@Data生成存取、@TableName绑表、@TableId标主键(value列名/type自增)、@TableField驼峰↔下划线；DruidDataSource+MybatisSqlSessionFactoryBean配置；@RestController=@Controller+@ResponseBody。",
+      "points": [
+        "固定词 BaseMapper/IService/ServiceImpl/selectById",
+        "主键列名随主体改"
+      ],
+      "pitfalls": [
+        "以为@TableId value填字段名，实际列名"
+      ],
+      "hook": "映射三注解，三层三继承",
+      "representativeQuestionIds": [
+        "javaee-mock-41",
+        "javaee-variant-1-1",
+        "javaee-variant-1-2",
+        "javaee-variant-1-3"
+      ]
+    },
+    {
+      "id": "javaweb-card-IoC/DI与Bean装配",
+      "title": "IoC/DI与Bean装配",
+      "topic": "Spring",
+      "weight": 64,
+      "brief": "对象谁创建？IoC容器按配置/注解装Bean，注入分字段/构造器/setter。",
+      "detail": "@Service/@Controller注册组件，@Autowired注入；构造器注入单构造器可省@Autowired；setter注入见自测471雇员题。",
+      "points": [
+        "装配=容器创建+注入",
+        "构造器注入推荐"
+      ],
+      "pitfalls": [
+        "以为new对象也受容器管，实际不托管"
+      ],
+      "hook": "容器是管家，Bean是住户",
+      "representativeQuestionIds": [
+        "javaee-selftest-471"
+      ]
+    },
+    {
+      "id": "javaweb-card-Bean作用域",
+      "title": "Bean作用域",
+      "topic": "Spring",
+      "weight": 64,
+      "brief": "默认singleton单例，prototype每次新建。",
+      "detail": "作用域决定实例个数与生命周期；无状态Service用单例。",
+      "points": [
+        "默认singleton"
+      ],
+      "pitfalls": [
+        "以为默认prototype，实际singleton"
+      ],
+      "hook": "默认一户一份",
+      "representativeQuestionIds": [
+        "javaee-selftest-4"
+      ]
+    },
+    {
+      "id": "javaweb-card-AOP四术语",
+      "title": "AOP四术语",
+      "topic": "Spring AOP",
+      "weight": 44,
+      "brief": "连接点是能插的点，切入点是选中的点，切面是模块，通知是干的活。",
+      "detail": "Joinpoint方法调用等阶段点；Pointcut筛选连接点的表达式；Aspect切面=切点+通知；Advice通知分前置/后置/环绕/异常/最终。@Transactional本质代理增强。",
+      "points": [
+        "交叉点=Pointcut",
+        "被拦截点=Joinpoint",
+        "增强处理=Advice"
+      ],
+      "pitfalls": [
+        "以为交叉点是Joinpoint，实际那是所有候选点"
+      ],
+      "hook": "候选人Joinpoint、入选名单Pointcut、节目Aspect、表演Advice",
+      "representativeQuestionIds": [
+        "javaee-10"
+      ]
+    },
+    {
+      "id": "javaweb-card-事务传播与隔离",
+      "title": "事务传播与隔离",
+      "topic": "Spring 事务管理",
+      "weight": 28,
+      "brief": "事务在Service层代理，传播REQUIRED默认加入已有事务。",
+      "detail": "传播行为决定多方法嵌套时新建/加入/挂起；隔离级别防脏读/不可重复读/幻读。",
+      "points": [
+        "默认REQUIRED",
+        "事务层=Service"
+      ],
+      "pitfalls": [
+        "以为Controller层开事务最合适，实际Service层"
+      ],
+      "hook": "有车上车REQUIRED",
+      "representativeQuestionIds": [
+        "javaee-mock-41"
+      ]
+    },
+    {
+      "id": "javaweb-card-Spring JDBC",
+      "title": "Spring JDBC",
+      "topic": "Spring JDBC",
+      "weight": 19,
+      "brief": "JdbcTemplate封装JDBC样板代码。",
+      "detail": "模板方法省连接/释放样板，数据源注入。",
+      "points": [
+        "JdbcTemplate=JDBC封装"
+      ],
+      "pitfalls": [],
+      "hook": "模板省样板",
+      "representativeQuestionIds": []
+    },
+    {
+      "id": "javaweb-card-DispatcherServlet前端控制器",
+      "title": "DispatcherServlet前端控制器",
+      "topic": "Spring MVC",
+      "weight": 72,
+      "brief": "所有请求先过DispatcherServlet再分发。",
+      "detail": "题干直提仅2次、中文表述多，实际权重更高；HandlerMapping找处理器，视图解析器渲染。",
+      "points": [
+        "前端控制器=DispatcherServlet"
+      ],
+      "pitfalls": [
+        "以为每个Controller各接请求，实际统一入口分发"
+      ],
+      "hook": "大门只有一个",
+      "representativeQuestionIds": [
+        "javaee-mock-41"
+      ]
+    },
+    {
+      "id": "javaweb-card-注解映射与数据绑定",
+      "title": "注解映射与数据绑定",
+      "topic": "Spring MVC",
+      "weight": 72,
+      "brief": "@RequestMapping定路径，@RequestParam绑?id=，@PathVariable绑/{id}。",
+      "detail": "@GetMapping是@RequestMapping的GET简写；@ResponseBody写响应体JSON；@RestController合并两者。",
+      "points": [
+        "?id=用RequestParam，/{id}用PathVariable",
+        "形式等价对"
+      ],
+      "pitfalls": [
+        "以为PathVariable取查询串，实际取路径段"
+      ],
+      "hook": "问号Param，斜杠Path",
+      "representativeQuestionIds": [
+        "javaee-variant-1-1"
+      ]
+    },
+    {
+      "id": "javaweb-card-拦截器HandlerInterceptor",
+      "title": "拦截器HandlerInterceptor",
+      "topic": "Spring MVC",
+      "weight": 72,
+      "brief": "preHandle返回false中断请求。",
+      "detail": "拦截器在Controller前后切入，适合登录校验。",
+      "points": [
+        "preHandle false=中断"
+      ],
+      "pitfalls": [],
+      "hook": "门卫拦人",
+      "representativeQuestionIds": []
+    },
+    {
+      "id": "javaweb-card-Servlet生命周期",
+      "title": "Servlet生命周期",
+      "topic": "JavaWeb",
+      "weight": 99,
+      "brief": "生一次干多次死一次：init一次、service多次、destroy一次。",
+      "detail": "单实例多线程，成员变量不安全。",
+      "points": [
+        "init/service/destroy次数1/多/1"
+      ],
+      "pitfalls": [],
+      "hook": "生一次干多次死一次",
+      "representativeQuestionIds": []
+    },
+    {
+      "id": "javaweb-card-Session与Cookie",
+      "title": "Session与Cookie",
+      "topic": "JavaWeb",
+      "weight": 99,
+      "brief": "Session服务器端，Cookie客户端。",
+      "detail": "Session靠Cookie里的JSESSIONID关联。",
+      "points": [
+        "Session服务端、Cookie客户端"
+      ],
+      "pitfalls": [
+        "以为Session存浏览器，实际服务端"
+      ],
+      "hook": "Session在服务器，Cookie在浏览器",
+      "representativeQuestionIds": []
+    },
+    {
+      "id": "javaweb-card-转发与重定向",
+      "title": "转发与重定向",
+      "topic": "JavaWeb",
+      "weight": 99,
+      "brief": "转发一次请求、重定向两次请求。",
+      "detail": "转发地址栏不变可带request数据；重定向地址栏变。",
+      "points": [
+        "转发1次、重定向2次"
+      ],
+      "pitfalls": [],
+      "hook": "转发内部转交，重定向重新敲门",
+      "representativeQuestionIds": []
+    },
+    {
+      "id": "javaweb-card-动态SQL标签",
+      "title": "动态SQL标签",
+      "topic": "MyBatis",
+      "weight": 141,
+      "brief": "if拼条件、where去多余AND、foreach拼IN、set去多余逗号。",
+      "detail": "if test条件成立才拼；where自动处理首个AND/OR；foreach collection/item/open/separator/close四属性；choose/when/otherwise多选一。",
+      "points": [
+        "where去首AND",
+        "set去尾逗号",
+        "foreach四属性"
+      ],
+      "pitfalls": [
+        "以为where只是加WHERE，实际还修多余AND"
+      ],
+      "hook": "if看、where修头、set修尾、foreach循环",
+      "representativeQuestionIds": [
+        "javaee-mock-42"
+      ]
+    },
+    {
+      "id": "javaweb-card-resultMap关联映射",
+      "title": "resultMap关联映射",
+      "topic": "MyBatis",
+      "weight": 141,
+      "brief": "列名≠属性名用resultMap，association一对一、collection一对多。",
+      "detail": "resultType靠同名自动映射；resultMap显式id/result/association/collection；嵌套查询与嵌套结果两种关联方式。",
+      "points": [
+        "同名resultType、异名resultMap",
+        "association一对一/collection一对多"
+      ],
+      "pitfalls": [
+        "以为collection是一对一，实际一对多"
+      ],
+      "hook": "一对一单数association，一对多集合collection",
+      "representativeQuestionIds": []
+    },
+    {
+      "id": "javaweb-card-SqlSession与缓存",
+      "title": "SqlSession与缓存",
+      "topic": "MyBatis",
+      "weight": 141,
+      "brief": "SqlSessionFactory建SqlSession，SqlSession执行语句，一级缓存默认开。",
+      "detail": "工厂单例、会话非线程安全用完关；一级缓存SqlSession级、二级缓存namespace级需配置开启；增删改需commit。",
+      "points": [
+        "Factory单例/Session短命",
+        "一级默认开、二级需配"
+      ],
+      "pitfalls": [
+        "以为SqlSession可多线程共享，实际非线程安全"
+      ],
+      "hook": "工厂长命、会话短命",
+      "representativeQuestionIds": []
+    },
+    {
+      "id": "javaweb-card-JSP与EL",
+      "title": "JSP与EL表达式",
+      "topic": "JavaWeb",
+      "weight": 99,
+      "brief": "JSP本质是Servlet，EL用${}取作用域数据。",
+      "detail": "JSP翻译成Servlet再编译；内置对象request/session/application/pageContext；EL按page→request→session→application顺序查找。",
+      "points": [
+        "JSP本质Servlet",
+        "EL查找由小到大"
+      ],
+      "pitfalls": [
+        "以为JSP是纯静态页，实际服务端执行"
+      ],
+      "hook": "JSP是穿马甲的Servlet",
+      "representativeQuestionIds": []
+    },
+    {
+      "id": "javaweb-card-四大作用域",
+      "title": "四大作用域",
+      "topic": "JavaWeb",
+      "weight": 99,
+      "brief": "page<request<session<application，范围由小到大。",
+      "detail": "page单页、request单次请求、session单用户会话、application全应用共享；转发共享request、重定向不共享。",
+      "points": [
+        "范围递增四级",
+        "转发共享request"
+      ],
+      "pitfalls": [
+        "以为session全用户共享，实际application才全共享"
+      ],
+      "hook": "页、请、会、全",
+      "representativeQuestionIds": []
+    },
+    {
+      "id": "javaweb-card-JSON与RESTful",
+      "title": "JSON与RESTful",
+      "topic": "Spring MVC",
+      "weight": 105,
+      "brief": "@ResponseBody把对象转JSON，@RequestBody把JSON转对象。",
+      "detail": "RESTful以资源为中心、HTTP动词表操作；@RestController=@Controller+@ResponseBody；produces/consumes定媒体类型。",
+      "points": [
+        "出JSON ResponseBody、进JSON RequestBody"
+      ],
+      "pitfalls": [
+        "以为@RequestBody写响应，实际读请求体"
+      ],
+      "hook": "Body进出看方向",
+      "representativeQuestionIds": []
+    },
+    {
+      "id": "javaweb-card-SSM配置串联",
+      "title": "SSM配置串联",
+      "topic": "SSM 框架整合",
+      "weight": 27,
+      "brief": "web.xml装DispatcherServlet，Spring管Service/事务，MyBatis管Mapper。",
+      "detail": "ContextLoaderListener加载根容器、DispatcherServlet加载MVC子容器；MapperScannerConfigurer扫Mapper；事务管理器绑数据源。",
+      "points": [
+        "根容器Spring/子容器MVC",
+        "Mapper扫描注册"
+      ],
+      "pitfalls": [
+        "以为一个容器管全部，实际父子双容器"
+      ],
+      "hook": "父管业务、子管请求",
+      "representativeQuestionIds": [
+        "javaee-mock-41",
+        "javaee-mock-42"
+      ]
+    }
+  ],
+  "outline": [
+    {
+      "text": "JavaWeb 475 题",
+      "children": [
+        {
+          "text": "SSM 请求全链路（吸收 V2 图谱法，裁判指定补入）",
+          "children": [
+            {
+              "text": "DispatcherServlet 前端控制器 → HandlerMapping 找 Controller → Controller 接参数",
+              "children": []
+            },
+            {
+              "text": "→ Service（事务代理）→ Mapper（映射 SQL）→ DB → 视图 ModelAndView / JSON 返回",
+              "children": []
+            },
+            {
+              "text": "四问：请求怎么进（MVC）／对象谁创建（IoC 装 Bean，默认 singleton）／事务在哪层（Service，REQUIRED）／SQL 写哪（Mapper XML 或注解，foreach 遍历集合）",
+              "children": []
+            },
+            {
+              "text": "钩子：进门 MVC、管家 Spring、仓库 MyBatis；易错：以为 Controller 直连 DB，实际经 Service 事务层",
+              "children": []
+            }
+          ]
+        },
+        {
+          "text": "MyBatis 系 189 题 · 配比 3",
+          "children": [
+            {
+              "text": "核心配置：SqlSessionFactory 总开关；四件套 properties／typeAliases／environments／mappers（代表 `javaee-mock-42`）",
+              "children": [
+                {
+                  "text": "environments 的 default 必须与 environment 的 id 一致（一致性空）；JDBC＋POOLED 固定词；`${key}` 填 key 不填值",
+                  "children": []
+                }
+              ]
+            },
+            {
+              "text": "Mapper 映射：namespace＝接口全限定名，语句 id＝方法名；resultType 实体别名，resultMap 列↔属性；关联映射一对一／一对多",
+              "children": []
+            },
+            {
+              "text": "动态 SQL：if/where 拼条件；foreach 遍历拼 IN（mock-42 的 id 数组）",
+              "children": [
+                {
+                  "text": "collection 看传参：array／list／Map 的 key／@Param 名；item 与 `#{ }` 内名同步",
+                  "children": []
+                }
+              ]
+            },
+            {
+              "text": "SqlSession：工厂创建会话，getMapper 拿代理；XML 映射 ≈ 注解 @Select＋script",
+              "children": []
+            },
+            {
+              "text": "MyBatis-Plus 19 题：@TableName 绑表、@TableId 主键（value 填列名）、@TableField 驼峰↔下划线（代表 `javaee-mock-41`）",
+              "children": [
+                {
+                  "text": "三层骨架：BaseMapper／IService → ServiceImpl → Controller，selectById 按主键查",
+                  "children": []
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "text": "Spring 核心 186 题 · 配比 3",
+          "children": [
+            {
+              "text": "IoC/DI：容器创建 Bean 并注入；构造器注入推荐（单构造器可省 @Autowired），setter 注入见 `javaee-selftest-471`，字段注入 @Autowired",
+              "children": [
+                {
+                  "text": "易错：new 出来的对象不受容器管（无注入/AOP/事务）",
+                  "children": []
+                }
+              ]
+            },
+            {
+              "text": "Bean 作用域：默认 singleton 单例，prototype 每次新建（钩子：默认一户一份）",
+              "children": []
+            },
+            {
+              "text": "AOP 44 题：Joinpoint 候选点／Pointcut 选中的交叉点／Aspect 切面模块／Advice 通知（前置、后置、环绕、异常、最终）（代表 `javaee-10`）",
+              "children": [
+                {
+                  "text": "钩子：候选人 Joinpoint、入选名单 Pointcut、节目 Aspect、表演 Advice；@Transactional 本质代理增强",
+                  "children": []
+                }
+              ]
+            },
+            {
+              "text": "事务 28 题：Service 层开事务；传播默认 REQUIRED（有车上车）；隔离级别管并发可见性",
+              "children": []
+            },
+            {
+              "text": "Spring JDBC 19 题：JdbcTemplate 封装 JDBC 样板代码",
+              "children": []
+            }
+          ]
+        },
+        {
+          "text": "Spring MVC 105 题 · 配比 2",
+          "children": [
+            {
+              "text": "DispatcherServlet 前端控制器：统一入口分发（中文表述多，实际权重高于英文直提 2 次）",
+              "children": []
+            },
+            {
+              "text": "注解映射：@RequestMapping 定路径",
+              "children": []
+            },
+            {
+              "text": "数据绑定：`?id=` 用 @RequestParam，`/{id}` 用 @PathVariable（钩子：问号 Param，斜杠 Path）",
+              "children": []
+            },
+            {
+              "text": "拦截器 HandlerInterceptor：preHandle 返回 false 中断请求（门卫拦人）",
+              "children": []
+            },
+            {
+              "text": "JSON/RESTful：@ResponseBody 出 JSON；@RestController＝@Controller＋@ResponseBody",
+              "children": []
+            },
+            {
+              "text": "文件上传下载等边角随刷随记",
+              "children": []
+            }
+          ]
+        },
+        {
+          "text": "JavaWeb 地基 99 题 · 配比 1.5",
+          "children": [
+            {
+              "text": "Servlet 生命周期：init 一次、service 多次、destroy 一次（生一次、干多次、死一次）",
+              "children": []
+            },
+            {
+              "text": "作用域：request／session／application 范围递增；Session 服务器端、Cookie 客户端",
+              "children": []
+            },
+            {
+              "text": "转发与重定向：转发一次请求、地址不变（内部转交）；重定向两次请求、地址变（重新敲门）",
+              "children": []
+            },
+            {
+              "text": "JSP 内置对象与 EL 表达式",
+              "children": []
+            }
+          ]
+        },
+        {
+          "text": "SSM 整合 27 题 · 配比 0.5",
+          "children": [
+            {
+              "text": "三层分工：Controller 接参数、Service 管业务与事务、Mapper 管 SQL，Spring 统一装配",
+              "children": []
+            },
+            {
+              "text": "配置串联：web.xml 挂 DispatcherServlet 与 Spring 监听器，Spring 扫包并装配 SqlSessionFactory/Mapper",
+              "children": []
+            },
+            {
+              "text": "母题：mock-41（MP 三层按 id 查学生，8 空）、mock-42（核心配置＋映射，id 数组查用户）",
+              "children": []
+            }
+          ]
+        },
+        {
+          "text": "应试配比",
+          "children": [
+            {
+              "text": "判断 298 题（47.5%）：对占 67%，拿不准倾向判对，先找绝对化词",
+              "children": []
+            },
+            {
+              "text": "单选 230 题（36.7%）：A57/B42/C66/D65，B 偏少，别轻易排除也别硬选",
+              "children": []
+            },
+            {
+              "text": "填空 96 题（15.3%）：先分固定词空与一致性空",
+              "children": []
+            },
+            {
+              "text": "应用 3 题（0.5%）：分录母题骨架优先，换主体只换表名/主键列/传参形式",
+              "children": []
+            },
+            {
+              "text": "复习配比：MyBatis 3 : Spring 3 : MVC 2 : JavaWeb 1.5 : SSM 0.5",
+              "children": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

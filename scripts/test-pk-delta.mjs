@@ -13,6 +13,7 @@ registerHooks({
         const sql = readFileSync(new URL(specifier, context.parentURL), 'utf8');
         return { shortCircuit: true, url: 'data:text/javascript,export default ' + encodeURIComponent(JSON.stringify(sql)) };
       }
+      if (specifier.endsWith('.json')) return next(specifier, context);
       if (!specifier.endsWith('.ts')) return next(specifier + '.ts', context);
     }
     return next(specifier, context);
@@ -58,6 +59,11 @@ function fixture(Actor, count = 0, delta = true) {
       },
       put(k, v) { io.puts++; data.set(k, structuredClone(v)); },
       delete(k) { return data.delete(k); },
+      list({ prefix = '' } = {}) {
+        return new Map([...data].filter(([k]) => k.startsWith(prefix))
+          .map(([k, v]) => [k, structuredClone(v)]));
+      },
+      getAlarm() { return ctx.alarmAt ?? null; },
       setAlarm(at) { io.alarms++; ctx.alarmAt = at; },
     },
   };
@@ -79,9 +85,16 @@ async function connect(f, id, cap = 'delta', token = '') {
   try {
     const params = new URLSearchParams({ playerId: id, name: '同学', token });
     if (cap) params.set('cap', cap);
+    const lobbyToken = f.lobbyTokens?.get(id);
+    if (lobbyToken) params.set('lt', lobbyToken);
     const res = await f.wake().fetch(new Request('http://pk/ws?' + params, { headers: { Upgrade: 'websocket' } }));
     assert.equal(res.status, 101);
-    return f.sockets.at(-1);
+    const socket = f.sockets.at(-1);
+    for (const raw of socket.frames) {
+      const msg = JSON.parse(raw);
+      if (msg.lobbyToken) (f.lobbyTokens ??= new Map()).set(id, msg.lobbyToken);
+    }
+    return socket;
   } finally {
     globalThis.Response = NativeResponse;
     delete globalThis.WebSocketPair;
@@ -146,7 +159,7 @@ test('12 人 × 20 题，逐答统计出站帧与存储操作，包含最后一�
     assert.equal(stats.state.count + (stats.race_delta?.count ?? 0), 2880);
     assert.equal(io.roomGets, 240);
     assert.equal(io.puts, 480);
-    assert.equal(io.alarms, 0, '全员在线时保留开局已排定的 TTL');
+    assert.equal(io.alarms, 1, '开局排竞速总时限，终局切回 TTL 时重排一次');
     assert.equal(alarmAt(), START + 86400000);
     if (legacyCount === 12) {
       assert.equal(stats.result.count, 240);
@@ -550,7 +563,7 @@ test('大厅混跑，首包、隐身、申请撤回、切房、同一玩家换�
   await send(f.wake(), watcher, { type: 'resync' });
   assert.deepEqual(watcher.drain(), [{ type: 'lobby_state', entries, youId: 'viewer', seq }]);
   assert.equal(old.frames.length, 0);
-  assert.equal(f.io.puts, 0);
+  assert.equal(f.io.puts, 4, '仅四次大厅身份认领写存储，presence/申请不落盘');
 });
 
 test('大厅持有最新序号的连接正在关闭时被隐身连接替代，公开席位只收回一次', async () => {
@@ -654,4 +667,76 @@ test('真实 Svelte 大厅 store 合并、漏帧补发与重新连接，全量�
   assert.equal(store.connStatus, 'idle');
   assert.equal(store.myStatus, 'idle');
   assert.equal(browser, previousBrowser);
+});
+
+test('大厅身份凭证：冒充已认领 playerId 被拒且不踢在线房主，本人带凭证可换连接', async () => {
+  const f = fixture(PkLobby);
+  const host = await connect(f, 'host');
+  await send(f.wake(), host, waiting);
+  host.drain();
+  // 攻击者报房主 playerId、无凭证/错凭证：403，房主连接不受影响。
+  for (const lt of ['', 'a'.repeat(64)]) {
+    const params = new URLSearchParams({ playerId: 'host', name: '冒充者', cap: 'delta', ...(lt ? { lt } : {}) });
+    const res = await f.wake().fetch(new Request('http://pk/ws?' + params, { headers: { Upgrade: 'websocket' } }));
+    assert.equal(res.status, 403);
+  }
+  assert.equal(host.readyState, WebSocket.OPEN);
+  assert.equal(host.meta.status, 'waiting');
+  // 本人带凭证换连接：旧连接被顶替，新连接可继续 waiting 并批准申请。
+  const replacement = await connect(f, 'host');
+  assert.equal(host.readyState, WebSocket.CLOSED);
+  assert.equal(f.io.alarms, 1, '重连不应推迟已安排的大厅凭证清理');
+  await send(f.wake(), replacement, waiting);
+  const guest = await connect(f, 'guest');
+  await send(f.wake(), guest, idle);
+  await send(f.wake(), guest, { type: 'join_request', targetId: 'host' });
+  const req = replacement.drain().find((m) => m.type === 'join_request');
+  assert.ok(req);
+  await send(f.wake(), replacement, { type: 'join_response', requestId: req.requestId, toId: 'guest', approved: true });
+  assert.equal(guest.drain().at(-1).type, 'join_approved');
+});
+
+test('竞速先看完连答速度分均摊，总时限到点结算，resync 限频', async (t) => {
+  let now = START;
+  t.mock.method(Date, 'now', () => now);
+  const f = race(2, true, 5);
+  const [a, b] = f.sockets;
+  await f.actor.broadcastState(f.data.get('room'));
+  const stateA = snapshot(a); snapshot(b);
+  assert.equal(stateA.raceEndsAt, START + 5 * 60_000, '5 题总时限下限 5 分钟');
+  await f.actor.scheduleAlarm(f.data.get('room'));
+  // a 先思考 4 分钟再连答 5 题：均摊后每题约 48s+，速度分应为 0，总分 500。
+  now = START + 240_000;
+  for (let i = 0; i < 5; i++) {
+    now += 100;
+    const key = stateA.questions[i].options.find((o) => o.text[0] === '甲').key;
+    await send(f.wake(), a, answer(i, key));
+  }
+  const room = f.data.get('room');
+  const pa = room.players.find((p) => p.id === a.meta.playerId);
+  assert.equal(pa.score, 500, '连答不拿满速分');
+  // b 在线 AFK：alarm 排在总时限，到点按已有成绩结算。
+  assert.equal(f.alarmAt(), START + 5 * 60_000);
+  now = START + 5 * 60_000;
+  await f.wake().alarm();
+  assert.equal(f.data.get('room').status, 'finished');
+  // resync 限频：20 次/分钟内回快照，超限静默丢弃。
+  const g = race(2, true, 5);
+  const [s0] = g.sockets;
+  s0.drain();
+  for (let i = 0; i < 25; i++) await send(g.wake(), s0, { type: 'resync' });
+  assert.equal(s0.drain().length, 20);
+});
+
+test('大厅 presence 限频：改名风暴每连接每分钟至多广播 30 次', async (t) => {
+  t.mock.method(Date, 'now', () => START);
+  const f = fixture(PkLobby);
+  const watcher = await connect(f, 'watcher');
+  const spammer = await connect(f, 'spammer');
+  await send(f.wake(), spammer, idle);
+  watcher.drain(); spammer.drain();
+  for (let i = 0; i < 50; i++) {
+    await send(f.wake(), spammer, { ...idle, name: '名字' + i });
+  }
+  assert.equal(watcher.drain().length, 29, '含首次 idle 共 30 次广播');
 });

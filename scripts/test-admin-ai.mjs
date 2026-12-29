@@ -8,6 +8,7 @@ import { createWorkerFixture } from './offline-worker.mjs';
 import { aiQuestionSessionKey, AI_EXPLAIN_PROMPT_VERSION } from '../src/shared/ai.ts';
 import { STATIC_BANK_HASHES } from '../src/shared/bank-hashes.generated.ts';
 import staticCatalog from '../public/banks/catalog.json' with { type: 'json' };
+import privateCatalog from '../src/worker/private-banks/catalog.json' with { type: 'json' };
 
 const { feedback } = await import('../src/worker/db/schema.ts');
 const { FEEDBACK_NOTIFY_MUTE_MS } = await import('../src/worker/lib/feedback-notify.ts');
@@ -17,7 +18,9 @@ const { request, env, sqlite, statements, assets, migrate } = createWorkerFixtur
 const migration = readFileSync('drizzle/migrations/0016_admin_read_amplification.sql', 'utf8');
 const entries = staticCatalog.subjects.flatMap((s) => s.banks);
 const [original, untouched] = entries;
-const totalStatic = entries.reduce((n, b) => n + b.questionCount, 0);
+const privateEntries = privateCatalog.subjects.flatMap((s) => s.banks);
+// 后台把 Worker 私有库纳入搜索和统计，正文读取断言仍只包含静态资源。
+const totalBundled = [...entries, ...privateEntries].reduce((n, b) => n + b.questionCount, 0);
 const staticPath = '/banks/catalog.json';
 const bank = {
   id: original.id, subjectId: staticCatalog.subjects[0].id, title: '覆盖库', version: 1,
@@ -177,7 +180,7 @@ test('指定题库搜索只取目标正文，全库搜索保留排序、分页�
   assert.deepEqual(assets, [staticPath]);
   resetReads();
   const cross = await json('/api/admin/questions?offset=2&limit=10');
-  assert.equal(cross.total, totalStatic - original.questionCount + 3);
+  assert.equal(cross.total, totalBundled - original.questionCount + 3);
   assert.deepEqual(cross.items, [
     { bankId: bank.id, subjectId: bank.subjectId, bankTitle: bank.title, baseVersion: 1, question: bank.questions[2] },
     ...single.items.slice(0, 9),
@@ -215,8 +218,8 @@ test('概览空表补零，错题榜只取命中库，用户详情不取正文�
   assert.deepEqual(assets, [staticPath, untouched.file]);
   assert.equal(bodyQueries().length, 1);
   assert.equal(statements.filter(({ sql }) => /\bquestion_states\b/i.test(sql)).length, 4);
-  assert.equal(overview.stats.totalQuestions, totalStatic - original.questionCount + 3);
-  assert.equal(overview.stats.totalBanks, entries.length);
+  assert.equal(overview.stats.totalQuestions, totalBundled - original.questionCount + 3);
+  assert.equal(overview.stats.totalBanks, entries.length + privateEntries.length);
   assert.equal(overview.stats.overriddenBanks, 1);
   assert.equal(overview.stats.activeSessions, 4);
   for (const [field, filter] of [['totalQuestionStates', '1'], ['totalMistakeMarks', 'is_mistake=1'], ['totalMasteredMarks', 'is_mastered=1']]) {
@@ -391,7 +394,7 @@ test('其他实例在缓存期改题或恢复静态，检索基线与正文一�
   sqlite.prepare('DELETE FROM admin_banks WHERE bank_id = ?').run(bank.id);
   resetReads();
   const search = await json('/api/admin/questions?limit=10');
-  assert.equal(search.total, totalStatic);
+  assert.equal(search.total, totalBundled);
   assert.equal(search.items[0].bankTitle, original.title);
   assert.equal(search.items[0].baseVersion, STATIC_BANK_HASHES[bank.id]);
   assert.equal(assets.filter((path) => path === original.file).length, 1);

@@ -89,7 +89,8 @@
 
   let isLoggedIn = $derived(loggedIn ?? syncStore.isAuthenticated);
   // 同一题的不同排列下「为什么不选 A」指向不同内容，讲解和对话历史都要隔离。
-  let questionKey = $derived(aiQuestionSessionKey(bankId, question, optionOrder));
+  // 会话缓存按账号隔离：同页登出换账号后不能看到上一账号的 AI 对话。
+  let questionKey = $derived(`${syncStore.user?.id ?? 0}:${aiQuestionSessionKey(bankId, question, optionOrder)}`);
   let activeSelection = $derived((selection ?? '').trim());
 
   let drawerEl = $state<HTMLElement | null>(null);

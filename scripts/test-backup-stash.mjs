@@ -34,7 +34,7 @@ class MemoryKV {
 const base = '/api/admin/backup';
 const kvProvider = { type: 'kv', name: 'Cloudflare KV', enabled: true };
 const http = { type: 'http', name: 'archive', enabled: true, url: 'https://example.invalid/backup', secretEnv: 'BACKUP_TOKEN' };
-const change = (qid, updatedAt = 40) => ({ examId: 'demo', qid, updatedAt, result: 'correct', isMastered: false, isMistake: false });
+const change = (qid, updatedAt = 40) => ({ examId: 'sqt-401', qid, updatedAt, result: 'correct', isMastered: false, isMistake: false });
 const data = { resetGeneration: 0, changes: [change('q1')], settingsBase: 0,
   settings: { updatedAt: 42, lastExamId: 'demo', lastMode: 'undone', lastQid: 'q2' } };
 

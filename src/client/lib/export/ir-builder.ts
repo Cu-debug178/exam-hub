@@ -1,5 +1,6 @@
 import type {
   ExamBank,
+  FilterQuestionType,
   PresetPaper,
   Question,
   QuestionStateRecord,
@@ -18,9 +19,11 @@ import { normalizeJudgeQuestion } from '../../../shared/judge';
 import { stripWidgetBlocks } from '../widgets';
 import type { SavedMockPaper } from '../../stores/mock-papers.svelte';
 import {
+  exportSelectionType,
   getExpectedBlanks,
   isSubjectiveType,
   normalizeQuestionType,
+  questionFilterType,
 } from '../question-types';
 import { formatDateStamp, sanitizeFilePart } from './text-utils';
 import type {
@@ -178,7 +181,7 @@ export function resolveDefaultExportOptions(
   let mockPaperId: string | null = null;
   let selectedTopics: string[] = [];
   let selectedExamTags: string[] = [];
-  let selectedTypes: QuestionType[] = [];
+  let selectedTypes: FilterQuestionType[] = [];
   let groupBy: ExportPaperOptions['groupBy'] = 'type';
 
   if (ctx.initialScope) {
@@ -311,10 +314,16 @@ export interface BuildExportIRParams {
   now?: number;
 }
 
+// 导出筛选可单选分录，既有连线仍归填空。makeItem 和最终大题分组始终使用原始题型。
+export function exportFilterType(q: Question, subjectId?: string): FilterQuestionType {
+  return exportSelectionType(questionFilterType(q, subjectId));
+}
+
 function formatUserDraftAnswer(
   q: Question,
   draft: { selectedOptions: string[]; blankInputs: string[]; shortDraft: string } | undefined,
-  displayOptions: readonly ExportOptionItem[]
+  displayOptions: readonly ExportOptionItem[],
+  fenlu: boolean
 ): { answered: boolean; text: string } {
   if (!draft) return { answered: false, text: '未作答' };
   const qType = normalizeQuestionType(q.type);
@@ -329,7 +338,7 @@ function formatUserDraftAnswer(
     }
     return { answered: true, text: toDisplayKeys(displayOptions, draft.selectedOptions).join('、') };
   }
-  if (qType === 'blank') {
+  if (qType === 'blank' || fenlu) {
     const hasAny = draft.blankInputs.some((v) => v.trim().length > 0);
     if (!hasAny) return { answered: false, text: '未作答' };
     return { answered: true, text: draft.blankInputs.map((v) => v.trim() || '（空）').join('；') };
@@ -412,11 +421,12 @@ export function buildExportIR(params: BuildExportIRParams): ExportIR {
     let userRecord: ExportUserRecord | undefined;
     if (extra?.mockPaper) {
       const mp = extra.mockPaper;
-      const draftInfo = formatUserDraftAnswer(q, mp.drafts[q.id], displayOptions);
+      const fenlu = exportFilterType(q, ownerBank.subjectId) === 'fenlu' && (!mp.submitted || Object.hasOwn(mp.objectiveResults, q.id));
+      const draftInfo = formatUserDraftAnswer(q, mp.drafts[q.id], displayOptions, fenlu);
       let isCorrect: boolean | null = null;
       let earnedScore: number | undefined;
       if (mp.submitted) {
-        if (isSubjectiveType(qType)) {
+        if (isSubjectiveType(qType) && !fenlu) {
           const self = mp.selfScores[q.id];
           if (typeof self === 'number') {
             earnedScore = self;
@@ -519,7 +529,7 @@ export function buildExportIR(params: BuildExportIRParams): ExportIR {
       for (const mpItem of mp.items) {
         const resolved = questionById.get(mpItem.qid);
         if (!resolved) continue;
-        if (options.selectedTypes.length > 0 && !options.selectedTypes.includes(normalizeQuestionType(resolved.q.type))) {
+        if (options.selectedTypes.length > 0 && !options.selectedTypes.includes(exportFilterType(resolved.q, resolved.ownerBank.subjectId))) {
           continue;
         }
         const ownerBank =
@@ -546,6 +556,31 @@ export function buildExportIR(params: BuildExportIRParams): ExportIR {
         sec.totalScore = Math.round(((sec.totalScore ?? 0) + mpItem.score) * 10) / 10;
       }
       sections = secOrder;
+      // 限定题型或原题已被删时实际入卷只是子集：抬头满分与成绩汇总必须按入卷题
+      // 重算，否则各大题分值之和与「满分/模考成绩」对不上，导出卷自相矛盾。
+      const included = secOrder.flatMap((sec) => sec.items);
+      if (included.length !== mp.items.length) {
+        const round1 = (v: number) => Math.round(v * 10) / 10;
+        const includedMax = round1(included.reduce((sum, it) => sum + (it.score ?? 0), 0));
+        const earnedOf = (subjective: boolean) =>
+          round1(
+            included
+              .filter((it) => (isSubjectiveType(it.type) && !Object.hasOwn(mp.objectiveResults, it.id)) === subjective)
+              .reduce((sum, it) => sum + (it.userRecord?.earnedScore ?? 0), 0)
+          );
+        const objectiveScore = earnedOf(false);
+        const subjectiveScore = earnedOf(true);
+        totalScore = includedMax;
+        subtitle = `${mp.blueprintTitle} · 满分 ${includedMax} 分 · 限时 ${mp.durationMinutes} 分钟`;
+        userScoreSummary = {
+          submitted: mp.submitted,
+          objectiveScore,
+          subjectiveScore,
+          totalScore: round1(objectiveScore + subjectiveScore),
+          totalMax: includedMax,
+          answeredCount: included.filter((it) => it.userRecord?.answered).length,
+        };
+      }
     } else if (chosen?.presetPaper) {
       const preset = chosen.presetPaper;
       title = preset.title;
@@ -559,7 +594,7 @@ export function buildExportIR(params: BuildExportIRParams): ExportIR {
         for (const qid of pSec.questionIds) {
           const resolved = questionById.get(qid);
           if (!resolved) continue;
-          if (options.selectedTypes.length > 0 && !options.selectedTypes.includes(normalizeQuestionType(resolved.q.type))) {
+          if (options.selectedTypes.length > 0 && !options.selectedTypes.includes(exportFilterType(resolved.q, resolved.ownerBank.subjectId))) {
             continue;
           }
           items.push(makeItem(resolved.q, resolved.ownerBank, { score: pSec.scorePerQuestion }));
@@ -573,6 +608,14 @@ export function buildExportIR(params: BuildExportIRParams): ExportIR {
             items,
           });
         }
+      }
+      // 同上：筛选/缺题后按实际入卷重算满分，不沿用整卷总分。
+      const presetTotal = preset.sections.reduce((n, s) => n + s.questionIds.length, 0);
+      const includedCount = sections.reduce((n, s) => n + s.items.length, 0);
+      if (includedCount !== presetTotal) {
+        totalScore =
+          Math.round(sections.reduce((sum, s) => sum + (s.totalScore ?? 0), 0) * 10) / 10;
+        subtitle = `${preset.description || '固定预置试卷'} · 满分 ${totalScore} 分 · 限时 ${preset.durationMinutes} 分钟`;
       }
     }
 
@@ -635,7 +678,7 @@ export function buildExportIR(params: BuildExportIRParams): ExportIR {
     }
 
     if (typeSet) {
-      filtered = filtered.filter((q) => typeSet.has(normalizeQuestionType(q.type)));
+      filtered = filtered.filter((q) => typeSet.has(exportFilterType(q, questionById.get(q.id)?.ownerBank.subjectId)));
     }
 
     let items = filtered.map((q) => makeItem(q, questionById.get(q.id)?.ownerBank ?? bank, {

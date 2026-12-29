@@ -22,6 +22,7 @@
     type SeenAnnouncementMap,
   } from './lib/announcements';
   import {
+    capCountToBank,
     consumeMemoryHitPreloadFlag,
     findSubjectById,
     findSubjectForBank,
@@ -108,6 +109,8 @@
   }
 
   let bankLoading = $state(false);
+  // openBank 代次：同库快速切模式/定位时旧请求回包不得覆盖新状态。
+  let openBankSeq = 0;
   let bankLoadError = $state<string | null>(null);
   let quizView = $state<ReturnType<typeof Quiz>>();
 
@@ -228,7 +231,7 @@
   function handleAnnouncementAction(item: AnnouncementRecord) {
     const url = (item.actionUrl ?? '').trim();
     if (!url || typeof window === 'undefined') return;
-    if (url.startsWith('/') && !url.startsWith('//')) {
+    if (url.startsWith('/') && !url.startsWith('//') && !url.includes('\\')) {
       window.history.pushState(null, '', url);
       void applyRouteFromUrl(true);
       return;
@@ -331,6 +334,7 @@
       animate?: boolean;
     } = {}
   ) {
+    const seq = ++openBankSeq;
     const {
       startQid = null,
       filterPreset = null,
@@ -510,8 +514,9 @@
     );
 
     const fetchResult = await bankFetchPromise;
-    // Guard against stale async completion if user navigated away mid-fetch.
-    if (view !== 'quiz' || activeExamId !== examId) return;
+    // Guard against stale async completion if user navigated away mid-fetch,
+    // or a newer openBank (same bank, different mode/startQid) superseded this one.
+    if (seq !== openBankSeq || view !== 'quiz' || activeExamId !== examId) return;
     if (fetchResult.ok) {
       const { primaryRes, extraBanks } = fetchResult;
       applyLoadedBank(primaryRes.bank, extraBanks);
@@ -1093,12 +1098,19 @@
     announcements.filter((a) => !isAnnouncementSeen(a, seenAnnouncements)).length
   );
 
+  // 与书架 computeSubjectStats 同口径封顶：删题留下的孤儿 qid 不让命令面板/导出计数超现存题数。
   let currentMistakeCount = $derived.by(() => {
     if (view === 'quiz' && quizStore.bank) {
-      return syncStore.getExamStats(quizStore.bank.id).mistakes;
+      return capCountToBank(
+        syncStore.getExamStats(quizStore.bank.id).mistakes,
+        quizStore.bank.questions.length
+      );
     }
     if (view === 'subject' && activeSubject) {
-      return activeSubject.banks.reduce((sum, b) => sum + syncStore.getExamStats(b.id).mistakes, 0);
+      return activeSubject.banks.reduce(
+        (sum, b) => sum + capCountToBank(syncStore.getExamStats(b.id).mistakes, b.questionCount),
+        0
+      );
     }
     return 0;
   });
@@ -1138,7 +1150,17 @@
   {#if mockPaperStore.lastError || quizStore.sessionSaveError || syncStore.storageError}
     <aside class="eh-ann-banner is-level-warning" role="alert">
       <div class="eh-ann-banner-inner">
-        {mockPaperStore.lastError ?? quizStore.sessionSaveError ?? syncStore.storageError}
+        <span>{mockPaperStore.lastError ?? quizStore.sessionSaveError ?? syncStore.storageError}</span>
+        {#if syncStore.storageError && !mockPaperStore.lastError && !quizStore.sessionSaveError}
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm"
+            disabled={syncStore.storageRepairing}
+            onclick={() => void syncStore.repairLocalStorage()}
+          >
+            {syncStore.storageRepairing ? '修复中…' : '修复本机记录'}
+          </button>
+        {/if}
       </div>
     </aside>
   {/if}
@@ -1164,7 +1186,7 @@
             {#if isTightBudget}
               今日数据库额度紧张，已切换静态题库模式，进度保存在本机，恢复后自动同步。
             {:else}
-              紧急通知：网站用的免费数据库今日额度已用完，云端同步/登录暂时不可用，正在抢修。刷题已切换本地模式，进度保存在本机，请勿清除浏览器缓存、不要重复注册账号；预计明天（12月26日）早上8点恢复，恢复后进度自动同步。
+              云端服务暂时不可用，已切换本地模式：刷题照常，进度保存在本机，请勿清除浏览器缓存、不要重复注册账号；云端恢复后进度会自动同步。
             {/if}
           </span>
         </div>
@@ -1441,6 +1463,14 @@
         {announcements}
         seenMap={seenAnnouncements}
         onOpenPk={featureStore.flags.pk_enabled ? () => openPkEntry(null) : undefined}
+        onOpenJavaWebPractice={(target) =>
+          void openBank('javaee-exam', 'practice', {
+            subjectId: 'javaee',
+            // 代表题定位不带 topic 筛选（代表题 topic 可能与卡片章节不同）；
+            // 按章节刷题则只带 topic 筛选，不定位单题。
+            ...(target.qid ? { startQid: target.qid } : {}),
+            ...(target.topic ? { filterPreset: { topics: [target.topic] } } : {}),
+          })}
         onOpenFeedback={featureStore.flags.feedback_enabled ? () => openSettings('feedback') : undefined}
         onOpenSettings={openSettings}
       />

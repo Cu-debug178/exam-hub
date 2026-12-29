@@ -1,13 +1,13 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
-  import type { AnswerFormat, ExamBank, QuestionType } from '../../shared/types';
+  import type { AnswerFormat, ExamBank, FilterQuestionType } from '../../shared/types';
   import { questionFilterTags } from '../../shared/types';
   import {
     findSubjectForBank,
     getCachedExamBank,
     getSubjectPrimaryBankId,
     loadExamBankById,
-    QUESTION_TYPE_RAW_ORDER,
+    QUESTION_TYPE_BOOK_ORDER,
     QUESTION_TYPE_LABELS,
   } from '../lib/banks';
   import { buildAnkiExport } from '../lib/export/adapters/anki-tsv';
@@ -17,6 +17,7 @@
   import {
     applyPresetToOptions,
     buildExportIR,
+    exportFilterType,
     buildPairedExportIRs,
     generateRandomSeed,
     listMockCandidates,
@@ -46,7 +47,6 @@
     refreshSegmentedControls,
     wireDialog,
   } from '../lib/modern-ui';
-  import { normalizeQuestionType } from '../stores/quiz.svelte';
   import { syncStore } from '../stores/sync.svelte';
   import AppleSwitch from './AppleSwitch.svelte';
   import ExportPaperView from './export/ExportPaperView.svelte';
@@ -466,21 +466,15 @@
   });
 
   let availableTypes = $derived.by(() => {
-    if (!open || !activeBank) return [] as Array<{ type: QuestionType; count: number }>;
-    const counts: Record<QuestionType, number> = {
-      single: 0,
-      multi: 0,
-      judge: 0,
-      blank: 0,
-      short: 0,
-      application: 0,
-    };
+    if (!open || !activeBank) return [] as Array<{ type: FilterQuestionType; count: number }>;
+    const counts = new Map<FilterQuestionType, number>();
     for (const q of activeBank.questions) {
-      counts[normalizeQuestionType(q.type)] += 1;
+      const type = exportFilterType(q, activeBank.subjectId);
+      counts.set(type, (counts.get(type) ?? 0) + 1);
     }
-    return QUESTION_TYPE_RAW_ORDER.filter((t) => counts[t] > 0).map((t) => ({
+    return QUESTION_TYPE_BOOK_ORDER.filter((t) => counts.has(t)).map((t) => ({
       type: t,
-      count: counts[t],
+      count: counts.get(t) ?? 0,
     }));
   });
 
@@ -659,7 +653,7 @@
     return list.includes(item) ? list.filter((x) => x !== item) : [...list, item];
   }
 
-  function toggleTypeFilter(t: QuestionType) {
+  function toggleTypeFilter(t: FilterQuestionType) {
     const exists = options.selectedTypes.includes(t);
     options = {
       ...options,

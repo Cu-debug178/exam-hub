@@ -17,6 +17,7 @@
  * and per-topic catalog summaries for the Cloudflare Worker.
  */
 
+import { isFenluQuestion } from '../src/shared/fenlu.ts';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -54,6 +55,66 @@ function readJsonFile(filePath, errors) {
   } catch (err) {
     errors.push(`JSON 语法错误 (${path.relative(ROOT_DIR, filePath)}): ${err.message}`);
     return null;
+  }
+}
+
+/**
+ * 答案完整性校验（与判分口径对齐）：
+ * - single/multi/judge：选项 ≥2、key 不重复、文案非空；答案 key 必须都在选项内，
+ *   single/judge 恰 1 个，multi ≥2 个（连写字符串与数组两种存法都认）。
+ * - blank：每空答案归一化（去空白/逗号/下划线，同 normalizeBlankText）后非空，
+ *   否则该空永远判错（判分层空输入直接判错、非空与空期望永不相等）。
+ * - short/application：correctAnswer 可空，但 answerFormats.brief/detail 至少一处非空，
+ *   保证自评时有参考答案可看（计组主观题即此存法）。
+ */
+function validateQuestionAnswer(q, qid, bankLabel, errors) {
+  const label = `${bankLabel}: 题目 ${qid}`;
+  const ca = q.correctAnswer;
+  if (q.type === 'single' || q.type === 'multi' || q.type === 'judge') {
+    const options = Array.isArray(q.options) ? q.options : [];
+    if (options.length < 2) {
+      errors.push(`${label} (${q.type}) 选项少于 2 个`);
+      return;
+    }
+    const keys = options.map((o) => (isPlainObject(o) && typeof o.key === 'string' ? o.key.trim() : ''));
+    if (keys.some((k) => !k) || new Set(keys).size !== keys.length) {
+      errors.push(`${label} (${q.type}) 选项 key 为空或重复: ${JSON.stringify(keys)}`);
+    }
+    if (options.some((o) => !isPlainObject(o) || typeof o.text !== 'string' || !o.text.trim())) {
+      errors.push(`${label} (${q.type}) 存在文案为空的选项`);
+    }
+    const answerKeys = Array.isArray(ca)
+      ? ca.flatMap((v) => String(v ?? '').replace(/[^A-Za-z]/g, '').split(''))
+      : String(ca ?? '').replace(/[^A-Za-z]/g, '').split('');
+    if (answerKeys.length === 0 || answerKeys.some((k) => !keys.includes(k))) {
+      errors.push(`${label} (${q.type}) 答案 ${JSON.stringify(ca)} 不在选项 ${JSON.stringify(keys)} 内`);
+    } else if ((q.type === 'single' || q.type === 'judge') && answerKeys.length !== 1) {
+      errors.push(`${label} (${q.type}) 答案应恰为 1 个选项，实际 ${JSON.stringify(ca)}`);
+    } else if (q.type === 'multi' && new Set(answerKeys).size < 2) {
+      errors.push(`${label} (multi) 答案应至少 2 个选项，实际 ${JSON.stringify(ca)}`);
+    }
+    return;
+  }
+  if (q.type === 'blank') {
+    const blanks = Array.isArray(ca) ? ca : [ca];
+    if (
+      blanks.length === 0 ||
+      blanks.some((v) => !String(v ?? '').normalize('NFKC').replace(/[\s,，_]/g, ''))
+    ) {
+      errors.push(`${label} (blank) 存在空答案空位: ${JSON.stringify(ca)}`);
+    }
+    return;
+  }
+  if (q.type === 'short' || q.type === 'application') {
+    const af = isPlainObject(q.answerFormats) ? q.answerFormats : {};
+    const hasAnswer =
+      (typeof ca === 'string' && ca.trim()) ||
+      (Array.isArray(ca) && ca.some((v) => String(v ?? '').trim())) ||
+      (typeof af.brief === 'string' && af.brief.trim()) ||
+      (typeof af.detail === 'string' && af.detail.trim());
+    if (!hasAnswer) {
+      errors.push(`${label} (${q.type}) correctAnswer 与 answerFormats 均为空，无参考答案`);
+    }
   }
 }
 
@@ -393,6 +454,7 @@ function main() {
   const errors = [];
   const hashes = {};
   const summaries = {};
+  const manifestEntries = {};
   let totalQuestions = 0;
   let totalWidgets = 0;
 
@@ -537,12 +599,22 @@ function main() {
           seenQids.add(qid);
         }
 
-        // 与书架/筛选栏统一口径：连线题（blank + 【连线匹配】）单列 matching，不计入普通填空。
+        // 题干/题型/答案完整性：空答案填空题在判分层永远判错且锁死下一题
+        // （coa-302 三空皆空即此例），构建期必须拦下，不能只靠人工巡检。
+        if (typeof q.stem !== 'string' || !q.stem.trim()) {
+          errors.push(`${bankLabel}: 题目 ${qid} 缺少题干 stem`);
+        }
+        if (!VALID_QUESTION_TYPES.has(q.type)) {
+          errors.push(`${bankLabel}: 题目 ${qid} 的题型 "${q.type}" 无效`);
+        }
+        validateQuestionAnswer(q, qid, bankLabel, errors);
+
+        // 与 questionFilterType 一致，分录直接复用 shared/fenlu.ts，避免目录与答题时识别不一致。
         const rawType = VALID_QUESTION_TYPES.has(q.type) ? q.type : 'short';
         const qType =
           rawType === 'blank' && typeof q.stem === 'string' && q.stem.includes('【连线匹配】')
             ? 'matching'
-            : rawType;
+            : isFenluQuestion(bank.subjectId, q) ? 'fenlu' : rawType;
         actualTypeCounts[qType] = (actualTypeCounts[qType] ?? 0) + 1;
         const topic = (q.topic ?? '').trim();
         const pair = JSON.stringify([topic, qType]);
@@ -654,8 +726,17 @@ function main() {
         }
       }
 
-      const shortHash = createHash('sha256').update(rawBuf).digest('hex').slice(0, 8);
-      hashes[bankId] = shortHash;
+      const fullHash = createHash('sha256').update(rawBuf).digest('hex');
+      hashes[bankId] = fullHash.slice(0, 8);
+      // 清单预计算只收公开静态文件：私有库走 API 序列化，字节口径不同，绝不混用。
+      if (!isPrivate) {
+        manifestEntries[bankId] = {
+          file: entry.file,
+          sha256: fullHash,
+          bytes: rawBuf.length,
+          questionCount: bank.questions.length,
+        };
+      }
       summaries[bankId] = {
         title: bank.title ?? entry.title,
         questionCount: bank.questions.length,
@@ -691,6 +772,14 @@ function main() {
     '',
     'export const STATIC_BANK_SUMMARIES: Readonly<Record<string, BankCatalogSummary>> = {',
     ...sortedIds.map((id) => `  ${JSON.stringify(id)}: ${JSON.stringify(summaries[id])},`),
+    '};',
+    '',
+    'export interface StaticBankManifestEntry { file: string; sha256: string; bytes: number; questionCount: number }',
+    '',
+    'export const STATIC_BANK_MANIFEST: Readonly<Record<string, StaticBankManifestEntry>> = {',
+    ...Object.keys(manifestEntries).sort().map(
+      (id) => `  ${JSON.stringify(id)}: ${JSON.stringify(manifestEntries[id])},`
+    ),
     '};',
     '',
   ];

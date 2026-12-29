@@ -107,6 +107,8 @@ interface WsAttachment {
   playerId: string;
   pass?: RoomPass;
   delta?: boolean;
+  /** resync 限频窗口随附件休眠恢复，唤醒不重置。 */
+  resyncTimes?: number[];
 }
 
 interface RaceSubmission {
@@ -284,7 +286,6 @@ function rejectSocket(headers: Headers, message: string, code: number, reason: s
 export class PkRoom extends DurableObject<WorkerBindings> {
   // 校时限频无需跨休眠延续。唤醒时允许一次新采样，避免为此读写存储。
   private readonly lastClockPingAt = new WeakMap<WebSocket, number>();
-  private readonly resyncTimes = new WeakMap<WebSocket, number[]>();
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
@@ -678,18 +679,24 @@ export class PkRoom extends DurableObject<WorkerBindings> {
     };
     if (connect) {
       // 顺带清过期票并限制未过期票数：铸票是落盘写，不能无限灌。
+      // 满额时淘汰最旧（最接近过期）的票而不是 429 拒新票：铸票限流是
+      // isolate 内 IP 维度，多 IP 脚本可持续占满 50 张把正常玩家全挡在门外；
+      // 淘汰最旧后，正常玩家铸的票只需活到紧接着的 WS 连接（秒级），
+      // 脚本要挤掉它得在那几秒内再铸满 50 张，成本高得多。存储仍有界。
       const now = Date.now();
-      let outstanding = 0;
       const list = this.ctx.storage.list?.bind(this.ctx.storage);
       if (list) {
-        const tickets = await list<{ until: number }>({ prefix: 'ticket:' });
+        const tickets = await list<{ until: number }>({ prefix: 'ticket:', limit: 1000 });
+        const outstanding: Array<{ key: string; until: number }> = [];
         for (const [key, value] of tickets) {
           if (!value || value.until <= now) await this.ctx.storage.delete(key);
-          else outstanding += 1;
+          else outstanding.push({ key, until: value.until });
         }
-      }
-      if (outstanding >= MAX_OUTSTANDING_TICKETS) {
-        return jsonResponse({ error: '入场请求过于频繁，请稍后再试' }, 429);
+        if (outstanding.length >= MAX_OUTSTANDING_TICKETS) {
+          outstanding.sort((a, b) => a.until - b.until);
+          const evict = outstanding.slice(0, outstanding.length - MAX_OUTSTANDING_TICKETS + 1);
+          for (const { key } of evict) await this.ctx.storage.delete(key);
+        }
       }
       // 浏览器 WS 无法附加自定义请求头。长期激活凭证不进入 URL、Cookie 或房间存储。
       const ticket = randomHex(32);
@@ -1323,8 +1330,10 @@ export class PkRoom extends DurableObject<WorkerBindings> {
     }
 
     if (action === 'rematch_decline') {
-      // 被邀请方拒绝或发起方撤回，都只是清掉邀请。
+      // 发起方撤回、或双人局对方拒绝，都清掉邀请；多人竞速里邀请面向全房，
+      // 第三方点拒绝不能替其他人取消这次再来一局（不接受只需不点接受）。
       if (!room.rematchRequestedBy) return;
+      if (room.rematchRequestedBy !== playerId && room.players.length > 2) return;
       room.rematchRequestedBy = null;
       await this.saveRoom(room);
       await this.broadcastState(room);
@@ -1379,6 +1388,8 @@ export class PkRoom extends DurableObject<WorkerBindings> {
       this.sendMessage(ws, { type: 'error', message: '仅支持 JSON 文本消息' });
       return;
     }
+    // 合法消息只有答题/开始/重赛等小帧；超长帧解析前丢弃，防大帧耗 DO CPU。
+    if (message.length > 16_384) return;
 
     let parsed: PkClientMessage;
     try {
@@ -1418,10 +1429,10 @@ export class PkRoom extends DurableObject<WorkerBindings> {
     switch (parsed.type) {
       case 'resync': {
         // resync 回全量 state（含全部题目），每连接滑动窗口限频防放大。
-        const kept = (this.resyncTimes.get(ws) ?? []).filter((t) => receivedAt - t < RESYNC_WINDOW_MS);
+        const kept = (meta.resyncTimes ?? []).filter((t) => receivedAt - t < RESYNC_WINDOW_MS);
         if (kept.length >= RESYNC_LIMIT) return;
         kept.push(receivedAt);
-        this.resyncTimes.set(ws, kept);
+        ws.serializeAttachment({ ...meta, resyncTimes: kept });
         await this.broadcastState(room, { only: ws });
         return;
       }

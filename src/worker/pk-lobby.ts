@@ -58,6 +58,22 @@ const REQUEST_TTL = 60_000;
 // 连接必须出示 token，否则拒绝且不踢在线连接——报出公开 playerId 不再能冒充。
 const LOBBY_TOKEN_PREFIX = 'lobbytok:';
 const LOBBY_TOKEN_RE = /^[a-f0-9]{64}$/;
+// 凭证行带最近连接时间（hash:seenAtMs），alarm 周期清理长期未见的行：
+// 此前每个新 playerId 都永久落一行，轮换 ID 的脚本可让 DO 存储无界增长。
+// 过期行删除后该 playerId 下次连接按首连重新认领并下发新 token（与凭证丢失轮换同口径）。
+const LOBBY_TOKEN_TTL_MS = 180 * 24 * 60 * 60 * 1000;
+const LOBBY_TOKEN_REFRESH_MS = 30 * 24 * 60 * 60 * 1000;
+const LOBBY_SWEEP_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
+const LOBBY_SWEEP_PAGE = 500;
+
+function parseLobbyTokenRow(raw: string | undefined): { hash: string; seenAt: number } | null {
+  if (!raw) return null;
+  const [hash, seen] = raw.split(':');
+  if (!LOBBY_TOKEN_RE.test(hash)) return null;
+  const seenAt = Number(seen);
+  // 旧格式只有哈希、无时间：seenAt=0，验证通过后在连接时补戳，不误删存量身份。
+  return { hash, seenAt: Number.isFinite(seenAt) && seenAt > 0 ? seenAt : 0 };
+}
 // presence 广播全员、resync 回全量快照，都是放大面：每连接滑动窗口限频。
 const PRESENCE_LIMIT = 30;
 const RESYNC_LIMIT = 20;
@@ -128,15 +144,23 @@ export class PkLobby extends DurableObject<WorkerBindings> {
     const presented = url.searchParams.get('lt') ?? '';
     // 认领检查与写入必须串行，否则两个首连可同时认领同一 playerId。
     return this.ctx.blockConcurrencyWhile(async () => {
-    const claimed = await this.ctx.storage.get<string>(LOBBY_TOKEN_PREFIX + playerId);
+    const claimed = parseLobbyTokenRow(await this.ctx.storage.get<string>(LOBBY_TOKEN_PREFIX + playerId));
     let issuedToken: string | undefined;
+    const now = Date.now();
     if (claimed) {
-      if (!LOBBY_TOKEN_RE.test(presented) || (await sha256(presented)) !== claimed) {
+      if (!LOBBY_TOKEN_RE.test(presented) || (await sha256(presented)) !== claimed.hash) {
         return json({ type: 'error', message: '大厅身份凭证无效，请刷新后重试' }, 403);
+      }
+      // 旧格式补戳 / 长期未刷新才写，避免每次连接都落盘。
+      if (now - claimed.seenAt > LOBBY_TOKEN_REFRESH_MS) {
+        await this.ctx.storage.put(LOBBY_TOKEN_PREFIX + playerId, `${claimed.hash}:${now}`);
       }
     } else {
       issuedToken = randomHex(32);
-      await this.ctx.storage.put(LOBBY_TOKEN_PREFIX + playerId, await sha256(issuedToken));
+      await this.ctx.storage.put(LOBBY_TOKEN_PREFIX + playerId, `${await sha256(issuedToken)}:${now}`);
+    }
+    if ((await this.ctx.storage.getAlarm()) === null) {
+      await this.ctx.storage.setAlarm(now + LOBBY_SWEEP_INTERVAL_MS);
     }
 
     // 同一身份只保留最新连接，避免旧页面继续接收大厅消息（凭证已验，确为本人）。
@@ -182,12 +206,32 @@ export class PkLobby extends DurableObject<WorkerBindings> {
     });
   }
 
+  /** 周期清理 180 天未连接的凭证行；一页扫不完时短间隔续扫。 */
+  async alarm(): Promise<void> {
+    const now = Date.now();
+    const rows = await this.ctx.storage.list<string>({
+      prefix: LOBBY_TOKEN_PREFIX,
+      limit: LOBBY_SWEEP_PAGE,
+    });
+    const expired: string[] = [];
+    for (const [key, raw] of rows) {
+      const row = parseLobbyTokenRow(raw);
+      // 无时间戳的旧格式行不在此删：等本人下次连接补戳后再按 TTL 计。
+      if (row && row.seenAt > 0 && now - row.seenAt > LOBBY_TOKEN_TTL_MS) expired.push(key);
+    }
+    if (expired.length) await this.ctx.storage.delete(expired);
+    await this.ctx.storage.setAlarm(
+      now + (rows.size >= LOBBY_SWEEP_PAGE ? 60_000 : LOBBY_SWEEP_INTERVAL_MS),
+    );
+  }
+
   async webSocketMessage(
     webSocket: WebSocket,
     message: string | ArrayBuffer,
   ): Promise<void> {
-    // 二进制消息不属于大厅协议，直接忽略。
-    if (typeof message !== 'string' || webSocket.readyState !== WebSocket.OPEN) return;
+    // 二进制消息不属于大厅协议，直接忽略。合法消息只有 presence/申请，
+    // 超长帧在 JSON 解析前丢弃，避免单连接用大帧白耗 DO CPU。
+    if (typeof message !== 'string' || message.length > 16_384 || webSocket.readyState !== WebSocket.OPEN) return;
 
     let parsed: unknown;
     try {

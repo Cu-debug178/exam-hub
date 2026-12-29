@@ -40,11 +40,17 @@ test('a newer partial settings patch preserves an intervening write to another f
   assert.equal(settings.answerFormat, 'brief');
   assert.equal(settings.lastQid, null);
 
-  for (const updatedAt of [25, 30]) {
-    const replay = await post('/api/sync', { settings: { theme: 'eink', updatedAt } }, cookie);
-    assert.equal(replay.status, 200);
-    assert.deepEqual((await replay.json()).settings, settings);
-  }
+  const older = await post('/api/sync', { settings: { theme: 'eink', updatedAt: 25 } }, cookie);
+  assert.equal(older.status, 200);
+  assert.deepEqual((await older.json()).settings, settings);
+
+  // 同毫秒无基版时后到胜，但有基版的旧设备不能覆盖其他设备刚写入的设置。
+  const stale = await sync(cookie, { settingsBase: 20, settings: { theme: 'eink', updatedAt: 30 } });
+  assert.equal(stale.settingsApplied, false);
+  assert.deepEqual(stale.settings, settings);
+  const tied = await post('/api/sync', { settings: { theme: 'eink', updatedAt: 30 } }, cookie);
+  assert.equal(tied.status, 200);
+  assert.deepEqual((await tied.json()).settings, { ...settings, theme: 'eink' });
 });
 
 test('a failed legacy import rolls back and retries alongside pending device changes', async () => {
@@ -56,7 +62,7 @@ test('a failed legacy import rolls back and retries alongside pending device cha
   await db.prepare(`CREATE TRIGGER fail_import BEFORE INSERT ON question_states
     WHEN NEW.qid = 'q500' BEGIN SELECT RAISE(ABORT, 'simulated import failure'); END`).run();
 
-  const incoming = { examId: 'new', qid: 'q1', result: 'correct', isMistake: false, isMastered: true, updatedAt: 20 };
+  const incoming = { examId: 'sqt-401', qid: 'q1', result: 'correct', isMistake: false, isMastered: true, updatedAt: 20 };
   const body = { since: 0, changes: [incoming] };
   const failed = await post('/api/sync', body, cookie);
   assert.equal(failed.status, 503);
@@ -140,7 +146,7 @@ test('filter.shuffleOptions defaults to true, accepts booleans, and rejects non-
 });
 
 const question = (qid, updatedAt) => ({
-  examId: 'demo', qid, result: 'other', isMistake: true, isMastered: false, updatedAt,
+  examId: 'sqt-401', qid, result: 'other', isMistake: true, isMastered: false, updatedAt,
 });
 async function sync(cookie, patch = {}) {
   const response = await post('/api/sync', { sinceVersion: 0, resetGeneration: 0, ...patch }, cookie);
@@ -398,4 +404,60 @@ test('0015 存量无损、重复执行保留新版本和代次、旧 Worker 仍�
     assert.equal(sql.prepare('SELECT count(*) n FROM question_states').get().n, 0);
     assert.equal(sql.prepare('SELECT count(*) n FROM user_sync').get().n, 0);
   } finally { sql.close(); }
+});
+
+test('examId 白名单：虚构题库丢弃不落库，管理员题库放行，回执按发送条数', async () => {
+  const { cookie, userId } = await register('sync-whitelist');
+  const fake = { examId: 'no-such-bank', qid: 'q1', result: 'other', isMistake: true, isMastered: false, updatedAt: 10 };
+  const real = question('wl-1', 10);
+  const res = await sync(cookie, { changes: [fake, real] });
+  assert.equal(res.processedChanges, 2, '丢弃也确认，客户端清队列不重试');
+  assert.deepEqual(res.changes.map(q => q.qid), ['wl-1']);
+  assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM question_states WHERE user_id = ?').bind(userId).first('n'), 1);
+  // 管理员上传题库的 examId 动态放行。
+  await db.prepare(`INSERT INTO admin_banks (bank_id, subject_id, title, bank_json, question_count, version, updated_at, updated_by)
+    VALUES ('custom-bank', 'custom', '自定义', '{}', 1, 1, 1, 'admin')`).run();
+  const custom = await sync(cookie, { sinceVersion: res.version,
+    changes: [{ ...fake, examId: 'custom-bank', qid: 'c1' }] });
+  assert.deepEqual(custom.changes.map(q => q.qid), ['c1']);
+});
+
+test('同毫秒 tie 内容不同后到胜，相同重放不空转版本', async () => {
+  const { cookie } = await register('sync-tie');
+  const first = await sync(cookie, { changes: [question('tie', 500)] });
+  const second = await sync(cookie, { sinceVersion: first.version,
+    changes: [{ ...question('tie', 500), result: 'correct', isMistake: false, isMastered: true }] });
+  assert.equal(second.processedChanges, 1);
+  assert.deepEqual(second.changes.map(({ version, ...q }) => q),
+    [{ ...question('tie', 500), result: 'correct', isMistake: false, isMastered: true }]);
+  const replay = await sync(cookie, { sinceVersion: second.version,
+    changes: [{ ...question('tie', 500), result: 'correct', isMistake: false, isMastered: true }] });
+  assert.equal(replay.version, second.version);
+  assert.deepEqual(replay.changes, []);
+});
+
+test('每用户行数上限：超限丢新增、已有行更新照常', async () => {
+  const { cookie, userId } = await register('sync-rowcap');
+  await sync(cookie, { changes: [question('cap-keep', 10)] });
+  // 直接灌到上限（6000），模拟虚构 qid 历史存量。
+  await db.prepare(`WITH RECURSIVE seq(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM seq WHERE i < 5998)
+    INSERT INTO question_states (user_id, exam_id, qid, result, is_mistake, is_mastered, updated_at, version)
+    SELECT ?, 'sqt-401', 'bulk-' || i, 'other', 0, 0, 1, i + 100 FROM seq`).bind(userId).run();
+  const res = await sync(cookie, { changes: [question('cap-new', 20), question('cap-keep', 20)] });
+  assert.equal(res.processedChanges, 2);
+  assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM question_states WHERE user_id = ?').bind(userId).first('n'), 6000,
+    '缓存建立后从其他实例写满，仍应拦住下一批新增');
+  const rows = await db.prepare('SELECT qid, updated_at FROM question_states WHERE user_id = ? AND qid LIKE ?')
+    .bind(userId, 'cap-%').all();
+  assert.deepEqual(rows.results, [{ qid: 'cap-keep', updated_at: 20 }], '新增被丢、已有更新落库');
+});
+
+test('sync 超大 body 在解析前 413', async () => {
+  const { cookie } = await register('sync-body');
+  const res = await worker.fetch('/api/sync', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: cookie },
+    body: JSON.stringify({ sinceVersion: 0, changes: [], pad: 'x'.repeat(1024 * 1024) }),
+  });
+  assert.equal(res.status, 413);
 });

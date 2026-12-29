@@ -13,6 +13,7 @@
     type AdminCatalogResponse,
   } from '../../lib/admin-api';
   import { QUESTION_TYPE_BOOK_ORDER, QUESTION_TYPE_LABELS } from '../../lib/banks';
+  import { triggerBlobDownload } from '../../lib/export/text-utils';
   import { closeDialog, openDialog, showToast, wireDialog } from '../../lib/modern-ui';
   import {
     CFG_WIDGET_TEMPLATE,
@@ -350,14 +351,9 @@
       const blob = new Blob([JSON.stringify(detail.bank, null, 2)], {
         type: 'application/json;charset=utf-8',
       });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${bankId}.json`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      // 与导出适配器共用 triggerBlobDownload：延迟 4 秒再 revoke，
+      // 同步 revoke 在个别浏览器（旧 Safari/Firefox）会取消下载。
+      triggerBlobDownload(blob, `${bankId}.json`);
       showToast(`已导出 ${bankId}.json`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : '导出失败', 3200);

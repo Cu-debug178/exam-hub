@@ -28,6 +28,7 @@ export const QUESTION_TYPE_LABELS: Record<FilterQuestionType, string> = {
   judge: '判断',
   blank: '填空',
   matching: '连线',
+  fenlu: '分录',
   short: '简答',
   application: '应用',
 };
@@ -38,6 +39,7 @@ export const QUESTION_TYPE_FULL_LABELS: Record<FilterQuestionType, string> = {
   judge: '判断题',
   blank: '填空题',
   matching: '连线题',
+  fenlu: '分录题',
   short: '简答题',
   application: '应用题',
 };
@@ -68,13 +70,14 @@ export const QUESTION_TYPE_BOOK_COLORS: Record<FilterQuestionType, string> = {
   judge: 'olive',
   blank: 'ochre',
   matching: 'plum',
+  fenlu: 'sage',
   short: 'walnut',
   application: 'terracotta',
 };
 
 export const QUESTION_TYPE_BOOK_ORDER: readonly FilterQuestionType[] = FILTER_QUESTION_TYPES;
 
-/** 原始题型顺序（导出分组、后台统计、模拟卷蓝图）：连线归 blank，不单列。 */
+/** 原始题型顺序（导出分组、后台统计、模拟卷蓝图）：连线归 blank，分录归 application。 */
 export { STANDARD_QUESTION_TYPES as QUESTION_TYPE_RAW_ORDER } from '../../shared/types';
 
 export function pickBookColor(index: number, explicit?: string): string {
@@ -89,6 +92,14 @@ export interface ProgressStats {
   mistakes: number;
   mastered: number;
   pct: number;
+}
+
+/**
+ * 孤儿状态记录封顶：题库删题/改 id 后 question_states 里的旧 qid 仍会被
+ * getExamStats 全量计数，展示计数一律按当前题数封顶（书架/命令面板/导出同口径）。
+ */
+export function capCountToBank(count: number, questionCount: number): number {
+  return Math.min(Math.max(0, questionCount), Math.max(0, count));
 }
 
 export function computeSubjectStats(
@@ -111,11 +122,11 @@ export function computeSubjectStats(
     const s = getExamStats(bank.id);
     // 题库删题/改 id 后 question_states 里会留孤儿记录，getExamStats 按 examId
     // 全量计数；四项都按当前题数封顶，避免 correct/mistakes 超过总数。
-    const answeredCap = Math.min(bank.questionCount, Math.max(0, s.answered));
+    const answeredCap = capCountToBank(s.answered, bank.questionCount);
     answered += answeredCap;
     correct += Math.min(answeredCap, Math.max(0, s.correct));
-    mistakes += Math.min(bank.questionCount, Math.max(0, s.mistakes));
-    mastered += Math.min(bank.questionCount, Math.max(0, s.mastered));
+    mistakes += capCountToBank(s.mistakes, bank.questionCount);
+    mastered += capCountToBank(s.mastered, bank.questionCount);
   }
 
   const pct = total > 0 ? Math.min(100, Math.round((answered / total) * 100)) : 0;
@@ -140,13 +151,14 @@ export function computeBankTypeStats(
     judge: empty(),
     blank: empty(),
     matching: empty(),
+    fenlu: empty(),
     short: empty(),
     application: empty(),
   };
 
   for (const q of bank.questions) {
     // 书架与筛选栏统一口径：连线题归 matching，不算进普通填空。
-    const qType = questionFilterType(q);
+    const qType = questionFilterType(q, bank.subjectId);
     const bucket = out[qType];
     bucket.total += 1;
     const st = getQuestionState(bank.id, q.id);
@@ -241,6 +253,10 @@ const DEGRADED_PUBLIC_SUBJECT_IDS: ReadonlySet<string> = new Set([
 const DEGRADED_CATALOG_TTL_MS = 60_000;
 
 let cachedCatalog: BankCatalog | null = null;
+// 目录请求代次：慢的旧请求（中继超时回退/降级快照）不能覆盖后发先至的新目录，
+// 否则刚激活的科目会消失、降级目录会把正常目录顶掉整会话。
+let catalogLoadGen = 0;
+let catalogCommittedGen = 0;
 let catalogDegraded = false;
 let catalogBudgetLevel = 0;
 let catalogDegradedAt = 0;
@@ -270,11 +286,14 @@ function nowPerf(): number {
     : Date.now();
 }
 
-function isValidExamBank(v: unknown): v is ExamBank {
+function isValidExamBank(v: unknown, examId?: string): v is ExamBank {
   return (
     typeof v === 'object' &&
     v !== null &&
     typeof (v as ExamBank).id === 'string' &&
+    // 载荷 id 必须与请求的题库一致：静态文件映射错位/中继串缓存时，
+    // 不能把别库的题当本库打开（答题记录会落到错误 examId）。
+    (examId === undefined || (v as ExamBank).id === examId) &&
     Array.isArray((v as ExamBank).questions)
   );
 }
@@ -290,7 +309,11 @@ function buildStaticBankUrl(
     : rawFile && !rawFile.startsWith('/api/') && !rawFile.startsWith('/')
       ? `/banks/${rawFile}`
       : `/banks/${encodeURIComponent(examId)}.json`;
-  return contentVersion ? `${basePath}?v=${encodeURIComponent(contentVersion)}` : basePath;
+  if (contentVersion) return `${basePath}?v=${encodeURIComponent(contentVersion)}`;
+  // 降级静态目录时没有 contentVersion，而 _headers 给 /banks/*.json 一年 immutable，
+  // 中继也按 URL 缓存 1 小时；无版本号会命中旧题库且无自愈。按分钟桶 cache-busting：
+  // 降级是罕见路径，分钟内重复加载仍可命中缓存，跨分钟必拿新版。
+  return `${basePath}?v=degraded-${Math.floor(Date.now() / 60_000)}`;
 }
 
 function buildApiBankUrl(examId: string, contentVersion: string): string {
@@ -385,6 +408,8 @@ function ensureVisibilityPreloadGuard(): void {
 
 export function invalidateBankCache(bankId?: string): void {
   cachedCatalog = null;
+  // 失效前发出的在途目录请求不得再回填缓存（调用方仍能拿到它自己的结果）。
+  catalogCommittedGen = ++catalogLoadGen;
   cancelBackgroundPreloads();
   if (bankId) {
     cachedBanks.delete(bankId);
@@ -525,6 +550,7 @@ export async function loadCatalog(
     }
   }
 
+  const gen = ++catalogLoadGen;
   // 有密钥激活时目录是个性化的，必须直连源站带凭证头，不能走中继共享缓存。
   const sent = readSubjectActivations();
   const actHeaders = activationHeaders(sent);
@@ -546,7 +572,7 @@ export async function loadCatalog(
         ? Math.max(0, Math.min(3, Math.floor(raw.degradedLevel)))
         : 0;
     degraded = raw.degraded === true || budgetLevel >= 2;
-    if (!degraded && actHeaders && Array.isArray(raw.activeSubjectIds)) {
+    if (!degraded && actHeaders && Array.isArray(raw.activeSubjectIds) && gen >= catalogCommittedGen) {
       applyRenewedActivations(sent, raw.activeSubjectIds, raw.renewedActivations ?? []);
     }
   } else {
@@ -582,34 +608,21 @@ export async function loadCatalog(
     ),
   }));
 
-  catalogDegraded = degraded;
-  catalogBudgetLevel = budgetLevel;
-  catalogDegradedAt = degraded ? Date.now() : 0;
-
-  cachedCatalog = {
+  const built: BankCatalog = {
     version,
     subjects,
     ...(!degraded && raw?.defaultMockSources ? { defaultMockSources: raw.defaultMockSources } : {}),
     ...(!degraded && raw?.preloadBankId ? { preloadBankId: raw.preloadBankId } : {}),
   };
+  // 已有更新的请求先提交（或缓存已被失效）：不覆盖缓存与降级状态，
+  // 直接回已提交的新目录，调用方也不会把旧目录写回界面。
+  if (gen < catalogCommittedGen) return cachedCatalog ?? built;
+  catalogCommittedGen = gen;
+  catalogDegraded = degraded;
+  catalogBudgetLevel = budgetLevel;
+  catalogDegradedAt = degraded ? Date.now() : 0;
+  cachedCatalog = built;
   return cachedCatalog;
-}
-
-export async function loadExamBankByFile(
-  fileUrl: string,
-  signal?: AbortSignal
-): Promise<ExamBank> {
-  const res = await fetch(fileUrl, {
-    headers: { Accept: 'application/json' },
-    signal,
-  });
-  if (!res.ok) {
-    throw new Error(`加载题库失败 (HTTP ${res.status})`);
-  }
-  const bank = (await res.json()) as ExamBank;
-  const normalized = normalizeObjectiveQuestions(bank);
-  cachedBanks.set(normalized.id, { bank: normalized, contentVersion: '' });
-  return normalized;
 }
 
 export function getCachedExamBank(examId: string): ExamBank | null {
@@ -617,7 +630,8 @@ export function getCachedExamBank(examId: string): ExamBank | null {
   if (!mem) return null;
   const entry = findCatalogBankEntry(examId, cachedCatalog);
   if (!entry || entry.requiresActivation) return null;
-  if (entry?.contentVersion && mem.contentVersion && mem.contentVersion !== entry.contentVersion) {
+  // 降级期以空版本写入的内存副本，在目录恢复带 contentVersion 后不得再冒充新版。
+  if (entry.contentVersion && mem.contentVersion !== entry.contentVersion) {
     return null;
   }
   return mem.bank;
@@ -653,12 +667,12 @@ async function fetchBankFromNetwork(
   if (loadMode === 'static') {
     const staticUrl = buildStaticBankUrl(entry, examId, contentVersion);
     const staticBank = await fetchJsonRelayFirst<ExamBank>(staticUrl, signal);
-    if (isValidExamBank(staticBank)) {
+    if (isValidExamBank(staticBank, examId)) {
       return { bank: staticBank, loadSource: 'static' };
     }
     // Fallback to Worker API if static asset path missed (e.g. newly uploaded D1-only bank).
     const apiBank = await fetchJsonSafe<ExamBank>(buildApiBankUrl(examId, contentVersion), signal, activationHeaders());
-    if (isValidExamBank(apiBank)) {
+    if (isValidExamBank(apiBank, examId)) {
       return { bank: apiBank, loadSource: 'api' };
     }
     throw new Error(`加载题库失败 (${examId})`);
@@ -666,7 +680,7 @@ async function fetchBankFromNetwork(
 
   // `loadMode === 'api'` (D1 override or hidden-topic filtering).
   const apiBank = await fetchJsonSafe<ExamBank>(buildApiBankUrl(examId, contentVersion), signal, activationHeaders());
-  if (isValidExamBank(apiBank)) {
+  if (isValidExamBank(apiBank, examId)) {
     return { bank: apiBank, loadSource: 'api' };
   }
   // API 拒绝或不可用时不退回未经授权的静态资源。

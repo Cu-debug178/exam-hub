@@ -25,8 +25,9 @@ export interface BankManifest {
 // 题库、刷题与组卷共用同一顺序，不能让组卷模块反向导入题库加载器形成初始化环。
 export const STANDARD_QUESTION_TYPES = ['single', 'multi', 'judge', 'blank', 'short', 'application'] as const;
 export type QuestionType = (typeof STANDARD_QUESTION_TYPES)[number];
-/** 筛选层虚拟题型：连线题数据上是 blank + 题干【连线匹配】，筛选/计数时单列「连线」且不计入普通填空，避免重复。 */
-export type FilterQuestionType = QuestionType | 'matching';
+/** 筛选、书架和同步共用此顺序。连线仍存 blank，JavaWeb 分录仍存 application。 */
+export const FILTER_QUESTION_TYPES = ['single', 'multi', 'judge', 'blank', 'matching', 'fenlu', 'short', 'application'] as const;
+export type FilterQuestionType = (typeof FILTER_QUESTION_TYPES)[number];
 export type AnswerFormat = 'points' | 'brief' | 'detail';
 export type StudyMode = 'practice' | 'recite' | 'wrong' | 'undone' | 'mock';
 export type PracticeOrder = 'by-type' | 'by-type-topic' | 'random';
@@ -119,7 +120,7 @@ export interface CatalogBankEntry {
   title: string;
   file: string;
   questionCount: number;
-  /** 按筛选层题型计数：连线题单列 matching，普通填空 blank 不含连线（与书架/筛选栏口径一致）。 */
+  /** 按筛选层题型计数：连线、分录单列，不重复计入填空、应用（与书架/筛选栏口径一致）。 */
   typeCounts?: Partial<Record<FilterQuestionType, number>>;
   /** 低权重题库：可能考可能不考，书架最下方单独栏目展示，不进主书架与模拟卷来源。 */
   lowWeight?: boolean;
@@ -1073,7 +1074,7 @@ export interface PkRoomStatePayload {
   status: PkStatus;
   createdAt: number;
   startedAt: number | null;
-  /** 旧快照不含此字段，非竞速或未开始时无截止时间。 */
+  /** 竞速总时限截止（服务端权威）；到点按已有成绩结算。未开始或非竞速为 null，旧快照可缺省。 */
   raceEndsAt?: number | null;
   finishedAt: number | null;
   players: PkPlayer[];
@@ -1229,6 +1230,7 @@ export type PkLobbyDelta =
   | { type: 'lobby_delta'; seq: number; op: 'leave'; playerId: string };
 
 export type PkLobbyServerMessage =
+  // lobbyToken 仅认领 playerId 的首连快照携带一次，客户端保存后重连出示。
   | { type: 'lobby_state'; entries: PkLobbyEntry[]; youId: string; seq?: number; lobbyToken?: string }
   | PkLobbyDelta
   | { type: 'join_request'; requestId: string; fromId: string; fromName: string }

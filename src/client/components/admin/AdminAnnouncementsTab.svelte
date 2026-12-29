@@ -126,17 +126,21 @@
     return Number.isFinite(ms) ? ms : null;
   }
 
+  // 代次守卫：增删改后刷新与手动刷新竞态时，慢的旧列表不得覆盖新列表（hunt22 未修 1）。
+  let listSeq = 0;
   async function loadList() {
+    const seq = ++listSeq;
     loading = true;
     loadError = null;
     try {
       const res = await fetchAdminAnnouncements();
+      if (seq !== listSeq) return;
       items = res.announcements;
       serverNow = res.serverTime || Date.now();
     } catch (err) {
-      loadError = err instanceof Error ? err.message : '加载通知公告失败';
+      if (seq === listSeq) loadError = err instanceof Error ? err.message : '加载通知公告失败';
     } finally {
-      loading = false;
+      if (seq === listSeq) loading = false;
     }
   }
 

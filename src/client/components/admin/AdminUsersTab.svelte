@@ -30,6 +30,8 @@
   type SortKey = 'recent' | 'states' | 'mistakes' | 'id';
 
   let users = $state<AdminUserRow[]>([]);
+  let totalUsers = $state<number | null>(null);
+  let loadSeq = 0;
   let loading = $state(false);
   let error = $state<string | null>(null);
   let keyword = $state('');
@@ -41,6 +43,8 @@
   let detailData = $state<AdminUserDetailResponse | null>(null);
   let detailLoading = $state(false);
   let detailError = $state<string | null>(null);
+  // 详情请求代次：快速关 A 开 B 时，A 的慢响应不得覆盖 B 的弹窗（标题与数据错位）。
+  let detailSeq = 0;
   let revokingUserId = $state<number | null>(null);
   let detailDialogEl = $state<HTMLDialogElement | null>(null);
 
@@ -64,8 +68,11 @@
     }
   });
 
+  // 搜索下推服务端（列表有 500 上限，本地过滤搜不到被截掉的新用户）。
   $effect(() => {
-    void loadUsers();
+    const kw = keyword;
+    const timer = setTimeout(() => void loadUsers(), kw.trim() ? 250 : 0);
+    return () => clearTimeout(timer);
   });
 
   $effect(() => {
@@ -133,15 +140,18 @@
   }
 
   async function loadUsers() {
+    const seq = ++loadSeq;
     loading = true;
     error = null;
     try {
-      const res = await fetchAdminUsers();
+      const res = await fetchAdminUsers(keyword);
+      if (seq !== loadSeq) return;
       users = res.users;
+      totalUsers = res.total ?? res.users.length;
     } catch (err) {
-      error = err instanceof Error ? err.message : '加载用户列表失败';
+      if (seq === loadSeq) error = err instanceof Error ? err.message : '加载用户列表失败';
     } finally {
-      loading = false;
+      if (seq === loadSeq) loading = false;
     }
   }
 
@@ -154,16 +164,14 @@
       onlineSessions += u.activeSessions ?? 0;
       totalStates += u.questionStates;
     }
-    return { total: users.length, admins, onlineSessions, totalStates };
+    return { total: totalUsers ?? users.length, admins, onlineSessions, totalStates };
   });
 
   let filteredUsers = $derived.by(() => {
-    const kw = keyword.trim().toLowerCase();
     const list = users.filter((u) => {
       if (roleFilter === 'admin' && u.role !== 'admin') return false;
       if (roleFilter === 'user' && u.role === 'admin') return false;
-      if (!kw) return true;
-      return u.username.toLowerCase().includes(kw) || String(u.id) === kw;
+      return true;
     });
 
     return [...list].sort((a, b) => {
@@ -175,20 +183,23 @@
   });
 
   async function openDetailModal(user: AdminUserRow) {
+    const seq = ++detailSeq;
     detailUserId = user.id;
     detailData = null;
     detailError = null;
     detailLoading = true;
     try {
-      detailData = await fetchAdminUserDetail(user.id);
+      const data = await fetchAdminUserDetail(user.id);
+      if (seq === detailSeq) detailData = data;
     } catch (err) {
-      detailError = err instanceof Error ? err.message : '加载用户详情失败';
+      if (seq === detailSeq) detailError = err instanceof Error ? err.message : '加载用户详情失败';
     } finally {
-      detailLoading = false;
+      if (seq === detailSeq) detailLoading = false;
     }
   }
 
   function closeDetailModal() {
+    detailSeq += 1;
     detailUserId = null;
     if (detailDialogEl?.open) void closeDialog(detailDialogEl);
   }
@@ -201,7 +212,8 @@
       showToast(`已强制下线 ${username}（清除 ${res.revoked} 个会话）`, 3200);
       await loadUsers();
       if (detailUserId === userId) {
-        detailData = await fetchAdminUserDetail(userId);
+        const data = await fetchAdminUserDetail(userId);
+        if (detailUserId === userId) detailData = data;
       }
       onMutated?.();
     } catch (err) {
@@ -232,7 +244,8 @@
       closeResetModal();
       await loadUsers();
       if (detailUserId === res.userId) {
-        detailData = await fetchAdminUserDetail(res.userId);
+        const data = await fetchAdminUserDetail(res.userId);
+        if (detailUserId === res.userId) detailData = data;
       }
       onMutated?.();
     } catch (err) {
@@ -256,7 +269,7 @@
 
   <div class="adm-kpi-strip" aria-label="用户汇总">
     <div class="adm-kpi">
-      <span class="adm-kpi-label">注册用户</span>
+      <span class="adm-kpi-label">{keyword.trim() ? '匹配用户' : '注册用户'}</span>
       <strong class="adm-kpi-val">{summary.total}</strong>
     </div>
     <div class="adm-kpi">
@@ -277,6 +290,12 @@
     <div class="adm-banner is-error" role="alert">
       <AdminIcon name="alert" size={16} />
       <div>{error}</div>
+    </div>
+  {/if}
+
+  {#if totalUsers !== null && totalUsers > users.length}
+    <div class="adm-banner is-warn" role="status">
+      <div>共 {totalUsers} 位匹配用户，当前列表显示前 {users.length} 位；搜索用户名或 ID 可定位其余用户。管理员 / 会话 / 记录数按当前列表统计。</div>
     </div>
   {/if}
 

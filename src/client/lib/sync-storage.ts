@@ -219,6 +219,67 @@ function request<T>(req: IDBRequest<T>): Promise<T> {
   });
 }
 
+/** 本机同步库内容损坏（结构垃圾/缺 store/打不开），区别于配额等暂时失败。 */
+export class SyncStorageCorruptError extends Error {
+  constructor(message = 'Sync database content is corrupt') {
+    super(message);
+    this.name = 'SyncStorageCorruptError';
+  }
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isNonNegativeFinite(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+
+/**
+ * 结构校验而非业务清洗：只判断这行还能不能被同步层安全使用。
+ * 校验不过的行在修复时单独丢弃，有效行原样保留，绝不整库陪葬。
+ */
+export function isValidLocalMeta(value: unknown): value is LocalMeta & { revision: number } {
+  if (!isPlainRecord(value)) return false;
+  return (
+    isNonNegativeFinite(value.generation) &&
+    isNonNegativeFinite(value.resetAt) &&
+    isNonNegativeFinite(value.version) &&
+    isNonNegativeFinite(value.revision) &&
+    isPlainRecord(value.settings) &&
+    isPlainRecord(value.settings.filter) &&
+    (value.pendingSettings === null || isPlainRecord(value.pendingSettings)) &&
+    isNonNegativeFinite(value.dismissedResumeUpdatedAt)
+  );
+}
+
+export function isValidLocalQuestion(value: unknown): value is LocalQuestion {
+  if (!isPlainRecord(value) || typeof value.pending !== 'boolean') return false;
+  const record = value.record;
+  if (!isPlainRecord(record)) return false;
+  return (
+    typeof record.examId === 'string' && record.examId.length > 0 &&
+    typeof record.qid === 'string' && record.qid.length > 0 &&
+    (record.result === 'correct' || record.result === 'other') &&
+    typeof record.isMistake === 'boolean' &&
+    typeof record.isMastered === 'boolean' &&
+    isNonNegativeFinite(record.updatedAt)
+  );
+}
+
+export interface SyncStorageRepairResult {
+  /** 保留下来的可读账号元数据 / 题态行数。 */
+  keptAccounts: number;
+  keptQuestions: number;
+  /** 结构损坏、无法恢复而被单独清除的账号元数据 / 题态行数。 */
+  droppedAccounts: number;
+  droppedQuestions: number;
+  /** true 表示原库打不开/读不出，整库重建（可读部分为零）。 */
+  rebuilt: boolean;
+  /** 可读部分是否已备份到 localStorage（配额不足时可能为 false）。 */
+  backedUp: boolean;
+}
+
 export class IndexedSyncStorage {
   #db: IDBDatabase | null = null;
   // 本地修订号只用于判断是否需要重读另一页的快照，与服务端游标完全独立。
@@ -226,15 +287,27 @@ export class IndexedSyncStorage {
   async #open(): Promise<IDBDatabase> {
     if (this.#db) return this.#db;
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const req = indexedDB.open('exam-hub-sync', 1);
+      // 不写死版本号：修复升版补建 store 后，这里仍能打开现库；
+      // 全新库走 onupgradeneeded 建 store，缺 store 的旧库在下方报损坏。
+      const req = indexedDB.open('exam-hub-sync');
       req.onupgradeneeded = () => {
-        req.result.createObjectStore(META);
-        req.result.createObjectStore(QUESTIONS);
+        if (!req.result.objectStoreNames.contains(META)) req.result.createObjectStore(META);
+        if (!req.result.objectStoreNames.contains(QUESTIONS)) req.result.createObjectStore(QUESTIONS);
       };
-      req.onblocked = () => reject(new Error('Sync database blocked'));
+      req.onblocked = () => reject(new SyncStorageCorruptError('Sync database blocked'));
       req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
+      req.onerror = () => reject(
+        req.error?.name === 'VersionError' || req.error?.name === 'InvalidStateError'
+          ? new SyncStorageCorruptError(req.error.message)
+          : req.error
+      );
     });
+    // 库在、store 缺失（被外部工具改过版本/结构）：继续用只会每次事务抛错，
+    // 明确报损坏，让上层走修复入口（修复会升版补建缺失 store，保留已有数据）。
+    if (!db.objectStoreNames.contains(META) || !db.objectStoreNames.contains(QUESTIONS)) {
+      db.close();
+      throw new SyncStorageCorruptError('Sync database stores missing');
+    }
     db.onversionchange = () => { db.close(); this.#db = null; };
     db.onclose = () => { this.#db = null; };
     this.#db = db;
@@ -260,10 +333,17 @@ export class IndexedSyncStorage {
   }
 
   async #read(tx: IDBTransaction, owner: number, onlyChanged = false) {
-    const meta = await request<(LocalMeta & { revision: number }) | undefined>(tx.objectStore(META).get(owner));
-    if (!meta || (onlyChanged && this.#seen.get(owner) === meta.revision)) return null;
-    const rows = await request<LocalQuestion[]>(tx.objectStore(QUESTIONS).getAll(range(owner)));
-    return { meta, rows };
+    const meta = await request<unknown>(tx.objectStore(META).get(owner));
+    if (meta === undefined) return null;
+    // 垃圾 meta/题行不能进内存状态机（会污染进度或让恢复崩掉），
+    // 报损坏触发自愈：修复只丢垃圾行，有效进度保留。
+    if (!isValidLocalMeta(meta)) throw new SyncStorageCorruptError('Sync account metadata is corrupt');
+    if (onlyChanged && this.#seen.get(owner) === meta.revision) return null;
+    const rows = await request<unknown[]>(tx.objectStore(QUESTIONS).getAll(range(owner)));
+    if (!rows.every(isValidLocalQuestion)) {
+      throw new SyncStorageCorruptError('Sync question rows are corrupt');
+    }
+    return { meta, rows: rows as LocalQuestion[] };
   }
 
   async read(owner: number, onlyChanged = false) {
@@ -279,13 +359,21 @@ export class IndexedSyncStorage {
     const { owner, meta, rows } = write;
     const accounts = tx.objectStore(META);
     const questions = tx.objectStore(QUESTIONS);
-    const old = await request<(LocalMeta & { revision: number }) | undefined>(accounts.get(owner));
+    const oldRaw = await request<unknown>(accounts.get(owner));
+    if (oldRaw !== undefined && !isValidLocalMeta(oldRaw)) {
+      throw new SyncStorageCorruptError('Sync account metadata is corrupt');
+    }
+    const old = oldRaw as (LocalMeta & { revision: number }) | undefined;
     if (old && old.generation > meta.generation) return;
     if (old && old.generation < meta.generation) questions.delete(range(owner));
     // 读、比较和写都在同一个 readwrite 内。另一页在网络请求期间写的新版本不能被旧回包确认。
     await Promise.all(rows.map(async row => {
       const key = [owner, row.record.examId, row.record.qid];
-      const current = await request<LocalQuestion | undefined>(questions.get(key));
+      const currentRaw = await request<unknown>(questions.get(key));
+      if (currentRaw !== undefined && !isValidLocalQuestion(currentRaw)) {
+        throw new SyncStorageCorruptError('Sync question rows are corrupt');
+      }
+      const current = currentRaw as LocalQuestion | undefined;
       const next = mergedRow(current, row, write.importing);
       if (next !== current) questions.put(next, key);
     }));
@@ -314,6 +402,143 @@ export class IndexedSyncStorage {
       await this.#write(tx, guestWrite(owner, guest, account));
       tx.objectStore(QUESTIONS).delete(range(0));
       tx.objectStore(META).delete(0);
+    });
+  }
+
+  /**
+   * 自愈：先抢救可读部分并备份，再只清除结构损坏的行；原库完全打不开时
+   * 才整库重建。有效进度（账号 meta + 题行）原样保留，损坏行单独丢弃并
+   * 在结果里如实计数，由上层提示用户。其它标签页占着库时删除/升版会被
+   * blocked，此时抛错让用户关掉其它标签页重试，不强删。
+   */
+  async repair(): Promise<SyncStorageRepairResult> {
+    this.#db?.close();
+    this.#db = null;
+    this.#seen.clear();
+
+    let salvagedAccounts: [number, LocalMeta & { revision: number }][] = [];
+    let salvagedQuestions: [[number, string, string], LocalQuestion][] = [];
+    let droppedAccounts = 0;
+    let droppedQuestions = 0;
+    let rebuilt = false;
+
+    try {
+      const db = await this.#openForRepair();
+      try {
+        const tx = db.transaction([META, QUESTIONS], 'readonly');
+        const [accountKeys, accountValues, questionKeys, questionValues] = await Promise.all([
+          request<IDBValidKey[]>(tx.objectStore(META).getAllKeys()),
+          request<unknown[]>(tx.objectStore(META).getAll()),
+          request<IDBValidKey[]>(tx.objectStore(QUESTIONS).getAllKeys()),
+          request<unknown[]>(tx.objectStore(QUESTIONS).getAll()),
+        ]);
+        accountKeys.forEach((key, i) => {
+          const value = accountValues[i];
+          if (typeof key === 'number' && key >= 0 && isValidLocalMeta(value)) {
+            salvagedAccounts.push([key, value]);
+          } else droppedAccounts++;
+        });
+        questionKeys.forEach((key, i) => {
+          const value = questionValues[i];
+          const validKey = Array.isArray(key) && key.length === 3 &&
+            typeof key[0] === 'number' && key[0] >= 0 &&
+            typeof key[1] === 'string' && typeof key[2] === 'string';
+          if (validKey && isValidLocalQuestion(value) &&
+              value.record.examId === key[1] && value.record.qid === key[2]) {
+            salvagedQuestions.push([key as [number, string, string], value]);
+          } else droppedQuestions++;
+        });
+      } finally {
+        db.close();
+      }
+    } catch {
+      // 打不开/读不出：可读部分为零，只能整库重建。先删后建，
+      // 删除被其它标签页阻塞时抛错，不假装修好。
+      rebuilt = true;
+      salvagedAccounts = [];
+      salvagedQuestions = [];
+      await this.#deleteDatabase();
+    }
+
+    // 动手清理前把可读部分备份到 localStorage，修复中途出事还能人工找回。
+    let backedUp = false;
+    try {
+      globalThis.localStorage?.setItem(
+        'exam_hub_sync_repair_backup',
+        JSON.stringify({
+          at: Date.now(),
+          accounts: salvagedAccounts,
+          questions: salvagedQuestions,
+          droppedAccounts,
+          droppedQuestions,
+          rebuilt,
+        })
+      );
+      backedUp = true;
+    } catch { /* 配额不足时跳过备份，有效行仍会写回原库。 */ }
+
+    if (!rebuilt) {
+      // 单事务清两 store 再写回有效行：中途失败整体回滚，不留半成品。
+      const db = await this.#open();
+      const tx = db.transaction([META, QUESTIONS], 'readwrite');
+      const done = new Promise<void>((resolve, reject) => {
+        tx.oncomplete = () => resolve();
+        tx.onabort = () => reject(tx.error ?? new Error('Repair transaction aborted'));
+      });
+      tx.objectStore(META).clear();
+      tx.objectStore(QUESTIONS).clear();
+      for (const [key, value] of salvagedAccounts) tx.objectStore(META).put(value, key);
+      for (const [key, value] of salvagedQuestions) tx.objectStore(QUESTIONS).put(value, key);
+      await done;
+    } else {
+      // 重建空库并确认 store 齐全，后续写入直接可用。
+      await this.#open();
+    }
+
+    return {
+      keptAccounts: salvagedAccounts.length,
+      keptQuestions: salvagedQuestions.length,
+      droppedAccounts,
+      droppedQuestions,
+      rebuilt,
+      backedUp,
+    };
+  }
+
+  // 修复专用打开：store 缺失时升一版补建（保留已有 store 数据），
+  // 版本号以现库为准，避免写死版本号与未来迁移打架。
+  async #openForRepair(): Promise<IDBDatabase> {
+    const probe = await new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open('exam-hub-sync');
+      req.onblocked = () => reject(new SyncStorageCorruptError('Sync database blocked'));
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    if (probe.objectStoreNames.contains(META) && probe.objectStoreNames.contains(QUESTIONS)) {
+      return probe;
+    }
+    const nextVersion = probe.version + 1;
+    probe.close();
+    return new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open('exam-hub-sync', nextVersion);
+      req.onupgradeneeded = () => {
+        if (!req.result.objectStoreNames.contains(META)) req.result.createObjectStore(META);
+        if (!req.result.objectStoreNames.contains(QUESTIONS)) req.result.createObjectStore(QUESTIONS);
+      };
+      req.onblocked = () => reject(new SyncStorageCorruptError('Sync database blocked'));
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  #deleteDatabase(): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.deleteDatabase('exam-hub-sync');
+      req.onsuccess = () => resolve();
+      req.onerror = () => reject(req.error);
+      req.onblocked = () => reject(
+        new SyncStorageCorruptError('Sync database blocked by another tab')
+      );
     });
   }
 }

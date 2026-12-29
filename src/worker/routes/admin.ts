@@ -1,6 +1,7 @@
 import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import type { AdminBankBaseVersion, ExamBank, Question } from '../../shared/types';
 import {
   aiQuota,
@@ -10,6 +11,7 @@ import {
   userSync,
   passwordResetCodes,
   questionStates,
+  quizCheckpoints,
   sessions,
   userSettings,
   users,
@@ -89,7 +91,7 @@ interface AdminUserSummaryRow {
 }
 
 // 概览与用户列表共用同一统计口径。先按用户汇总题目，再关联会话，避免两侧多行相乘。
-const userSummarySql = `SELECT u.id, u.username, u.display_name, u.role, u.created_at,
+const userSummarySql = (where = '') => `SELECT u.id, u.username, u.display_name, u.role, u.created_at,
        COUNT(DISTINCT qs.exam_id) AS synced_exams,
        COUNT(qs.qid) AS question_states,
        SUM(CASE WHEN qs.is_mistake = 1 THEN 1 ELSE 0 END) AS mistake_count,
@@ -98,6 +100,7 @@ const userSummarySql = `SELECT u.id, u.username, u.display_name, u.role, u.creat
 FROM users u
 LEFT JOIN user_settings us ON us.user_id = u.id
 LEFT JOIN question_states qs ON qs.user_id = u.id
+${where}
 GROUP BY u.id
 ORDER BY u.id ASC`;
 
@@ -123,6 +126,14 @@ interface TopMistakeRow {
   mistake_users: number | null;
   total_attempts: number | null;
   last_updated: number | null;
+}
+
+/** 固定卷引用的题目不许删/改 id：整库上传校验引用完整性，单题 CRUD 也须守同一口径，
+ * 否则固定卷静默少题、满分虚高。返回引用了这些题的固定卷标题。 */
+function presetPaperTitlesReferencing(bank: ExamBank, qids: ReadonlySet<string>): string[] {
+  return (bank.presetPapers ?? [])
+    .filter((paper) => paper.sections.some((sec) => sec.questionIds.some((qid) => qids.has(qid))))
+    .map((paper) => paper.title);
 }
 
 const protectedAdminRoutes = new Hono<WorkerAppEnv>()
@@ -185,7 +196,7 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
          ORDER BY mistake_users DESC, last_updated DESC
          LIMIT 10`
       ).all<TopMistakeRow>(),
-      c.env.DB.prepare(`${userSummarySql} LIMIT 200`).all<AdminUserSummaryRow>(),
+      c.env.DB.prepare(`${userSummarySql()} LIMIT 200`).all<AdminUserSummaryRow>(),
       c.env.DB.prepare(
         `SELECT CAST((updated_at + ?1) / ?2 AS INTEGER) AS day_idx,
                 COUNT(*) AS records,
@@ -475,8 +486,10 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     const examTagFilter = (c.req.query('examTag') || '').trim();
     const tagFilter = (c.req.query('tag') || '').trim();
     const keyword = (c.req.query('q') || '').trim().toLowerCase();
-    const limit = Math.min(200, Math.max(10, Number(c.req.query('limit') || 60)));
-    const offset = Math.max(0, Number(c.req.query('offset') || 0));
+    const rawLimit = Number(c.req.query('limit') || 60);
+    const rawOffset = Number(c.req.query('offset') || 0);
+    const limit = Math.min(200, Math.max(10, Number.isFinite(rawLimit) ? rawLimit : 60));
+    const offset = Math.max(0, Number.isFinite(rawOffset) ? rawOffset : 0);
     const start = Math.trunc(offset);
     const end = Math.trunc(offset + limit);
 
@@ -613,6 +626,15 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     if (affected === 0) {
       return c.json({ error: '未在当前题库中匹配到所选题目' }, 404);
     }
+    if (action === 'delete') {
+      const referencing = presetPaperTitlesReferencing(resolved.bank, qidSet);
+      if (referencing.length > 0) {
+        return c.json(
+          { error: `所选题目被固定卷「${referencing.join('」「')}」引用，不能删除；请先整库上传移除固定卷引用` },
+          409
+        );
+      }
+    }
 
     const updatedBank: ExamBank = { ...resolved.bank, questions: nextQuestions };
     const saved = await saveBankOverrideWithHistory(c.env, resolved, updatedBank, {
@@ -701,6 +723,15 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     ) {
       return c.json({ error: `目标题目 ID "${qRes.question.id}" 已被其他题目占用` }, 409);
     }
+    if (qRes.question.id !== targetQid) {
+      const referencing = presetPaperTitlesReferencing(resolved.bank, new Set([targetQid]));
+      if (referencing.length > 0) {
+        return c.json(
+          { error: `题目被固定卷「${referencing.join('」「')}」引用，不能改 ID；请先整库上传移除固定卷引用` },
+          409
+        );
+      }
+    }
 
     const nextQuestions = [...resolved.bank.questions];
     nextQuestions[existingIdx] = qRes.question;
@@ -733,6 +764,13 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     const nextQuestions = resolved.bank.questions.filter((q) => q.id !== targetQid);
     if (nextQuestions.length === resolved.bank.questions.length) {
       return c.json({ error: `未找到题目 ${targetQid}` }, 404);
+    }
+    const referencing = presetPaperTitlesReferencing(resolved.bank, new Set([targetQid]));
+    if (referencing.length > 0) {
+      return c.json(
+        { error: `题目被固定卷「${referencing.join('」「')}」引用，不能删除；请先整库上传移除固定卷引用` },
+        409
+      );
     }
 
     const updatedBank: ExamBank = { ...resolved.bank, questions: nextQuestions };
@@ -866,17 +904,30 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
   // 5. User & Learning Data Management (Summary + Reset)
   // -------------------------------------------------------------------------
   .get('/users', async (c) => {
+    // 列表上限 500 且按 id 升序：不带搜索时最新注册用户会被静默截掉，
+    // 搜索必须下推服务端，total 让前端明示截断而不是把 500 当总数。
+    const q = (c.req.query('q') ?? '').trim().slice(0, 64);
+    const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
+    const where = q
+      ? `WHERE (u.username LIKE ? ESCAPE '\\' OR u.display_name LIKE ? ESCAPE '\\' OR u.id = ?)`
+      : '';
+    const params = q ? [like, like, /^\d+$/.test(q) ? Number(q) : -1] : [];
     // 只对本页用户按 (user_id, expires_at) 查询有效会话。零会话用户保留，COUNT 忽略 NULL。
-    const rows = await c.env.DB.prepare(
-      `WITH page AS (${userSummarySql} LIMIT 500)
-       SELECT p.*, COUNT(s.user_id) AS active_sessions
-       FROM page p
-       LEFT JOIN sessions s ON s.user_id = p.id AND s.expires_at > ?1
-       GROUP BY p.id
-       ORDER BY p.id ASC`
-    ).bind(Date.now()).all<AdminUserSummaryRow>();
+    const [rows, totalRow] = await Promise.all([
+      c.env.DB.prepare(
+        `WITH page AS (${userSummarySql(where)} LIMIT 500)
+         SELECT p.*, COUNT(s.user_id) AS active_sessions
+         FROM page p
+         LEFT JOIN sessions s ON s.user_id = p.id AND s.expires_at > ?
+         GROUP BY p.id
+         ORDER BY p.id ASC`
+      ).bind(...params, Date.now()).all<AdminUserSummaryRow>(),
+      c.env.DB.prepare(`SELECT COUNT(*) AS n FROM users u ${where}`)
+        .bind(...params).first<{ n: number }>(),
+    ]);
     return c.json({
       users: rows.results.map((row) => ({ ...userSummary(row), activeSessions: Number(row.active_sessions || 0) })),
+      total: Number(totalRow?.n || 0),
     });
   })
   .get('/ai/overview', async (c) => {
@@ -1145,6 +1196,11 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     const legacy = await db.get(
       sql`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'user_progress'`
     );
+    // 节点快照含重置前的题态/错题/掌握标记，不清掉则用户恢复节点即可把旧进度带回
+    // 新代次（答题落账时 overlay 状态随之写入），与「已清空」口径矛盾。表未建时跳过。
+    const checkpointTable = await db.get(
+      sql`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'quiz_checkpoints'`
+    );
     const resetAt = Date.now();
     // 只有明确缺表才略过旧库。任一句失败时整个清空（含代次）回滚。
     const [deleted, [reset]] = await db.batch([
@@ -1158,6 +1214,7 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
         updatedAt: sql`MAX(${userSettings.updatedAt} + 1, ${resetAt})`,
       }).where(eq(userSettings.userId, userId)),
       ...(legacy ? [db.delete(legacyProgress).where(eq(legacyProgress.userId, userId))] : []),
+      ...(checkpointTable ? [db.delete(quizCheckpoints).where(eq(quizCheckpoints.userId, userId))] : []),
     ]);
 
     return c.json(
@@ -1292,7 +1349,9 @@ export const adminRoutes = new Hono<WorkerAppEnv>()
     if (readBearerToken(c.req.raw) !== null) return c.json({ error: '请使用网页登录后台' }, 401);
     await next();
   })
-  .post('/login', async (c) => {
+  // 未登录入口：claimSlot 限流在解析之后，超大 body 必须在 JSON 解析前拒绝，
+  // 否则脚本可不限次强制全量解析并对超长 secret 做 SHA-256，限流计数永不触发。
+  .post('/login', bodyLimit({ maxSize: 4 * 1024, onError: (c) => c.json({ error: '请求过大' }, 413) }), async (c) => {
     if (!isAdminSecretConfigured(c.env)) {
       return c.json(
         { error: '服务端尚未配置 ADMIN_SECRET 环境变量，请先通过 wrangler secret put ADMIN_SECRET 设置' },

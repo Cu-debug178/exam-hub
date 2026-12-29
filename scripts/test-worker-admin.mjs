@@ -116,8 +116,8 @@ test('D1 bank override, duplicate ID rejection, 3-version history rollback, ques
         title: 'Bad Dup Bank',
         version: 2,
         questions: [
-          { id: 'dup-1', type: 'single', topic: 'T1', stem: 'Q1', correctAnswer: 'A', answerFormats: { points: [], brief: '', detail: '' } },
-          { id: 'dup-1', type: 'single', topic: 'T1', stem: 'Q2', correctAnswer: 'B', answerFormats: { points: [], brief: '', detail: '' } },
+          { id: 'dup-1', type: 'single', topic: 'T1', stem: 'Q1', options: [{ key: 'A', text: '一' }, { key: 'B', text: '二' }], correctAnswer: 'A', answerFormats: { points: [], brief: '', detail: '' } },
+          { id: 'dup-1', type: 'single', topic: 'T1', stem: 'Q2', options: [{ key: 'A', text: '一' }, { key: 'B', text: '二' }], correctAnswer: 'B', answerFormats: { points: [], brief: '', detail: '' } },
         ],
       },
     },

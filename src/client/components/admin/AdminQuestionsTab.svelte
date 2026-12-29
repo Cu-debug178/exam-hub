@@ -58,6 +58,9 @@
   let facetTags = $state<string[]>([]);
   let searching = $state(false);
   let searchError = $state<string | null>(null);
+  // 搜索代次：快速改筛选/翻页时慢的旧响应后到不能覆盖新结果，
+  // 否则界面筛选与列表不一致，管理员可能对旧列表勾选批量删除。
+  let searchSeq = 0;
 
   // Bulk selection state (key = `${bankId}\u001f${qid}`)
   let selectedKeys = $state<string[]>([]);
@@ -187,6 +190,7 @@
   );
 
   async function runSearch(targetPage = page) {
+    const seq = ++searchSeq;
     searching = true;
     searchError = null;
     try {
@@ -200,15 +204,17 @@
         limit: PAGE_SIZE,
         offset: (targetPage - 1) * PAGE_SIZE,
       });
+      if (seq !== searchSeq) return;
       results = res.items;
       totalCount = res.total;
       facetTopics = res.facets.topics;
       facetExamTags = res.facets.examTags ?? [];
       facetTags = res.facets.tags;
     } catch (err) {
+      if (seq !== searchSeq) return;
       searchError = err instanceof Error ? err.message : '检索题目失败';
     } finally {
-      searching = false;
+      if (seq === searchSeq) searching = false;
     }
   }
 
@@ -245,6 +251,9 @@
     page = 1;
     selectedKeys = [];
 
+    const seq = ++searchSeq;
+    searching = true;
+    searchError = null;
     void searchAdminQuestions({
       bankId: filterBankId || undefined,
       type: filterType || undefined,
@@ -253,6 +262,7 @@
       limit: PAGE_SIZE,
       offset: 0,
     }).then((res) => {
+      if (seq !== searchSeq) return;
       results = res.items;
       totalCount = res.total;
       facetTopics = res.facets.topics;
@@ -264,6 +274,11 @@
         );
         if (exact) openEditModal(exact);
       }
+    }).catch((err) => {
+      if (seq !== searchSeq) return;
+      searchError = err instanceof Error ? err.message : '检索题目失败';
+    }).finally(() => {
+      if (seq === searchSeq) searching = false;
     });
   });
 

@@ -8,6 +8,7 @@
   import {
     AUTHORITATIVE_MOCK_ID,
     cancelBankIntentPrefetch,
+    capCountToBank,
     computeBankTypeStats,
     computeSubjectStats,
     getCachedExamBank,
@@ -37,6 +38,7 @@
     type ExportContextMenuRequest,
     type ExportOpenOverrides,
   } from '../lib/export/discoverability';
+  import { exportSelectionType } from '../lib/question-types';
   import { closeDialog, openDialog, showToast, wireDialog } from '../lib/modern-ui';
   import {
     getMockPaperAnsweredCount,
@@ -251,14 +253,14 @@
     if (!entry) return { total: 0, answered: 0, correct: 0, mistakes: 0, mastered: 0, pct: 0 };
     const s = syncStore.getExamStats(entry.id);
     const total = Math.max(1, entry.questionCount);
-    const answered = Math.min(entry.questionCount, s.answered);
+    const answered = capCountToBank(s.answered, entry.questionCount);
     return {
       total: entry.questionCount,
       answered,
       // 与 computeSubjectStats 同口径封顶，孤儿状态记录不让计数超总数。
       correct: Math.min(answered, s.correct),
-      mistakes: Math.min(entry.questionCount, s.mistakes),
-      mastered: Math.min(entry.questionCount, s.mastered),
+      mistakes: capCountToBank(s.mistakes, entry.questionCount),
+      mastered: capCountToBank(s.mastered, entry.questionCount),
       pct: Math.min(100, Math.round((answered / total) * 100)),
     };
   });
@@ -603,7 +605,7 @@
                 e,
                 authoritativeMockBank.title,
                 { initialBankId: authoritativeMockBank.id, initialScope: 'bank' },
-                authStats.mistakes
+                capCountToBank(authStats.mistakes, authoritativeMockBank.questionCount)
               )}
           >
             <span class="book-ribbon">权威模拟</span>
@@ -612,7 +614,7 @@
             <span class="book-cover-meta">{authoritativeMockBank.questionCount} 题</span>
             <span class="visually-hidden">，进度 {authPct}%</span>
           </button>
-          <div class="book-prog" title={`已做 ${authStats.answered}/${authoritativeMockBank.questionCount}`}>
+          <div class="book-prog" title={`已做 ${capCountToBank(authStats.answered, authoritativeMockBank.questionCount)}/${authoritativeMockBank.questionCount}`}>
             <progress
               class="eh-progress"
               max="100"
@@ -687,7 +689,7 @@
                 openBookContextMenu(e, `${activeBankEntry.title} · ${tb.title}`, {
                   initialBankId: activeBankEntry.id,
                   initialScope: 'bank',
-                  initialTypes: [tb.type === 'matching' ? 'blank' : tb.type],
+                  initialTypes: [exportSelectionType(tb.type)],
                 })}
             >
               <span class="book-cover-rule" aria-hidden="true"></span>
@@ -997,7 +999,8 @@
       <div class="bookshelf-grid">
         {#each lowWeightBanks as b, idx (b.id)}
           {@const stats = syncStore.getExamStats(b.id)}
-          {@const pct = Math.min(100, Math.round((stats.answered / Math.max(1, b.questionCount)) * 100))}
+          {@const answered = capCountToBank(stats.answered, b.questionCount)}
+          {@const pct = Math.min(100, Math.round((answered / Math.max(1, b.questionCount)) * 100))}
           <div
             class={`book-slot book-stagger book-c-${pickBookColor(idx, 'plum')}`}
             style={`--stagger-i: ${idx};`}
@@ -1016,16 +1019,16 @@
                   e,
                   b.title,
                   { initialBankId: b.id, initialScope: 'bank' },
-                  stats.mistakes
+                  capCountToBank(stats.mistakes, b.questionCount)
                 )}
             >
               <span class="book-ribbon">低权重</span>
               <span class="book-cover-rule" aria-hidden="true"></span>
               <span class="book-cover-title">{b.title}</span>
-              <span class="book-cover-meta">{b.questionCount} 题 · 已掌握 {stats.mastered}</span>
+              <span class="book-cover-meta">{b.questionCount} 题 · 已掌握 {capCountToBank(stats.mastered, b.questionCount)}</span>
               <span class="visually-hidden">，进度 {pct}%</span>
             </button>
-            <div class="book-prog" title={`已做 ${stats.answered}/${b.questionCount}`}>
+            <div class="book-prog" title={`已做 ${answered}/${b.questionCount}`}>
               <progress
                 class="eh-progress"
                 max="100"

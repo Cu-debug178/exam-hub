@@ -24,6 +24,15 @@ const MAX_GS_MODES = 12;
 const MAX_GS_COLUMNS = 16;
 const MAX_GS_CELLS_PER_COL = 32;
 const MAX_GS_STEPS = 64;
+const MAX_METRICS = 12;
+const MAX_VIA_POINTS = 32;
+const MAX_PATH_NODES = 128;
+// 几何量级上限：eh-widget 可来自 AI 输出，坐标/尺寸只验有限数时
+// x=1e9、width=1e9、col=1e9 会把 SVG viewBox 撑到天文数字、图缩成
+// 不可见且布局溢出。超限的几何字段直接丢弃，回退自动布局。
+const MAX_COORD = 10_000;
+const MAX_NODE_SIZE = 2_000;
+const MAX_GRID_INDEX = 64;
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -33,10 +42,15 @@ function asFiniteNumber(v: unknown): number | undefined {
   return typeof v === 'number' && Number.isFinite(v) ? v : undefined;
 }
 
+function asBoundedCoord(v: unknown): number | undefined {
+  const n = asFiniteNumber(v);
+  return n !== undefined && Math.abs(n) <= MAX_COORD ? n : undefined;
+}
+
 function asPointPair(v: unknown): [number, number] | undefined {
   if (!Array.isArray(v) || v.length !== 2) return undefined;
-  const x = asFiniteNumber(v[0]);
-  const y = asFiniteNumber(v[1]);
+  const x = asBoundedCoord(v[0]);
+  const y = asBoundedCoord(v[1]);
   if (x === undefined || y === undefined) return undefined;
   return [x, y];
 }
@@ -150,18 +164,20 @@ function parseCfgWidgetObject(
     const code = typeof item.code === 'string' && item.code.trim() ? item.code.trim() : undefined;
     const width = asFiniteNumber(item.width);
     const height = asFiniteNumber(item.height);
-    const x = asFiniteNumber(item.x);
-    const y = asFiniteNumber(item.y);
-    const row = asFiniteNumber(item.row);
-    const col = asFiniteNumber(item.col);
+    const x = asBoundedCoord(item.x);
+    const y = asBoundedCoord(item.y);
+    const rowRaw = asFiniteNumber(item.row);
+    const colRaw = asFiniteNumber(item.col);
+    const row = rowRaw !== undefined && Math.abs(rowRaw) <= MAX_GRID_INDEX ? rowRaw : undefined;
+    const col = colRaw !== undefined && Math.abs(colRaw) <= MAX_GRID_INDEX ? colRaw : undefined;
 
     nodes.push({
       id,
       label,
       shape: normalizeShape(item.shape),
       ...(code ? { code } : {}),
-      ...(width !== undefined && width > 20 ? { width } : {}),
-      ...(height !== undefined && height > 16 ? { height } : {}),
+      ...(width !== undefined && width > 20 && width <= MAX_NODE_SIZE ? { width } : {}),
+      ...(height !== undefined && height > 16 && height <= MAX_NODE_SIZE ? { height } : {}),
       ...(x !== undefined ? { x } : {}),
       ...(y !== undefined ? { y } : {}),
       ...(row !== undefined ? { row } : {}),
@@ -199,7 +215,7 @@ function parseCfgWidgetObject(
     const toPort = normalizePort(item.toPort);
     const labelPos = asPointPair(item.labelPos);
     const via = Array.isArray(item.via)
-      ? item.via.map(asPointPair).filter((pt): pt is [number, number] => pt !== undefined)
+      ? item.via.slice(0, MAX_VIA_POINTS).map(asPointPair).filter((pt): pt is [number, number] => pt !== undefined)
       : undefined;
 
     edges.push({
@@ -216,7 +232,7 @@ function parseCfgWidgetObject(
 
   const metrics: CfgWidgetMetric[] = [];
   if (Array.isArray(parsed.metrics)) {
-    for (const m of parsed.metrics) {
+    for (const m of parsed.metrics.slice(0, MAX_METRICS)) {
       if (!isPlainObject(m)) continue;
       const label = typeof m.label === 'string' ? m.label.trim() : '';
       const value =
@@ -235,6 +251,7 @@ function parseCfgWidgetObject(
         ? p.nodes
             .map((id) => (typeof id === 'string' || typeof id === 'number' ? String(id).trim() : ''))
             .filter((id) => seenNodeIds.has(id))
+            .slice(0, MAX_PATH_NODES)
         : [];
       if (pNodes.length === 0) continue;
       const id = typeof p.id === 'string' && p.id.trim() ? p.id.trim() : `p${i + 1}`;
@@ -283,7 +300,7 @@ function parseCfgWidgetObject(
     kind: 'cfg',
     ...(title ? { title } : {}),
     ...(metrics.length > 0 ? { metrics } : {}),
-    ...(viewBox && viewBox[0] >= 120 && viewBox[1] >= 120 ? { viewBox } : {}),
+    ...(viewBox && viewBox[0] >= 120 && viewBox[1] >= 120 && viewBox[0] <= MAX_COORD && viewBox[1] <= MAX_COORD ? { viewBox } : {}),
     codeLang,
     nodes,
     edges,
@@ -591,6 +608,11 @@ export function stripWidgetBlocks(text: string): string {
  * Extracts validated `eh-widget` specs embedded in a text string (used so AnswerBox can display
  * interactive diagrams from `detail` inside the default `points` view without duplicating prose).
  */
+// 单段文本最多提取的 widget 数与最多扫描的围栏块数：AI 输出/题库内容
+// 塞几百个 eh-widget 块时不逐个解析+渲染，正常解析文本至多一两张图。
+const MAX_EXTRACTED_WIDGETS = 8;
+const MAX_SCANNED_WIDGET_BLOCKS = 32;
+
 export function extractWidgetSpecs(
   text: string,
   bankWidgets?: Record<string, unknown>
@@ -599,9 +621,13 @@ export function extractWidgetSpecs(
   const specs: EhWidgetSpec[] = [];
   WIDGET_BLOCK_RE.lastIndex = 0;
   let match: RegExpExecArray | null;
+  let scanned = 0;
   while ((match = WIDGET_BLOCK_RE.exec(text)) !== null) {
+    scanned += 1;
+    if (scanned > MAX_SCANNED_WIDGET_BLOCKS) break;
     const res = parseWidgetSpec(match[1] ?? '', bankWidgets);
     if (res.ok) specs.push(res.spec);
+    if (specs.length >= MAX_EXTRACTED_WIDGETS) break;
   }
   return specs;
 }

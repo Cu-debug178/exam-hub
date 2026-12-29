@@ -332,13 +332,24 @@ test('PK 终止码不因 online / visibility 复活，1006 按退避时间最多
       $effect(fn) { dispose = fn(); }, untrack(fn) { return fn(); }, window, document, reconnectTimer: null, wsRef: null,
       fetchPkRoomMeta: async () => ({}), getPkSessionToken: () => null, getPkRoomSession: () => ({ playerId: 'test', token: null }), savePkRoomSession() {}, resetPkRoomSession() {}, buildPkWsUrl: () => '',
       WebSocket: class { constructor() { sockets.push(this); } },
-      setTimeout(fn, ms) { timers.push({ fn, ms }); return 1; }, clearTimeout() {}, clearTimers() {},
+      setTimeout(fn, ms) {
+        const timer = { fn, ms };
+        timers.push(timer);
+        return timer;
+      },
+      clearTimeout(timer) {
+        const index = timers.indexOf(timer);
+        if (index !== -1) timers.splice(index, 1);
+      },
+      clearTimers() {},
     });
     await step();
     const delays = code === 1006 ? [1000, 2000, 4000, 8000, 8000, 8000, 8000, 8000] : [];
     for (let i = 0; i <= delays.length; i++) {
       assert.equal(sockets.length, i + 1);
+      assert.deepEqual(timers.map(timer => timer.ms), [15_000]);
       sockets[i].onopen();
+      assert.equal(timers.length, 0, '连接成功后应取消握手超时');
       sockets[i].onclose({ code });
       window.dispatchEvent(new Event('online'));
       document.dispatchEvent(new Event('visibilitychange'));
@@ -405,7 +416,7 @@ test('竞速房主掉线，宽限内重连可继续，再次断线后到期结�
   assert.equal(r.room().players[0].offlineSince, r.start);
   await r.reconnect(r.host);
   assert.equal(r.room().players[0].offlineSince, undefined);
-  assert.equal(r.deadline(), r.start + 86400000);
+  assert.equal(r.deadline(), r.start + 5 * 60_000);
   r.at(121000);
   await r.disconnect(r.host);
   r.at(122000);
@@ -437,7 +448,7 @@ test('竞速等未完成的在线玩家，跳过已过宽限，最后一人答�
   r.at(121000);
   await r.alarm();
   assert.equal(r.room().status, 'playing');
-  assert.equal(r.deadline(), r.start + 86400000);
+  assert.equal(r.deadline(), r.start + 5 * 60_000);
   await r.send(r.viewer, 'answer');
   assert.equal(r.viewer.states.at(-1).status, 'finished');
 });

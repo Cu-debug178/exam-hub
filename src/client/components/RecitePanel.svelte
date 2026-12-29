@@ -16,17 +16,18 @@
   import AnswerBox from './AnswerBox.svelte';
   import RecallCard from './RecallCard.svelte';
   import ReciteIcon from './ReciteIcon.svelte';
-  import RichText from './RichText.svelte';
+  import QuestionStem from './QuestionStem.svelte';
 
   interface Props {
     topbarHeight: number;
     aiActions: Snippet<[Question]>;
     onMistake: (qid: string) => void;
     onMastered: (qid: string) => void;
+    onMarkShortcut: (action: 'toggleMistake' | 'toggleMastered', qid: string) => void;
     onGradeNotice: (outcome: { notifyAutoClearedMistake?: boolean }) => void;
     isOverlayOpen: () => boolean;
   }
-  let { topbarHeight, aiActions, onMistake, onMastered, onGradeNotice, isOverlayOpen }: Props = $props();
+  let { topbarHeight, aiActions, onMistake, onMastered, onMarkShortcut, onGradeNotice, isOverlayOpen }: Props = $props();
 
   // 6 同时是两列和三列的完整行。向前补页时旧卡片不会左右换列。
   const PAGE_SIZE = 18;
@@ -50,7 +51,7 @@
   let orderedDeck = $derived.by(() => {
     const list = questions;
     const order = savedOrder;
-    return untrack(() => buildRecallDeck(list, (id) => syncStore.isMastered(quizStore.getOwnerBankId(id), id), order));
+    return untrack(() => buildRecallDeck(list, (id) => syncStore.isMastered(quizStore.getOwnerBankId(id), id), order, quizStore.bank?.subjectId));
   });
   // 查看原题再返回时保留既有卡序。原版首次打开时不会触发知识点提炼。
   let deck = $derived(view === 'knowledge' ? orderedDeck : null);
@@ -238,6 +239,14 @@
     if (qid) void align(qid, true);
   }
 
+  // 防重复自评只限本轮。切换视图保留记录，换题集时清除上一轮的评分和卡序。
+  let setSignature = $derived(JSON.stringify(quizStore.currentSetIds));
+  $effect(() => {
+    void setSignature;
+    grades = {};
+    savedOrder = [];
+  });
+
   $effect(() => {
     const list = questions;
     const isStack = stacked;
@@ -315,8 +324,8 @@
     else if (key === keys.toggleAnswer) flip(visibleQuestionId() ?? qid);
     else if (deck && (key === keys.selfCorrect || key === keys.selfWrong)) {
       grade(qid, key === keys.selfCorrect ? 'remember' : 'forgot', true);
-    } else if (!deck && key === keys.toggleMistake) onMistake(visibleQuestionId() ?? qid);
-    else if (!deck && key === keys.toggleMastered) onMastered(visibleQuestionId() ?? qid);
+    } else if (!deck && key === keys.toggleMistake) onMarkShortcut('toggleMistake', visibleQuestionId() ?? qid);
+    else if (!deck && key === keys.toggleMastered) onMarkShortcut('toggleMastered', visibleQuestionId() ?? qid);
     else return false;
     return true;
   }
@@ -415,7 +424,7 @@
         {@const mistake = syncStore.isMistake(owner, q.id)}
         {@const mastered = syncStore.isMastered(owner, q.id)}
         {@const topic = q.topic?.trim() || q.examTag?.trim()}
-        {@const type = questionFilterType(q)}
+        {@const type = questionFilterType(q, quizStore.bank?.subjectId)}
         {@const widgets = quizStore.getWidgetsForQuestion(q.id)}
         {@const correct = visible ? correctOptionKeys(q) : []}
         <article id={'q-' + q.id} class="q-item" data-qid={q.id} aria-current={qid === q.id ? 'step' : undefined}>
@@ -443,7 +452,7 @@
             </div>
           </div>
           <div class="quiz-question-content" data-ai-qid={q.id}>
-            <RichText text={q.stem} {widgets} class="q-stem" />
+            <QuestionStem question={q} view="recite" reveal={visible} />
             {#if q.options?.length}
               <div class="opt-list" class:is-multi={q.type === 'multi'} class:tf-grid={q.type === 'judge'}>
                 {#each q.options as opt (opt.key)}

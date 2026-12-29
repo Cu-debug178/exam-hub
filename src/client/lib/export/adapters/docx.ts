@@ -33,7 +33,7 @@ import {
 import { latexToWordMath } from 'latex-to-docx';
 import { parseInlineSegments, parseRichBlocks } from '../../text-blocks';
 import { isSubjectiveType } from '../../question-types';
-import { describeWidgetAsText, splitMathSegments } from '../text-utils';
+import { describeWidgetAsText, fetchExportImageBytes, splitMathSegments } from '../text-utils';
 import type { ExportFontSize, ExportIR, ExportQuestionItem } from '../types';
 
 const BODY_FONT: IFontAttributesProperties = {
@@ -103,12 +103,11 @@ function clampImageDimensions(w: number, h: number): { width: number; height: nu
 
 /** 读取图片原始宽高；若为 WebP/SVG 等 Word 不直接支持的光栅格式则用 Canvas 转码为 PNG */
 async function fetchImageForDocx(src: string): Promise<LoadedDocxImage | null> {
-  if (typeof fetch !== 'function') return null;
   try {
-    const res = await fetch(src);
-    if (!res.ok) return null;
-    const blob = await res.blob();
-    const rawBytes = new Uint8Array(await blob.arrayBuffer());
+    // 有界抓取（超时/大小上限）：外链慢图或大文件跳过该图，不挂死整份导出。
+    const rawBytes = await fetchExportImageBytes(src);
+    if (!rawBytes) return null;
+    const blob = new Blob([rawBytes.buffer as ArrayBuffer]);
     const nativeType = detectImageType(rawBytes);
 
     if (typeof createImageBitmap === 'function') {
@@ -121,12 +120,14 @@ async function fetchImageForDocx(src: string): Promise<LoadedDocxImage | null> {
         }
         // 非 PNG/JPG/GIF/BMP（如 WebP/SVG）转码成 PNG 以便 Word 兼容打开
         if (typeof document !== 'undefined') {
+          // 转码画布按展示上限缩放：原图可为数千像素，整幅画布会吃数百 MB 内存；
+          // Word 里展示宽高本就钳在 dims，超采样到 2 倍足够清晰。
           const canvas = document.createElement('canvas');
-          canvas.width = bitmap.width;
-          canvas.height = bitmap.height;
+          canvas.width = Math.min(bitmap.width, dims.width * 2);
+          canvas.height = Math.min(bitmap.height, dims.height * 2);
           const ctx = canvas.getContext('2d');
           if (ctx) {
-            ctx.drawImage(bitmap, 0, 0);
+            ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
             bitmap.close();
             const pngBlob = await new Promise<Blob | null>((resolve) =>
               canvas.toBlob((b) => resolve(b), 'image/png')
