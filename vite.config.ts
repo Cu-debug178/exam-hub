@@ -63,6 +63,8 @@ export default defineConfig({
     svelte(),
   ],
   build: {
+    // 独立文档，主站不加载展厅的插画和交互，展厅也不启动学习同步。
+    rolldownOptions: { input: ['index.html', 'gallery/index.html'] },
     outDir: 'dist/client',
     emptyOutDir: true,
   },

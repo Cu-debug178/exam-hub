@@ -298,6 +298,15 @@
 
   <LocalShelf />
 
+  <div class="flex justify-center">
+    <a class="btn btn-sm" href="/gallery/">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 5q5-2 9 2 4-4 9-2v14q-5-2-9 2-4-4-9-2zM12 7v14" />
+      </svg>
+      互动展厅
+    </a>
+  </div>
+
   {#if catalog}
     <footer class="eh-subtle-footer" aria-label="快捷操作提示">
       <span>按 <kbd>Shift</kbd>+<kbd>E</kbd> 或 <kbd>{modKey}</kbd>+<kbd>K</kbd> 导出试卷 · 右键书本快速导出 · <kbd>?</kbd> 快捷键</span>

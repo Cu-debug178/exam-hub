@@ -53,17 +53,16 @@ function isCacheableResponse(response) {
   return response && response.ok && response.type === 'basic';
 }
 
-async function navigationNetworkFirst(request) {
+async function navigationNetworkFirst(request, shell = '/') {
   const cache = await caches.open(SHELL_CACHE);
   try {
     const response = await fetch(request);
     if (isCacheableResponse(response)) {
-      // SPA 各路由都回同一份 index.html，统一存为 '/' 壳供离线回退。
-      await cache.put('/', response.clone()).catch(() => {});
+      await cache.put(shell, response.clone()).catch(() => {});
     }
     return response;
   } catch (error) {
-    const cached = (await cache.match('/')) || (await cache.match('/index.html'));
+    const cached = (await cache.match(shell)) || (await cache.match(shell + 'index.html'));
     if (cached) return cached;
     throw error;
   }
@@ -122,6 +121,11 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.endsWith('.mp4') || url.pathname.endsWith('.webm')) return;
 
   if (request.mode === 'navigate') {
+    // 独立文档不能覆盖主站的离线首页。
+    if (['/gallery', '/gallery/', '/gallery/index.html'].includes(url.pathname)) {
+      event.respondWith(navigationNetworkFirst(request, '/gallery/'));
+      return;
+    }
     event.respondWith(navigationNetworkFirst(request));
     return;
   }
