@@ -11,9 +11,14 @@
   let error = $state('');
   const controller = new AbortController();
 
+  // 代次守卫：零点定时刷新/重试的慢响应不得覆盖改名后的新状态（剩余次数回滚会误导再改）。
+  let statusSeq = 0;
   async function loadStatus() {
+    const seq = ++statusSeq;
     error = '';
-    status = await syncStore.getDisplayNameStatus(controller.signal);
+    const next = await syncStore.getDisplayNameStatus(controller.signal);
+    if (seq !== statusSeq || controller.signal.aborted) return;
+    status = next;
     if (!status) error = '暂时无法查询次数';
   }
 
@@ -25,7 +30,8 @@
   $effect(() => {
     // 用服务端返回的间隔刷新，设置页开着跨过上海零点也能再改名。
     if (status?.remaining !== 0) return;
-    const timer = setTimeout(loadStatus, status.resetInMs);
+    // 下限钳制：异常的非正 resetInMs 不得变成零延迟忙循环重试。
+    const timer = setTimeout(loadStatus, Math.max(1000, status.resetInMs));
     return () => clearTimeout(timer);
   });
 
@@ -39,6 +45,7 @@
     }
     saving = true;
     error = '';
+    statusSeq++; // 失效在途 loadStatus，改名结果为准
     const result = await syncStore.renameDisplayName(parsed.value);
     saving = false;
     if (result.status) status = result.status;

@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { listActivePublicAnnouncements } from '../lib/announcements';
 import { resolveBanksManifest, resolvePublicBank, resolvePublicCatalog } from '../lib/bank-store';
 import { getD1BudgetState } from '../lib/d1-budget';
@@ -48,7 +49,7 @@ export const contentRoutes = new Hono<WorkerAppEnv>()
     c.header('Cache-Control', 'no-cache');
     return c.json({ flags }, 200);
   })
-  .post('/subjects/activate', async (c) => {
+  .post('/subjects/activate', bodyLimit({ maxSize: 4 * 1024, onError: (c) => c.json({ error: '请求过大' }, 413) }), async (c) => {
     const body = await c.req.json<{ key?: unknown }>().catch(() => null);
     if (typeof body?.key !== 'string' || !body.key.trim() || body.key.length > 200) {
       return c.json({ error: '请输入密钥' }, 400);

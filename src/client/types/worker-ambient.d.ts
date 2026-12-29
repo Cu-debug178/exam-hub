@@ -78,6 +78,7 @@ declare module 'cloudflare:workers' {
       delete(keys: string[]): Promise<number>;
       list<T>(options: { prefix: string; limit?: number }): Promise<Map<string, T>>;
       deleteAll(): Promise<void>;
+      getAlarm(): Promise<number | null>;
       setAlarm(time: number): Promise<void>;
     };
     acceptWebSocket(ws: WebSocket, tags?: string[]): void;

@@ -30,16 +30,25 @@
   const fmt = (t: number) => new Date(t).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   const summaryOf = (slot: CheckpointSlot) => summaries.find((s) => s.slot === slot);
 
+  // 保存/删除先使在途刷新失效，防止旧列表覆盖本次操作结果。
+  let refreshSeq = 0;
   async function refresh() {
-    local = readLocalSlots();
+    const seq = ++refreshSeq;
+    local = readLocalSlots(syncStore.user?.id ?? 0);
     error = '';
     if (syncStore.user) {
       try {
-        summaries = await fetchRemoteSummaries(syncStore.user.id);
+        const remote = await fetchRemoteSummaries(syncStore.user.id);
+        if (seq !== refreshSeq) return;
+        summaries = remote;
         pendingSync = syncCandidates(local, summaries);
         return;
-      } catch (e) { error = e instanceof Error ? e.message : '云端节点读取失败，已显示本机节点。'; }
+      } catch (e) {
+        if (seq !== refreshSeq) return;
+        error = e instanceof Error ? e.message : '云端节点读取失败，已显示本机节点。';
+      }
     }
+    if (seq !== refreshSeq) return;
     summaries = localSummaries(local);
     pendingSync = [];
   }
@@ -63,6 +72,7 @@
     if (busy) return;
     const existing = summaryOf(slot);
     if (existing && !snapshot && !confirm(`覆盖节点 ${slot}「${existing.name}」？`)) return;
+    refreshSeq++;
     busy = true; error = '';
     try {
       const name = (names[slot]?.trim() || existing?.name || `节点 ${slot}`).slice(0, 64);
@@ -71,16 +81,26 @@
       if (syncStore.user) {
         const summary = await putRemoteSlot(syncStore.user.id, slot, existing?.savedAt ?? 0, snap);
         summaries = [...summaries.filter((s) => s.slot !== slot), summary].sort((a, b) => a.slot - b.slot);
+        snap.savedAt = summary.savedAt; // 以服务端回执为准（时钟偏慢时服务端单调化版本）
         // 云端已是最新，本机副本同步更新，避免下次误报待同步。
-        local = { ...local, [slot]: snap }; writeLocalSlots(local);
+        local = { ...local, [slot]: snap };
+        const localOk = writeLocalSlots(local, syncStore.user?.id ?? 0);
         pendingSync = pendingSync.filter((s) => s !== slot);
-      } else {
-        local = { ...local, [slot]: snap }; writeLocalSlots(local);
-        summaries = localSummaries(local);
+        names[slot] = name;
+        showToast(localOk ? `已保存到节点 ${slot}` : `已保存到云端节点 ${slot}，但本机存储已满、副本未存下`);
+        busy = false;
+        return;
       }
+      local = { ...local, [slot]: snap };
+      if (!writeLocalSlots(local, 0)) throw new Error('本机存储已满或不可用，节点未保存。请清理浏览器存储后重试。');
+      summaries = localSummaries(local);
       names[slot] = name;
       showToast(`已保存到节点 ${slot}`);
-    } catch (e) { error = e instanceof Error ? e.message : '保存失败'; await refresh(); }
+    } catch (e) {
+      const message = e instanceof Error ? e.message : '保存失败';
+      await refresh();
+      error = message;
+    }
     busy = false;
   }
   async function restore(slot: CheckpointSlot) {
@@ -89,13 +109,22 @@
     if (!confirm(`恢复节点 ${slot}「${existing.name}」？当前进度将被覆盖，节点本身不会改变。`)) return;
     busy = true; error = '';
     try {
-      const snap = syncStore.user && !error ? await fetchRemoteSlot(syncStore.user.id, slot).catch(() => local[slot]) : local[slot];
+      let usedLocalFallback = false;
+      const snap = syncStore.user && !error
+        ? await fetchRemoteSlot(syncStore.user.id, slot).catch(() => {
+            // 云端读取失败时退回本机副本必须明说，不能冒充云端最新节点。
+            usedLocalFallback = Boolean(local[slot]);
+            return local[slot];
+          })
+        : local[slot];
       if (!snap) throw new Error('节点不存在，请刷新后重试。');
       const bank = quizStore.bank?.id === snap.bankId ? quizStore.bank : await loadExamBankById(snap.bankId);
       const missing = quizStore.restoreCheckpoint(bank, snap);
       onModeSync?.(quizStore.mode);
       if (quizStore.mode === 'recite') restoreRecite?.(snap.recitePosition);
-      showToast(missing ? `已恢复，${missing} 题已被题库移除` : '已完整恢复到保存时的状态');
+      showToast(usedLocalFallback
+        ? '云端节点读取失败，已恢复本机副本（可能不是最新）'
+        : missing ? `已恢复，${missing} 题已被题库移除` : '已完整恢复到保存时的状态');
       close();
     } catch (e) { error = e instanceof Error ? e.message : '恢复失败，当前进度未改变。'; }
     busy = false;
@@ -103,14 +132,23 @@
   async function remove(slot: CheckpointSlot) {
     const existing = summaryOf(slot);
     if (!existing || busy || !confirm(`删除节点 ${slot}「${existing.name}」？`)) return;
+    refreshSeq++;
     busy = true; error = '';
     try {
       if (syncStore.user) await deleteRemoteSlot(syncStore.user.id, slot, existing.savedAt);
-      local = { ...local }; delete local[slot]; writeLocalSlots(local);
+      local = { ...local }; delete local[slot];
+      // 本机副本删不掉会刷新后重新出现，且可能再次同步回云端。
+      if (!writeLocalSlots(local, syncStore.user?.id ?? 0)) throw new Error(syncStore.user
+        ? '云端节点已删除，但本机存储不可用、本地副本未删掉，刷新后可能重新出现。'
+        : '本机存储不可用，节点未删除。请清理浏览器存储后重试。');
       summaries = summaries.filter((s) => s.slot !== slot);
       pendingSync = pendingSync.filter((s) => s !== slot);
       showToast(`已删除节点 ${slot}`);
-    } catch (e) { error = e instanceof Error ? e.message : '删除失败'; await refresh(); }
+    } catch (e) {
+      const message = e instanceof Error ? e.message : '删除失败';
+      await refresh();
+      error = message;
+    }
     busy = false;
   }
   async function importLast(slot: CheckpointSlot) {
@@ -140,10 +178,10 @@
   <span class="quiz-tool-label">节点</span>
 </button>
 
-<dialog bind:this={dialogEl} class="checkpoint-dialog" aria-label="节点保存与复原" onclose={() => open = false}>
+<dialog bind:this={dialogEl} class="checkpoint-dialog" closedby="any" aria-labelledby="checkpointTitle" onclose={() => open = false}>
   {#if open}
     <div class="checkpoint-head">
-      <h2>节点保存与复原</h2>
+      <h2 id="checkpointTitle">节点保存与复原</h2>
       <button type="button" class="btn btn-sm" onclick={close}>关闭</button>
     </div>
     <p class="checkpoint-note">{syncStore.user ? '登录状态下节点跟账号走，换设备也能恢复。' : '未登录时节点只存在本机；登录后可同步到云端。'}恢复会完整回到保存时的题序、答案、对错、标记、计时与暂停状态。</p>
@@ -178,13 +216,18 @@
 </dialog>
 
 <style>
-  .checkpoint-dialog { width: min(560px, calc(100vw - 32px)); border: 1px solid var(--border, #ddd); border-radius: 20px; padding: 20px; }
-  .checkpoint-dialog::backdrop { background: rgb(0 0 0 / 0.35); }
+  /* Centered like every eh-dialog (margin:auto), capped to the viewport so
+     short landscape screens scroll inside instead of clipping slot 3, and
+     themed via design tokens so dark/e-ink modes keep readable contrast
+     (the old --muted/--danger vars do not exist; fallbacks were low-contrast
+     grey/red on the UA dialog background). */
+  .checkpoint-dialog { margin: auto; width: min(560px, calc(100dvw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; overscroll-behavior: contain; border: 1px solid var(--border); border-radius: 20px; padding: 20px; background: var(--surface); color: var(--text); box-shadow: var(--shadow-md, 0 18px 50px rgb(0 0 0 / 0.22)); }
+  .checkpoint-dialog::backdrop { background: var(--backdrop-bg, rgb(0 0 0 / 0.35)); }
   .checkpoint-head, .checkpoint-row { display: flex; align-items: center; gap: 8px; }
   .checkpoint-head { justify-content: space-between; }
   .checkpoint-head h2 { font-size: 18px; margin: 0; }
-  .checkpoint-note, .checkpoint-meta { color: var(--muted, #666); font-size: 13px; line-height: 1.6; }
-  .checkpoint-error { color: var(--danger, #c0392b); font-size: 13px; }
-  .checkpoint-slot { padding: 14px 0; border-top: 1px solid var(--border, #e5e5e5); }
-  .checkpoint-row input { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid var(--border, #ddd); border-radius: 10px; background: transparent; color: inherit; }
+  .checkpoint-note, .checkpoint-meta { color: var(--text-3); font-size: 13px; line-height: 1.6; }
+  .checkpoint-error { color: var(--red); font-size: 13px; }
+  .checkpoint-slot { padding: 14px 0; border-top: 1px solid var(--border); }
+  .checkpoint-row input { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2, transparent); color: inherit; }
 </style>

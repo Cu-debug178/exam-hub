@@ -13,6 +13,7 @@ import {
   FEEDBACK_NOTIFY_HOURLY_LIMIT, notifyNewFeedback, readNotifyState, refreshNotifyState,
 } from '../lib/feedback-notify';
 import { isFeedbackType, reviewFeedback } from '../lib/feedback-review';
+import { rateLimitAll } from '../lib/rate-limit';
 import { isPlainObject } from '../sync/validation';
 import type { WorkerAppEnv } from '../types';
 
@@ -20,6 +21,12 @@ const requireFeedback = createMiddleware<WorkerAppEnv>(async (c, next) => {
   if (!(await isFeatureEnabled(c.env, 'feedback_enabled'))) {
     return c.json({ error: '反馈功能已关闭' }, 403);
   }
+  await ensureFeedbackTable(c.env.DB);
+  await next();
+});
+// 管理员处理面不吃 feedback_enabled：关开关的意图是停收新反馈（如被刷时），
+// 不能连存量反馈的查看/回复一起锁死。用户提交与「我的反馈」仍由上面守卫。
+const ensureFeedbackOnly = createMiddleware<WorkerAppEnv>(async (c, next) => {
   await ensureFeedbackTable(c.env.DB);
   await next();
 });
@@ -46,6 +53,10 @@ export const feedbackRoutes = new Hono<WorkerAppEnv>()
   .use('*', requireAuth, requireFeedback)
   .post('/', limitBody, async (c) => {
     const user = c.get('authUser');
+    // 追问（needsFollowUp）不落库、不占每日 10 条额度，此前可无限提交：
+    // 每次都打 D1 计数且消耗一次 AI ask 配额做分诊。正常提交+补充远低于此限。
+    const retry = rateLimitAll([[`feedback-post:${user.id}`, 20, 60_000]]);
+    if (retry) return c.json({ error: '提交过于频繁，请稍后再试' }, 429, { 'Retry-After': String(retry) });
     const parsed = parseFeedback(await c.req.json().catch(() => null));
     if (!parsed.ok) return c.json({ error: parsed.error }, 400);
     const input = parsed.value;
@@ -97,7 +108,7 @@ export const feedbackRoutes = new Hono<WorkerAppEnv>()
     return c.json({ items: rows.slice(0, pageSize), hasMore: rows.length > pageSize });
   });
 
-// 仅挂在 protectedAdminRoutes 下，先统一验证管理员，再检查开关。
+// 仅挂在 protectedAdminRoutes 下，先统一验证管理员；不受 feedback_enabled 限制（见 ensureFeedbackOnly）。
 const adminSummary = {
   id: feedback.id, title: feedback.title, type: feedback.type, status: feedback.status,
   nickname: feedback.nickname, createdAt: feedback.createdAt,
@@ -105,7 +116,7 @@ const adminSummary = {
 };
 
 export const adminFeedbackRoutes = new Hono<WorkerAppEnv>()
-  .use('*', requireFeedback)
+  .use('*', ensureFeedbackOnly)
   .get('/', async (c) => {
     const { type, status, page } = c.req.query();
     const start = offset(page);
@@ -143,17 +154,41 @@ export const adminFeedbackRoutes = new Hono<WorkerAppEnv>()
       }
       changes.reply = body.reply.trim();
     }
-    const row = await drizzle(c.env.DB).update(feedback).set({ ...changes, updatedAt: Date.now() })
+    const db = drizzle(c.env.DB);
+    const current = await db.select(userFields).from(feedback).where(eq(feedback.id, id)).get();
+    if (!current) return c.json({ error: '反馈不存在' }, 404);
+    // 无实际变化不写库：否则 updated_at 被 bump，同学端「有新回复」未读判定
+    // （updated_at > created_at）会被一次无变化保存误触发。
+    const statusChanged = changes.status !== undefined && changes.status !== current.status;
+    const replyChanged = changes.reply !== undefined && changes.reply !== (current.reply ?? '');
+    if (!statusChanged && !replyChanged) return c.json({ item: current });
+    const row = await db.update(feedback).set({ ...changes, updatedAt: Date.now() })
       .where(eq(feedback.id, id)).returning(userFields).get();
     if (!row) return c.json({ error: '反馈不存在' }, 404);
     return c.json({ item: row });
   });
 
+// bearer 校验走常量时间比较：两边先 SHA-256 再逐字节异或累加，
+// 避免普通字符串比较按首个不同字节提前返回、泄漏前缀匹配长度。
+async function bearerMatches(header: string | undefined, token: string): Promise<boolean> {
+  if (!header) return false;
+  const enc = new TextEncoder();
+  const [a, b] = await Promise.all([
+    crypto.subtle.digest('SHA-256', enc.encode(header)),
+    crypto.subtle.digest('SHA-256', enc.encode(`Bearer ${token}`)),
+  ]);
+  const av = new Uint8Array(a);
+  const bv = new Uint8Array(b);
+  let diff = 0;
+  for (let i = 0; i < av.length; i++) diff |= av[i] ^ bv[i];
+  return diff === 0;
+}
+
 // 阿澈侧每分钟轮询的新反馈唤醒接口（与邮件并行的即时通道）。
 // 只回计数与熔断状态、不回反馈内容；用 Worker secret 做 bearer 校验，未配置时一律拒绝。
 export const feedbackNotifyRoutes = new Hono<WorkerAppEnv>().get('/state', async (c) => {
   const token = c.env.FEEDBACK_NOTIFY_TOKEN;
-  if (!token || c.req.header('Authorization') !== `Bearer ${token}`) {
+  if (!token || !(await bearerMatches(c.req.header('Authorization'), token))) {
     return c.json({ error: 'unauthorized' }, 401);
   }
   await ensureFeedbackTable(c.env.DB);

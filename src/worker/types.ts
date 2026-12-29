@@ -35,6 +35,12 @@ export interface WorkerBindings extends Env {
   ADMIN_SECRET?: string;
   /** Workers secret，值为 base64url 编码的 PKCS8 DER Ed25519 私钥，永不入库。 */
   MANIFEST_SIGNING_KEY?: string;
+  /** Cloudflare Workers secret: bearer key for Xingchi. Never commit the value. */
+  XINGCHI_API_KEY?: string;
+  /** Xingchi Responses API base URL (default: https://api.xingchiapi.com/v1). */
+  XINGCHI_BASE_URL?: string;
+  /** Xingchi model name (default: gpt-6.1-sol). */
+  XINGCHI_MODEL?: string;
   /** WorkBuddy gateway base URL (OpenAI-compatible), e.g. https://ai.zhoushoutong.us.ci/wb/v1 */
   WORKBUDDY_URL?: string;
   /** WorkBuddy model name, as listed by the gateway's /v1/models (default: deepseek-v4-flash). */

@@ -14,6 +14,7 @@ registerHooks({
         return { shortCircuit: true, url: 'data:text/javascript,export default ' + encodeURIComponent(JSON.stringify(sql)) };
       }
       if (specifier.endsWith('.json')) return next(specifier, context);
+      if (specifier.endsWith('.json')) return next(specifier, context);
       if (!specifier.endsWith('.ts')) return next(specifier + '.ts', context);
     }
     return next(specifier, context);

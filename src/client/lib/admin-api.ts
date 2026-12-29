@@ -428,8 +428,11 @@ export async function saveAdminBankWidgets(
   return res;
 }
 
-export function fetchAdminUsers(): Promise<{ users: AdminUserRow[] }> {
-  return requestJson<{ users: AdminUserRow[] }>('/api/admin/users');
+export function fetchAdminUsers(keyword = ''): Promise<{ users: AdminUserRow[]; total?: number }> {
+  const q = keyword.trim();
+  return requestJson<{ users: AdminUserRow[]; total?: number }>(
+    q ? `/api/admin/users?q=${encodeURIComponent(q)}` : '/api/admin/users'
+  );
 }
 
 export function resetAdminUserProgress(

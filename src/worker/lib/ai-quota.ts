@@ -122,9 +122,20 @@ export async function consumeAiQuota(
   if (!granted) return false;
   if (signal?.aborted) {
     // 反馈分诊可能在等待 D1 写入时超时，尚未请求模型，退回同一天的这一次。
-    await db.run(sql`UPDATE ai_usage SET count = count - 1
-      WHERE user_id = ${userId} AND day = ${day} AND kind = ${kind} AND count > 0`);
+    await refundAiQuota(env, userId, kind, day);
     return false;
   }
   return true;
+}
+
+/** 上游失败/结果不可用时退回一次已扣配额；count>0 守卫防退成负数。 */
+export async function refundAiQuota(
+  env: WorkerBindings,
+  userId: number,
+  kind: AiKind,
+  day = todayUtc8()
+): Promise<void> {
+  const db = drizzle(env.DB);
+  await db.run(sql`UPDATE ai_usage SET count = count - 1
+    WHERE user_id = ${userId} AND day = ${day} AND kind = ${kind} AND count > 0`);
 }

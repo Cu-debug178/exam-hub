@@ -47,17 +47,21 @@
     rowDrafts = nextDrafts;
   }
 
+  // 代次守卫：保存后刷新与手动刷新竞态时，慢的旧响应不得覆盖新额度/草稿（hunt22 未修 1）。
+  let overviewSeq = 0;
   async function loadOverview() {
+    const seq = ++overviewSeq;
     loading = true;
     error = null;
     try {
       const data = await fetchAdminAiOverview();
+      if (seq !== overviewSeq) return;
       overview = data;
       syncDraftsFromOverview(data);
     } catch (err) {
-      error = err instanceof Error ? err.message : '加载 AI 用量失败';
+      if (seq === overviewSeq) error = err instanceof Error ? err.message : '加载 AI 用量失败';
     } finally {
-      loading = false;
+      if (seq === overviewSeq) loading = false;
     }
   }
 

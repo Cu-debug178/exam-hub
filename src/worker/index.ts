@@ -55,7 +55,22 @@ const api = app
   .basePath('/api')
   .use('*', async (c, next) => {
     c.header('Cache-Control', 'no-store');
+    // 与 public/_headers 同口径：静态资源走 _headers，/api/* 走 Worker 在此补齐。
+    c.header('X-Content-Type-Options', 'nosniff');
+    c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
     const origin = c.req.header('Origin');
+    // CSRF：cookie 是环境凭证，SameSite=Lax/Strict 只挡跨站、不挡同站子域
+    // （如其它 *.zhoushoutong.us.ci 页面发 POST 时两个 cookie 都会带上），
+    // Chrome 对新设的 Lax cookie 还有约 2 分钟跨站 POST 放行窗口；简单表单
+    // text/plain 可拼出 JSON 体（c.req.json 不验 Content-Type），无体 POST
+    // （撤销全部激活、停用旧凭证、吊销会话等）更可直接打。带本站 cookie 的
+    // 写请求若 Origin 既非本站也非 App 来源，一律拒绝。无 Origin 的
+    // curl/原生 Bearer 请求不带环境凭证，不受影响。
+    if (origin && !appOrigins.has(origin) && origin !== new URL(c.req.url).origin &&
+        !/^(GET|HEAD|OPTIONS)$/.test(c.req.method) &&
+        /(?:^|;\s*)(?:exam_sid|eh_admin_sid)=/.test(c.req.header('Cookie') ?? '')) {
+      return c.json({ error: '跨站请求已被拒绝' }, 403);
+    }
     // 后台和管理员答案仅供同源 Web 使用，预检和实际请求都跳过跨域处理。
     if (!origin || !appOrigins.has(origin) || /^\/api\/admin(?:\/|$)/.test(c.req.path) ||
         /^\/api\/pk\/[^/]+\/answer-key\/?$/.test(c.req.path)) return next();
@@ -124,7 +139,7 @@ const api = app
   .route('/admin', adminRoutes);
 
 app.all('/api/*', (c) =>
-  c.json({ ok: false, error: 'Not Found' }, 404, { 'Cache-Control': 'no-store' })
+  c.json({ ok: false, error: '接口不存在' }, 404, { 'Cache-Control': 'no-store' })
 );
 
 // 密钥隐藏题库的旧静态直链恒 404（wrangler run_worker_first 同步登记），

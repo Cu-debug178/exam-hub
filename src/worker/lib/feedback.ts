@@ -1,4 +1,4 @@
-import { nicknameBlockError, sanitizeNickname } from '../../shared/nickname';
+import { sanitizeNickname } from '../../shared/nickname';
 import {
   FEEDBACK_LIMITS, FEEDBACK_STATUSES,
   type FeedbackContext, type FeedbackInput, type FeedbackStatus,
@@ -70,9 +70,9 @@ export function parseFeedback(raw: unknown): ValidationResult<FeedbackInput> {
   if (supplement !== undefined && (typeof supplement !== 'string' || supplement.length > FEEDBACK_LIMITS.supplement)) {
     return { ok: false, error: '补充说明最多 1000 字' };
   }
-  if (nicknameBlockError([title, content, supplement].join(' '))) {
-    return { ok: false, error: '反馈含有不合适的词，请修改后再提交' };
-  }
+  // 昵称屏蔽词（管理员/官方/admin/root/support 等冒充词）只适用于公开昵称，
+  // 不能套到反馈正文：报「管理员后台打不开」「root 权限异常」会被误拦且文案误导。
+  // 反馈只进后台、不公开显示，作者昵称已在注册/改名时校验。
   return {
     ok: true,
     value: {

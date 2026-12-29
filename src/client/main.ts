@@ -46,4 +46,14 @@ if (!target) {
 // 深链首次定位和登录合并必须先看到本机离线队列，不等网络。
 const app = syncStore.ready.then(() => mount(App, { target }));
 
+// 离线壳 Service Worker：仅生产构建注册，失败静默降级为普通在线站点。
+// /api/* 与隐藏题库在 sw.js 内明确不拦截；导航 network-first 保证发版即更新。
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {
+      // 注册失败（旧浏览器/策略禁用）不影响刷题，离线能力只是缺席。
+    });
+  });
+}
+
 export default app;

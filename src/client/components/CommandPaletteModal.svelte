@@ -44,6 +44,8 @@
   let dialogEl = $state<HTMLDialogElement | null>(null);
   let inputEl = $state<HTMLInputElement | null>(null);
   let query = $state('');
+  const stemLowerCache = new WeakMap<ExamBank, string[]>();
+  let listEl = $state<HTMLDivElement | null>(null);
   let activeIndex = $state(0);
 
   interface PaletteEntry {
@@ -204,7 +206,8 @@
   });
 
   let filteredResults = $derived.by<PaletteEntry[]>(() => {
-    const q = query.trim().toLowerCase();
+    // Cap matching work even if a huge paste bypasses maxlength (IME/programmatic).
+    const q = query.slice(0, 200).trim().toLowerCase();
     const matchedCommands = q
       ? commandEntries.filter(
           (c) =>
@@ -219,15 +222,26 @@
     }
 
     // 在刷题页输入关键词时，同时附带当前题库命中题目，兼容原 Cmd/Ctrl+K 搜题习惯
+    // Lowercase stems are cached per bank: re-lowercasing every stem per
+    // keystroke is wasteful, and embedded data-URI images (计组图题) must not
+    // be searchable text or leak base64 into result titles.
+    let stems = stemLowerCache.get(bank);
+    if (!stems) {
+      stems = bank.questions.map((item) =>
+        item.stem.replace(/data:[^)\s]+/gi, ' ').toLowerCase()
+      );
+      stemLowerCache.set(bank, stems);
+    }
     const qHits: PaletteEntry[] = [];
-    for (const item of bank.questions) {
+    for (let qi = 0; qi < bank.questions.length; qi++) {
+      const item = bank.questions[qi];
       if (qHits.length >= 12) break;
-      const hitStem = item.stem.toLowerCase().includes(q);
+      const hitStem = stems[qi].includes(q);
       const hitTopic = item.topic?.toLowerCase().includes(q);
       const hitTag = item.examTag?.toLowerCase().includes(q);
       if (hitStem || hitTopic || hitTag) {
         const qType = normalizeQuestionType(item.type);
-        const cleanStem = item.stem.replace(/\s+/g, ' ').trim();
+        const cleanStem = item.stem.replace(/data:[^)\s]+/gi, ' ').replace(/\s+/g, ' ').trim();
         qHits.push({
           id: `q-${item.id}`,
           group: 'question',
@@ -246,6 +260,16 @@
     return [...matchedCommands, ...qHits];
   });
 
+  // Typing a new query must not keep a stale highlight from the previous
+  // result list: Enter would otherwise run an entry the user never picked.
+  let lastQuery = '';
+  $effect(() => {
+    if (query !== lastQuery) {
+      lastQuery = query;
+      activeIndex = 0;
+    }
+  });
+
   $effect(() => {
     const len = filteredResults.length;
     if (activeIndex >= len) {
@@ -253,17 +277,34 @@
     }
   });
 
+  function scrollActiveIntoView() {
+    queueMicrotask(() => {
+      listEl
+        ?.querySelector('.eh-cmd-item.is-active')
+        ?.scrollIntoView({ block: 'nearest' });
+    });
+  }
+
   function handleKeydown(e: KeyboardEvent) {
     if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === 'Escape') {
+      // type=search inputs natively clear their value on first Esc instead of
+      // closing; the palette should close on Esc like every other dialog.
+      e.preventDefault();
+      requestClose();
+      return;
+    }
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       if (filteredResults.length > 0) {
         activeIndex = (activeIndex + 1) % filteredResults.length;
+        scrollActiveIntoView();
       }
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       if (filteredResults.length > 0) {
         activeIndex = (activeIndex - 1 + filteredResults.length) % filteredResults.length;
+        scrollActiveIntoView();
       }
     } else if (e.key === 'Enter') {
       const target = filteredResults[activeIndex];
@@ -313,15 +354,24 @@
         placeholder={bank
           ? '输入「导出 / PDF / Word / Anki」或搜索题目关键词…'
           : '输入命令，例如「导出 / PDF / Word / Anki / 主题」…'}
+        maxlength="200"
         aria-label="搜索命令或题目"
+        role="combobox"
+        aria-expanded="true"
+        aria-controls="ehCmdPaletteList"
+        aria-activedescendant={filteredResults[activeIndex]
+          ? `eh-cmd-opt-${filteredResults[activeIndex].id}`
+          : undefined}
       />
       <kbd class="eh-cmd-esc">Esc</kbd>
     </div>
 
-    <div class="eh-cmd-list" role="listbox" aria-label="可用命令与结果">
+    <div bind:this={listEl} id="ehCmdPaletteList" class="eh-cmd-list" role="listbox" aria-label="可用命令与结果">
       {#if filteredResults.length === 0}
         <div class="eh-cmd-empty">
-          未找到与「{query.trim()}」匹配的命令{bank ? '或题目' : ''}
+          未找到与「{query.trim().slice(0, 40)}{query.trim().length > 40 ? '…' : ''}」匹配的命令{bank
+            ? '或题目'
+            : ''}
         </div>
       {:else}
         {#each filteredResults as entry, idx (entry.id)}
@@ -337,6 +387,8 @@
           {/if}
           <button
             type="button"
+            id={`eh-cmd-opt-${entry.id}`}
+            tabindex="-1"
             role="option"
             class="eh-cmd-item"
             class:is-active={idx === activeIndex}

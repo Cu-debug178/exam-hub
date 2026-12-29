@@ -125,6 +125,10 @@ function pushProseBlocks(chunk: string, blocks: RichBlock[]): void {
 function isSafeImageSrc(src: string): boolean {
   const trimmed = src.trim();
   if (!trimmed) return false;
+  // 浏览器 URL 解析把反斜杠当斜杠：`/\evil.example/x.png` 会被解析成
+  // 协议相对的外部地址，绕过下面的相对路径白名单。合法图片 URL 不需要
+  // 裸反斜杠（需要时用 %5C），整串拒绝。
+  if (trimmed.includes('\\')) return false;
   if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return true;
   if (trimmed.startsWith('./') || trimmed.startsWith('../')) return true;
   // Bank-embedded images (binary upload unavailable): only raster data URIs.

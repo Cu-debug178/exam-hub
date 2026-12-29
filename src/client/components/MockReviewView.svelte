@@ -18,7 +18,7 @@
   } from '../stores/quiz.svelte';
   import { syncStore } from '../stores/sync.svelte';
   import AnswerBox from './AnswerBox.svelte';
-  import RichText from './RichText.svelte';
+  import QuestionStem from './QuestionStem.svelte';
 
   interface Props {
     onRedraw: () => void;
@@ -149,10 +149,10 @@
   let visibleItems = $derived.by(() => {
     return quizStore.mockPaper.filter((item) => {
       if (reviewFilter === 'subjective') {
-        return isSubjectiveType(item.type);
+        return quizStore.isMockSubjective(item.qid);
       }
       if (reviewFilter === 'wrong') {
-        if (isSubjectiveType(item.type)) {
+        if (quizStore.isMockSubjective(item.qid)) {
           const self = quizStore.getMockSelfScore(item.qid);
           return self === null || self < item.score;
         }
@@ -240,13 +240,15 @@
           <small>（对 {summary.objectiveCorrectCount}/{summary.objectiveTotalCount}）</small>
         </span>
       </div>
-      <div class="mock-stat-cell">
-        <span class="mock-stat-label">主观 / 应用题自评</span>
-        <span class="mock-stat-val">
-          {summary.subjectiveScore} / {summary.subjectiveMax} 分
-          <small>（已评 {summary.gradedSubjectiveCount}/{summary.totalSubjectiveCount}）</small>
-        </span>
-      </div>
+      {#if summary.totalSubjectiveCount > 0}
+        <div class="mock-stat-cell">
+          <span class="mock-stat-label">主观 / 应用题自评</span>
+          <span class="mock-stat-val">
+            {summary.subjectiveScore} / {summary.subjectiveMax} 分
+            <small>（已评 {summary.gradedSubjectiveCount}/{summary.totalSubjectiveCount}）</small>
+          </span>
+        </div>
+      {/if}
     </div>
 
     <div class="mock-sec-summary-list" aria-label="各大题得分明细">
@@ -273,15 +275,17 @@
       >
         全部 ({summary.totalQuestions})
       </button>
-      <button
-        type="button"
-        class="btn btn-sm"
-        class:btn-primary={reviewFilter === 'subjective'}
-        aria-pressed={reviewFilter === 'subjective'}
-        onclick={() => (reviewFilter = 'subjective')}
-      >
-        主观 / 应用自评 ({summary.gradedSubjectiveCount}/{summary.totalSubjectiveCount})
-      </button>
+      {#if summary.totalSubjectiveCount > 0}
+        <button
+          type="button"
+          class="btn btn-sm"
+          class:btn-primary={reviewFilter === 'subjective'}
+          aria-pressed={reviewFilter === 'subjective'}
+          onclick={() => (reviewFilter = 'subjective')}
+        >
+          主观 / 应用自评 ({summary.gradedSubjectiveCount}/{summary.totalSubjectiveCount})
+        </button>
+      {/if}
       <button
         type="button"
         class="btn btn-sm"
@@ -289,7 +293,7 @@
         aria-pressed={reviewFilter === 'wrong'}
         onclick={() => (reviewFilter = 'wrong')}
       >
-        错题与待评 ({summary.objectiveWrongCount +
+        {summary.totalSubjectiveCount ? '错题与待评' : '错题'} ({summary.objectiveWrongCount +
           (summary.totalSubjectiveCount - summary.gradedSubjectiveCount)})
       </button>
     </div>
@@ -309,7 +313,7 @@
       </div>
       {#if reviewFilter === 'wrong'}
         <p class="empty-state-title">暂无错题与待评题目</p>
-        <p class="empty-state-hint">客观题已全部答对，主观题也已完成自评。</p>
+        <p class="empty-state-hint">{summary.totalSubjectiveCount ? '客观题已全部答对，主观题也已完成自评。' : '客观题已全部答对。'}</p>
       {:else if reviewFilter === 'subjective'}
         <p class="empty-state-title">本卷无主观或应用题</p>
         <p class="empty-state-hint">当前模拟卷均为客观题，系统已自动完成批改。</p>
@@ -329,9 +333,10 @@
       {#if q}
         {@const prevItem = listIdx > 0 ? visibleItems[listIdx - 1] : null}
         {@const showSectionBanner = !prevItem || prevItem.sectionId !== item.sectionId}
-        {@const qType = normalizeQuestionType(q.type)}
+        {@const qType = quizStore.getFenluAnswers(q) ? 'fenlu' : normalizeQuestionType(q.type)}
         {@const subj = isSubjectiveType(qType)}
         {@const draft = quizStore.getMockDraft(q.id)}
+        {@const earned = Math.round(item.score * (quizStore.mockObjectiveFractions[q.id] ?? 0) * 10) / 10}
         {@const isObjOk = !subj ? Boolean(quizStore.mockObjectiveResults[q.id]) : null}
         {@const selfScore = subj ? quizStore.getMockSelfScore(q.id) : null}
         {@const ownerBankId = item.sourceBankId || quizStore.getOwnerBankId(q.id) || quizStore.bank?.id || ''}
@@ -363,7 +368,7 @@
               {/if}
               {#if !subj}
                 <span class={isObjOk ? 'pill-badge-mastered' : 'pill-badge'}>
-                  {isObjOk ? `+${item.score} 分` : '0 分'}
+                  {isObjOk ? `+${item.score} 分` : earned + ' 分'}
                 </span>
               {:else if selfScore !== null}
                 <span class="pill-badge-mastered">自评 {selfScore} 分</span>
@@ -394,7 +399,7 @@
             </div>
           </div>
 
-          <RichText text={q.stem} widgets={quizStore.getWidgetsForQuestion(q.id)} class="q-stem" />
+          <QuestionStem question={q} view="review" />
 
           {#if displayedOptions.length > 0}
             <div

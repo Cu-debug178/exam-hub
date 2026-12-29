@@ -1,6 +1,7 @@
 import { and, eq, exists, gt, isNull, lt, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { Hono, type Context } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { validator } from 'hono/validator';
 import { deviceTokens, passwordResetCodes, sessions, users } from '../db/schema';
 import {
@@ -24,6 +25,7 @@ import {
   normalizeResetCode,
   RESET_CODE_MAX_ATTEMPTS,
 } from '../lib/password-reset';
+import { clientIp, ipRateLimit, rateLimitAll } from '../lib/rate-limit';
 import type { WorkerAppEnv } from '../types';
 import { nicknameBlockError, parseDisplayName, sanitizeNickname } from '../../shared/nickname';
 
@@ -48,6 +50,32 @@ export interface LoginRequestBody {
 
 const usernameConflict = '该用户名已被注册，请换一个或直接登录';
 
+// 账号类请求体都很小；超大 body 在 JSON 解析/PBKDF2 之前拒绝。
+const limitAuthBody = bodyLimit({
+  maxSize: 16 * 1024,
+  onError: (c) => c.json({ error: '请求过大' }, 413),
+});
+
+function tooMany(c: Context<WorkerAppEnv>, retry: number) {
+  return c.json({ error: '操作过于频繁，请稍后再试' }, 429, { 'Retry-After': String(retry) });
+}
+
+/**
+ * 登录/注册/重置的在线猜测刹车。密码下限只有 4 位且 PBKDF2 每次都要算，
+ * 无限流时脚本可并行撞库并白耗 Worker CPU。维度取「IP+用户名」为主
+ * （校园 NAT 同 IP 多人互不影响），IP 总量为辅（整班同时登录留足余量）；
+ * 用户名全局维度只设宽松上限，防换 IP 轮换，又不让攻击者轻易锁死本人。
+ */
+function authRateRetry(request: Request, kind: string, username: string): number {
+  // 生产经 Cloudflare 必带 cf-connecting-ip；缺失只发生在本地 dev/离线测试，
+  // 与 ipRateLimit 同口径跳过，避免测试请求挤进同一个 unknown 桶。
+  if (clientIp(request) === 'unknown') return 0;
+  const name = sanitizeNickname(username).toLowerCase();
+  return rateLimitAll([[`auth-${kind}-user:${clientIp(request)}:${name}`, 20, 5 * 60_000]]) ||
+    rateLimitAll([[`auth-${kind}-name:${name}`, 60, 5 * 60_000]]) ||
+    ipRateLimit(request, [[`auth-${kind}-ip`, 300, 60_000]]);
+}
+
 // 两种登录共用输入校验、旧用户名兼容和验密，后续只区分签发的凭据。
 const validateLogin = validator('json', (value: LoginRequestBody & { label?: string }, c) => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -64,6 +92,8 @@ const validateLogin = validator('json', (value: LoginRequestBody & { label?: str
 });
 
 async function verifyLogin(c: Context<WorkerAppEnv>, { username, password }: LoginRequestBody) {
+  const retry = authRateRetry(c.req.raw, 'login', username);
+  if (retry) return tooMany(c, retry);
   if (!c.env?.DB) return c.json({ error: '数据库未配置' }, 500);
   const db = drizzle(c.env.DB);
 
@@ -85,7 +115,12 @@ async function verifyLogin(c: Context<WorkerAppEnv>, { username, password }: Log
   const user = (await findByUsername(username)) ??
     (normalized !== username ? await findByUsername(normalized) : undefined);
 
-  if (!user || !(await verifyPassword(password, user.passwordSalt, user.passwordHash))) {
+  if (!user) {
+    // 查无此人也走一次等量 PBKDF2，避免响应时差泄露用户名是否存在。
+    await verifyPassword(password, '0'.repeat(32), '0'.repeat(64));
+    return c.json({ error: '用户名或密码错误' }, 401);
+  }
+  if (!(await verifyPassword(password, user.passwordSalt, user.passwordHash))) {
     return c.json({ error: '用户名或密码错误' }, 401);
   }
   return { db, user: toPublicUser(user) };
@@ -94,6 +129,7 @@ async function verifyLogin(c: Context<WorkerAppEnv>, { username, password }: Log
 export const authRoutes = new Hono<WorkerAppEnv>()
   .post(
     '/register',
+    limitAuthBody,
     validator('json', (value: RegisterRequestBody, c) => {
       if (!value || typeof value !== 'object' || Array.isArray(value)) {
         return c.json({ error: '请求格式错误' }, 400);
@@ -127,6 +163,8 @@ export const authRoutes = new Hono<WorkerAppEnv>()
       }
 
       const { username, password, displayName = username, deviceLabel } = c.req.valid('json');
+      const retry = authRateRetry(c.req.raw, 'register', username);
+      if (retry) return tooMany(c, retry);
       const db = drizzle(c.env.DB);
 
       const existing = await db
@@ -164,20 +202,20 @@ export const authRoutes = new Hono<WorkerAppEnv>()
       return c.json({ user }, 201);
     }
   )
-  .post('/login', validateLogin, async (c) => {
+  .post('/login', limitAuthBody, validateLogin, async (c) => {
     const login = await verifyLogin(c, c.req.valid('json'));
     if (login instanceof Response) return login;
     c.header('Set-Cookie', await createSessionCookie(login.db, login.user.id, c.req.raw));
     return c.json({ user: login.user }, 200);
   })
-  .post('/device-login', validateLogin, async (c) => {
+  .post('/device-login', limitAuthBody, validateLogin, async (c) => {
     const input = c.req.valid('json');
     const login = await verifyLogin(c, input);
     if (login instanceof Response) return login;
     const issued = await issueDeviceToken(c.env.DB, login.user.id, input.label);
     return c.json({ user: login.user, ...issued }, 200);
   })
-  .post('/device-revoke', requireAuth, async (c) => {
+  .post('/device-revoke', requireAuth, limitAuthBody, async (c) => {
     const user = c.get('authUser');
     // 无 body 表示吊销当前设备；空流的 json() 会抛错，先读文本再判空。
     const raw = await c.req.text().catch(() => '');
@@ -204,11 +242,13 @@ export const authRoutes = new Hono<WorkerAppEnv>()
       id: deviceTokens.id, label: deviceTokens.label, createdAt: deviceTokens.createdAt,
       lastSeenAt: deviceTokens.lastSeenAt, expiresAt: deviceTokens.expiresAt,
     }).from(deviceTokens)
-      .where(and(eq(deviceTokens.userId, user.id), isNull(deviceTokens.revokedAt)));
+      .where(and(eq(deviceTokens.userId, user.id), isNull(deviceTokens.revokedAt),
+        gt(deviceTokens.expiresAt, Date.now())));
     return c.json({ devices: devices.map(device => ({ ...device, current: device.id === user.deviceTokenId })) });
   })
   .post(
     '/reset-password',
+    limitAuthBody,
     validator('json', (value: ResetPasswordRequestBody, c) => {
       if (!value || typeof value !== 'object' || Array.isArray(value)) {
         return c.json({ error: '请求格式错误' }, 400);
@@ -231,6 +271,8 @@ export const authRoutes = new Hono<WorkerAppEnv>()
         return c.json({ error: '数据库未配置' }, 500);
       }
       const { username, code, newPassword, deviceLabel } = c.req.valid('json');
+      const retry = authRateRetry(c.req.raw, 'reset', username);
+      if (retry) return tooMany(c, retry);
       const db = drizzle(c.env.DB);
       await ensurePasswordResetTable(db);
       const invalid = () => c.json({ error: '用户名或重置码无效，或重置码已过期、已使用' }, 400);
@@ -292,7 +334,7 @@ export const authRoutes = new Hono<WorkerAppEnv>()
       await ensureDeviceTokensTable(c.env.DB);
       const { saltHex, hashHex } = await hashPassword(newPassword);
       const credential = deviceLabel === undefined
-        ? prepareSession(user.id, c.req.raw) : await prepareDeviceToken(user.id, deviceLabel);
+        ? await prepareSession(user.id, c.req.raw) : await prepareDeviceToken(user.id, deviceLabel);
       // 已消费的摘要不再参与验证，原位换成本次操作标记。不能只比 used_at，同毫秒也可能并发。
       const marker = 'used:' + randomHex(16);
       const claimedAt = Date.now();
@@ -350,6 +392,7 @@ export const authRoutes = new Hono<WorkerAppEnv>()
   .post(
     '/display-name',
     requireAuth,
+    limitAuthBody,
     validator('json', (body: { displayName: string }, c) => {
       const parsed = parseDisplayName(body?.displayName);
       if (!parsed.ok) return c.json({ error: parsed.error }, 400);
@@ -357,6 +400,9 @@ export const authRoutes = new Hono<WorkerAppEnv>()
     }),
     async (c) => {
       const user = c.get('authUser');
+      // 改名每天只成功一次，但每次尝试都跑一遍 D1 batch 写；先限流防脚本刷写额度。
+      const retry = rateLimitAll([[`display-name:${user.id}`, 10, 60_000]]);
+      if (retry) return c.json({ error: '操作过于频繁，请稍后再试' }, 429, { 'Retry-After': String(retry) });
       const { displayName } = c.req.valid('json');
       if (displayName !== user.displayName) {
         const updated = await changeDisplayName(c.env.DB, user.id, displayName);

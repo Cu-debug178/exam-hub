@@ -10,7 +10,7 @@ const tables = [
   schema.subjectKeys, schema.subjectKeyMeta, schema.subjectKeyLegacy, schema.subjectLimitedKeys,
   schema.subjectActivations, schema.visitorDevices, schema.bankLoadMetrics,
   // 设备令牌只存摘要，与 users 密码摘要同级；课表为用户共享数据，一并备份恢复。
-  schema.deviceTokens, schema.timetableEvents, schema.timetableMeta,
+  schema.deviceTokens, schema.timetableEvents, schema.timetableMeta, schema.timetableTombstones, schema.poolMembers,
 ];
 
 export const backupTables = tables.map(table => ({

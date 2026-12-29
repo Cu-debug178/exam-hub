@@ -53,12 +53,16 @@ function namespace(Actor, env) {
       if (!instances.has(id)) {
         const data = new Map();
         const sockets = [];
+        let alarmAt = null;
         const ctx = {
           storage: {
             get: key => structuredClone(data.get(key)),
             put: (key, value) => data.set(key, structuredClone(value)),
             delete: key => data.delete(key),
-            setAlarm() {},
+            list: ({ prefix = '' } = {}) => new Map([...data]
+              .filter(([k]) => k.startsWith(prefix)).map(([k, v]) => [k, structuredClone(v)])),
+            getAlarm() { return alarmAt; },
+            setAlarm(at) { alarmAt = at; },
           },
           getWebSockets: tag => sockets.filter(s => !tag || s.meta?.playerId === tag),
           acceptWebSocket: s => sockets.push(s),
@@ -280,7 +284,8 @@ test('管理员通过同源会话和房间校验后，answer-key 成功响应也
       method: 'POST', headers: { Origin: origin, Cookie: 'exam_sid=' + sid, 'Content-Type': 'application/json' },
       body: JSON.stringify({ playerId: 'host', sessionToken }),
     });
-    assert.equal(res.status, 200);
+    assert.equal(res.status, origin === FOREIGN ? 403 : 200, origin);
+    if (origin === FOREIGN) assert.deepEqual(await res.json(), { error: '跨站请求已被拒绝' });
     assert.ok(![...res.headers.keys()].some(key => key.startsWith('access-control-')));
   }
 });
@@ -326,3 +331,25 @@ test('拒绝无席位凭证的连接也协商协议名，便于浏览器接收�
 });
 
 test.skip('Web 和 App 取票与握手 URL（依赖 app 分支客户端）', () => {});
+
+test('建房按 IP+playerId 限流，铸票清过期票，满额时只淘汰最早到期的票', async t => {
+  const { create, ticket, room } = fixture(t);
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const ip = { 'cf-connecting-ip': '9.9.9.9' };
+  for (let i = 0; i < 10; i++) assert.equal((await create(ip)).status, 201);
+  const limited = await create(ip);
+  assert.equal(limited.status, 429);
+  assert.ok(Number(limited.headers.get('Retry-After')) > 0);
+
+  const { code, data } = await room();
+  data.set('ticket:expired', { until: Date.now() - 1000 });
+  const issued = [];
+  for (let i = 0; i < 51; i++) {
+    issued.push('ticket:' + hash(await ticket(code)));
+    now++; // 区分到期时间，避免依赖存储键的遍历顺序。
+  }
+  assert.equal(data.has('ticket:expired'), false, '过期票被清理');
+  const held = [...data.keys()].filter(key => key.startsWith('ticket:'));
+  assert.deepEqual(new Set(held), new Set(issued.slice(1)));
+});

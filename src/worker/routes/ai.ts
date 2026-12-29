@@ -1,12 +1,14 @@
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { questionContext } from '../lib/ai-context';
 import { aiCache } from '../db/schema';
 import { requireAuth } from '../lib/auth';
 import { resolvePublicBank } from '../lib/bank-store';
 import { AiUnavailableError, aiChat, aiChatStream, hasAiProvider, type AiChatMessage } from '../lib/ai-provider';
-import { consumeAiQuota, getAiLimits, getAiUsageToday } from '../lib/ai-quota';
+import { consumeAiQuota, getAiLimits, getAiUsageToday, refundAiQuota } from '../lib/ai-quota';
+import { ipRateLimit, rateLimitAll } from '../lib/rate-limit';
 import type { WorkerAppEnv } from '../types';
 import type { AiGradeResult, AiQuotaInfo, Question } from '../../shared/types';
 import { AI_EXPLAIN_PROMPT_VERSION } from '../../shared/ai';
@@ -79,6 +81,16 @@ function parseGradeJson(raw: string, maxScore: number): AiGradeResult | null {
 
 export const aiRoutes = new Hono<WorkerAppEnv>()
   .use('*', requireAuth)
+  // ask 上限为 12 条×4000 字历史 + 2000 字选区（中文 UTF-8 约 160KB），
+  // 256KB 留足余量；超大 body 在 JSON 解析与配额扣减之前拒绝。
+  .use('*', bodyLimit({ maxSize: 256 * 1024, onError: (c) => c.json({ error: '请求过大' }, 413) }))
+  // 缓存命中及无效题目不扣模型配额，也需要限制题库解析与 D1 读放大。
+  .use('*', async (c, next) => {
+    const retry = rateLimitAll([[`ai-user:${c.get('authUser').id}`, 60, 60_000]]) ||
+      ipRateLimit(c.req.raw, [['ai-ip', 600, 60_000]]);
+    if (retry) return c.json({ error: 'AI 请求过于频繁，请稍后再试' }, 429, { 'Retry-After': String(retry) });
+    await next();
+  })
   .post('/grade', async (c) => {
     const user = c.get('authUser');
     const body = (await c.req.json().catch(() => null)) as {
@@ -129,10 +141,15 @@ export const aiRoutes = new Hono<WorkerAppEnv>()
     try {
       const { text, provider } = await aiChat(c.env, messages, { maxTokens: 500 });
       const grade = parseGradeJson(text, maxScore);
-      if (!grade) return c.json({ error: 'AI 改卷结果解析失败，请重试' }, 502);
+      if (!grade) {
+        await refundAiQuota(c.env, user.id, 'grade').catch(() => {});
+        return c.json({ error: 'AI 改卷结果解析失败，请重试' }, 502);
+      }
       grade.provider = provider;
       return c.json({ grade });
     } catch (err) {
+      // 未拿到可用结果不扣次数：上游全挂/超时退回本次配额。
+      await refundAiQuota(c.env, user.id, 'grade').catch(() => {});
       if (err instanceof AiUnavailableError) return c.json({ error: err.message }, 503);
       throw err;
     }
@@ -184,12 +201,15 @@ export const aiRoutes = new Hono<WorkerAppEnv>()
 
     try {
       const { text, provider } = await aiChat(c.env, messages, { maxTokens: 900 });
+      // 缓存写失败不能吞掉已生成的讲解（更不能让用户白扣一次配额）。
       await db
         .insert(aiCache)
         .values({ cacheKey, responseText: text, provider, createdAt: Date.now() })
-        .onConflictDoNothing();
+        .onConflictDoNothing()
+        .catch(() => {});
       return c.json({ text, provider, cached: false });
     } catch (err) {
+      await refundAiQuota(c.env, user.id, 'explain').catch(() => {});
       if (err instanceof AiUnavailableError) return c.json({ error: err.message }, 503);
       throw err;
     }
@@ -262,6 +282,8 @@ export const aiRoutes = new Hono<WorkerAppEnv>()
         },
       });
     } catch (err) {
+      // 流尚未开始就失败：退回本次配额；已开始输出的中途断流无法在此退。
+      await refundAiQuota(c.env, user.id, 'ask').catch(() => {});
       if (err instanceof AiUnavailableError) return c.json({ error: err.message }, 503);
       throw err;
     }

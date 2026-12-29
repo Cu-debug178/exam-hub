@@ -20,17 +20,23 @@
   let loading = $state(false);
   let error = $state<string | null>(null);
   let savingKeys = $state<Partial<Record<FeatureFlagKey, boolean>>>({});
+  // 代次守卫：拨开关会让在途的刷新失效，避免旧快照后到把刚拨的开关盖回去。
+  let flagsSeq = 0;
 
   async function loadFlags() {
+    const seq = ++flagsSeq;
     loading = true;
     error = null;
     try {
-      data = await fetchAdminFeatureFlags();
+      const next = await fetchAdminFeatureFlags();
+      if (seq !== flagsSeq) return;
+      data = next;
       applyFeatureFlags(data.flags);
     } catch (err) {
+      if (seq !== flagsSeq) return;
       error = err instanceof Error ? err.message : '加载功能开关失败';
     } finally {
-      loading = false;
+      if (seq === flagsSeq) loading = false;
     }
   }
 
@@ -40,17 +46,30 @@
 
   async function toggleFlag(key: FeatureFlagKey, label: string, enabled: boolean) {
     if (!data || savingKeys[key]) return;
-    const previous = data;
+    flagsSeq += 1;
+    loading = false;
+    const previousValue = data.flags[key];
     // 先乐观更新界面，失败回滚，避免开关拨了没反应
     data = { ...data, flags: { ...data.flags, [key]: enabled } };
     savingKeys = { ...savingKeys, [key]: true };
     try {
       const res = await updateAdminFeatureFlag(key, enabled);
-      data = { flags: res.flags, updatedAt: res.updatedAt };
-      applyFeatureFlags(res.flags);
+      // 只合并自己这一键：并行拨另一个开关时，整份响应后到会把对方的新值盖回旧值，
+      // 界面（及 applyFeatureFlags 的入口显隐）与服务端不一致。服务端状态本身不受影响。
+      if (data) {
+        data = {
+          flags: { ...data.flags, [key]: res.flags[key] },
+          updatedAt: { ...data.updatedAt, [key]: res.updatedAt[key] },
+        };
+        applyFeatureFlags(data.flags);
+      }
       showToast(`${label}已${enabled ? '开启' : '关闭'}`);
     } catch (err) {
-      data = previous;
+      // 只回滚自己这一键，不抹掉并行拨动的另一个开关的乐观更新。
+      if (data && data.flags[key] === enabled) {
+        data = { ...data, flags: { ...data.flags, [key]: previousValue } };
+        applyFeatureFlags(data.flags);
+      }
       showToast(err instanceof Error ? err.message : '保存失败，请重试');
     } finally {
       savingKeys = { ...savingKeys, [key]: false };

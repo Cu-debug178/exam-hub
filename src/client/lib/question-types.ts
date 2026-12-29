@@ -1,15 +1,6 @@
 import { STANDARD_QUESTION_TYPES, type FilterQuestionType, type Question, type QuestionType } from '../../shared/types';
-
-/** 筛选栏题型规范顺序（含填空、连线）；实际显示哪些由 availableFilterTypes 按当前题库动态决定。 */
-export const FILTER_QUESTION_TYPES = [
-  'single',
-  'multi',
-  'judge',
-  'blank',
-  'matching',
-  'short',
-  'application',
-] as const satisfies readonly FilterQuestionType[];
+import { isFenluQuestion } from '../../shared/fenlu';
+export { FILTER_QUESTION_TYPES } from '../../shared/types';
 
 const VALID_TYPE_SET = new Set<string>(STANDARD_QUESTION_TYPES);
 const QUESTION_TYPE_RANK: Record<QuestionType, number> = {
@@ -51,16 +42,22 @@ export function normalizeQuestionType(rawType: string): QuestionType {
 /**
  * 筛选层题型：连线题在题库里存为 blank + 题干【连线匹配】（每空填字母），
  * 筛选/计数时归为 'matching'，普通填空不再包含它，两栏不重复计数。
- * 判题、模拟卷组卷仍按 blank 处理，不受影响。
+ * JavaWeb 分录题独立计数，缺少科目时保留原始 application，避免跨科误判。
  */
-export function questionFilterType(question: Question): FilterQuestionType {
+export function questionFilterType(question: Question, subjectId?: string): FilterQuestionType {
+  if (isFenluQuestion(subjectId, question)) return 'fenlu';
   if (normalizeQuestionType(question.type) === 'blank' && question.stem.includes('【连线匹配】')) {
     return 'matching';
   }
   return normalizeQuestionType(question.type);
 }
 
-export function isSubjectiveType(type: QuestionType): boolean {
+/** 导出既有连线筛选仍归填空，分录可以独立选题。大题分组另按原始题型。 */
+export function exportSelectionType(type: FilterQuestionType): FilterQuestionType {
+  return type === 'matching' ? 'blank' : type;
+}
+
+export function isSubjectiveType(type: FilterQuestionType): boolean {
   return type === 'short' || type === 'application';
 }
 
@@ -69,6 +66,63 @@ export function getExpectedBlanks(question: Question): string[] {
     return question.correctAnswer.map((item) => String(item));
   }
   return [String(question.correctAnswer ?? '')];
+}
+
+/**
+ * 填空等价答案判定（与原生 Grader.isBlankAnswerCorrect 同口径）：
+ * - 整串归一化精确匹配永远算对（照抄含「或」的原答案、管理员自动答题不受影响）；
+ * - 期望答案含「或」且每段归一化后至少 2 字时，填任一段等价答案算对
+ *   （javaee-248「转换器(Converter)或格式化(Formatter)」）。全库扫描仅此 1 题含「或」；
+ *   「与或门/是或否」等每段 1 字的词、「逻辑或/或非/异或」等复合词不拆，避免误伤
+ *   答案本身含「或」字的题；
+ * - 段尾括号英文别名可省：中文名、别名、中文名+别名（无括号）任一算对
+ *   （「转换器」「Converter」「转换器Converter」）；空括号方法名可省括号
+ *   （handleRequest() 填 handleRequest）。拉丁前缀带括号参数（如 f(x)、O(n)）不放宽。
+ */
+export function isBlankAnswerCorrect(actual: string, expected: string): boolean {
+  const actualNorm = normalizeBlankText(actual);
+  if (!actualNorm) return false;
+  if (actualNorm === normalizeBlankText(expected)) return true;
+
+  const alternatives = splitBlankAlternatives(expected);
+  const candidates = alternatives ?? [expected];
+  if (candidates.some((alt) => blankAnswerVariants(alt).includes(actualNorm))) return true;
+  // 两段中文名连写照抄（「转换器或格式化」，省括号别名）也算对。
+  if (alternatives) {
+    const joined = alternatives.map((alt) => stripBlankAlias(alt)).join('或');
+    if (actualNorm === normalizeBlankText(joined)) return true;
+  }
+  return false;
+}
+
+function splitBlankAlternatives(expected: string): string[] | null {
+  if (!expected.includes('或')) return null;
+  if (/与或|或非|异或|逻辑或|或门/.test(expected)) return null;
+  const parts = expected.split('或').map((part) => part.trim());
+  if (parts.length < 2 || parts.some((part) => normalizeBlankText(part).length < 2)) return null;
+  return parts;
+}
+
+function stripBlankAlias(alternative: string): string {
+  const match = alternative.trim().match(/^(.+?)[(（][^()（）]*[)）]$/);
+  return match ? match[1].trim() : alternative.trim();
+}
+
+function blankAnswerVariants(alternative: string): string[] {
+  const variants = new Set<string>([normalizeBlankText(alternative)]);
+  const match = alternative.trim().match(/^(.+?)[(（]([^()（）]*)[)）]$/);
+  if (match) {
+    const [, prefix, inner] = match;
+    if (!inner.trim()) {
+      variants.add(normalizeBlankText(prefix));
+    } else if (/[\u3400-\u9fff]/.test(prefix)) {
+      variants.add(normalizeBlankText(prefix));
+      if (normalizeBlankText(inner).length >= 2) variants.add(normalizeBlankText(inner));
+      variants.add(normalizeBlankText(prefix + inner));
+    }
+  }
+  variants.delete('');
+  return [...variants];
 }
 
 export function normalizeBlankText(value: string): string {

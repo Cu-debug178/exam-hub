@@ -16,10 +16,18 @@
   function loadCfgComponent(): Promise<CfgComponent> {
     if (cachedCfgComp) return Promise.resolve(cachedCfgComp);
     if (!cfgCompPromise) {
-      cfgCompPromise = import('./widgets/CfgDiagramWidget.svelte').then((mod) => {
-        cachedCfgComp = mod.default;
-        return mod.default;
-      });
+      cfgCompPromise = import('./widgets/CfgDiagramWidget.svelte').then(
+        (mod) => {
+          cachedCfgComp = mod.default;
+          return mod.default;
+        },
+        (err) => {
+          // chunk 加载失败（弱网/部署切换）不能把 rejected Promise 永久缓存，
+          // 否则之后每道题都直接失败、永不重试，只能刷新页面。
+          cfgCompPromise = null;
+          throw err;
+        }
+      );
     }
     return cfgCompPromise;
   }
@@ -27,10 +35,16 @@
   function loadGridStepperComponent(): Promise<GridStepperComponent> {
     if (cachedGridStepperComp) return Promise.resolve(cachedGridStepperComp);
     if (!gridStepperCompPromise) {
-      gridStepperCompPromise = import('./widgets/GridStepperWidget.svelte').then((mod) => {
-        cachedGridStepperComp = mod.default;
-        return mod.default;
-      });
+      gridStepperCompPromise = import('./widgets/GridStepperWidget.svelte').then(
+        (mod) => {
+          cachedGridStepperComp = mod.default;
+          return mod.default;
+        },
+        (err) => {
+          gridStepperCompPromise = null;
+          throw err;
+        }
+      );
     }
     return gridStepperCompPromise;
   }

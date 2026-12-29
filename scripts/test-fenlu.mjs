@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import {
+  fenluBlankNumbers, isFenluAnswerCorrect, isFenluQuestion, parseFenluAnswers,
+} from '../src/shared/fenlu.ts';
+
+const question = {
+  type: 'application',
+  stem: '______1______ + ______2______',
+  correctAnswer: '（1）herb_sheet\n(2) getName()',
+};
+
+test('JavaEE 475 题中恰有 9 道分录题，保留母题与 6 道变体', () => {
+  const bank = JSON.parse(readFileSync(new URL('../public/banks/javaee-exam.json', import.meta.url), 'utf8'));
+  assert.equal(bank.questions.length, 475);
+  const fenlu = bank.questions.filter(q => isFenluQuestion(bank.subjectId, q));
+  assert.deepEqual(fenlu.map(q => q.id).sort(), [
+    'javaee-mock-41', 'javaee-mock-42', 'javaee-selftest-471',
+    'javaee-variant-1-1', 'javaee-variant-1-2', 'javaee-variant-1-3',
+    'javaee-variant-2-1', 'javaee-variant-2-2', 'javaee-variant-2-3',
+  ]);
+  for (const q of fenlu) {
+    const answers = parseFenluAnswers(q.correctAnswer);
+    assert.equal(answers.length, q.id === 'javaee-selftest-471' ? 14 : 15, q.id);
+    assert.ok(answers.every(a => isFenluAnswerCorrect(a, a)), q.id);
+  }
+  const rest = bank.questions.filter(q => q.type === 'application' && !fenlu.includes(q));
+  assert.deepEqual(rest.map(q => q.id), []);
+});
+
+test('按题干顺序取空号，仅 JavaEE 应用题可识别', () => {
+  assert.deepEqual(fenluBlankNumbers('herb_sheet ______2______ ______1______'), [2, 1]);
+  assert.ok(isFenluQuestion('javaee', question));
+  for (const subject of ['sqt', 'javaweb', undefined]) assert.equal(isFenluQuestion(subject, question), false);
+  assert.equal(isFenluQuestion('javaee', { ...question, type: 'blank' }), false);
+});
+
+test('漏空、重复、倒序、单空、空数与答案数不符均回退', () => {
+  for (const stem of ['______1______ ______3______', '______1______ ______1______', '______2______ ______1______']) {
+    assert.equal(isFenluQuestion('javaee', { ...question, stem }), false);
+  }
+  assert.equal(isFenluQuestion('javaee', { ...question, stem: '______1______', correctAnswer: '(1) a' }), false);
+  for (const correctAnswer of ['(1) a;b;c', '(1)a\n(2)b\n(3)c']) {
+    assert.equal(isFenluQuestion('javaee', { ...question, correctAnswer }), false);
+  }
+});
+
+test('兼容中英文编号、换行和按位置或编号排列的答案数组', () => {
+  for (const value of [' （1） a \r\n (2)b\n', ['（1）a', '(2) b'], ['a', ' b ']]) {
+    assert.deepEqual(parseFenluAnswers(value), ['a', 'b']);
+  }
+});
+
+test('拒绝空答案、非连续或混合编号', () => {
+  for (const value of ['', [], [''], null, 'a\nb', '(2)b', '(1)a\n(1)b', '(1)a\n(3)c', '(1) \n(2)b', ['(1)a', 'b'], ['a', ' ']]) {
+    assert.equal(parseFenluAnswers(value), null);
+  }
+});
+
+test('代码空保留大小写、下划线和词间空格，空输入判错', () => {
+  assert.equal(isFenluAnswerCorrect('herbsheet', 'herb_sheet'), false);
+  assert.equal(isFenluAnswerCorrect('getname()', 'getName()'), false);
+  assert.equal(isFenluAnswerCorrect('newMap', 'new Map'), false);
+  for (const value of ['', '  ', ';', '""']) assert.equal(isFenluAnswerCorrect(value, value), false);
+});
+
+test('NFKC、引号、末尾分号、连续空白双向容错，仅剥一层引号', () => {
+  for (const value of ['  Ｍａｐ　　ｘ；', '"Map x";', "'Map x;'", 'Map\t  x', '“Map x”']) {
+    assert.ok(isFenluAnswerCorrect(value, 'Map x'));
+    assert.ok(isFenluAnswerCorrect('Map x', value));
+  }
+  assert.equal(isFenluAnswerCorrect('"\'x\'"', 'x'), false);
+});

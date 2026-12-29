@@ -30,7 +30,9 @@
       // 按更新时间分页，翻页期间有新回复时同一条可能移动到下一页。
       const merged = new Map(items.map((item) => [item.id, item]));
       for (const item of data.items) merged.set(item.id, item);
-      items = [...merged.values()];
+      // 与服务端排序口径一致（updatedAt/id 倒序）：翻页期间被回复的旧条目
+      // 在 Map 里位置不变，不重排会沉在原位、与「最近更新在前」不一致。
+      items = [...merged.values()].sort((a, b) => b.updatedAt - a.updatedAt || b.id - a.id);
       hasMore = data.hasMore;
       page++;
       const latest = data.items.find((item) => item.updatedAt > item.createdAt);

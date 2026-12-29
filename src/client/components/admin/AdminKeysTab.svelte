@@ -45,16 +45,21 @@
   let copied = $state(false);
   let destructive = $derived(action !== 'limited' && (action !== 'fixed' || keep !== true));
 
+  // 代次守卫：操作后刷新与手动刷新竞态时，慢的旧响应不得覆盖新密钥状态/选中科目（hunt22 未修 1）。
+  let refreshSeq = 0;
   async function refresh() {
+    const seq = ++refreshSeq;
     loading = true;
     loadError = '';
     try {
-      subjects = (await fetchAdminKeys()).subjects;
+      const next = (await fetchAdminKeys()).subjects;
+      if (seq !== refreshSeq) return;
+      subjects = next;
       if (!subjects.some((s) => s.subjectId === target)) target = subjects[0]?.subjectId ?? '';
     } catch (err) {
-      loadError = err instanceof Error ? err.message : '加载失败，请刷新';
+      if (seq === refreshSeq) loadError = err instanceof Error ? err.message : '加载失败，请刷新';
     } finally {
-      loading = false;
+      if (seq === refreshSeq) loading = false;
     }
   }
 

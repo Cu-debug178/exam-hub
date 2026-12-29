@@ -1,6 +1,7 @@
+import { QUESTION_TYPE_LABELS } from './banks';
+import { questionFilterType } from './question-types';
 import type { Question } from '../../shared/types';
 import { stripLeadingAnswer } from '../../shared/option-references';
-import { questionFilterType } from './question-types';
 import { stripWidgetBlocks } from './widgets';
 
 /**
@@ -41,7 +42,7 @@ const SOURCE_TAGS = new Set([
 /** 题型词：作 topic 时没有知识点区分度（cloud/dip 的 topic 就是题型） */
 const TYPE_WORDS = new Set([
   '单选', '多选', '判断', '选择', '填空', '简答', '简答论述', '计算',
-  '分录', '画图', '应用', '连线', '单选题', '多选题', '判断题', '填空题', '简答题',
+  '分录', '分录题', '画图', '应用', '连线', '单选题', '多选题', '判断题', '填空题', '简答题',
 ]);
 const SOURCE_PATTERNS = [
   /^单元测试\d*$/,
@@ -54,11 +55,6 @@ const SOURCE_PATTERNS = [
 ];
 /** 批次范围标签：topic 是题型词时，它比题型更有区分度（cloud 的单元测试N） */
 const BATCH_PATTERN = /^(单元测试\d+|第.+次(线上)?测试|期中测试|期末测试|模拟卷|模拟考试)$/;
-const TYPE_LABELS: Record<string, string> = {
-  single: '单选', multi: '多选', judge: '判断',
-  blank: '填空', matching: '连线', short: '简答', application: '应用',
-};
-
 /** 标题展示形态：NFKC 统一全半角、折叠空白、修剪首尾标点 */
 function normalizeTitle(raw: string): string {
   return (raw ?? '')
@@ -159,7 +155,7 @@ function partition(seed: GroupSeed, subOf: (q: Question) => string): GroupSeed[]
  * 按题型分块，标题写明「章节 / 题型」不冒充知识点，只为自评粒度与列表长度。
  * 最大子组仍占 >70% 说明拆分无意义，保留大卡（宁大勿错分）。
  */
-function splitCoarse(seed: GroupSeed, depth: number): GroupSeed[] {
+function splitCoarse(seed: GroupSeed, depth: number, subjectId?: string): GroupSeed[] {
   if (seed.questions.length <= SPLIT_THRESHOLD || depth >= 2) return [seed];
   const freq = new Map<string, number>();
   for (const q of seed.questions) {
@@ -170,10 +166,10 @@ function splitCoarse(seed: GroupSeed, depth: number): GroupSeed[] {
     Math.max(...groups.map((g) => g.questions.length)) <= seed.questions.length * 0.7;
   let groups = partition(seed, (q) => secondaryTitle(q, seed.key, freq));
   if (!meaningful(groups)) {
-    groups = partition(seed, (q) => TYPE_LABELS[questionFilterType(q)] ?? '');
+    groups = partition(seed, (q) => QUESTION_TYPE_LABELS[questionFilterType(q, subjectId)]);
   }
   if (!meaningful(groups)) return [seed];
-  return groups.flatMap((g) => splitCoarse(g, depth + 1));
+  return groups.flatMap((g) => splitCoarse(g, depth + 1, subjectId));
 }
 
 /** 去套话：只剥前缀/尾缀保留实质内容，整条只剩字母答案时返回空 */
@@ -316,7 +312,7 @@ function dominantTopic(questions: Question[]): string {
   return best;
 }
 
-export function buildKnowledgeCards(questions: Question[]): KnowledgeCard[] {
+export function buildKnowledgeCards(questions: Question[], subjectId?: string): KnowledgeCard[] {
   const freq = new Map<string, number>();
   for (const q of questions) {
     for (const t of knowledgeTags(q)) freq.set(titleKey(t), (freq.get(titleKey(t)) ?? 0) + 1);
@@ -332,7 +328,7 @@ export function buildKnowledgeCards(questions: Question[]): KnowledgeCard[] {
     }
     seed.questions.push(q);
   }
-  return [...seeds.values()].flatMap((seed) => splitCoarse(seed, 0)).map((seed) => {
+  return [...seeds.values()].flatMap((seed) => splitCoarse(seed, 0, subjectId)).map((seed) => {
     const points = roundRobin(seed.questions.map(pointCandidates), MAX_POINTS, new Set());
     const pitfalls = roundRobin(
       seed.questions.map(pitfallCandidates),
@@ -364,10 +360,11 @@ export function buildRecallDeck(
   questions: Question[],
   isMastered: (qid: string) => boolean,
   savedOrder: readonly string[] = [],
+  subjectId?: string,
 ) {
   const indices = new Map(questions.map((q, i) => [q.id, i]));
   const rank = new Map(savedOrder.map((id, i) => [id, i]));
-  const groups = buildKnowledgeCards(questions)
+  const groups = buildKnowledgeCards(questions, subjectId)
     .map((group) => ({
       group,
       rank: rank.get(group.id) ?? Infinity,

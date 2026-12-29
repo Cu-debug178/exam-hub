@@ -75,7 +75,7 @@ npm run verify:release
 
 ### 题库读取、保存与回滚
 
-1. [静态目录](public/banks/catalog.json)登记 6 科 6 库，共 2,750 题。`verify-and-hash-banks.mjs` 校验目录与题库，取内容 SHA-256 前 8 位写入版本表。`llm-mock-01` 当前不在目录，若恢复则优先排首位。
+1. [静态目录](public/banks/catalog.json)登记 5 科 5 库，共 2,312 题（JavaEE 475）；密钥隐藏的云计算 `dip-exam`（230 题）不在静态目录、只经 Worker API 下发，含它共 6 库 2,542 题。`verify-and-hash-banks.mjs` 校验目录与题库，取内容 SHA-256 前 8 位写入版本表。`llm-mock-01` 当前不在目录，若恢复则优先排首位。
 2. `GET /api/catalog` 合并静态目录、`admin_banks` 覆盖和 `admin_config` 可见性设置。客户端按 `loadMode`、`file` 和 `contentVersion` 选择内存、IndexedDB 或网络。公开静态库走 `/banks/*.json?v=…`，覆盖库、隐藏章节和需激活的视图走 `/api/banks/:id`。带激活凭据的个性化响应不得进公共缓存。目录隐藏无法撤回已公开的静态文件。
 3. 后台由 `src/worker/lib/bank-store.ts` 管理覆盖，`admin_bank_history` 每库保留最近 3 份回滚快照。回滚以历史内容生成新版本。恢复静态默认后应同时核对公开目录的 `loadMode` 和单库实际内容。
 4. 题库版本化将历史归档、条件写和裁剪纳入同一 D1 批事务。题库写入携带读取时的 `baseVersion`，静态库取内容哈希，覆盖库取整数版本，新建库取 0。全局配置读取 `configVersion` 并作为 `baseVersion` 提交。409 时保留草稿并重新读取、核对差异，不要盲目覆盖。管理端和 Worker 同版发布。

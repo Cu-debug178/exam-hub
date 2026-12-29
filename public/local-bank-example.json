@@ -1,0 +1,11 @@
+{
+  "title": "地理小练习",
+  "questions": [
+    { "type": "single", "stem": "哪座城市是法国首都？", "options": [{"key":"A","text":"巴黎"},{"key":"B","text":"里昂"}], "correctAnswer": "A" },
+    { "type": "multi", "stem": "哪些城市位于亚洲？", "options": [{"key":"A","text":"北京"},{"key":"B","text":"东京"},{"key":"C","text":"巴黎"}], "correctAnswer": ["A", "B"] },
+    { "type": "judge", "stem": "赤道将地球分为南北两半球。", "correctAnswer": "正确" },
+    { "type": "blank", "stem": "世界上海拔最高的山峰是____。", "correctAnswer": "珠穆朗玛峰" },
+    { "type": "short", "stem": "为什么有昼夜交替？", "correctAnswer": "地球自转，使同一地点交替朝向和背向太阳。" },
+    { "type": "application", "stem": "比例尺为 1∶100 000，图上 3 厘米对应多远？", "correctAnswer": "3 千米", "answerFormats": { "detail": "3 × 100 000 厘米 = 3 千米。" } }
+  ]
+}

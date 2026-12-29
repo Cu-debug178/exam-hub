@@ -32,17 +32,24 @@
     }
   });
 
+  // 代次守卫：快速切 7/14/30 天时慢的旧报表后到不能覆盖新窗口，
+  // 否则高亮的窗口与报表内容不一致；旧请求的 finally 也不能提前关 loading。
+  let reportSeq = 0;
+
   async function loadReport(targetDays = days) {
+    const seq = ++reportSeq;
     loading = true;
     error = null;
     try {
       const next = await fetchAdminTelemetry(targetDays);
+      if (seq !== reportSeq) return;
       report = next;
       onReportLoaded?.(next);
     } catch (err) {
+      if (seq !== reportSeq) return;
       error = err instanceof Error ? err.message : '加载访客与性能统计失败';
     } finally {
-      loading = false;
+      if (seq === reportSeq) loading = false;
     }
   }
 

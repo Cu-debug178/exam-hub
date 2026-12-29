@@ -14,7 +14,7 @@ registerHooks({
       const sql = readFileSync(new URL(specifier, context.parentURL), 'utf8');
       return { shortCircuit: true, url: 'data:text/javascript,export default ' + encodeURIComponent(JSON.stringify(sql)) };
     }
-    if (specifier.startsWith('.') && context.parentURL?.endsWith('.ts') && !specifier.endsWith('.ts')) {
+    if (specifier.startsWith('.') && context.parentURL?.endsWith('.ts') && !/\.(?:ts|json)$/.test(specifier)) {
       return next(specifier + '.ts', context);
     }
     return next(specifier, context);
@@ -90,7 +90,7 @@ after(() => {
   sqlite.close();
 });
 
-test('鉴权、运行时建表、屏蔽词和长度限制', async () => {
+test('鉴权、运行时建表、长度限制与反馈中引用昵称屏蔽词', async () => {
   assert.equal((await json('/api/features')).flags.feedback_enabled, true);
   assert.equal((await request(path, '', report)).status, 401);
   assert.equal((await request(path + '/mine')).status, 401);
@@ -102,8 +102,17 @@ test('鉴权、运行时建表、屏蔽词和长度限制', async () => {
   for (const invalid of [
     { type: 'toString' }, { title: '' }, { title: 'x'.repeat(81) }, { content: 'x'.repeat(2001) },
     { supplement: 'x'.repeat(1001) }, { context: { page: 'x'.repeat(129) } },
-    { content: '傻 逼' }, { supplement: '混-蛋' }, { title: '管 理 员' },
+    { content: '   ' }, { supplement: 42 }, { title: '标题\n换行' },
   ]) assert.equal((await request(path, alice, { ...report, ...invalid })).status, 400);
+
+  // 私下举报可以引用昵称中的原文，不能把正文误当作公开昵称。
+  const quoted = { title: '请管 理 员核查昵称', content: '看到昵称“傻 逼”', supplement: '另一个昵称为“混-蛋”' };
+  const { id } = await json(path, await register('Reporter'), { ...report, ...quoted });
+  const { item } = await json(manage + '/' + id, admin);
+  assert.equal(item.title, quoted.title);
+  assert.equal(item.content, quoted.content);
+  assert.equal(item.followUp.supplement, quoted.supplement);
+  assert.equal(item.nickname, 'Reporter');
 });
 
 test('零额度按类型追问，不写半成品，用户隔离和后台处理', async () => {
@@ -140,15 +149,19 @@ test('零额度按类型追问，不写半成品，用户隔离和后台处理',
   assert.equal((await json(path + '/updates', bob)).latest, 0);
 });
 
-test('开关同时拦截两端', async () => {
+test('停收时用户端关闭，管理员仍可查看和处理存量反馈', async () => {
+  const { id } = await json(path, alice, { ...report, supplement: '待处理' });
   const flag = '/api/admin/features/feedback_enabled';
   await json(flag, admin, { enabled: false }, 'PUT');
   try {
     assert.equal((await json('/api/features')).flags.feedback_enabled, false);
     assert.equal((await request(path, alice, report)).status, 403);
     assert.equal((await request(path + '/mine', alice)).status, 403);
-    assert.equal((await request(manage, admin)).status, 403);
-    assert.equal((await request(manage + '/1', admin, { status: 'pending' }, 'PUT')).status, 403);
+    assert.equal((await request(manage, alice)).status, 401);
+    assert.ok((await json(manage, admin)).items.some(item => item.id === id));
+    const { item } = await json(manage + '/' + id, admin, { status: 'done', reply: '已处理' }, 'PUT');
+    assert.equal(item.status, 'done');
+    assert.equal(item.reply, '已处理');
   } finally {
     await json(flag, admin, { enabled: true }, 'PUT');
   }

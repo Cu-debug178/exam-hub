@@ -103,7 +103,7 @@ function needsParens(expr: string): boolean {
   return /[+\-×÷/ ]/.test(t) && !/^\(.*\)$/.test(t);
 }
 
-function convertScript(src: string, i: number, marker: '_' | '^', out: string[]): number {
+function convertScript(src: string, i: number, marker: '_' | '^', out: string[], depth: number): number {
   const table = marker === '_' ? SUBSCRIPTS : SUPERSCRIPTS;
   let body: string;
   let end: number;
@@ -124,7 +124,7 @@ function convertScript(src: string, i: number, marker: '_' | '^', out: string[])
     body = next;
     end = i + 2;
   }
-  const converted = convertMath(body);
+  const converted = convertMath(body, depth + 1);
   const mapped = mapScript(converted, table);
   if (mapped !== null && converted.length > 0) {
     out.push(mapped);
@@ -134,8 +134,13 @@ function convertScript(src: string, i: number, marker: '_' | '^', out: string[])
   return end;
 }
 
+// 嵌套深度上限：正常公式远低于此；超限原样输出，避免粘贴的超深嵌套
+// （如 \frac{\frac{…}} 上千层）递归爆栈把整个 AI 面板渲染打崩。
+const MAX_MATH_DEPTH = 32;
+
 /** Converts the inside of a math span from LaTeX to readable Unicode text. */
-function convertMath(src: string): string {
+function convertMath(src: string, depth = 0): string {
+  if (depth > MAX_MATH_DEPTH) return src;
   const out: string[] = [];
   let i = 0;
   while (i < src.length) {
@@ -159,8 +164,8 @@ function convertMath(src: string): string {
           const a = readArg(src, end);
           const b = a ? readArg(src, a.end) : null;
           if (a && b) {
-            const num = convertMath(a.body).trim();
-            const den = convertMath(b.body).trim();
+            const num = convertMath(a.body, depth + 1).trim();
+            const den = convertMath(b.body, depth + 1).trim();
             out.push(`${needsParens(num) ? `(${num})` : num}/${needsParens(den) ? `(${den})` : den}`);
             i = b.end;
             continue;
@@ -172,13 +177,13 @@ function convertMath(src: string): string {
           if (src[j] === '[') {
             const close = src.indexOf(']', j);
             if (close !== -1) {
-              index = convertMath(src.slice(j + 1, close));
+              index = convertMath(src.slice(j + 1, close), depth + 1);
               j = close + 1;
             }
           }
           const a = readArg(src, j);
           if (a) {
-            const body = convertMath(a.body).trim();
+            const body = convertMath(a.body, depth + 1).trim();
             const root = index ? (mapScript(index, SUPERSCRIPTS) ?? index) : '';
             out.push(`${root}√${body.length > 1 ? `(${body})` : body}`);
             i = a.end;
@@ -188,7 +193,7 @@ function convertMath(src: string): string {
         if (TEXT_WRAPPERS.has(name) || BAR_WRAPPERS.has(name)) {
           const a = readArg(src, end);
           if (a) {
-            const body = convertMath(a.body);
+            const body = convertMath(a.body, depth + 1);
             out.push(BAR_WRAPPERS.has(name) ? [...body].map((c) => (c === ' ' ? c : c + '\u0304')).join('') : body);
             i = a.end;
             continue;
@@ -241,7 +246,7 @@ function convertMath(src: string): string {
       continue;
     }
     if (ch === '_' || ch === '^') {
-      i = convertScript(src, i, ch, out);
+      i = convertScript(src, i, ch, out, depth);
       continue;
     }
     if (ch === '{' || ch === '}') {

@@ -97,7 +97,7 @@ export async function readCachedBank(
           !rec ||
           rec.contentVersion !== expectedVersion ||
           !rec.bank ||
-          typeof rec.bank.id !== 'string' ||
+          rec.bank.id !== bankId ||
           !Array.isArray(rec.bank.questions)
         ) {
           resolve(null);

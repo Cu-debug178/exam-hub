@@ -4,6 +4,7 @@ import type {
   CatalogSubject,
   DisplayOption,
   ExamBank,
+  FilterQuestionType,
   Question,
   QuestionType,
   StudyMode,
@@ -149,7 +150,7 @@ export interface ExportPaperOptions {
   scope: ExportScope;
   selectedTopics: string[];
   selectedExamTags: string[];
-  selectedTypes: QuestionType[];
+  selectedTypes: FilterQuestionType[];
   /** 选中模拟卷 ID（saved mock paper ID 或 `preset:<presetId>`） */
   mockPaperId: string | null;
   preset: ExportPreset;
@@ -187,7 +188,7 @@ export interface ExportContext {
   initialFormat?: ExportFormat;
   /** 若由右键特定范围触发（例如模拟卷书本或题型书本），覆盖初始范围 */
   initialScope?: ExportScope;
-  initialTypes?: QuestionType[];
+  initialTypes?: FilterQuestionType[];
   initialMockPaperId?: string | null;
   initialBankId?: string | null;
   /** 标记是否由 Cmd/Ctrl+P 拦截呼出，以便展示「保留原生浏览器打印」入口 */

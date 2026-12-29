@@ -401,6 +401,13 @@ export const timetableEvents = sqliteTable('timetable_events', {
   updatedAt: integer('updated_at').notNull(),
 });
 
+// 删除墓碑（0021）：删后 id 只有删除者本人或管理员可重建，防复活夺权。
+export const timetableTombstones = sqliteTable('timetable_tombstones', {
+  id: text('id').primaryKey(),
+  deletedById: integer('deleted_by_id').notNull(),
+  deletedAt: integer('deleted_at').notNull(),
+});
+
 export const timetableMeta = sqliteTable('timetable_meta', {
   key: text('key').primaryKey(),
   value: integer('value').notNull(),

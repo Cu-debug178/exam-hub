@@ -8,6 +8,7 @@ import type {
   BankLoadSource,
   TelemetryBeaconPayload,
 } from '../../shared/types';
+import { STATIC_BANK_HASHES } from '../../shared/bank-hashes.generated';
 import { adminBanks, bankLoadMetrics, users, visitorDevices } from '../db/schema';
 import type { WorkerBindings } from '../types';
 import { fetchStaticCatalog, isPlainObject } from './bank-store';
@@ -215,6 +216,28 @@ function mergeUserIds(existing: readonly number[], nextUserId: number | null): n
   return [...existing, nextUserId].slice(-MAX_USERS_PER_DEVICE);
 }
 
+const UNKNOWN_BANK_ID = '__unknown__';
+// 已确认存在的覆盖库 id 缓存（只缓存肯定结果，新建题库下一次上报即生效）。
+const knownAdminBankIds = new Set<string>();
+
+async function resolveMetricBankId(env: WorkerBindings, bankId: string): Promise<string> {
+  if (Object.hasOwn(STATIC_BANK_HASHES, bankId) || knownAdminBankIds.has(bankId)) return bankId;
+  try {
+    const row = await drizzle(env.DB)
+      .select({ bankId: adminBanks.bankId })
+      .from(adminBanks)
+      .where(eq(adminBanks.bankId, bankId))
+      .get();
+    if (!row) return UNKNOWN_BANK_ID;
+    if (knownAdminBankIds.size >= 256) knownAdminBankIds.clear();
+    knownAdminBankIds.add(bankId);
+    return bankId;
+  } catch {
+    // admin_banks 未建表等异常时归桶保住样本，不让遥测写入整体失败。
+    return UNKNOWN_BANK_ID;
+  }
+}
+
 /**
  * Records a validated telemetry beacon into D1:
  * - UPSERTs `visitor_devices` (merging `user_ids_json` & keeping last 10 IPs in `ips_json`)
@@ -234,6 +257,10 @@ export async function recordTelemetryBeacon(
   if (payload.type === 'bank_load') {
     const day = formatBeijingDay(now);
     const preloadInc = payload.preloadHit ? 1 : 0;
+    // bankId 只验了格式：匿名脚本轮换伪造 id 能为每种组合新建一行指标，
+    // 存储与后台全表报表随之无界膨胀。真实题库（静态/私有登记表或
+    // admin_banks 覆盖库）按原 id 计，其余统一归入未知桶只占一行。
+    const bankId = await resolveMetricBankId(env, payload.bankId);
     await env.DB.prepare(
       `INSERT INTO bank_load_metrics
          (day, bank_id, load_source, load_count, total_wait_ms, max_wait_ms, preload_hit_count)
@@ -244,7 +271,7 @@ export async function recordTelemetryBeacon(
          max_wait_ms = MAX(max_wait_ms, excluded.max_wait_ms),
          preload_hit_count = preload_hit_count + excluded.preload_hit_count`
     )
-      .bind(day, payload.bankId, payload.loadSource, payload.waitMs, preloadInc)
+      .bind(day, bankId, payload.loadSource, payload.waitMs, preloadInc)
       .run();
     return;
   }
@@ -528,7 +555,7 @@ export async function buildAdminTelemetryReport(
     .sort((a, b) => b.totalLoads - a.totalLoads || a.bankId.localeCompare(b.bankId))
     .map((agg) => ({
       bankId: agg.bankId,
-      bankTitle: bankTitleMap.get(agg.bankId) ?? agg.bankId,
+      bankTitle: agg.bankId === UNKNOWN_BANK_ID ? '未知题库（伪造/已删 id 归桶）' : bankTitleMap.get(agg.bankId) ?? agg.bankId,
       totalLoads: agg.totalLoads,
       avgWaitMs: agg.totalLoads > 0 ? Math.round(agg.totalWaitMs / agg.totalLoads) : 0,
       maxWaitMs: agg.maxWaitMs,

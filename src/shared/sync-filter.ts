@@ -1,3 +1,4 @@
+import { FILTER_QUESTION_TYPES } from './types';
 import type {
   FilterConfig,
   FilterQuestionType,
@@ -9,7 +10,7 @@ import type {
 } from './types';
 import { isMember, isPlainObject, MAX_ID_LENGTH, type ValidationResult } from './validation';
 
-const QUESTION_TYPES = new Set<FilterQuestionType>(['single', 'multi', 'judge', 'blank', 'matching', 'short', 'application']);
+const QUESTION_TYPES = new Set<FilterQuestionType>(FILTER_QUESTION_TYPES);
 const PRACTICE_ORDERS = new Set<PracticeOrder>(['by-type', 'by-type-topic', 'random']);
 const SHELF_SORT_MODES = new Set<ShelfSortMode>(['recent', 'custom', 'default']);
 const MAX_SHELF_IDS = 64;

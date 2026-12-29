@@ -178,6 +178,63 @@ export function findShortcutConflict(
   return null;
 }
 
+/**
+ * 首次按默认错题/掌握键（X/C）的一次性防误触守卫。
+ * A–D 直觉用户会把 C 当选项 C 按下并直接污染掌握状态；守卫只对默认绑定
+ * 生效（自定义过按键的用户已明确知道该键用途），首次按下只提示不落账，
+ * 标记写入 localStorage 后再按才真正执行。标记键与快捷键覆盖分开存，
+ * 重置快捷键不会让提示重现。
+ */
+export const MARK_KEY_GUARD_STORAGE_KEY = 'exam_hub_mark_key_guard_seen_v1';
+
+export function shouldGuardMarkKey(
+  action: 'toggleMistake' | 'toggleMastered',
+  map: ShortcutMap,
+  storage?: Pick<Storage, 'getItem'> | null
+): boolean {
+  if (map[action] !== DEFAULT_SHORTCUTS[action]) return false;
+  const target =
+    storage !== undefined
+      ? storage
+      : typeof window !== 'undefined'
+        ? (() => {
+            try {
+              return window.localStorage;
+            } catch {
+              return null;
+            }
+          })()
+        : null;
+  if (!target) return false;
+  try {
+    return target.getItem(MARK_KEY_GUARD_STORAGE_KEY) !== '1';
+  } catch {
+    return false;
+  }
+}
+
+export function markMarkKeyGuardSeen(
+  storage?: Pick<Storage, 'setItem'> | null
+): void {
+  const target =
+    storage !== undefined
+      ? storage
+      : typeof window !== 'undefined'
+        ? (() => {
+            try {
+              return window.localStorage;
+            } catch {
+              return null;
+            }
+          })()
+        : null;
+  try {
+    target?.setItem(MARK_KEY_GUARD_STORAGE_KEY, '1');
+  } catch {
+    // 私密模式写不进标记时下次仍会提示，宁可多提示一次也不误落账。
+  }
+}
+
 export function getShortcutLabel(action: ShortcutAction): string {
   return SHORTCUT_META_LIST.find((m) => m.action === action)?.label ?? action;
 }

@@ -1,4 +1,4 @@
-import type { QuestionType } from '../../../shared/types';
+import type { FilterQuestionType } from '../../../shared/types';
 import { showToast } from '../modern-ui';
 import type { ExportFormat, ExportScope } from './types';
 
@@ -7,7 +7,7 @@ export const EXPORT_DISCOVERY_STORAGE_KEY = 'exam_hub_v2_export_tip_shown';
 export interface ExportOpenOverrides {
   initialFormat?: ExportFormat;
   initialScope?: ExportScope;
-  initialTypes?: QuestionType[];
+  initialTypes?: FilterQuestionType[];
   initialMockPaperId?: string | null;
   initialBankId?: string | null;
   triggeredByPrintShortcut?: boolean;

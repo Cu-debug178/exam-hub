@@ -94,7 +94,7 @@ test('App 提交题态，另一台设备与 Web 读到同一进度，Web 更新�
     assert.equal(res.status, 200);
     assert.deepEqual(await res.json(), { user: account.user });
   }
-  const answer = { examId: 'exam', qid: 'q1', result: 'correct', isMistake: false, isMastered: false, updatedAt: 10 };
+  const answer = { examId: 'sqt-401', qid: 'q1', result: 'correct', isMistake: false, isMastered: false, updatedAt: 10 };
   const pushed = await sync(phone.headers, [answer]);
   assert.equal(pushed.status, 200);
   const { changes } = await pushed.json();

@@ -4,6 +4,7 @@
   import feedbackVideo from '../../../assets-src/videos/generated/guide-feedback.mp4';
   import type { AnnouncementRecord } from '../../shared/types';
   import RichText from '../components/RichText.svelte';
+  import JavaWebKnowledge from '../components/JavaWebKnowledge.svelte';
   import type { SettingsSection } from '../components/SettingsModal.svelte';
   import { isAnnouncementSeen, type SeenAnnouncementMap } from '../lib/announcements';
   import { formatOptionShortcutRange, formatShortcutKey } from '../lib/shortcuts';
@@ -14,11 +15,13 @@
     announcements: AnnouncementRecord[];
     seenMap: SeenAnnouncementMap;
     onOpenPk?: () => void;
+    /** JavaWeb 知识卡跳题：代表题定位或按 topic 筛选（App 负责开 javaee 题库） */
+    onOpenJavaWebPractice?: (target: { qid?: string; topic?: string }) => void;
     onOpenFeedback?: () => void;
     onOpenSettings: (section: SettingsSection) => void;
   }
 
-  let { topbarHeight, announcements, seenMap, onOpenPk, onOpenFeedback, onOpenSettings }: Props = $props();
+  let { topbarHeight, announcements, seenMap, onOpenPk, onOpenJavaWebPractice, onOpenFeedback, onOpenSettings }: Props = $props();
 
   const sections = [
     {
@@ -50,6 +53,10 @@
         '知识点卡上，✓ 记一次答对，× 记入错题。点上方的 × 计数可回看本轮没记住的题。',
         '「设置 → 刷题与掌握」可分别关闭题目解析和 AI 讲解按钮。',
       ],
+    },
+    {
+      id: 'javaweb', title: 'JavaWeb 知识卡',
+      intro: '22 张精编知识卡 + 思维导图，按 633 题的题量配比排：MyBatis 与 Spring 最重，先看卡回忆要点，再跳代表题或按章节刷题验证。',
     },
     {
       id: 'wrong', title: '错题',
@@ -111,6 +118,7 @@
   ];
 
   const changes = [
+    ['2026-12-28', 'JavaEE 题库精简', 'JavaEE 删除不考的简答/多选并补分录变体，现为 633 题。'],
     ['2026-12-26', '继续上次', '在原浏览器继续练习时，可以恢复整组题序和已答记录。'],
     ['2026-12-26', '新反馈即时通知', '提交反馈后，系统会立即通知站长跟进处理。'],
     ['2026-12-25', '云计算技术题库', '新增 206 道云计算技术练习题。'],
@@ -215,7 +223,9 @@
             </ul>
           {/if}
 
-          {#if section.id === 'pk' && onOpenPk}
+          {#if section.id === 'javaweb'}
+            <JavaWebKnowledge onPractice={onOpenJavaWebPractice} />
+          {:else if section.id === 'pk' && onOpenPk}
             <div class="guide-actions">
               <button type="button" class="btn btn-primary" onclick={onOpenPk}>去 PK 大厅</button>
             </div>

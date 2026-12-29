@@ -1,4 +1,4 @@
-import { and, eq, lt } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -6,6 +6,7 @@ import { CHECKPOINT_BYTES, checkpointSummary, isQuizCheckpoint } from '../../sha
 import type { CheckpointSlot, CheckpointSummary, QuizCheckpoint } from '../../shared/types';
 import { quizCheckpoints as slots } from '../db/schema';
 import { requireAuth } from '../lib/auth';
+import { rateLimitAll } from '../lib/rate-limit';
 import type { WorkerAppEnv } from '../types';
 
 const limit = bodyLimit({
@@ -61,25 +62,38 @@ export const checkpointRoutes = new Hono<WorkerAppEnv>()
     return c.json({ snapshot: JSON.parse(row.snapshot) as QuizCheckpoint });
   })
   .put('/:slot', limit, async (c) => {
+    // 每次保存都是一次最高 512 KiB 的 D1 行写入；正常手动保存远低于此上限，
+    // 脚本刷写则先撞墙，避免单账号烧掉全站 D1 日写额度。
+    const retry = rateLimitAll([[`checkpoint-write:${c.get('authUser').id}`, 30, 60_000]]);
+    if (retry) return c.json({ error: '节点保存过于频繁，请稍后再试' }, 429, { 'Retry-After': String(retry) });
     const t = target(c.req.param('slot'), c.req.query('expected'));
     if (!t) return c.json(invalid, 400);
     const snapshot: unknown = await c.req.json().catch(() => null);
     if (!isQuizCheckpoint(snapshot) || snapshot.savedAt > Date.now() + 300_000) {
       return c.json({ error: '节点格式或时间无效，请检查设备时间。' }, 400);
     }
-    const snapshotJson = JSON.stringify(snapshot);
+    // CAS 已用 expected 锁定用户看到的版本；新快照时间不要求严格递增。
+    // 设备时钟偏慢（或另一台设备时钟偏快、savedAt 在未来）时旧实现永远
+    // 409 且文案误报「其他设备更改」。改为服务端把版本单调化：存入的
+    // savedAt 至少为 expected+1，摘要/快照/行三处同值，比较口径不变。
+    const stored = t.expected > 0 && snapshot.savedAt <= t.expected
+      ? { ...snapshot, savedAt: t.expected + 1 }
+      : snapshot;
+    const snapshotJson = JSON.stringify(stored);
     if (new TextEncoder().encode(snapshotJson).length > CHECKPOINT_BYTES) return c.json({ error: '节点过大' }, 413);
-    const summary = checkpointSummary(t.slot, snapshot);
-    const values = { savedAt: snapshot.savedAt, summaryJson: JSON.stringify(summary), snapshotJson };
+    const summary = checkpointSummary(t.slot, stored);
+    const values = { savedAt: stored.savedAt, summaryJson: JSON.stringify(summary), snapshotJson };
     const userId = c.get('authUser').id;
     const db = drizzle(c.env.DB);
     const updated = t.expected === 0
       ? await db.insert(slots).values({ userId, slot: t.slot, ...values }).onConflictDoNothing().returning({ slot: slots.slot }).get()
-      : await db.update(slots).set(values).where(and(key(userId, t.slot), eq(slots.savedAt, t.expected),
-          lt(slots.savedAt, snapshot.savedAt))).returning({ slot: slots.slot }).get();
+      : await db.update(slots).set(values).where(and(key(userId, t.slot), eq(slots.savedAt, t.expected)))
+          .returning({ slot: slots.slot }).get();
     return updated ? c.json({ summary }) : c.json(stale, 409);
   })
   .delete('/:slot', async (c) => {
+    const retry = rateLimitAll([[`checkpoint-write:${c.get('authUser').id}`, 30, 60_000]]);
+    if (retry) return c.json({ error: '节点操作过于频繁，请稍后再试' }, 429, { 'Retry-After': String(retry) });
     const t = target(c.req.param('slot'), c.req.query('expected'));
     if (!t || !t.expected) return c.json(invalid, 400);
     const deleted = await drizzle(c.env.DB).delete(slots)

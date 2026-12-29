@@ -1,29 +1,46 @@
 import { checkpointSummary, isQuizCheckpoint } from '../../shared/checkpoints';
+import { fetchWithTimeout } from './fetch-timeout';
 import type { CheckpointSlot, CheckpointSummary, QuizCheckpoint } from '../../shared/types';
 
 const LOCAL_KEY = 'exam_hub_checkpoints_v2';
 export type SlotMap = Partial<Record<CheckpointSlot, QuizCheckpoint>>;
 
-export function readLocalSlots(): SlotMap {
+// 本机节点按账号隔离（0=游客）：共用浏览器换账号时，上一账号的节点不能
+// 被下一账号看到、恢复或同步进自己的云端。旧版无后缀键归游客，
+// 登录账号的云端副本仍在，不做跨账号认领。
+function localKey(userId: number): string {
+  return `${LOCAL_KEY}:${Number.isSafeInteger(userId) && userId > 0 ? userId : 0}`;
+}
+
+export function readLocalSlots(userId = 0): SlotMap {
   try {
-    const raw = JSON.parse(localStorage.getItem(LOCAL_KEY) ?? '{}') as Record<string, unknown>;
+    const scoped = localStorage.getItem(localKey(userId));
+    const rawText = scoped ?? (userId === 0 ? localStorage.getItem(LOCAL_KEY) : null);
+    const raw = JSON.parse(rawText ?? '{}') as Record<string, unknown>;
     const out: SlotMap = {};
     for (const slot of [1, 2, 3] as const) if (isQuizCheckpoint(raw[slot])) out[slot] = raw[slot];
     return out;
   } catch { return {}; }
 }
-export function writeLocalSlots(slots: SlotMap): void {
-  localStorage.setItem(LOCAL_KEY, JSON.stringify(slots));
+/** 本机存储满/被禁时返回 false，调用方据此如实提示云端与本机的保存结果。 */
+export function writeLocalSlots(slots: SlotMap, userId = 0): boolean {
+  try {
+    localStorage.setItem(localKey(userId), JSON.stringify(slots));
+    return true;
+  } catch {
+    return false;
+  }
 }
 export function localSummaries(slots: SlotMap): CheckpointSummary[] {
   return ([1, 2, 3] as const).flatMap((s) => slots[s] ? [checkpointSummary(s, slots[s])] : []);
 }
 
 async function api(userId: number, path: string, init: RequestInit = {}): Promise<Response> {
-  return fetch(`/api/checkpoints${path}`, {
+  // 快照最大 512 KiB，弱网下给足 60s；挂死则报错而不是面板无限转圈。
+  return fetchWithTimeout(`/api/checkpoints${path}`, {
     ...init, credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json', 'X-Checkpoint-User': String(userId), ...(init.headers ?? {}) },
-  });
+  }, 60_000);
 }
 async function json<T>(res: Response): Promise<T> {
   const data = await res.json().catch(() => ({})) as { error?: string };

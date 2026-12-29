@@ -233,6 +233,56 @@ export function buildExportFileName(
   return `${baseName}.${cleanExt}`;
 }
 
+/** 导出配图单张上限：题库配图远小于此，超限视为外链异常/误链大文件，跳过该图。 */
+export const EXPORT_IMAGE_MAX_BYTES = 8 * 1024 * 1024;
+export const EXPORT_IMAGE_TIMEOUT_MS = 10_000;
+
+/**
+ * 有界抓取导出配图：题干图片可为外链 https，慢响应/超大文件不能挂死或撑爆导出
+ * （原 anki/docx 两处裸 fetch + arrayBuffer，Promise.all 等最慢一张且无大小上限）。
+ * 超时、非 2xx、超限一律返回 null，由调用方跳过该图、其余内容照常导出。
+ */
+export async function fetchExportImageBytes(src: string): Promise<Uint8Array | null> {
+  if (typeof fetch !== 'function') return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), EXPORT_IMAGE_TIMEOUT_MS);
+  try {
+    const res = await fetch(src, { signal: controller.signal });
+    if (!res.ok || !res.body) return null;
+    const declared = Number(res.headers.get('content-length'));
+    if (Number.isFinite(declared) && declared > EXPORT_IMAGE_MAX_BYTES) {
+      await res.body.cancel().catch(() => undefined);
+      return null;
+    }
+    const reader = res.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > EXPORT_IMAGE_MAX_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        return null;
+      }
+      chunks.push(value);
+    }
+    if (total === 0) return null;
+    const out = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      out.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return out;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** 触发浏览器 Blob 文件下载并在释放后清理 ObjectURL */
 export function triggerBlobDownload(blob: Blob, filename: string): void {
   if (typeof document === 'undefined' || typeof URL === 'undefined') return;

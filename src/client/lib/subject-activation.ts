@@ -5,6 +5,7 @@
  */
 
 import type { SubjectActivation } from '../../shared/types';
+import { fetchWithTimeout, isTimeoutError } from './fetch-timeout';
 
 const STORAGE_KEY = 'eh_subject_activations';
 
@@ -82,11 +83,13 @@ export async function activateSubjectByKey(
     return { ok: false, error: '无法保存激活凭证，请先允许浏览器存储或释放空间' };
   }
   try {
-    const res = await fetch('/api/subjects/activate', {
+    // 限次密钥兑换后凭证只在本次响应里：超时给足 30s，宁等勿断；
+    // 真超时则明说可能已兑换，避免同学立刻重复兑换再烧一次次数。
+    const res = await fetchWithTimeout('/api/subjects/activate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({ key }),
-    });
+    }, 30_000);
     const data = (await res.json().catch(() => null)) as {
       subjectId?: unknown;
       token?: unknown;
@@ -105,7 +108,12 @@ export async function activateSubjectByKey(
     map[data.subjectId] = data.token;
     writeSubjectActivations(map);
     return { ok: true, subjectId: data.subjectId };
-  } catch {
-    return { ok: false, error: '网络异常，激活失败' };
+  } catch (err) {
+    return {
+      ok: false,
+      error: isTimeoutError(err)
+        ? '激活请求超时，密钥可能已被兑换但凭证未保存，请联系管理员确认，不要重复兑换'
+        : '网络异常，激活失败',
+    };
   }
 }

@@ -1,4 +1,4 @@
-import { STANDARD_QUESTION_TYPES, type CheckpointSlot, type CheckpointSummary, type QuizCheckpoint, type QuizSeeds } from './types';
+import { FILTER_QUESTION_TYPES, type CheckpointSlot, type CheckpointSummary, type QuizCheckpoint, type QuizSeeds } from './types';
 
 export const CHECKPOINT_SLOTS = [1, 2, 3] as const;
 export const CHECKPOINT_BYTES = 512 * 1024;
@@ -23,7 +23,7 @@ const object = (v: unknown): v is Record<string, unknown> => typeof v === 'objec
 const uint = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
 const label = (v: unknown, max = 512): v is string => typeof v === 'string' && !!v.trim() && v.length <= max;
 const id = (v: unknown): v is string => label(v, 128) && !Object.hasOwn(Object.prototype, v) && !v.includes('\u001f');
-const types = new Set<string>([...STANDARD_QUESTION_TYPES, 'matching']);
+const types = new Set<string>(FILTER_QUESTION_TYPES);
 const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
 const ids = (v: unknown): v is string[] => Array.isArray(v) && v.every(id) && new Set(v).size === v.length;
 const bool = (v: unknown) => typeof v === 'boolean';

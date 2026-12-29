@@ -35,7 +35,7 @@
   });
   // 题干可能自带交互图。此时将卡面作为分组，保留图解自己的键盘焦点和按钮语义。
   let hasWidget = $derived(((!revealed || showContext) && q.stem.includes('eh-widget')) || answer.includes('eh-widget'));
-  let type = $derived(QUESTION_TYPE_LABELS[questionFilterType(q)]);
+  let type = $derived(QUESTION_TYPE_LABELS[questionFilterType(q, quizStore.bank?.subjectId)]);
   let title = $derived(card.group.title.endsWith(' / ' + type)
     ? card.group.title.slice(0, -(type.length + 3)) : card.group.title);
   let flipLabel = $derived(revealed ? '看题面' : '看知识点');

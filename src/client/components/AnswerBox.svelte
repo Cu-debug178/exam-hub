@@ -44,6 +44,7 @@
   ];
 
   let qType = $derived(normalizeQuestionType(question.type));
+  let fenlu = $derived(!!quizStore.getFenluAnswers(question));
   // Both short-answer and application questions share the 分点/速记/完整 toggle.
   let isSubjective = $derived(isSubjectiveType(qType));
   let showAnalysis = $derived(syncStore.showAnalysis);
@@ -342,7 +343,7 @@
       </div>
     {/if}
 
-    {#if isSubjective && mode !== 'recite' && mode !== 'mock'}
+    {#if isSubjective && !fenlu && mode !== 'recite' && mode !== 'mock'}
       <div class="mt-3 flex flex-wrap items-center gap-2">
         <button
           type="button"

@@ -104,7 +104,7 @@
       <li>
         <strong>主键行快捷操作（可在设置中自定义）</strong>
         <span>
-          <code>{optRangeText}</code>（兼容 <code>1–4</code>）选答案，<code>{formatShortcutKey(shortcuts.submitOrNext)}</code> 提交/下一题，<code>{formatShortcutKey(shortcuts.prev)}</code> <code>{formatShortcutKey(shortcuts.next)}</code> 切题，<code>{formatShortcutKey(shortcuts.toggleAnswer)}</code> 翻面 / 看答案，<code>{formatShortcutKey(shortcuts.toggleMistake)}</code> 错题，<code>{formatShortcutKey(shortcuts.toggleMastered)}</code> 掌握，<code>{formatShortcutKey(shortcuts.search)}</code> 搜索。
+          <code>{optRangeText}</code>（兼容 <code>1–6</code>）选答案，<code>{formatShortcutKey(shortcuts.submitOrNext)}</code> 提交/下一题，<code>{formatShortcutKey(shortcuts.prev)}</code> <code>{formatShortcutKey(shortcuts.next)}</code> 切题，<code>{formatShortcutKey(shortcuts.toggleAnswer)}</code> 翻面 / 看答案，<code>{formatShortcutKey(shortcuts.toggleMistake)}</code> 错题，<code>{formatShortcutKey(shortcuts.toggleMastered)}</code> 掌握，<code>{formatShortcutKey(shortcuts.search)}</code> 搜索。首次按错题/掌握键只会提示、不会落账，再按一次才执行。
         </span>
       </li>
     </ul>

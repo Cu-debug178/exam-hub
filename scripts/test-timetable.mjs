@@ -29,10 +29,10 @@ const setWeek = (week, headers, status) => request('POST', base + '/current-week
 const ids = data => data.events.map(row => row.id).sort();
 const stored = id => db.prepare('SELECT * FROM timetable_events WHERE id = ?').bind(id).first();
 
-let owner, cookie, other, admin, deviceId;
+let owner, cookie, other, admin, fakeAdmin, deviceId;
 before(async () => {
   // 模拟生产只跑到 0017，设备登录、课表读取都必须能在旧库上直接工作。
-  for (const table of ['device_tokens', 'timetable_events', 'timetable_meta', 'pool_members']) {
+  for (const table of ['device_tokens', 'timetable_events', 'timetable_meta', 'pool_members', 'timetable_tombstones']) {
     await db.prepare('DROP TABLE ' + table).run();
   }
   const credentials = { username: 'timetable-owner', password: randomUUID() };
@@ -48,9 +48,19 @@ before(async () => {
     username, password: randomUUID(), deviceLabel: '课表测试',
   }, 201);
   other = bearer((await register('timetable-other')).token);
-  const manager = await register('timetable-manager');
-  await db.prepare("UPDATE users SET role = 'admin' WHERE id = ?").bind(manager.user.id).run();
-  admin = bearer(manager.token);
+  // 管理员判定与全站一致：role=admin + 指定用户名 + cookie，设备令牌不行使管理员权。
+  const manager = await worker.fetch('/api/auth/register', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: 'timetable-boss', password: randomUUID() }),
+  });
+  assert.equal(manager.status, 201);
+  const managerBody = await manager.json();
+  await db.prepare("UPDATE users SET username = 'zhoushoutong', role = 'admin' WHERE id = ?").bind(managerBody.user.id).run();
+  admin = { Cookie: manager.headers.get('Set-Cookie').split(';')[0] };
+  // 仅 role=admin 的其他账号（误标/班级管理员）没有管理员权。
+  const fake = await register('timetable-manager');
+  await db.prepare("UPDATE users SET role = 'admin' WHERE id = ?").bind(fake.user.id).run();
+  fakeAdmin = bearer(fake.token);
 });
 
 test('并发建表共享同一批语句，失败后重试，成功后不再写', async () => {
@@ -72,7 +82,7 @@ test('并发建表共享同一批语句，失败后重试，成功后不再写',
   }
 });
 
-test('号池人数是真实已选计数，选班/换班即时变化，未登录不可上报', async () => {
+test('号池人数是真实已选计数，选班/换班/取消即时变化，未登录不可上报或取消', async () => {
   const counts = data => Object.fromEntries(data.pools.map(pool => [pool.id, pool.members]));
   const empty = await request('GET', base + '/pools');
   assert.deepEqual(counts(empty), { '2404': 0, '2405': 0, '2406': 0, '2412': 0, '2415': 0 });
@@ -95,8 +105,22 @@ test('号池人数是真实已选计数，选班/换班即时变化，未登录�
   const mine = await request('GET', base + '/pools', owner);
   assert.equal(mine.myPoolId, '2405');
   assert.equal(counts(mine)['2405'], 2);
-  // 还原，避免影响后续用例的计数预期（后续用例不依赖人数，此处仅保持干净）。
-  await db.prepare('DELETE FROM pool_members').run();
+  // 取消选班：未登录 401；只删本人，人数真实减一，他人选择不受影响；重复取消幂等成功。
+  await request('DELETE', base + '/pools/my', {}, undefined, 401);
+  const cancelled = await request('DELETE', base + '/pools/my', owner);
+  assert.equal(cancelled.myPoolId, null);
+  assert.equal(counts(cancelled)['2405'], 1);
+  const again = await request('DELETE', base + '/pools/my', owner);
+  assert.equal(again.myPoolId, null);
+  assert.equal(counts(again)['2405'], 1);
+  const otherMine = await request('GET', base + '/pools', other);
+  assert.equal(otherMine.myPoolId, '2405');
+  assert.equal((await request('GET', base + '/pools', owner)).myPoolId, null);
+  // 取消后可重新选班，计数恢复。
+  const repicked = await request('POST', base + '/pools/my', owner, { poolId: '2406' });
+  assert.equal(counts(repicked)['2406'], 1);
+  await request('DELETE', base + '/pools/my', owner);
+  await request('DELETE', base + '/pools/my', other);
 });
 
 test('并发首次读取仅播种一次，默认第 18 周，按号池交集去重', async () => {
@@ -169,10 +193,10 @@ test('非创建者与普通用户无权修改或删除，混合权限的整批�
   }
   const original = (await stored(shared.id)).created_by_id;
   const { events: [edited] } = await save({ ...shared, title: '调整后的实践课' }, admin);
-  assert.equal(edited.updatedBy, 'timetable-manager');
-  assert.equal((await stored(shared.id)).created_by_id, original);
-  await save(shared, owner);
-  assert.deepEqual(await remove(shared.id, cookie), { ok: true });
+  assert.equal(edited.updatedBy, 'zhoushoutong');
+  assert.notEqual((await stored(shared.id)).created_by_id, original, '管理员订正即接管');
+  await save(shared, owner, 403);
+  assert.deepEqual(await remove(shared.id, admin), { ok: true });
   await remove(shared.id, owner, 404);
 });
 
@@ -209,11 +233,13 @@ test('非法字段与批量边界先全量校验，不落部分数据', async ()
 test('课表 GET 不刷新超过一天未使用的设备，也不清理过期会话', async () => {
   const old = Date.now() - 2 * 86_400_000;
   await db.prepare('UPDATE device_tokens SET last_seen_at = ? WHERE id = ?').bind(old, deviceId).run();
-  await db.prepare('UPDATE sessions SET expires_at = ?').bind(old).run();
+  // 只过期 owner 的会话（管理员 cookie 会话后续还要用）。
+  await db.prepare(`UPDATE sessions SET expires_at = ?
+    WHERE user_id = (SELECT id FROM users WHERE username = 'timetable-owner')`).bind(old).run();
   assert.ok(ids(await list('?pools=', owner)).includes(event.id));
   assert.deepEqual(ids(await list('?pools=', cookie)), []);
   assert.equal(await db.prepare('SELECT last_seen_at FROM device_tokens WHERE id = ?').bind(deviceId).first('last_seen_at'), old);
-  assert.equal(await db.prepare('SELECT count(*) AS n FROM sessions').first('n'), 1);
+  assert.equal(await db.prepare('SELECT count(*) AS n FROM sessions').first('n'), 2, 'owner+管理员两条会话均不清理');
 });
 
 test('管理员覆盖种子保留空创建者，删除后重读、清空后重放迁移均不复活', async () => {
@@ -227,4 +253,56 @@ test('管理员覆盖种子保留空创建者，删除后重读、清空后重�
   const statements = sql.replace(/^--.*$/gm, '').split(';').map(s => s.trim()).filter(Boolean);
   await db.batch(statements.map(s => db.prepare(s)));
   assert.deepEqual(await list('', owner), { events: [], currentWeek: 1 });
+});
+
+test('管理员判定一致：仅 role=admin 无权，管理员不可盲改/盲删他人私人事件', async () => {
+  await setWeek(9, fakeAdmin, 403);
+  await save({ ...shared, id: 'seed-se-mon' }, fakeAdmin, 403);
+  await save({ ...event, id: 'private-keep', title: '私人自习' }, owner);
+  await save({ ...event, id: 'private-keep', title: '被改成共享', pools: ['2406'] }, admin, 403);
+  await remove('private-keep', admin, 403);
+  assert.equal((await stored('private-keep')).title, '私人自习');
+  assert.deepEqual(ids(await list('?pools=', owner)), ['private-keep']);
+});
+
+test('删除墓碑：管理员删的共享事件他人不可复活夺权，本人删的可重建', async () => {
+  const tomb = { ...shared, id: 'tomb-1', title: '共创课' };
+  await save(tomb, owner);
+  await remove('tomb-1', admin);
+  await save(tomb, other, 403);
+  await save(tomb, owner, 403);
+  await save(tomb, admin);
+  await remove('tomb-1', admin);
+  const mine = { ...event, id: 'tomb-2' };
+  await save(mine, owner);
+  await remove('tomb-2', owner);
+  await save(mine, other, 403);
+  await save(mine, owner);
+});
+
+test('共创配额：普通用户共享事件上限 100，超限拒绝但私人事件不受影响', async () => {
+  const quotaUser = bearer((await request('POST', '/api/auth/register', {}, {
+    username: 'timetable-quota', password: randomUUID(), deviceLabel: '配额测试',
+  }, 201)).token);
+  for (const start of [0, 50]) {
+    const batch = Array.from({ length: 50 }, (_, i) => ({
+      ...shared, id: 'quota-' + (start + i), title: '共创' + (start + i),
+    }));
+    assert.equal((await save({ events: batch }, quotaUser)).events.length, 50);
+  }
+  await save({ ...shared, id: 'quota-100' }, quotaUser, 403);
+  assert.equal(await stored('quota-100'), null);
+  // 更新已有共享事件不占新额度，私人事件仍可建。
+  await save({ ...shared, id: 'quota-0', title: '改名' }, quotaUser);
+  await save({ ...event, id: 'quota-private' }, quotaUser);
+});
+
+test('课表超大 body 413', async () => {
+  const response = await worker.fetch(base + '/events', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...owner },
+    body: JSON.stringify({ ...event, id: 'too-big', pad: 'x'.repeat(512 * 1024) }),
+  });
+  assert.equal(response.status, 413);
+  assert.equal(await stored('too-big'), null);
 });

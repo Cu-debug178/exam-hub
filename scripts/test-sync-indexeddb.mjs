@@ -61,7 +61,8 @@ try {
       requests.push(req.postDataJSON());
       if (offline) return route.fulfill({ status: 503, json: { error: 'offline' } });
     }
-    const res = await worker.fetch(pathname, { method: req.method(), headers: await req.allHeaders(), body: req.postData() });
+    // 保留浏览器的请求源，否则 Hono 会把相对路径补成 localhost，误触跨站写入拦截。
+    const res = await worker.fetch(req.url(), { method: req.method(), headers: await req.allHeaders(), body: req.postData() });
     if (hold && pathname === '/api/sync') {
       const blocked = hold;
       hold = null;
@@ -85,7 +86,7 @@ try {
       window.store = Sync.syncStore;
       await store.ready;
       store.stopLifecycleListeners();
-      window.edit = (qid, patch = { isMistake: true }) => store.updateQuestionState('demo', qid, patch);
+      window.edit = (qid, patch = { isMistake: true }) => store.updateQuestionState('sqt-401', qid, patch);
     });
     return page;
   };
@@ -145,7 +146,7 @@ try {
   await flight;
   const check = await open();
   assert.deepEqual(await pending(check), ['same']);
-  assert.equal(await check.evaluate(() => store.isMastered('demo', 'same')), true);
+  assert.equal(await check.evaluate(() => store.isMastered('sqt-401', 'same')), true);
   assert.equal(await check.evaluate(() => store.settings.theme), 'dark');
   offline = false;
   assert.equal(await last.evaluate(() => store.syncNow()), true);
@@ -171,7 +172,7 @@ try {
   await duringReset.arrived;
   await check.evaluate(() => {
     store.updateSettings({ answerFormat: 'brief' });
-    store.recordResumeAnchor('demo', 'practice', 'pre-reset');
+    store.recordResumeAnchor('sqt-401', 'practice', 'pre-reset');
     edit('another-stale');
   });
   offline = true;
@@ -220,7 +221,7 @@ try {
   assert.equal((await mobile.evaluate(pw => store.login('reader1', pw), password)).ok, true);
   await mobile.evaluate(() => {
     store.updateFilter({ batchSize: 30 });
-    store.recordResumeAnchor('demo', 'practice', 'fresh');
+    store.recordResumeAnchor('sqt-401', 'practice', 'fresh');
   });
   assert.equal(await last.evaluate(() => {
     store.setShortcut('search', 'u');
@@ -315,7 +316,7 @@ try {
   const setup = await imported.newPage();
   await setup.goto(origin);
   await setup.evaluate(() => {
-    const row = { examId: 'demo', qid: 'v2', updatedAt: 5, result: 'correct', isMistake: false, isMastered: true };
+    const row = { examId: 'sqt-401', qid: 'v2', updatedAt: 5, result: 'correct', isMistake: false, isMastered: true };
     localStorage.setItem('exam_hub_v2_sync_store', JSON.stringify({ version: 2, syncedUserId: null, lastSyncSince: 500,
       questionStates: { v2: row }, pendingChanges: { v2: row }, settingsDirty: false, settings: { theme: 'dark' } }));
   });

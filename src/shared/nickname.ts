@@ -4,15 +4,19 @@
 
 export const DISPLAY_NAME_MAX_LENGTH = 24;
 
+// 零宽/双向控制等格式字符在屏幕上不可见，夹在字间能绕过屏蔽词与「周之父」替换，
+// 判定与替换前先剥掉；全角字母（ａｄｍｉｎ）靠 NFKC 折回半角再比对。
+const INVISIBLE_RE = /[\u00ad\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g;
 const FATHER_RE = /周[\s·._\-]*之[\s·._\-]*父/g;
 
 export function sanitizeNickname(name: string): string {
-return name.replace(FATHER_RE, '周之子');
+return name.replace(INVISIBLE_RE, '').replace(FATHER_RE, '周之子');
 }
 
 function compactName(name: string): string {
 // 先做周之父替换，确保它永远不被屏蔽词误拦
 return sanitizeNickname(name)
+.normalize('NFKC')
 .toLowerCase()
 .replace(/[\s·._\-*#@!！?？,，。、/\\|()（）[\]]/g, '');
 }
@@ -69,7 +73,8 @@ export const IMPERSONATION_ERROR = '这个昵称与站长重名，请换一个�
 /** 大厅、建房和重连统一先归一化再截断。昵称只用于展示。 */
 export function normalizePkName(value: unknown): string {
   if (typeof value !== 'string') return '同学';
-  const name = sanitizeNickname(value.replace(/\s+/g, ' ').trim()).slice(0, 20);
+  // 按码点截断，避免 slice 切开代理对留下孤立代理字符。
+  const name = Array.from(sanitizeNickname(value.replace(/\s+/g, ' ').trim())).slice(0, 20).join('');
   return !name || nicknameBlockError(name) ? '同学' : name;
 }
 
@@ -79,5 +84,5 @@ export function parseDisplayName(input: unknown) {
   if (!name) return { ok: false, error: '请输入昵称' } as const;
   const error = nicknameBlockError(name);
   if (error) return { ok: false, error } as const;
-  return { ok: true, value: sanitizeNickname(name).slice(0, DISPLAY_NAME_MAX_LENGTH) } as const;
+  return { ok: true, value: Array.from(sanitizeNickname(name)).slice(0, DISPLAY_NAME_MAX_LENGTH).join('') } as const;
 }

@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from './fetch-timeout';
 import { activationHeaders } from './subject-activation';
 import type {
   PkCreateRoomRequest,
@@ -107,6 +108,18 @@ export function savePkLobbyToken(playerId: string, token: string): void {
   writePkValue(LOBBY_TOKEN_KEY, JSON.stringify({ playerId, token }));
 }
 
+/**
+ * 大厅凭证与 playerId 成对认领、服务端只存哈希：凭证丢失（首连快照未达、
+ * 本地存储被部分清理）后旧 playerId 永远 403 且无找回路径。轮换新身份
+ * 重新认领；房间席位走各自的 room session 成对存储，不受全局 ID 轮换影响。
+ */
+export function rotatePkPlayerId(): string {
+  const created = generatePlayerId();
+  writePkValue(PLAYER_ID_KEY, created);
+  writePkValue(LOBBY_TOKEN_KEY, '');
+  return created;
+}
+
 export function getSavedPkName(): string {
   const saved = readPkValue(PLAYER_NAME_KEY);
   if (!saved) return '';
@@ -210,7 +223,7 @@ export function listPkBankOptions(catalog: BankCatalog | null): PkBankOption[] {
 export async function createPkRoom(
   req: PkCreateRoomRequest
 ): Promise<PkCreateRoomResponse> {
-  const res = await fetch('/api/pk/create', {
+  const res = await fetchWithTimeout('/api/pk/create', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...activationHeaders() },
     body: JSON.stringify(req),
@@ -229,7 +242,8 @@ export async function createPkRoom(
 
 export async function fetchPkRoomMeta(roomCode: string, connect = false): Promise<PkRoomMetaResponse> {
   const code = normalizeRoomCode(roomCode);
-  const res = await fetch(`/api/pk/${encodeURIComponent(code)}/meta` + (connect ? '?connect=1' : ''), {
+  // meta 是进房前置门：挂死时重连逻辑等不到失败，页面会永远「连接中」。
+  const res = await fetchWithTimeout(`/api/pk/${encodeURIComponent(code)}/meta` + (connect ? '?connect=1' : ''), {
     method: 'GET',
     headers: activationHeaders(),
     cache: 'no-store',

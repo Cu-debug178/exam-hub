@@ -1,14 +1,13 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import type { QuestionType } from '../../shared/types';
+  import type { FilterQuestionType } from '../../shared/types';
   import type { KnowledgeSelfGrade } from '../lib/knowledge-cards';
   import { QUESTION_TYPE_FULL_LABELS } from '../lib/banks';
   import { showToast } from '../lib/modern-ui';
   import {
-    isSubjectiveType,
-    normalizeQuestionType,
+    questionFilterType,
     quizStore,
-    STANDARD_QUESTION_TYPES,
+    FILTER_QUESTION_TYPES,
     type SetQuestionOutcome,
   } from '../stores/quiz.svelte';
   import { syncStore } from '../stores/sync.svelte';
@@ -22,7 +21,7 @@
   }
 
   interface DrillSheetGroup {
-    type: QuestionType;
+    type: FilterQuestionType;
     title: string;
     answeredCount: number;
     items: Array<{ qid: string; index: number; outcome: SetQuestionOutcome }>;
@@ -47,8 +46,8 @@
   // real 1-based position in `currentSet` (works cleanly across all `practiceOrder` modes).
   let drillTypeGroups = $derived.by<DrillSheetGroup[]>(() => {
     if (quizStore.mode === 'mock' || quizStore.mode === 'recite') return [];
-    const buckets = new Map<QuestionType, DrillSheetGroup>();
-    for (const qType of STANDARD_QUESTION_TYPES) {
+    const buckets = new Map<FilterQuestionType, DrillSheetGroup>();
+    for (const qType of FILTER_QUESTION_TYPES) {
       buckets.set(qType, {
         type: qType,
         title: QUESTION_TYPE_FULL_LABELS[qType],
@@ -58,7 +57,7 @@
     }
 
     quizStore.currentSet.forEach((item, idx) => {
-      const qType = normalizeQuestionType(item.type);
+      const qType = questionFilterType(item, quizStore.bank?.subjectId);
       const outcome = quizStore.getSetQuestionOutcome(item.id);
       const group = buckets.get(qType);
       if (!group) return;
@@ -75,9 +74,9 @@
     return '未作答';
   }
 
-  function mockItemState(qid: string, type: ReturnType<typeof quizStore.getQuestionById> extends infer Q ? Q extends { type: infer T } ? T : string : string): 'correct' | 'other' | 'answered' | 'unanswered' {
+  function mockItemState(qid: string): 'correct' | 'other' | 'answered' | 'unanswered' {
     if (quizStore.mockSubmitted) {
-      if (isSubjectiveType(type as never)) {
+      if (quizStore.isMockSubjective(qid)) {
         const selfScore = quizStore.getMockSelfScore(qid);
         if (selfScore === null) return 'unanswered';
         const item = quizStore.getMockItemByQid(qid);
@@ -97,7 +96,7 @@
 
     const ok = quizStore.goToIndex(idx);
     if (!ok && quizStore.isNextLocked) {
-      showToast('请先订正全部错误填空后再继续');
+      showToast('请先订正全部错误空位后再继续');
       return;
     }
     onJumpQuestion?.(idx, qid);
@@ -106,7 +105,7 @@
 
   function handleNextSet() {
     if (quizStore.isNextLocked) {
-      showToast('请先订正全部错误填空后再继续');
+      showToast('请先订正全部错误空位后再继续');
       return;
     }
     const res = quizStore.nextSet();
@@ -199,7 +198,7 @@
             </div>
             <div class="answer-sheet-grid" role="group" aria-label={sec.title}>
               {#each sec.items as item (item.qid)}
-                {@const state = mockItemState(item.qid, item.type)}
+                {@const state = mockItemState(item.qid)}
                 {@const isCurrent =
                   !quizStore.mockSubmitted && item.globalIndex === quizStore.currentIndex}
                 <button

@@ -121,9 +121,17 @@ export function validSyncPage(raw: unknown, sent: IncrementalSyncRequest): raw i
     : raw.settingsApplied !== undefined) return false;
   if (raw.settings !== null) {
     const value = raw.settings;
+    const sentUpdatedAt = sent.settings?.updatedAt ?? 0;
+    // 服务端把未来时间戳钳到服务器时间 +5 分钟（routes/sync.ts 防 LWW 毒化）。
+    // 设备时钟快超过 5 分钟时，回包 updatedAt 小于发送值是正常钳制结果，
+    // 不能据此整页拒绝，否则待传队列每次重试都被同一校验挡回、永不同步。
+    // 钳制生效时下限按钳制值留 60 秒请求耗时容差；未钳制时仍严格要求不回退。
+    const appliedFloor = sentUpdatedAt > raw.serverTime + 300_000
+      ? raw.serverTime + 240_000
+      : sentUpdatedAt;
     if (!isPlainObject(value) || !counter(value.updatedAt) ||
         !['answerFormat', 'theme', 'lastExamId', 'lastMode', 'lastQid', 'filter'].every(k => value[k] !== undefined) ||
-        !validateSettings(value).ok || (raw.settingsApplied && value.updatedAt < (sent.settings?.updatedAt ?? 0))) return false;
+        !validateSettings(value).ok || (raw.settingsApplied && value.updatedAt < appliedFloor)) return false;
   } else if (!reset && sent.settings) return false;
 
   let previous = reset ? 0 : sent.sinceVersion ?? 0;

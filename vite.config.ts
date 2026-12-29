@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { defineConfig } from 'vite';
@@ -43,6 +44,19 @@ export default defineConfig({
             writeFileSync(catalogPath, JSON.stringify(catalog, null, 2) + '\n');
           }
         }
+        // Service Worker 缓存版本随 index.html 内容走：public/sw.js 是模板，
+        // 产物里替换为构建哈希，发版即换 cache 名、activate 清旧缓存。
+        // 模板缺失/占位符丢失时构建直接失败，避免上线一个永不更新的 SW。
+        const swTemplate = readFileSync(join(process.cwd(), 'public/sw.js'), 'utf8');
+        if (!swTemplate.includes('__EXAM_HUB_CACHE_VERSION__')) {
+          throw new Error('public/sw.js missing __EXAM_HUB_CACHE_VERSION__ placeholder');
+        }
+        const indexHtml = readFileSync(join(dir, 'index.html'), 'utf8');
+        const cacheVersion = createHash('sha256').update(indexHtml).digest('hex').slice(0, 12);
+        writeFileSync(
+          join(dir, 'sw.js'),
+          swTemplate.replaceAll('__EXAM_HUB_CACHE_VERSION__', cacheVersion)
+        );
       },
     },
     tailwindcss(),

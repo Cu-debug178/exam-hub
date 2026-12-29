@@ -37,9 +37,9 @@ const ensuredAnnouncementDbs = new WeakSet<object>();
 let publicAnnouncementsCache: { at: number; value: AnnouncementRecord[] } | null = null;
 // 写失效代次：读在途时发生写，回填旧快照会让已下线公告在本 isolate 复活整 TTL。
 let publicAnnouncementsCacheGen = 0;
-let publicAnnouncementsInflight: Promise<AnnouncementRecord[]> | null = null;
+let publicAnnouncementsInflight: { gen: number; load: Promise<AnnouncementRecord[]> } | null = null;
 function invalidatePublicAnnouncementsCache(): void {
-  invalidatePublicAnnouncementsCache();
+  publicAnnouncementsCache = null;
   publicAnnouncementsCacheGen += 1;
 }
 
@@ -78,7 +78,8 @@ export async function ensureAnnouncementsTable(env: WorkerBindings): Promise<voi
 function isSafeActionUrl(url: string): boolean {
   const trimmed = url.trim();
   if (!trimmed || trimmed.length > 256) return false;
-  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return true;
+  // 反斜杠会被浏览器 URL 解析成协议相对地址（/\evil.com -> https://evil.com/），一并拒绝。
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//') && !trimmed.includes('\\')) return true;
   return /^https?:\/\//i.test(trimmed);
 }
 
@@ -264,33 +265,65 @@ export async function listActivePublicAnnouncements(
       .map((item) => ({ ...item }));
   }
   if (publicAnnouncementsInflight) {
-    const shared = await publicAnnouncementsInflight;
-    return shared.filter((item) => isAnnouncementLiveAt(item, now)).slice(0, 20).map((item) => ({ ...item }));
+    // 写失效后到达的请求不能搭旧快照的车（已下线公告会短暂复活）；
+    // 等旧读结束后再走一遍，拿到失效后的新数据。读失败与发起方同口径回空，
+    // 不能让并发搭车者独吞 rejection 变成 500。
+    const { gen, load } = publicAnnouncementsInflight;
+    try {
+      const shared = await load;
+      if (gen === publicAnnouncementsCacheGen) {
+        return shared.filter((item) => isAnnouncementLiveAt(item, now)).slice(0, 20).map((item) => ({ ...item }));
+      }
+    } catch {
+      return [];
+    }
+    return listActivePublicAnnouncements(env, now);
   }
   const genAtStart = publicAnnouncementsCacheGen;
   const load = (async (): Promise<AnnouncementRecord[]> => {
     const db = drizzle(env.DB);
-    // 时间窗下推 SQL，避免未来/过期公告占满 limit 把生效公告挤没；
-    // startsAt 放宽到缓存最长 TTL 内，缓存期到点靠 isAnnouncementLiveAt 二次过滤。
+    // 生效与未来（30 分钟内将生效）分开查询、分开限额，互不挤占：
+    // 单查询 limit(40) 时 40 条未来置顶公告能把当前生效公告整 TTL 挤出缓存，
+    // 反过来生效公告占满时未来公告到点也不会在缓存期内出现。
+    // 缓存期到点/过期靠 isAnnouncementLiveAt 二次过滤。
     const horizon = now + 30 * 60_000;
-    const rows = await db
-      .select()
-      .from(adminAnnouncements)
-      .where(and(
-        eq(adminAnnouncements.status, 'published'),
-        or(isNull(adminAnnouncements.startsAt), lte(adminAnnouncements.startsAt, horizon)),
-        or(isNull(adminAnnouncements.expiresAt), gt(adminAnnouncements.expiresAt, now))
-      ))
-      .orderBy(
-        desc(adminAnnouncements.pinned),
-        desc(adminAnnouncements.updatedAt),
-        desc(adminAnnouncements.id)
-      )
-      .limit(40)
-      .all();
-    return rows.map(mapRow);
+    const order = [
+      desc(adminAnnouncements.pinned),
+      desc(adminAnnouncements.updatedAt),
+      desc(adminAnnouncements.id),
+    ] as const;
+    const [liveRows, futureRows] = await Promise.all([
+      db
+        .select()
+        .from(adminAnnouncements)
+        .where(and(
+          eq(adminAnnouncements.status, 'published'),
+          or(isNull(adminAnnouncements.startsAt), lte(adminAnnouncements.startsAt, now)),
+          or(isNull(adminAnnouncements.expiresAt), gt(adminAnnouncements.expiresAt, now))
+        ))
+        .orderBy(...order)
+        .limit(40)
+        .all(),
+      db
+        .select()
+        .from(adminAnnouncements)
+        .where(and(
+          eq(adminAnnouncements.status, 'published'),
+          gt(adminAnnouncements.startsAt, now),
+          lte(adminAnnouncements.startsAt, horizon),
+          or(isNull(adminAnnouncements.expiresAt), gt(adminAnnouncements.expiresAt, now))
+        ))
+        .orderBy(...order)
+        .limit(20)
+        .all(),
+    ]);
+    // 合并后按原排序键重排，未来公告到点时在缓存内的位置与单查询口径一致。
+    return [...liveRows, ...futureRows]
+      .sort((a, b) =>
+        Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt || b.id - a.id)
+      .map(mapRow);
   })();
-  publicAnnouncementsInflight = load;
+  publicAnnouncementsInflight = { gen: genAtStart, load };
   try {
     const mapped = await load;
     if (genAtStart === publicAnnouncementsCacheGen) {
@@ -303,7 +336,7 @@ export async function listActivePublicAnnouncements(
   } catch {
     return [];
   } finally {
-    if (publicAnnouncementsInflight === load) publicAnnouncementsInflight = null;
+    if (publicAnnouncementsInflight?.load === load) publicAnnouncementsInflight = null;
   }
 }
 

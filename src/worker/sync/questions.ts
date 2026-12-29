@@ -42,7 +42,13 @@ export function questionWrites(
         updatedAt: sql`excluded.updated_at`,
         version: sql`excluded.version`,
       },
-      setWhere: sql`excluded.updated_at > ${questionStates.updatedAt}`,
+      // 同毫秒 tie 且内容不同时后到胜：先到者靠 version 增量拉到新值收敛，
+      // 被确认的编辑不再静默丢失；内容相同的重放不写，避免版本空转。
+      setWhere: sql`excluded.updated_at > ${questionStates.updatedAt}
+        OR (excluded.updated_at = ${questionStates.updatedAt}
+          AND (excluded.result <> ${questionStates.result}
+            OR excluded.is_mistake <> ${questionStates.isMistake}
+            OR excluded.is_mastered <> ${questionStates.isMastered}))`,
     }));
   }
   return [reserve, ...inserts];

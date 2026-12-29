@@ -85,7 +85,7 @@
         <span>
           <kbd>{formatOptionShortcutRange(s, 4)}</kbd>
           / <kbd>{formatShortcutKey(s.opt5)}</kbd> <kbd>{formatShortcutKey(s.opt6)}</kbd>
-          / <kbd>1–4</kbd>
+          / <kbd>1–6</kbd>
         </span>
       </div>
       <div>
@@ -101,7 +101,7 @@
         <span><kbd>{formatShortcutKey(s.toggleAnswer)}</kbd></span>
       </div>
       <div>
-        <span>加入错题 / 标为掌握</span>
+        <span>加入错题 / 标为掌握（首次只提示，再按才执行）</span>
         <span><kbd>{formatShortcutKey(s.toggleMistake)}</kbd> / <kbd>{formatShortcutKey(s.toggleMastered)}</kbd></span>
       </div>
       <div>

@@ -55,7 +55,7 @@ Squircle looks **squarer than a plain arc at the same value** (its bend starts e
 
 ## Components
 
-- **Buttons**: pill system (`.btn`, `.btn-primary`, `.btn-accent`, `.btn-ghost`, `.btn-danger`, `.btn-sm`, `.btn-input`); min touch height 34px, 44px on coarse pointers.
+- **Buttons**: pill system (`.btn`, `.btn-primary`, `.btn-accent`, `.btn-ghost`, `.btn-danger`, `.btn-sm`, `.btn-input`); min touch height 34px, 44px on coarse pointers. Tablet breakpoint (`>=768px` + `pointer: coarse`, overrides layer in `app.css`): topbar buttons, mode segments, banner dismiss, guide TOC and PK chips are raised to 44px (secondary `.btn-sm`/answer-format segments 40px); desktop mouse (`pointer: fine`) keeps the compact sizing.
 - **Cards/surfaces**: single-layer grouped surfaces (`.settings-group`, `.opt-item`, admin `.adm-surface`); hairline separators inside, never card-in-card.
 - **Dialogs/popovers/toasts**: native `<dialog>` / `popover` top layer via `src/client/lib/modern-ui.ts`; glass surface, squircle corners, trigger-anchored origins, discrete transitions with `@starting-style`.
 - **Segmented controls**: sliding thumb (`.eh-seg-sliding` + `.eh-seg-thumb`), spring-settled opaque pill (Liquid Glass is reserved for switches only); track/thumb radii concentric.

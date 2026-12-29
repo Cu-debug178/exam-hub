@@ -61,7 +61,7 @@
       return;
     }
     const timer = setTimeout(() => {
-      debouncedQuery = current.trim();
+      debouncedQuery = current.trim().slice(0, 100);
     }, 150);
     return () => clearTimeout(timer);
   });
@@ -104,21 +104,44 @@
   function splitHighlightSegments(text: string, keyword: string): TextSegment[] {
     if (!keyword) return [{ text, match: false }];
     const needle = keyword.toLowerCase();
-    const lower = text.toLowerCase();
+    if (!needle) return [{ text, match: false }];
+    // 个别字符小写后长度变化（如 İ→i̇），小写串下标不能直接切原文。
+    // 逐码点小写并记录每个小写码元对应的原文起止位置，再映射回原文切片。
+    let lower = '';
+    const origStart: number[] = [];
+    const origEnd: number[] = [];
+    let pos = 0;
+    for (const ch of text) {
+      const piece = ch.toLowerCase();
+      for (let k = 0; k < piece.length; k++) {
+        origStart.push(pos);
+        origEnd.push(pos + ch.length);
+      }
+      lower += piece;
+      pos += ch.length;
+    }
     const out: TextSegment[] = [];
     let cursor = 0;
+    let origCursor = 0;
 
-    while (cursor < text.length) {
+    while (cursor < lower.length) {
       const idx = lower.indexOf(needle, cursor);
-      if (idx === -1) {
-        out.push({ text: text.slice(cursor), match: false });
-        break;
+      if (idx === -1) break;
+      const matchStart = origStart[idx];
+      const matchEnd = origEnd[idx + needle.length - 1];
+      if (matchEnd <= origCursor) {
+        cursor = idx + needle.length;
+        continue;
       }
-      if (idx > cursor) {
-        out.push({ text: text.slice(cursor, idx), match: false });
+      if (matchStart > origCursor) {
+        out.push({ text: text.slice(origCursor, matchStart), match: false });
       }
-      out.push({ text: text.slice(idx, idx + needle.length), match: true });
+      out.push({ text: text.slice(matchStart, matchEnd), match: true });
+      origCursor = matchEnd;
       cursor = idx + needle.length;
+    }
+    if (origCursor < text.length) {
+      out.push({ text: text.slice(origCursor), match: false });
     }
 
     return out.length ? out : [{ text, match: false }];
@@ -301,6 +324,7 @@
         autocapitalize="none"
         autocorrect="off"
         class="eh-input"
+        maxlength="100"
         placeholder="搜索题干、选项、答案或专题…"
         aria-label="搜索题库全文"
       />
@@ -318,7 +342,7 @@
     </div>
 
     {#if debouncedQuery}
-      <div class="search-results-list" role="listbox" aria-label="搜索结果">
+      <div class="search-results-list" role="list" aria-label="搜索结果">
         {#if matchedExportCommand}
           <button
             type="button"
@@ -339,7 +363,7 @@
         {#if searchResults.length === 0 && !matchedExportCommand}
           <div class="empty-state empty-state--compact">
             <div class="empty-state-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></div>
-            <p class="empty-state-title">未找到包含「{debouncedQuery}」的题目</p>
+            <p class="empty-state-title">未找到包含「{debouncedQuery.length > 40 ? debouncedQuery.slice(0, 40) + '…' : debouncedQuery}」的题目</p>
             <p class="empty-state-hint">换个关键词试试，或者只输入题干、选项里的一两个字。</p>
             <button type="button" class="btn btn-primary" onclick={() => (rawQuery = '')}>
               清空搜索
@@ -348,7 +372,7 @@
         {:else}
           {#each searchResults as hit (hit.question.id)}
             {@const q = hit.question}
-            {@const qType = questionFilterType(q)}
+            {@const qType = questionFilterType(q, bank?.subjectId)}
             {@const isMistake = bank ? syncStore.isMistake(bank.id, q.id) : false}
             {@const isMastered = bank ? syncStore.isMastered(bank.id, q.id) : false}
             <button

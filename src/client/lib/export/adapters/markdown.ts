@@ -6,6 +6,11 @@ import {
 } from '../text-utils';
 import type { ExportIR, ExportQuestionItem } from '../types';
 
+// 表格单元格：竖线会撑破列数、换行会截断整行，导出前转义（GFM 表格内代码段同样需要 \|）。
+function escapeTableCell(cell: string): string {
+  return cell.replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>');
+}
+
 function renderRichMarkdown(raw: string, widgets?: Record<string, unknown>): string {
   if (!raw?.trim()) return '';
   const blocks = parseRichBlocks(raw, widgets);
@@ -13,15 +18,22 @@ function renderRichMarkdown(raw: string, widgets?: Record<string, unknown>): str
 
   for (const b of blocks) {
     if (b.kind === 'code') {
-      parts.push(`\`\`\`${b.lang}\n${b.code}\n\`\`\``);
+      // 代码里含 ``` 时三反引号围栏会被提前闭合：围栏长度取最长反引号串 +1（至少 3）。
+      const longestRun = Math.max(0, ...(b.code.match(/`+/g) ?? []).map((run) => run.length));
+      const fence = '`'.repeat(Math.max(3, longestRun + 1));
+      const lang = (b.lang || '').split(/\s+/)[0].replace(/`/g, '');
+      parts.push(`${fence}${lang}\n${b.code}\n${fence}`);
     } else if (b.kind === 'image') {
-      parts.push(`![${b.alt || '配图'}](${b.src})`);
+      const alt = (b.alt || '配图').replace(/([\[\]])/g, '\\$1');
+      // src 含空格/括号时用尖括号包裹，否则链接目标会被截断；含 <> 或换行则保持原样。
+      const src = /[\s()]/.test(b.src) && !/[<>\n]/.test(b.src) ? `<${b.src}>` : b.src;
+      parts.push(`![${alt}](${src})`);
     } else if (b.kind === 'table') {
-      const header = `| ${b.header.join(' | ')} |`;
+      const header = `| ${b.header.map(escapeTableCell).join(' | ')} |`;
       const sep = `| ${b.aligns
         .map((a) => (a === 'center' ? ':---:' : a === 'right' ? '---:' : '---'))
         .join(' | ')} |`;
-      const body = b.rows.map((r) => `| ${r.join(' | ')} |`).join('\n');
+      const body = b.rows.map((r) => `| ${r.map(escapeTableCell).join(' | ')} |`).join('\n');
       parts.push([header, sep, body].filter(Boolean).join('\n'));
     } else if (b.kind === 'widget') {
       parts.push(describeWidgetAsMarkdown(b.spec, b.error));

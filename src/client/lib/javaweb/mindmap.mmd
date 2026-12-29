@@ -1,0 +1,96 @@
+mindmap
+  root((JavaWeb 475题))
+    SSM请求全链路
+      DispatcherServlet前端控制器
+      HandlerMapping找Controller
+      Controller接参数
+      Service事务代理
+      Mapper映射SQL
+      DB数据库
+      视图或JSON返回
+    MyBatis系 189题 配比3
+      核心配置
+        SqlSessionFactory总开关
+        properties属性
+        typeAliases别名
+        environments环境 default等于id
+        mappers映射注册
+        JDBC加POOLED固定词
+      Mapper映射
+        namespace等于接口全限定名
+        语句id等于方法名
+        resultType实体别名
+        resultMap列与属性映射
+        关联映射一对一与一对多
+      动态SQL
+        if与where拼条件
+        foreach遍历拼IN
+        collection看传参 array或list或key
+        item与占位符同名
+      SqlSession
+        工厂创建会话
+        getMapper拿代理
+        注解与XML等价
+      MyBatis-Plus 19题
+        TableName绑表
+        TableId主键填列名
+        TableField驼峰转下划线
+        BaseMapper与IService
+        ServiceImpl与selectById
+    Spring核心 186题 配比3
+      IoC与DI
+        容器创建Bean
+        构造器注入推荐
+        setter注入 selftest-471
+        字段注入 Autowired
+        new对象不受容器管
+      Bean作用域
+        默认singleton单例
+        prototype每次新建
+      AOP 44题
+        Joinpoint候选点
+        Pointcut选中的交叉点
+        Aspect切面模块
+        Advice通知五类
+        Transactional本质代理增强
+      事务 28题
+        Service层开事务
+        传播默认REQUIRED
+        隔离级别管并发
+      Spring JDBC 19题
+        JdbcTemplate封装样板
+    SpringMVC 105题 配比2
+      DispatcherServlet统一入口
+      注解映射 RequestMapping定路径
+      数据绑定
+        问号参数用RequestParam
+        路径段用PathVariable
+      拦截器 HandlerInterceptor
+        preHandle返回false中断
+      JSON与RESTful
+        ResponseBody出JSON
+        RestController组合注解
+      文件上传下载
+    JavaWeb地基 99题 配比1.5
+      Servlet生命周期
+        init一次
+        service多次
+        destroy一次
+      作用域
+        request请求范围
+        session服务器端
+        application应用范围
+        Cookie客户端
+      转发与重定向
+        转发一次请求地址不变
+        重定向两次请求地址变
+      JSP内置对象与EL
+    SSM整合 27题 配比0.5
+      三层分工 Controller与Service与Mapper
+      配置串联 Spring统一装配
+      母题 mock-41与mock-42
+    应试配比
+      判断298题 对占67%
+      单选230题 B偏少
+      填空96题 固定词与一致性空
+      应用3题 分录母题

@@ -39,8 +39,10 @@ export function settingsWrite(
       target: userSettings.userId,
       // Drizzle 忽略 undefined，显式 null 清锚点。filter_json 只绑定一次。
       set: { ...fields, updatedAt, filterJson: filterJson === undefined ? undefined : sql`excluded.filter_json` },
+      // 同毫秒 tie 后到胜，与题态口径一致：两设备同毫秒改设置不再静默丢弃后到者；
+      // base CAS 仍在，基版已变的旧设备照样被拒；内容相同的重放只是同值重写。
       setWhere: and(
-        sql`excluded.updated_at > ${userSettings.updatedAt}`,
+        sql`excluded.updated_at >= ${userSettings.updatedAt}`,
         base === undefined ? undefined : eq(userSettings.updatedAt, base),
       ),
     }).returning({ userId: userSettings.userId });

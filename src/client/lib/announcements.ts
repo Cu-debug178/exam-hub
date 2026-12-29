@@ -1,4 +1,5 @@
 import type { AnnouncementLevel, AnnouncementRecord } from '../../shared/types';
+import { fetchWithTimeout } from './fetch-timeout';
 
 const SEEN_STORAGE_KEY = 'examhub_seen_announcements_v1';
 
@@ -102,10 +103,10 @@ export function formatAnnouncementExcerpt(content: string, maxLen = 80): string 
 
 export async function loadActiveAnnouncements(signal?: AbortSignal): Promise<AnnouncementRecord[]> {
   try {
-    const res = await fetch('/api/announcements', {
+    const res = await fetchWithTimeout('/api/announcements', {
       headers: { Accept: 'application/json' },
       signal,
-    });
+    }, 10_000);
     if (!res.ok) return [];
     const ct = res.headers.get('content-type') || '';
     if (!ct.includes('json')) return [];

@@ -68,9 +68,20 @@ export async function getFeatureFlags(
       value: { flags: { ...flags }, updatedAt: { ...updatedAt } },
     };
   } catch (err) {
-    // 缺行仍按默认值开启。读库故障时暂停反馈，避免后台已关闭却仍能提交（降级结果不缓存）。
-    flags.feedback_enabled = false;
     logWorkerError('feature-flags-read', err);
+    // 读库故障不能让管理员已关闭的开关「复活」：PK 建房/大厅只靠 DO+静态题库，
+    // D1 故障时照样能跑，若回落默认值（pk_enabled/pk_lobby 默认开）紧急关停就失效。
+    // 有过期缓存时用最后一次成功读到的值（管理员关停状态不丢，正常开启也不误杀）；
+    // 冷启动无缓存则默认开的开关一律关（fail-closed），默认关的本就是关。
+    if (featureFlagsCache) {
+      return {
+        flags: { ...featureFlagsCache.value.flags },
+        updatedAt: { ...featureFlagsCache.value.updatedAt },
+      };
+    }
+    flags.feedback_enabled = false;
+    flags.pk_enabled = false;
+    flags.pk_lobby = false;
   }
   return { flags, updatedAt };
 }

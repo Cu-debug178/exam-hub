@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from './fetch-timeout';
 import { activationHeaders } from './subject-activation';
 import type { AiExplainResult, AiGradeResult, AiQuotaInfo } from '../../shared/types';
 
@@ -102,11 +103,18 @@ export function getAiErrorMessage(err: unknown): string {
 // ---------------------------------------------------------------------------
 
 let cachedQuota: AiQuotaInfo | null = null;
+let cachedQuotaAt = 0;
 let inFlightQuota: Promise<AiQuotaInfo> | null = null;
+// 跨日、管理员改限额和其他设备消耗后，最多缓存一分钟再重拉。
+const QUOTA_CACHE_TTL_MS = 60_000;
+// 账号代次：换账号清理时递增，上一账号在途的配额请求回来后不得回填缓存，
+// 否则共用浏览器上 B 会看到 A 的剩余额度（面板未挂载时登出走不到面板的清理 effect）。
+let quotaEpoch = 0;
 const quotaListeners = new Set<(q: AiQuotaInfo | null) => void>();
 
 function broadcastQuota(next: AiQuotaInfo | null): void {
   cachedQuota = next;
+  cachedQuotaAt = next ? Date.now() : 0;
   for (const listener of quotaListeners) {
     listener(next);
   }
@@ -117,6 +125,8 @@ export function getCachedAiQuota(): AiQuotaInfo | null {
 }
 
 export function clearCachedAiQuota(): void {
+  quotaEpoch += 1;
+  inFlightQuota = null;
   broadcastQuota(null);
 }
 
@@ -129,13 +139,14 @@ export function subscribeAiQuota(listener: (q: AiQuotaInfo | null) => void): () 
 
 export async function fetchAiQuota(options: { force?: boolean; signal?: AbortSignal } = {}): Promise<AiQuotaInfo> {
   const { force = false, signal } = options;
-  if (!force && cachedQuota) return cachedQuota;
+  if (!force && cachedQuota && Date.now() - cachedQuotaAt < QUOTA_CACHE_TTL_MS) return cachedQuota;
   if (!force && inFlightQuota) return inFlightQuota;
 
+  const epoch = quotaEpoch;
   const task = (async () => {
     let res: Response;
     try {
-      res = await fetch('/api/ai/quota', {
+      res = await fetchWithTimeout('/api/ai/quota', {
         method: 'GET',
         credentials: 'same-origin',
         headers: { Accept: 'application/json' },
@@ -146,19 +157,24 @@ export async function fetchAiQuota(options: { force?: boolean; signal?: AbortSig
     }
 
     if (!res.ok) {
-      if (res.status === 401) broadcastQuota(null);
+      if (res.status === 401 && epoch === quotaEpoch) broadcastQuota(null);
       throw await toAiHttpError(res);
     }
 
     const data = (await res.json()) as AiQuotaInfo;
-    broadcastQuota(data);
+    // 请求期间换了账号：结果属于上一账号，只回给原调用方，不进共享缓存。
+    if (epoch === quotaEpoch) broadcastQuota(data);
     return data;
   })();
 
   if (!force) {
-    inFlightQuota = task.finally(() => {
+    // 不能写 task.finally(...) 再与 task 比较：finally 返回新 Promise，
+    // 比较恒假，失败的请求会被永久缓存，之后每次打开面板都拿到同一个拒绝。
+    inFlightQuota = task;
+    const clear = () => {
       if (inFlightQuota === task) inFlightQuota = null;
-    });
+    };
+    task.then(clear, clear);
     return inFlightQuota;
   }
   return task;
@@ -330,6 +346,11 @@ export async function askAiStream(
 
     if (buffer.trim()) {
       processLine(buffer);
+    }
+    // 上游回错误帧/立即关流时 fullText 为空：不能当成功，
+    // 否则面板只留一条用户消息、配额已扣却无任何提示。
+    if (!fullText.trim()) {
+      throw new AiClientError('unavailable', res.status, 'AI 未返回内容，请稍后重试');
     }
     return fullText;
   } catch (err) {

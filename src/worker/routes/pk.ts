@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { normalizePkName } from '../../shared/nickname';
 import type {
   PkCreateRoomRequest,
@@ -13,6 +14,12 @@ import { requireAdminRole, requireAuth } from '../lib/auth';
 import { isFeatureEnabled } from '../lib/feature-flags';
 import { randomHex } from '../lib/crypto';
 import { sha256 } from '../lib/key-store';
+import { ipRateLimit } from '../lib/rate-limit';
+
+const MINUTE = 60_000;
+function tooMany(c: { json: (body: unknown, status: number, headers?: Record<string, string>) => Response }, retry: number) {
+  return c.json({ error: '操作过于频繁，请稍后再试' }, 429, { 'Retry-After': String(retry) });
+}
 import type { PkInitPayload, PkStoredQuestion } from '../pk-room';
 import type { WorkerAppEnv } from '../types';
 
@@ -129,13 +136,15 @@ export const pkRoutes = new Hono<WorkerAppEnv>()
     if (!upgradeHeader || upgradeHeader.toLowerCase() !== 'websocket') {
       return c.json({ error: 'Expected WebSocket upgrade' }, 426);
     }
+    const lobbyRetry = ipRateLimit(c.req.raw, [['pk-lobby', 120, MINUTE]]);
+    if (lobbyRetry) return tooMany(c, lobbyRetry);
     const stub = c.env.PK_LOBBY.get(c.env.PK_LOBBY.idFromName('global'));
     return stub.fetch(`http://pk-lobby/ws${url.search}`, {
       method: 'GET',
       headers: c.req.raw.headers,
     });
   })
-  .post('/create', async (c) => {
+  .post('/create', bodyLimit({ maxSize: 16 * 1024, onError: (c) => c.json({ error: '请求过大' }, 413) }), async (c) => {
     let body: Partial<PkCreateRoomRequest>;
     try {
       body = (await c.req.json()) as Partial<PkCreateRoomRequest>;
@@ -149,6 +158,12 @@ export const pkRoutes = new Hono<WorkerAppEnv>()
     const rawPlayerId = typeof body.playerId === 'string' ? body.playerId.trim() : '';
     const playerId = VALID_PLAYER_ID_RE.test(rawPlayerId) ? rawPlayerId : generatePlayerId();
 
+    // 建房落 DO 存储+抽题：按 IP+playerId 与 IP 总量双维限流（校园 NAT 靠 playerId 区分）。
+    const createRetry = ipRateLimit(c.req.raw, [
+      [`pk-create:${playerId}`, 10, MINUTE],
+      ['pk-create-ip', 120, MINUTE],
+    ]);
+    if (createRetry) return tooMany(c, createRetry);
     if (!bankId) {
       return c.json({ error: '请选择题库' }, 400);
     }
@@ -229,7 +244,7 @@ export const pkRoutes = new Hono<WorkerAppEnv>()
     return c.json({ error: '房间码生成繁忙，请重试' }, 503);
   })
   // PK 的公开连接仍允许游客。只有单独取答案才查站内登录态，不能用房主身份替代管理员。
-  .post('/:room/answer-key', requireAuth, requireAdminRole, async (c) => {
+  .post('/:room/answer-key', requireAuth, requireAdminRole, bodyLimit({ maxSize: 4 * 1024, onError: (c) => c.json({ error: '请求过大' }, 413) }), async (c) => {
     const roomCode = c.req.param('room').trim().toUpperCase();
     if (!ROOM_CODE_RE.test(roomCode)) return c.json({ error: '房间码格式错误' }, 400);
     const body = await c.req.json<{ playerId?: unknown; sessionToken?: unknown }>().catch(() => null);
@@ -254,6 +269,14 @@ export const pkRoutes = new Hono<WorkerAppEnv>()
     const activations = c.req.header('X-Subject-Activations');
     if (activations) headers.set('X-Subject-Activations', activations);
     const connect = c.req.query('connect') === '1';
+    // meta 可枚举房间码、connect=1 铸票落盘：分别限流，铸票更严。
+    const metaRetry = connect
+      ? ipRateLimit(c.req.raw, [
+          [`pk-ticket:${roomCode}`, 30, MINUTE],
+          ['pk-ticket-ip', 120, MINUTE],
+        ])
+      : ipRateLimit(c.req.raw, [['pk-meta', 240, MINUTE]]);
+    if (metaRetry) return tooMany(c, metaRetry);
     const res = await stub.fetch('http://pk-room/meta' + (connect ? '?connect=1' : ''), { headers });
     const response = new Response(res.body, res);
     const ticket = response.headers.get('X-PK-Ticket');

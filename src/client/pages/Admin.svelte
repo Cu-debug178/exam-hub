@@ -24,7 +24,6 @@
     type AdminMeResponse,
     type AdminOverviewResponse,
   } from '../lib/admin-api';
-  import { featureStore } from '../lib/features.svelte';
   import { showToast } from '../lib/modern-ui';
   import '../admin.css';
 
@@ -65,7 +64,8 @@
     { id: 'feedback', label: '反馈', icon: 'send', key: '0' },
   ];
 
-  let navItems = $derived(NAV_ITEMS.filter((n) => n.id !== 'feedback' || featureStore.flags.feedback_enabled));
+  // 反馈页签常显：关 feedback_enabled 只是停收新反馈，管理员仍要处理存量。
+  const navItems = NAV_ITEMS;
 
   function readInitialTab(): AdminTab {
     if (typeof window === 'undefined') return 'overview';
@@ -196,11 +196,7 @@
     void checkSession();
   });
 
-  $effect(() => {
-    if (activeTab === 'feedback' && !featureStore.flags.feedback_enabled) switchTab('overview');
-  });
-
-  // 按显式键位切换，隐藏反馈页签时保留其余模块的快捷键。
+  // 按显式键位切换各模块。
   $effect(() => {
     if (typeof window === 'undefined' || !me?.authenticated) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -427,7 +423,7 @@
           </div>
 
           <div class="adm-rail-foot adm-hide-sm">
-            <span class="adm-kbd-hint"><kbd>1</kbd>–<kbd>9</kbd>{#if featureStore.flags.feedback_enabled}、<kbd>0</kbd>{/if} 切换模块</span>
+            <span class="adm-kbd-hint"><kbd>1</kbd>–<kbd>9</kbd>、<kbd>0</kbd> 切换模块</span>
             <span class="adm-kbd-hint"><kbd>K</kbd> 密钥　<kbd>B</kbd> 备份</span>
           </div>
         </aside>
@@ -485,9 +481,7 @@
           {:else if activeTab === 'backup'}
             <AdminBackupTab />
           {:else if activeTab === 'feedback'}
-            {#if featureStore.flags.feedback_enabled}
-              <AdminFeedbackTab />
-            {/if}
+            <AdminFeedbackTab />
           {:else}
             <AdminUsersTab
               initialUsers={overview?.users ?? []}

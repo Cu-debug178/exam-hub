@@ -2,13 +2,13 @@
 
 [Open Exam Hub](https://exam.zhoushoutong.us.ci/) · [中文说明](#中文说明) · [维护与发布手册](HANDOVER.md)
 
-Exam Hub is a multi-subject review app with a cloud-synced mistake notebook, mock exams and live PK matches. The [static catalog](public/banks/catalog.json) lists **2,750 questions in 6 banks across 6 subjects** as of December 26, 2026. The table below uses the catalog IDs. Admin overrides, visibility rules and subject activation can change what a student sees.
+Exam Hub is a multi-subject review app with a cloud-synced mistake notebook, mock exams and live PK matches. The [static catalog](public/banks/catalog.json) lists **2,312 questions in 5 banks across 5 subjects** as of December 29, 2026; with the key-hidden Cloud Computing bank (`dip-exam`, 230 questions, served only via the Worker API) the total is **2,542 questions in 6 banks**. The table below uses the catalog IDs. Admin overrides, visibility rules and subject activation can change what a student sees.
 
 | Subject | 科目 | Bank ID | Questions / 题数 |
 | --- | --- | --- | ---: |
 | Software Quality Testing | 软件质量测试 | `sqt-401` | 489 |
 | Computer Organization | 计算机组成原理 | `coa-exam` | 656 |
-| JavaEE | JavaEE | `javaee-exam` | 627 |
+| JavaEE | JavaEE | `javaee-exam` | 526 |
 | Introduction to Mao Zedong Thought and the Theory of Socialism with Chinese Characteristics | 毛泽东思想和中国特色社会主义理论体系概论 | `maogai-exam` | 486 |
 | Cloud Computing | 云计算 | `dip-exam` | 230 |
 | Cloud Computing Technology | 云计算技术 | `cloud-exam` | 206 |
@@ -46,7 +46,7 @@ The IndexedDB group runs Firefox with all page and API requests handled locally.
 
 ## 中文说明
 
-Exam Hub 支持刷题、背题、错题和期末模拟卷四种模式，也支持 PK 对战和跨设备续学。2026 年 12 月 26 日的[静态目录](public/banks/catalog.json)共 **6 科、6 库、2,750 题**。上表分别列出云计算和云计算技术。计组连线题已包含在主库内，目录外的旧文件不重复计数。实际可见范围以 `/api/catalog` 返回的目录为准。
+Exam Hub 支持刷题、背题、错题和期末模拟卷四种模式，也支持 PK 对战和跨设备续学。2026 年 12 月 29 日的[静态目录](public/banks/catalog.json)共 **5 科、5 库、2,312 题**；加上密钥隐藏、只经 Worker API 下发的云计算（`dip-exam`，230 题），共 **6 库、2,542 题**。上表分别列出云计算和云计算技术。计组连线题已包含在主库内，目录外的旧文件不重复计数。实际可见范围以 `/api/catalog` 返回的目录为准。
 
 `src/client/` 存放页面、组件、Store 和导出工具，`src/worker/` 存放 API、D1 访问和 PK 房间，`src/shared/` 存放共享类型与判题逻辑。静态题库在 `public/banks/`，数据库迁移在 `drizzle/migrations/`，部署配置见 [wrangler.jsonc](wrangler.jsonc)。
 

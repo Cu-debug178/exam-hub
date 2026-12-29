@@ -1,4 +1,5 @@
 <script lang="ts">
+  import LocalShelf from '../components/LocalShelf.svelte';
   import VersionConflictDialog from '../components/admin/VersionConflictDialog.svelte';
   import {
     cancelSubjectIntentPrefetch,
@@ -293,7 +294,11 @@
         {/each}
       </div>
     </section>
+  {/if}
 
+  <LocalShelf />
+
+  {#if catalog}
     <footer class="eh-subtle-footer" aria-label="快捷操作提示">
       <span>按 <kbd>Shift</kbd>+<kbd>E</kbd> 或 <kbd>{modKey}</kbd>+<kbd>K</kbd> 导出试卷 · 右键书本快速导出 · <kbd>?</kbd> 快捷键</span>
     </footer>

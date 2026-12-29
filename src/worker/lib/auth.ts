@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull, lte } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, lte } from 'drizzle-orm';
 import { drizzle, type DrizzleD1Database } from 'drizzle-orm/d1';
 import { createMiddleware } from 'hono/factory';
 import { HTTPException } from 'hono/http-exception';
@@ -72,12 +72,13 @@ export function buildSessionCookieHeader(
 }
 
 /** 重置密码时会话必须与改密同批写入，提交成功后才下发 cookie。 */
-export function prepareSession(userId: number, request: Request) {
+export async function prepareSession(userId: number, request: Request) {
   const token = randomHex(SESSION_TOKEN_BYTES);
   const now = Date.now();
   const expiresAt = now + SESSION_MAX_AGE_SECONDS * 1000;
   return {
-    values: { token, userId, expiresAt, createdAt: new Date(now).toISOString() },
+    // 与设备令牌同口径：D1 只存摘要，数据库副本不能直接当 cookie 用。
+    values: { token: await sha256(token), userId, expiresAt, createdAt: new Date(now).toISOString() },
     cookie: buildSessionCookieHeader(token, SESSION_MAX_AGE_SECONDS, request),
   };
 }
@@ -87,14 +88,15 @@ export async function createSessionCookie(
   userId: number,
   request: Request
 ): Promise<string> {
-  const session = prepareSession(userId, request);
+  const session = await prepareSession(userId, request);
   await db.insert(sessions).values(session.values);
   return session.cookie;
 }
 
 export async function deleteSession(d1: D1Database, token: string): Promise<void> {
   const db = drizzle(d1);
-  await db.delete(sessions).where(eq(sessions.token, token));
+  // 兼容哈希化之前的明文行，退出时两种存法都清掉。
+  await db.delete(sessions).where(inArray(sessions.token, [token, await sha256(token)]));
 }
 
 export function toPublicUser(user: PublicUser): PublicUser {
@@ -113,7 +115,8 @@ export async function getAuthUser(request: Request, env: Env, { readOnly = false
   if (!token) return null;
 
   const db = drizzle(env.DB);
-  const row = await db
+  const tokenHash = await sha256(token);
+  const findByStoredToken = (stored: string) => db
     .select({
       id: users.id,
       username: users.username,
@@ -123,14 +126,22 @@ export async function getAuthUser(request: Request, env: Env, { readOnly = false
     })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
-    .where(eq(sessions.token, token))
+    .where(eq(sessions.token, stored))
     .get();
+  // 先按摘要查；查不到再认哈希化之前的明文行，命中后原地升级为摘要，
+  // 存量登录不中断，明文行随使用逐步消失。
+  let row = await findByStoredToken(tokenHash);
+  const legacy = !row;
+  if (legacy) row = await findByStoredToken(token);
 
   if (!row) return null;
 
   if (Number(row.expiresAt) <= Date.now()) {
-    if (!readOnly) await db.delete(sessions).where(eq(sessions.token, token));
+    if (!readOnly) await db.delete(sessions).where(eq(sessions.token, legacy ? token : tokenHash));
     return null;
+  }
+  if (legacy && !readOnly) {
+    await db.update(sessions).set({ token: tokenHash }).where(eq(sessions.token, token));
   }
 
   return { ...toPublicUser(row), token, authMethod: 'cookie' };
@@ -203,7 +214,7 @@ export async function resolveAuthUser(request: Request, env: Env, { readOnly = f
  * Strictly requires both `role === 'admin'` AND the designated admin username
  * (`zhoushoutong`), preventing privilege escalation if any other row were marked admin.
  */
-function isAdminUser(user: PublicUser | null | undefined): boolean {
+export function isAdminUser(user: PublicUser | null | undefined): boolean {
   return Boolean(
     user &&
       user.role === 'admin' &&

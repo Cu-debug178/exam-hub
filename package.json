@@ -11,6 +11,7 @@
     "verify:worker": "wrangler deploy --dry-run",
     "build": "npm run verify:banks && vite build --configLoader native",
     "check": "svelte-check --config ./svelte.config.js --tsconfig ./tsconfig.json && tsc -p tsconfig.worker.json --noEmit",
+    "test:ai-provider": "node --test scripts/test-ai-provider.mjs",
     "test:worker-device-auth": "node --test scripts/test-worker-device-auth.mjs",
     "test:pk-ticket": "node --test scripts/test-pk-ticket.mjs",
     "test:manifest-signature": "node --test scripts/test-manifest-signature.mjs",

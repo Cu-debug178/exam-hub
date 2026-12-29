@@ -444,32 +444,63 @@ export class MockPaperStore {
     const before = this.papers.length;
     this.papers = this.papers.filter((p) => p.id !== paperId);
     if (this.papers.length === before) return false;
-    return this.#persist();
+    return this.#persist(new Set([paperId]));
   }
 
-  #hydrate(): void {
-    if (!this.#storage) return;
+  #readStored(): SavedMockPaper[] | null {
+    if (!this.#storage) return null;
     try {
       const raw = this.#storage.getItem(STORAGE_KEY);
-      if (!raw) return;
+      if (!raw) return null;
       const parsed: unknown = JSON.parse(raw);
-      if (!isPlainObject(parsed) || parsed.version !== STORAGE_VERSION) return;
-      if (!Array.isArray(parsed.papers)) return;
+      if (!isPlainObject(parsed) || parsed.version !== STORAGE_VERSION) return null;
+      if (!Array.isArray(parsed.papers)) return null;
 
       const list: SavedMockPaper[] = [];
       for (const item of parsed.papers) {
         const clean = sanitizePaper(item);
         if (clean) list.push(clean);
       }
-      this.papers = list;
+      return list;
     } catch {
       // Ignore malformed localStorage snapshots.
+      return null;
     }
   }
 
-  #persist(): boolean {
+  #hydrate(): void {
+    const list = this.#readStored();
+    if (list) this.papers = list;
+  }
+
+  /**
+   * 写前与存储现状按卷合并：本 store 只在构造时 hydrate 一次，整表覆盖会
+   * 把另一标签页新建/更新的模拟卷抹掉（本页任何一次进度同步都触发）。
+   * 合并口径：存储里有、本页没有的卷保留（deletedIds 除外）；同卷取
+   * updatedAt 较新者。同一卷两页同时作答仍是整卷 LWW，草稿级合并无法
+   * 区分「已清空」与「没见过」，不在此处理。
+   */
+  #persist(deletedIds?: ReadonlySet<string>): boolean {
     try {
       if (!this.#storage) throw new Error('Storage unavailable');
+      const stored = this.#readStored();
+      if (stored) {
+        const byId = new Map<string, SavedMockPaper>();
+        for (const paper of stored) {
+          if (!deletedIds?.has(paper.id)) byId.set(paper.id, paper);
+        }
+        for (const paper of this.papers) {
+          const other = byId.get(paper.id);
+          if (!other || paper.updatedAt >= other.updatedAt) byId.set(paper.id, paper);
+        }
+        const merged = [...byId.values()].sort(
+          (a, b) => b.createdAt - a.createdAt || b.serial - a.serial
+        );
+        for (let i = merged.length - 1; i >= 0 && merged.length > MAX_SAVED_PAPERS; i--) {
+          if (merged[i].submitted) merged.splice(i, 1);
+        }
+        this.papers = merged;
+      }
       this.#storage.setItem(
         STORAGE_KEY,
         JSON.stringify({ version: STORAGE_VERSION, papers: this.papers })

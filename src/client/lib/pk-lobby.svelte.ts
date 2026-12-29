@@ -6,7 +6,7 @@ import type {
 } from '../../shared/types';
 import { mergeLobbyDelta } from '../../shared/pk-delta';
 import { showToast } from './modern-ui';
-import { getOrCreatePkPlayerId, getPkLobbyToken, getSavedPkName, savePkLobbyToken, savePkName } from './pk';
+import { getOrCreatePkPlayerId, getPkLobbyToken, getSavedPkName, rotatePkPlayerId, savePkLobbyToken, savePkName } from './pk';
 
 /**
  * PK 大厅客户端单例：连接跨页面存活（大厅 → 房间），这样房主在房间里
@@ -40,6 +40,8 @@ let lobbySeq: number | undefined;
 let awaitingResync = false;
 let intentionalClose = false;
 let reconnectCount = 0;
+let handshakeFailures = 0;
+let identityRotated = false;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -143,8 +145,20 @@ function openSocket(): void {
   const socket = new WebSocket(`${proto}//${window.location.host}/api/pk/lobby/ws?${params}`);
 
   ws = socket;
+  let opened = false;
+  let handshakeTimedOut = false;
+  // 握手挂起时主动关闭并重连；超时不代表凭证被拒，不能据此轮换身份。
+  const handshakeTimer = setTimeout(() => {
+    if (ws === socket && socket.readyState === WebSocket.CONNECTING) {
+      handshakeTimedOut = true;
+      socket.close();
+    }
+  }, 15_000);
   socket.onopen = () => {
+    clearTimeout(handshakeTimer);
     if (ws !== socket) return;
+    opened = true;
+    handshakeFailures = 0;
     connStatus = 'connected';
     reconnectCount = 0;
     sendPresence();
@@ -158,6 +172,7 @@ function openSocket(): void {
     }
   };
   socket.onclose = (event) => {
+    clearTimeout(handshakeTimer);
     if (ws !== socket) return;
     ws = null;
     clearPending();
@@ -169,7 +184,19 @@ function openSocket(): void {
     }
     connStatus = 'closed';
     // 4001 = 被新标签页顶掉，再重连会和新页互相踢，直接停
-    if (event.code === 4001 || reconnectCount >= MAX_RECONNECT) return;
+    if (event.code === 4001) return;
+    // 握手阶段就被拒（JS 看不到 HTTP 状态）且连败两次：多半是本机
+    // playerId 已被认领但凭证丢失，旧身份永远进不去。轮换新身份重试
+    // 一次；服务端真故障时新身份同样连不上，随后走正常重连上限停下。
+    if (!opened && !handshakeTimedOut && ++handshakeFailures >= 2 && !identityRotated) {
+      identityRotated = true;
+      handshakeFailures = 0;
+      reconnectCount = 0;
+      rotatePkPlayerId();
+      reconnectTimer = setTimeout(openSocket, 500);
+      return;
+    }
+    if (reconnectCount >= MAX_RECONNECT) return;
     reconnectCount += 1;
     reconnectTimer = setTimeout(openSocket, 2000);
   };
@@ -238,6 +265,8 @@ export const pkLobbyStore = {
       reconnectTimer = null;
     }
     reconnectCount = 0;
+    handshakeFailures = 0;
+    identityRotated = false;
     openSocket();
   },
 

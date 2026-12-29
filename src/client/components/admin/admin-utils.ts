@@ -102,6 +102,7 @@ export const TYPE_BAR_CLASS: Record<FilterQuestionType, string> = {
   judge: 'is-t-judge',
   blank: 'is-t-blank',
   matching: 'is-t-matching',
+  fenlu: 'is-t-fenlu',
   short: 'is-t-short',
   application: 'is-t-application',
 };

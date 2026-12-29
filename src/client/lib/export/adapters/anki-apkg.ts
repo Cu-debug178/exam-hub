@@ -10,6 +10,7 @@
 
 import AnkiExport from 'anki-apkg-export';
 import sqlWasmUrl from 'sql.js/dist/sql-wasm.wasm?url';
+import { fetchExportImageBytes } from '../text-utils';
 import type { AnkiBuildResult, ExportIR } from '../types';
 import { buildAnkiExport } from './anki-tsv';
 
@@ -169,24 +170,17 @@ export async function buildAnkiApkgBlob(
     }
 
     const mediaMap = new Map<string, string>();
-    if (typeof fetch === 'function') {
-      const uniqueList = Array.from(uniqueSrcs);
-      await Promise.all(
-        uniqueList.map(async (src, idx) => {
-          try {
-            const res = await fetch(src);
-            if (!res.ok) return;
-            const bytes = new Uint8Array(await res.arrayBuffer());
-            if (bytes.byteLength === 0) return;
-            const filename = makeSafeMediaFilename(src, idx + 1);
-            mediaMap.set(src, filename);
-            exporter.addMedia(filename, bytes);
-          } catch {
-            // 单张外链图片失败不影响整个牌组打包
-          }
-        })
-      );
-    }
+    const uniqueList = Array.from(uniqueSrcs);
+    await Promise.all(
+      uniqueList.map(async (src, idx) => {
+        // 有界抓取（超时/大小上限）：单张外链慢图或大文件不挂死整个牌组打包。
+        const bytes = await fetchExportImageBytes(src);
+        if (!bytes) return;
+        const filename = makeSafeMediaFilename(src, idx + 1);
+        mediaMap.set(src, filename);
+        exporter.addMedia(filename, bytes);
+      })
+    );
 
     // 2. 按牌型写入全部卡片（`noteId` 绑定 GUID 防止二次导入重复）
     const hasValidCloze = ankiData.rows.some(
