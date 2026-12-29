@@ -13870,7 +13870,6 @@
       "source": "学习通自测（李长青）；权威zip 分录.txt:1",
       "stem": "某公司的雇员分为以下几类：Employee（父类，属性为姓名 name、生日月份 month；方法 getSalary(int month) 根据月份确定工资，该月过生日额外奖励 100 元）；SalariedEmployee（拿固定工资，属性 monthsalary）；HourlyEmployee（按小时计薪，每月超出 160 小时部分按 1.5 倍发放，属性 hourSalary、monthHour）。请用 setter 方法注入完成对象的创建，并编写单元测试。程序代码如下，请填写程序中注释提示的代码。 \n 一．applicationContext.xml（bean 工厂配置） \n <!-- 装配固定月薪员工 --> \n <bean id=\"sm\" class=\"com.hkd.employee.______1______\"><!-- 1处填写固定月薪员工类名 --> \n <property name=\"name\" value=\"tom\"/> \n <property name=\"month\" value=\"10\"/> \n <property name=\"monthsalary\" value=\"______2______\"/><!-- 2处填写月薪数值 --></bean><!-- 装配小时工 --> \n <bean id=\"he\" class=\"com.hkd.employee.______3______\"><!-- 3处填写按小时计薪员工类名 --> \n <property name=\"name\" value=\"tom\"/><property name=\"month\" value=\"10\"/> \n <property name=\"______4______\" value=\"100\"/><!-- 4处填写每小时工资属性名 --> \n <property name=\"monthHour\" value=\"______5______\"/><!-- 5处填写月工作小时数 --> \n </bean> \n 二．单元测试类 EmployeeTest \n ______6______ factory=null;//6处填写Bean工厂接口名 \n @______7______//7处填写初始化方法注解 \n public void init(){ \n factory=new ______8______(\"app*.xml\");//8处填写加载配置文件的上下文类名 \n } \n @______9______//9处填写测试方法注解 \n public void testSalaried(){ \n SalariedEmployee sm=(SalariedEmployee)factory.______10______(\"sm\");//10处填写从工厂获取Bean的方法System.out.println(sm.______11______(10));//11处填写计算工资的方法 \n } \n @______12______public void testHourly(){ \n HourlyEmployee he=(HourlyEmployee)factory.getBean(\"______13______\");//13处填写小时工Bean的id \n System.out.println(he.______14______());//14处填写输出员工信息的方法（需完善toString） \n System.out.println(he.getSalary(10)); \n }",
       "tags": [
-        "AI补充",
         "Spring",
         "XML 装配",
         "JUnit"
@@ -14001,6 +14000,7 @@
       "topic": "MyBatis-Plus",
       "examTag": "变体模拟",
       "tags": [
+        "AI补充",
         "分录变体",
         "按主键查询",
         "RestController",
@@ -14026,6 +14026,7 @@
       "topic": "MyBatis-Plus",
       "examTag": "变体模拟",
       "tags": [
+        "AI补充",
         "分录变体",
         "按主键查询",
         "构造器注入",
@@ -14051,6 +14052,7 @@
       "topic": "MyBatis-Plus",
       "examTag": "变体模拟",
       "tags": [
+        "AI补充",
         "分录变体",
         "按主键查询",
         "TableId",
@@ -14076,6 +14078,7 @@
       "topic": "MyBatis",
       "examTag": "变体模拟",
       "tags": [
+        "AI补充",
         "分录变体",
         "foreach",
         "List传参",
@@ -14100,6 +14103,7 @@
       "topic": "MyBatis",
       "examTag": "变体模拟",
       "tags": [
+        "AI补充",
         "分录变体",
         "foreach",
         "Map传参",
@@ -14125,6 +14129,7 @@
       "topic": "MyBatis",
       "examTag": "变体模拟",
       "tags": [
+        "AI补充",
         "分录变体",
         "foreach",
         "注解Mapper",
