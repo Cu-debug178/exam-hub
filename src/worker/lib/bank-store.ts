@@ -1,8 +1,8 @@
 import { logWorkerError } from './error-log';
 import { and, desc, eq, inArray, max } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
-import { STATIC_BANK_HASHES, STATIC_BANK_SUMMARIES } from '../../shared/bank-hashes.generated';
-import { normalizeObjectiveQuestions } from '../../shared/judge';
+import { STATIC_BANK_HASHES, STATIC_BANK_MANIFEST, STATIC_BANK_SUMMARIES } from '../../shared/bank-hashes.generated';
+import { correctOptionKeys, normalizeJudgeQuestion, normalizeObjectiveQuestions } from '../../shared/judge';
 import type {
   AdminBankBaseVersion,
   AdminGlobalConfig,
@@ -34,6 +34,7 @@ import {
   PRIVATE_CATALOG_SUBJECTS,
   PRIVATE_SUBJECT_IDS,
 } from './private-banks';
+import { normalizeOptionKey } from '../../shared/option-mapping';
 
 export const AUTHORITATIVE_MOCK_ID = 'llm-mock-01';
 export const GLOBAL_CONFIG_KEY = 'global';
@@ -288,9 +289,19 @@ export function getHiddenTopicSetForBank(config: AdminGlobalConfig, bankId: stri
 
 export function filterBankByHiddenTopics(bank: ExamBank, hiddenSet: ReadonlySet<string>): ExamBank {
   if (hiddenSet.size === 0) return bank;
+  const questions = bank.questions.filter((q) => !hiddenSet.has((q.topic ?? '').trim()));
+  if (questions.length === bank.questions.length) return bank;
+  // 固定卷引用了被隐藏章节的题时整套下线：只删题会让客户端静默少题、
+  // 满分仍按原卷计算，学生分数不可比。随机蓝图保留，题池不足在组卷页明示。
+  const keptIds = new Set(questions.map((q) => q.id));
+  const presetPapers = (bank.presetPapers ?? []).filter((paper) =>
+    paper.sections.every((sec) => sec.questionIds.every((qid) => keptIds.has(qid)))
+  );
+  const { presetPapers: _dropped, ...rest } = bank;
   return {
-    ...bank,
-    questions: bank.questions.filter((q) => !hiddenSet.has((q.topic ?? '').trim())),
+    ...rest,
+    questions,
+    ...(presetPapers.length > 0 ? { presetPapers } : {}),
   };
 }
 
@@ -514,6 +525,52 @@ export function validateSingleQuestion(
     correctAnswer,
     answerFormats: { points, brief, detail },
   };
+
+  // 合并答案完整性与判分兼容校验：选项不能缺失/重复/空白，多选至少两项，
+  // 空填空与无参考答案主观题拒绝；答案解析共用判分 helper，保留自定义键与旧判断格式。
+  if (type === 'single' || type === 'multi' || type === 'judge') {
+    const optionKeys = (options ?? []).map((o) => normalizeOptionKey(o.key));
+    if (optionKeys.length < 2 || optionKeys.some((k) => !k) ||
+        new Set(optionKeys).size !== optionKeys.length) {
+      return { ok: false, error: `${prefix}题目 ${id} 的选项至少需 2 个且 key 不得重复` };
+    }
+    if (options?.some((o) => !o.text.trim())) {
+      return { ok: false, error: `${prefix}题目 ${id} (${type}) 存在文案为空的选项` };
+    }
+  }
+  if (type === 'judge') {
+    const normalized = normalizeJudgeQuestion(question);
+    if (normalized.correctAnswer !== 'T' && normalized.correctAnswer !== 'F') {
+      return { ok: false, error: `${prefix}题目 ${id} 的判断题答案无法识别（需为 T/F、对/错或对应选项）` };
+    }
+  } else if (type === 'single' || type === 'multi') {
+    const optionKeys = (options ?? []).map((o) => normalizeOptionKey(o.key));
+    const answerKeys = correctOptionKeys(question);
+    if ((type === 'single' ? answerKeys.length !== 1 : answerKeys.length < 2) ||
+        answerKeys.some((k) => !optionKeys.includes(k))) {
+      return {
+        ok: false,
+        error: `${prefix}题目 ${id} 的正确答案不在选项中（${type === 'single' ? '单选需恰好 1 个' : '多选至少 2 个'}）`,
+      };
+    }
+  } else if (type === 'blank') {
+    const blanks = Array.isArray(correctAnswer) ? correctAnswer : [correctAnswer];
+    // 与客户端判分 normalizeBlankText 同口径：只剩空白/逗号/下划线的空永远判错。
+    const gradable = (v: string) => v.normalize('NFKC').replace(/[\s,，_]/g, '').length > 0;
+    if (blanks.length === 0 || blanks.some((v) => !gradable(v))) {
+      return { ok: false, error: `${prefix}题目 ${id} 的填空答案不能为空（每一空都需可判分）` };
+    }
+  }
+
+  if (type === 'short' || type === 'application') {
+    const hasAnswer =
+      (typeof correctAnswer === 'string' && correctAnswer.trim()) ||
+      (Array.isArray(correctAnswer) && correctAnswer.some((v) => v.trim())) ||
+      brief.trim() || detail.trim();
+    if (!hasAnswer) {
+      return { ok: false, error: `${prefix}题目 ${id} (${type}) 无参考答案` };
+    }
+  }
 
   return { ok: true, question };
 }
@@ -1861,6 +1918,19 @@ export async function resolveBanksManifest(request: Request, env: WorkerBindings
     const { id } = entry;
     const source = entry.loadMode === 'static' ? 'static' : 'override';
     const file = source === 'static' ? entry.file || '/banks/' + id + '.json' : '/api/banks/' + id;
+    // 公开静态库的完整哈希/字节数/题数构建期已预计算（verify:banks 校验与文件一致）。
+    // 清单是未登录可达的端点，逐请求重读+解析+哈希全部题库（约 5MB）是纯放大面；
+    // 覆盖/隐藏章节/密钥库仍走下方实时路径，授权与新鲜度口径不变。
+    const precomputed = source === 'static' ? STATIC_BANK_MANIFEST[id] : undefined;
+    if (precomputed && precomputed.file === file) {
+      return {
+        id, source, file,
+        sha256: precomputed.sha256,
+        bytes: precomputed.bytes,
+        questionCount: precomputed.questionCount,
+        version: precomputed.sha256.slice(0, 12),
+      };
+    }
     let bank: ExamBank | null;
     let bytes: BufferSource;
     if (source === 'static') {

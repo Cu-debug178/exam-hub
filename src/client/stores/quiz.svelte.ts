@@ -35,10 +35,12 @@ import {
   type SavedMockPaper,
   type SavedMockPaperDraft,
 } from './mock-papers.svelte';
+import { fenluAnswersFor, isFenluAnswerCorrect } from '../../shared/fenlu';
 import { evaluateMockPool, matchesBlueprintSection } from '../lib/mock-sources';
 import {
   FILTER_QUESTION_TYPES,
   getExpectedBlanks,
+  isBlankAnswerCorrect,
   isSubjectiveType,
   normalizeBlankText,
   normalizeQuestionType,
@@ -293,11 +295,8 @@ function buildNormalizedFilter(filter: FilterConfig): FilterConfig {
   };
 }
 
-function createEmptyDraft(question: Question | null): QuestionDraft {
-  const blanks =
-    question && normalizeQuestionType(question.type) === 'blank'
-      ? Array.from({ length: getExpectedBlanks(question).length }, () => '')
-      : [];
+function createEmptyDraft(blankCount = 0): QuestionDraft {
+  const blanks = Array.from({ length: blankCount }, () => '');
   return {
     isAnswerVisible: false,
     hasPeeked: false,
@@ -356,15 +355,17 @@ class QuizAttempt {
   drafts = $state<Record<string, QuestionDraft>>({});
   assisted?: { userId: number; attempt: QuizAttempt };
 
-  constructor(index = 0, question: Question | null = null) {
+  constructor(index = 0, blankCount = 0) {
     this.index = $state(index);
-    this.current = $state(createEmptyDraft(question));
+    this.current = $state(createEmptyDraft(blankCount));
   }
 }
 
 /** 本地持久化的刷题会话（仅 localStorage，不进 D1）：「继续上次」恢复整组题序+已答记录。 */
 interface PersistedQuizSession {
   v: 1;
+  /** 写入时账号（0=游客）；换账号不恢复他人的「继续上次」。旧版无此字段归游客。 */
+  ownerId?: number;
   seeds?: QuizSeeds;
   filter?: CheckpointFilter;
   flaggedIds?: string[];
@@ -663,18 +664,19 @@ export class QuizStore {
       judge: 0,
       blank: 0,
       matching: 0,
+      fenlu: 0,
       short: 0,
       application: 0,
     };
     for (const q of this.modeQuestions) {
-      counts[questionFilterType(q)] += 1;
+      counts[questionFilterType(q, this.bank?.subjectId)] += 1;
     }
     return counts;
   });
 
   /**
    * 题型筛选栏按当前模式题池实际存在的题型动态生成，
-   * 每门学科只显示自己的题型（如计组无多选、JavaEE 只有单选/填空/判断）。
+   * 每门学科只显示自己的题型（如计组无多选、JavaEE 含单选/填空/判断/应用分录变体）。
    * 已激活（仅看/排除）的题型即使当前库计数为 0 也保留显示，避免切库后筛选残留却无从取消。
    */
   availableFilterTypes = $derived.by(() =>
@@ -695,7 +697,7 @@ export class QuizStore {
     const topicSet = topics.length > 0 ? new Set(topics) : null;
 
     return this.modeQuestions.filter((q) => {
-      const normalizedType = questionFilterType(q);
+      const normalizedType = questionFilterType(q, this.bank?.subjectId);
       if (includeSet && !includeSet.has(normalizedType)) {
         return false;
       }
@@ -749,7 +751,7 @@ export class QuizStore {
     }
     const userId = this.#sync.user.id;
     if (base.assisted?.userId !== userId) {
-      base.assisted = { userId, attempt: new QuizAttempt(base.index, this.currentSet[base.index]) };
+      base.assisted = { userId, attempt: new QuizAttempt(base.index, this.#blankCount(this.currentSet[base.index])) };
     }
     return base.assisted.attempt;
   }
@@ -782,9 +784,28 @@ export class QuizStore {
       : 0
   );
 
-  expectedBlankCount = $derived(
-    this.currentQuestion?.type === 'blank' ? getExpectedBlanks(this.currentQuestion).length : 0
-  );
+  // 模拟卷可合并多个来源，分录判定必须取题目所属库的科目，不能凭题干猜测。
+  getFenluAnswers(q: Question): string[] | null {
+    if (q.type !== 'application') return null;
+    // 老版本已交的卷只有自评分和文字草稿，不能把历史成绩按缺失的空位重算成零分。
+    if (this.mode === 'mock' && this.mockSubmitted && !Object.hasOwn(this.mockObjectiveResults, q.id)) return null;
+    const owner = this.getOwnerBankId(q.id);
+    const bank = owner === this.bank?.id ? this.bank : this.#mockExtraBanks.find((b) => b.id === owner);
+    return fenluAnswersFor(bank?.subjectId, q);
+  }
+
+  #blankCount(q?: Question | null): number {
+    if (!q) return 0;
+    return q.type === 'blank' ? getExpectedBlanks(q).length : this.getFenluAnswers(q)?.length ?? 0;
+  }
+
+  currentFenluAnswers = $derived(this.currentQuestion ? this.getFenluAnswers(this.currentQuestion) : null);
+  expectedBlankCount = $derived(this.#blankCount(this.currentQuestion));
+
+  isMockSubjective(qid: string): boolean {
+    const q = this.#questionMap.get(qid);
+    return !!q && isSubjectiveType(normalizeQuestionType(q.type)) && !this.getFenluAnswers(q);
+  }
 
   canGoPrev = $derived(this.currentIndex > 0);
   canGoNext = $derived(!this.isNextLocked && this.currentIndex < this.currentSet.length - 1);
@@ -864,7 +885,7 @@ export class QuizStore {
         };
         sectionMap.set(item.sectionId, sec);
       }
-      const subj = isSubjectiveType(item.type);
+      const subj = this.isMockSubjective(item.qid);
       const answered = this.isMockQuestionAnswered(item.qid);
       if (answered) answeredCount += 1;
 
@@ -1000,9 +1021,15 @@ export class QuizStore {
   // Auto-Mastery & Auto-Mistake-Removal Streak Tracking (localStorage-only)
   // ---------------------------------------------------------------------------
 
+  // 连对按账号隔离（0=游客）：共用浏览器换账号时，上一账号的连对不能
+  // 帮下一账号自动清错题/标掌握。节点恢复的 streak 是快照自带，不在此列。
+  #streakKey(examId: string, qid: string): string {
+    return `${this.#sync.user?.id ?? 0}\u001f${makeQuestionStateKey(examId, qid)}`;
+  }
+
   getCorrectStreak(examId: string, qid: string): number {
     const key = makeQuestionStateKey(examId, qid);
-    return this.#restoredStreaks[key] ?? this.#correctStreaks[key] ?? 0;
+    return this.#restoredStreaks[key] ?? this.#correctStreaks[this.#streakKey(examId, qid)] ?? 0;
   }
 
   setMasteryThreshold(threshold: MasteryThreshold): void {
@@ -1150,7 +1177,7 @@ export class QuizStore {
    */
   clearSetDrafts(): void {
     this.#attempt.drafts = {};
-    this.#attempt.current = createEmptyDraft(this.currentQuestion);
+    this.#attempt.current = createEmptyDraft(this.expectedBlankCount);
     if (this.assistedPractice) return;
     this.#reviewDrafts.clear();
     this.#seeds.options = newSeed();
@@ -1685,6 +1712,17 @@ export class QuizStore {
     const preset = (bank.presetPapers ?? []).find((p) => p.id === presetId);
     if (!preset) return null;
 
+    // 固定卷缺题/重题时整套拒绝：静默跳题会少题且满分按原卷算，分数不可比
+    // （隐藏章节、题库更新删题、旧缓存都可能造成引用悬空）。
+    const presetQids = preset.sections.flatMap((sec) => sec.questionIds);
+    if (
+      presetQids.length === 0 ||
+      new Set(presetQids).size !== presetQids.length ||
+      presetQids.some((qid) => !this.#questionMap.has(qid))
+    ) {
+      return null;
+    }
+
     const items: MockPaperItem[] = [];
     for (const sec of preset.sections) {
       sec.questionIds.forEach((qid, i) => {
@@ -1774,9 +1812,8 @@ export class QuizStore {
       const q = this.#questionMap.get(item.qid);
       if (!q) continue;
       const savedDraft = paper.drafts[item.qid];
-      const base = createEmptyDraft(q);
-      const qType = normalizeQuestionType(q.type);
-      const subj = isSubjectiveType(qType);
+      const base = createEmptyDraft(this.#blankCount(q));
+      const subj = this.isMockSubjective(q.id);
       const isObjOk = !subj && paper.submitted ? Boolean(paper.objectiveResults[item.qid]) : null;
       restoredDrafts[item.qid] = {
         ...base,
@@ -1833,10 +1870,9 @@ export class QuizStore {
     for (const item of this.mockPaper) {
       const q = this.#questionMap.get(item.qid);
       if (!q) continue;
-      const qType = normalizeQuestionType(q.type);
-      const existingDraft = nextDrafts[q.id] ?? createEmptyDraft(q);
+      const existingDraft = nextDrafts[q.id] ?? createEmptyDraft(this.#blankCount(q));
 
-      if (isSubjectiveType(qType)) {
+      if (this.isMockSubjective(q.id)) {
         nextDrafts[q.id] = {
           ...existingDraft,
           isAnswerVisible: true,
@@ -1849,11 +1885,8 @@ export class QuizStore {
       // Multi-blank questions (e.g. 连线 matching) earn partial credit per
       // correct blank instead of all-or-nothing; the boolean result above
       // still drives the mistake book (only a clean sweep counts correct).
-      if (qType === 'blank') {
-        const total = getExpectedBlanks(q).length;
-        nextFractions[q.id] =
-          total > 0 ? (total - evaluation.wrongBlankIndices.length) / total : 0;
-      }
+      const total = this.#blankCount(q);
+      if (total > 0) nextFractions[q.id] = (total - evaluation.wrongBlankIndices.length) / total;
 
       if (evaluation.attempted) {
         const ownerBankId = item.sourceBankId || this.getOwnerBankId(q.id) || bank.id;
@@ -1891,7 +1924,7 @@ export class QuizStore {
    */
   setMockSelfScore(qid: string, rawScore: number): void {
     const item = this.#mockItemMap.get(qid);
-    if (!item || !Number.isFinite(rawScore)) return;
+    if (!item || !this.isMockSubjective(qid) || !Number.isFinite(rawScore)) return;
     const clamped = Math.max(0, Math.min(item.score, rawScore));
     const rounded = Math.round(clamped * 2) / 2;
     this.mockSelfScores = {
@@ -2352,8 +2385,8 @@ export class QuizStore {
     if (
       !bank ||
       !question ||
-      normalizeQuestionType(question.type) !== 'blank' ||
-      this.mode === 'mock'
+      !this.expectedBlankCount ||
+      this.mode === 'mock' || this.mode === 'recite'
     ) {
       return { ok: false, wrongIndices: [], locked: this.isNextLocked };
     }
@@ -2367,16 +2400,8 @@ export class QuizStore {
       return { ok: true, wrongIndices: [], locked: false, autoMastered: false };
     }
 
-    const expected = getExpectedBlanks(question);
-    const wrongIndices: number[] = [];
-
-    for (let i = 0; i < expected.length; i++) {
-      const actualNorm = normalizeBlankText(this.blankInputs[i] ?? '');
-      const expectedNorm = normalizeBlankText(expected[i] ?? '');
-      if (!actualNorm || actualNorm !== expectedNorm) {
-        wrongIndices.push(i);
-      }
-    }
+    const { wrongBlankIndices: wrongIndices } = this.#evaluateObjectiveDraft(question, this.#draft);
+    if (this.currentFenluAnswers) this.#draft.isAnswerVisible = true;
 
     this.#draft.wrongBlankIndices = wrongIndices;
     this.#draft.hasAnswered = true;
@@ -2421,7 +2446,7 @@ export class QuizStore {
     const question = this.currentQuestion;
     // 与 gradeCurrentResult/submitBlankAnswer 一致：模拟卷交卷前、背题模式不许自评落账，
     // 否则会绕过 mock 的统一判分直接写错题/掌握状态。
-    if (!bank || !question || this.mode === 'mock' || this.mode === 'recite') {
+    if (!bank || !question || this.currentFenluAnswers || this.mode === 'mock' || this.mode === 'recite') {
       return { ok: false };
     }
 
@@ -2446,6 +2471,7 @@ export class QuizStore {
     if (!bank || !question || this.mode === 'mock') return null;
 
     const qType = normalizeQuestionType(question.type);
+    if (this.currentFenluAnswers) return null;
     if (isSubjectiveType(qType)) {
       return this.selfGradeShort(isCorrect);
     }
@@ -2476,7 +2502,7 @@ export class QuizStore {
     const question = this.currentQuestion;
     if (!question || this.mode === 'mock') return null;
     const qType = normalizeQuestionType(question.type);
-    if (qType === 'blank') return this.submitBlankAnswer();
+    if (this.expectedBlankCount) return this.submitBlankAnswer();
     if (qType === 'multi') return this.submitMultiAnswer();
     return null;
   }
@@ -2487,6 +2513,7 @@ export class QuizStore {
     if (!this.assistedPractice || !this.#sync.adminAutoAnswer || !q ||
         (this.hasAnswered && !this.isNextLocked)) return false;
 
+    if (this.currentFenluAnswers) return this.submitBlankAnswer(this.currentFenluAnswers).ok;
     const type = normalizeQuestionType(q.type);
     if (type === 'blank') {
       const inputs = getExpectedBlanks(q);
@@ -2733,14 +2760,14 @@ export class QuizStore {
       };
     }
 
-    if (qType === 'blank') {
-      const expected = getExpectedBlanks(question);
+    const fenlu = this.getFenluAnswers(question);
+    if (qType === 'blank' || fenlu) {
+      const expected = fenlu ?? getExpectedBlanks(question);
+      const check = fenlu ? isFenluAnswerCorrect : isBlankAnswerCorrect;
       const attempted = draft.blankInputs.some((v) => v.trim().length > 0);
       const wrongIndices: number[] = [];
       for (let i = 0; i < expected.length; i++) {
-        const actualNorm = normalizeBlankText(draft.blankInputs[i] ?? '');
-        const expectedNorm = normalizeBlankText(expected[i] ?? '');
-        if (!actualNorm || actualNorm !== expectedNorm) {
+        if (!check(draft.blankInputs[i] ?? '', expected[i] ?? '')) {
           wrongIndices.push(i);
         }
       }
@@ -2779,14 +2806,15 @@ export class QuizStore {
     let streaksChanged = false;
     const changes = grades.map(({ examId, qid, isCorrect, streakBase }) => {
       const key = makeQuestionStateKey(examId, qid);
-      const current = this.#correctStreaks[key] ?? 0;
+      const streakKey = this.#streakKey(examId, qid);
+      const current = this.#correctStreaks[streakKey] ?? 0;
       const next = isCorrect ? (streakBase ?? this.#restoredStreaks[key] ?? current) + 1 : 0;
       // 恢复后首次判分接续节点。即使新值碰巧和本机相等，也要解除这道题的覆盖。
       delete this.#restoredStreaks[key];
       // $state 的题级属性可直接更新。整张知识点卡或一次交卷只序列化一次连对表。
       if (next !== current) {
-        if (next) this.#correctStreaks[key] = next;
-        else delete this.#correctStreaks[key];
+        if (next) this.#correctStreaks[streakKey] = next;
+        else delete this.#correctStreaks[streakKey];
         streaksChanged = true;
       }
 
@@ -2832,8 +2860,9 @@ export class QuizStore {
   #resetCorrectStreak(examId: string, qid: string): void {
     const key = makeQuestionStateKey(examId, qid);
     delete this.#restoredStreaks[key];
-    if (!(key in this.#correctStreaks)) { this.#persistStreaksToStorage(); return; }
-    delete this.#correctStreaks[key];
+    const streakKey = this.#streakKey(examId, qid);
+    if (!(streakKey in this.#correctStreaks)) { this.#persistStreaksToStorage(); return; }
+    delete this.#correctStreaks[streakKey];
     this.#persistStreaksToStorage();
   }
 
@@ -2849,7 +2878,10 @@ export class QuizStore {
       const cleaned: Record<string, number> = {};
       for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
         if (typeof v === 'number' && Number.isFinite(v) && v >= 1) {
-          cleaned[k] = Math.floor(v);
+          // 旧版 key 无账号前缀，归游客（0）；不认领给任一登录账号。
+          const parts = k.split('\u001f');
+          const key = parts.length >= 3 ? k : `0\u001f${k}`;
+          cleaned[key] = Math.max(cleaned[key] ?? 0, Math.floor(v));
         }
       }
       this.#correctStreaks = cleaned;
@@ -3157,6 +3189,7 @@ export class QuizStore {
     }
     const session: PersistedQuizSession = {
       v: 1,
+      ownerId: this.#sync.user?.id ?? 0,
       seeds: { ...this.#seeds }, filter: this.#checkpointFilter(), bookType: this.bookType,
       ordered: this.#ordered, elapsedMs: this.elapsedMs, paused: this.paused, flaggedIds: [...this.flaggedIds],
       bankId: this.bank.id,
@@ -3171,7 +3204,7 @@ export class QuizStore {
     };
     try {
       if (!this.#storage) throw new Error('Storage unavailable');
-      this.#storage.setItem(QUIZ_SESSION_STORAGE_KEY, JSON.stringify(session));
+      this.#storage.setItem(`${QUIZ_SESSION_STORAGE_KEY}:${this.#sync.user?.id ?? 0}`, JSON.stringify(session));
       this.#sessionPersistDirty = false;
       this.sessionSaveError = null;
     } catch {
@@ -3192,12 +3225,17 @@ export class QuizStore {
   #readPersistedQuizSession(): PersistedQuizSession | null {
     if (!this.#storage) return null;
     try {
-      const raw = this.#storage.getItem(QUIZ_SESSION_STORAGE_KEY);
+      const owner = this.#sync.user?.id ?? 0;
+      const raw = this.#storage.getItem(`${QUIZ_SESSION_STORAGE_KEY}:${owner}`)
+        ?? (owner === 0 ? this.#storage.getItem(QUIZ_SESSION_STORAGE_KEY) : null);
       if (!raw) return null;
       const parsed: unknown = JSON.parse(raw);
       if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
       const o = parsed as Record<string, unknown>;
       if (o.v !== 1 || typeof o.bankId !== 'string') return null;
+      const ownerId = typeof o.ownerId === 'number' && Number.isSafeInteger(o.ownerId) && o.ownerId > 0
+        ? o.ownerId : 0;
+      if (ownerId !== (this.#sync.user?.id ?? 0)) return null;
       if (o.mode !== 'practice' && o.mode !== 'wrong') return null;
       const ids = Array.isArray(o.currentSetIds)
         ? o.currentSetIds.filter((x): x is string => typeof x === 'string')
@@ -3218,6 +3256,7 @@ export class QuizStore {
       }
       return {
         v: 1,
+        ownerId,
         seeds: validSeeds(o.seeds) ? o.seeds : undefined,
         filter: validCheckpointFilter(o.filter) ? o.filter : undefined,
         ordered: typeof o.ordered === 'boolean' ? o.ordered : undefined,
@@ -3272,8 +3311,7 @@ export class QuizStore {
         .filter(([qid]) => validSet.has(qid))
         .map(([qid, draft]) => {
           const q = this.#questionMap.get(qid);
-          const qType = q ? normalizeQuestionType(q.type) : 'short';
-          const expectedBlanks = q && qType === 'blank' ? getExpectedBlanks(q).length : 0;
+          const expectedBlanks = this.#blankCount(q);
           const selectedOptions = q ? restoreSelectedOptions(q, draft.selectedOptions) : [];
           return [
             qid,
@@ -3281,17 +3319,17 @@ export class QuizStore {
               ...draft,
               selectedOptions,
               blankInputs:
-                qType === 'blank'
+                expectedBlanks > 0
                   ? Array.from({ length: expectedBlanks }, (_, i) => draft.blankInputs[i] ?? '')
                   : [],
               wrongBlankIndices:
-                qType === 'blank'
+                expectedBlanks > 0
                   ? draft.wrongBlankIndices.filter(
                       (i) => Number.isInteger(i) && i >= 0 && i < expectedBlanks
                     )
                   : [],
-              isNextLocked: qType === 'blank' ? draft.isNextLocked : false,
-              blankFailedOnce: qType === 'blank' ? draft.blankFailedOnce : false,
+              isNextLocked: expectedBlanks > 0 ? draft.isNextLocked : false,
+              blankFailedOnce: expectedBlanks > 0 ? draft.blankFailedOnce : false,
               streakBase:
                 draft.streakBase !== null ? Math.max(0, Math.floor(draft.streakBase)) : null,
             },
@@ -3312,7 +3350,7 @@ export class QuizStore {
   #restoreOrInitDraftForCurrent(attempt = this.#attempt): void {
     const question = this.currentSet[attempt.index] ?? null;
     const saved = question && this.mode !== 'recite' ? attempt.drafts[question.id] : undefined;
-    attempt.current = saved ? cloneDraft(saved) : createEmptyDraft(question);
+    attempt.current = saved ? cloneDraft(saved) : createEmptyDraft(this.#blankCount(question));
   }
 }
 

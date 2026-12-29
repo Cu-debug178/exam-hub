@@ -1,3 +1,4 @@
+import { FILTER_QUESTION_TYPES } from '../../shared/types';
 import { hc } from 'hono/client';
 import type {
   AnswerFormat,
@@ -19,6 +20,7 @@ import type {
 import { MODES as VALID_STUDY_MODES, validSyncPage, validateChangeRecord } from '../../shared/sync-validation';
 import {
   ACTIVE_USER_KEY, IndexedSyncStorage, InjectedSyncStorage, LEGACY_SYNC_KEY, PREVIEW_PREFIX,
+  SyncStorageCorruptError,
   afterAck, applyPatch, mergePatches, preferencePatch, sameQuestion, type SettingsPatch,
   type LocalMeta, type LocalQuestion, type LocalSnapshot, type LocalWrite, type StorageOperation,
 } from '../lib/sync-storage';
@@ -31,6 +33,7 @@ import {
   sanitizeShortcutOverrides,
   saveLocalShortcuts,
 } from '../lib/shortcuts';
+import { clearCachedAiQuota } from '../lib/ai-client';
 import { reportAuthLink } from '../lib/telemetry';
 import { savePkName } from '../lib/pk';
 import { sanitizeShelfIds, sanitizeShelfSortMode } from '../lib/shelf-order';
@@ -117,15 +120,7 @@ const ADMIN_USERNAME = 'zhoushoutong';
 const ADMIN_OPTIONS_KEY = 'exam_hub_v2_admin_options_';
 type AdminOptions = { autoAnswer: boolean; highlight: boolean };
 
-const VALID_QUESTION_TYPES = new Set<FilterQuestionType>([
-  'single',
-  'multi',
-  'judge',
-  'blank',
-  'matching',
-  'short',
-  'application',
-]);
+const VALID_QUESTION_TYPES = new Set<FilterQuestionType>(FILTER_QUESTION_TYPES);
 const VALID_ANSWER_FORMATS = new Set<AnswerFormat>(['points', 'brief', 'detail']);
 const VALID_THEMES = new Set<UserSettingsRecord['theme']>(['light', 'dark', 'eink']);
 const VALID_PRACTICE_ORDERS = new Set<PracticeOrder>(['by-type', 'by-type-topic', 'random']);
@@ -444,6 +439,9 @@ export class SyncStore {
   pendingChangeCount = $state(0);
   pendingRemoteResume = $state<RemoteResumeAnchor | null>(null);
   resetNotice = $state<string | null>(null);
+  /** 本机记录修复进行中（横幅按钮禁用态，避免连点并发修复）。 */
+  storageRepairing = $state(false);
+  #autoRepairTried = false;
 
   isAuthenticated = $derived(this.user !== null);
   isAdmin = $derived(
@@ -1037,6 +1035,8 @@ export class SyncStore {
         return { ok: false, error: await extractErrorMessage(res, '改名失败，请重试') };
       }
       const status = await res.json();
+      // 短时限流只返回错误，日额度用尽才同时返回最新昵称和额度。
+      if (!('userId' in status)) return { ok: false, error: status.error };
       if (!this.#applyDisplayName(status)) return { ok: false, error: '账号已切换，请刷新' };
       if ('error' in status && typeof status.error === 'string') {
         return { ok: false, error: status.error, status };
@@ -1416,6 +1416,8 @@ export class SyncStore {
     this.#pendingChanges.clear();
     this.pendingChangeCount = 0;
     this.questionStates = {};
+    // 节点 overlay 同属重置前进度：不清则清空后当前题组仍按旧错题/掌握展示并落账。
+    this.clearCheckpointStates();
     this.#settingsBase = 0;
     this.#nextAnchorAt = 0;
     this.#pendingSettings = null;
@@ -1464,6 +1466,9 @@ export class SyncStore {
     await this.ready;
     const owner = user?.id ?? 0;
     if (owner !== this.#owner) {
+      // AI 配额缓存是模块级共享的：换账号（含登出）必须清掉，
+      // 不能等 AI 面板挂载后靠 effect 清理（面板未挂载时登出就漏了）。
+      clearCachedAiQuota();
       const epoch = ++this.#epoch;
       this.#queuedResync = false;
       this.#inFlightSync = null;
@@ -1609,8 +1614,60 @@ export class SyncStore {
         const shortcuts = loadLocalShortcuts(this.#storage);
         if (Object.keys(shortcuts).length) this.settings.filter.shortcuts = shortcuts;
       }
-    } catch {
+    } catch (error) {
+      // 内容损坏先自动自愈一次：保留可读进度、只清垃圾行，修好后重读恢复。
+      // 配额等暂时失败不触发（删数据解决不了配额），仍走横幅提示。
+      if (error instanceof SyncStorageCorruptError && await this.#attemptRepair()) {
+        try {
+          const saved = await this.#repository.read(this.#owner);
+          if (saved) {
+            this.#restore(saved);
+            this.#preview();
+          }
+          this.storageError = null;
+          return;
+        } catch { /* 修复后仍读不出，落到横幅手动入口。 */ }
+      }
       this.storageError = SAVE_ERROR;
+    }
+  }
+
+  /**
+   * 修复本机同步库（横幅「修复本机记录」入口，也供自动自愈复用）。
+   * 修复后把当前内存进度重新落账：页面里未保存的答题不因重建丢失；
+   * 代次守卫保证管理员已清空的旧进度不会被内存快照复活。
+   */
+  async repairLocalStorage(): Promise<boolean> {
+    return this.#attemptRepair(true);
+  }
+
+  async #attemptRepair(manual = false): Promise<boolean> {
+    if (!(this.#repository instanceof IndexedSyncStorage) || this.storageRepairing) return false;
+    if (!manual && this.#autoRepairTried) return false;
+    this.#autoRepairTried = true;
+    this.storageRepairing = true;
+    try {
+      const result = await this.#repository.repair();
+      // 内存快照回写 + 排队中的失败写入按原顺序重试。
+      this.#save(Object.keys(this.questionStates), { settingsChanged: true });
+      await this.#flushPendingPersist();
+      if (this.#writes.length) {
+        this.storageError = '本机记录已清理，但重新保存仍失败。请关闭其他本站标签页后点「修复本机记录」重试，不要清除站点数据。';
+        return false;
+      }
+      this.storageError = null;
+      const dropped = result.droppedAccounts + result.droppedQuestions;
+      this.resetNotice = result.rebuilt
+        ? '本机学习记录库已损坏并重建，当前页面的进度已重新保存到本机；此前未同步到云端的记录无法恢复，登录后会与云端自动对账。'
+        : dropped > 0
+          ? `本机学习记录已修复：保留 ${result.keptQuestions} 条可读记录，清除 ${dropped} 条损坏数据（损坏部分无法恢复）；云端已同步的进度不受影响，登录后自动对账。`
+          : '本机学习记录已修复，可读进度全部保留。';
+      return true;
+    } catch {
+      this.storageError = '本机记录修复未完成：请关闭其他本站标签页后点「修复本机记录」重试，不要清除站点数据。';
+      return false;
+    } finally {
+      this.storageRepairing = false;
     }
   }
 
@@ -1702,9 +1759,15 @@ export class SyncStore {
         this.#writes.shift();
       }
       this.storageError = null;
-    } catch {
+    } catch (error) {
       // 保留整个失败批次，下一次编辑、手动同步或隐藏页面时按原账号原代次重试。
       this.storageError = SAVE_ERROR;
+      // 内容损坏导致的持续写入失败自动自愈一次；修复内部会回写内存快照
+      // 并重试队列。先清 #saving 再调，避免修复里的 flush 拿到本轮 Promise 死等。
+      if (error instanceof SyncStorageCorruptError && !this.#autoRepairTried) {
+        this.#saving = null;
+        await this.#attemptRepair();
+      }
     } finally {
       this.#saving = null;
     }

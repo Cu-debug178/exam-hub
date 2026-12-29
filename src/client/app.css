@@ -2751,6 +2751,26 @@
     line-height: 1.6;
   }
 
+  /* 原位填写只占一行，长标识符可在输入框里水平滚动，不限制实际输入长度。 */
+  .fenlu-blank {
+    font: inherit;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    letter-spacing: normal;
+    padding: 1px 0.5ch;
+    border: 0;
+    border-bottom: 2px solid var(--primary);
+    border-radius: 4px;
+    background: var(--primary-soft);
+    color: var(--text);
+    scroll-margin-block: 7rem;
+  }
+
+  .fenlu-blank::placeholder { color: var(--text-2); text-align: center; }
+  .fenlu-blank.is-reference { color: var(--text-2); background: transparent; border-color: var(--border-strong); }
+  .fenlu-blank.is-correct { color: var(--green); background: var(--green-soft); border-color: currentColor; }
+  .fenlu-blank.is-wrong { color: var(--red); background: var(--red-soft); border-color: currentColor; border-bottom-style: dashed; }
+  .fenlu-blank:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+
   .blank-input,
   .essay-input {
     width: 100%;
@@ -11170,6 +11190,7 @@
     .pk-code-pill,
     .pk-input,
     .pk-hall-chip,
+    .fenlu-blank,
     .eh-code-wrap,
     .eh-popover-panel[popover],
     dialog.eh-dialog,
@@ -11637,6 +11658,7 @@
   html[data-eink="on"] .batch-chip,
   html[data-eink="on"] .batch-custom-input,
   html[data-eink="on"] .kbd-record-btn,
+  html[data-eink="on"] .fenlu-blank,
   html[data-eink="on"] .eh-code-wrap,
   html[data-eink="on"] .eh-inline-code,
   html[data-eink="on"] .kbd-conflict-banner,
@@ -11649,6 +11671,9 @@
     border-radius: 4px;
     box-shadow: none;
   }
+
+  html[data-eink="on"] .fenlu-blank.is-wrong { border-style: dashed; }
+  html[data-eink="on"] .fenlu-blank.is-correct { border-bottom-width: 3px; }
 
   html[data-eink="on"] .mock-score-total strong {
     color: #000;
@@ -13045,6 +13070,68 @@
     .pk-arena-hp-fill,
     .pk-arena-timer-fill {
       background: Highlight;
+    }
+  }
+}
+
+@layer overrides {
+  /*
+   * 平板触控目标（laneF 实测：顶栏 32px、模式段 28px、横幅关闭 28px、
+   * 指南目录 38px、PK 选项片 36px）。仅 >=768px 且粗指针时把主要目标
+   * 提到 44px（次要分段 40px）；桌面鼠标（pointer: fine）保持紧凑设计，
+   * 手机端已有各自的单行顶栏尺寸，不在此放大以免挤爆 360px 宽度。
+   */
+  @media (min-width: 768px) and (pointer: coarse) {
+    .topbar .btn,
+    .topbar .btn-sm,
+    .topbar summary.btn,
+    .brand-title-link,
+    .eh-ann-banner .btn-sm,
+    .eh-ann-banner-trigger {
+      min-block-size: 44px;
+    }
+    .brand-title-link {
+      padding-block: 8px;
+    }
+    .eh-ann-dismiss-btn {
+      min-inline-size: 44px;
+      min-block-size: 44px;
+    }
+    .mode-switch {
+      min-block-size: 48px;
+      padding: 2px;
+    }
+    .mode-switch > .eh-seg-thumb {
+      inset-block: 2px;
+    }
+    .mode-btn {
+      min-block-size: 44px;
+      padding-inline: 14px;
+    }
+    .guide-toc button {
+      min-block-size: 44px;
+    }
+    .pk-hall-chip,
+    .pk-hall-type-pill,
+    .pk-count-pill,
+    .pk-code-pill,
+    .pk-step-pill,
+    .pk-arena-mute {
+      min-block-size: 44px;
+    }
+    .pk-arena-mute {
+      inline-size: 44px;
+      block-size: 44px;
+    }
+    .sheet-num {
+      min-inline-size: 44px;
+      min-block-size: 44px;
+    }
+    .ans-format-btn {
+      min-block-size: 40px;
+    }
+    .btn-sm {
+      min-block-size: 40px;
     }
   }
 }

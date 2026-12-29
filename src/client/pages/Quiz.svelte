@@ -2,7 +2,7 @@
   import { correctOptionKeys } from '../../shared/judge';
   import { normalizeOptionKey } from '../../shared/option-mapping';
   import { tick, type Snippet } from 'svelte';
-  import type { Question, StudyMode } from '../../shared/types';
+  import type { FilterQuestionType, Question, StudyMode } from '../../shared/types';
   import AiPanel from '../components/AiPanel.svelte';
   import AiMathText from '../components/AiMathText.svelte';
   import AnswerBox from '../components/AnswerBox.svelte';
@@ -11,10 +11,10 @@
   import AppleSwitch from '../components/AppleSwitch.svelte';
   import FilterBar from '../components/FilterBar.svelte';
   import MockReviewView from '../components/MockReviewView.svelte';
-  import RichText from '../components/RichText.svelte';
+  import QuestionStem from '../components/QuestionStem.svelte';
   import SearchModal from '../components/SearchModal.svelte';
   import type { SettingsSection } from '../components/SettingsModal.svelte';
-  import { QUESTION_TYPE_FULL_LABELS, QUESTION_TYPE_LABELS } from '../lib/banks';
+  import { capCountToBank, QUESTION_TYPE_FULL_LABELS, QUESTION_TYPE_LABELS } from '../lib/banks';
   import RecitePanel from '../components/RecitePanel.svelte';
   import { isEinkActive, isMotionSuppressed } from '../lib/eink';
   import {
@@ -32,9 +32,12 @@
     showToast,
   } from '../lib/modern-ui';
   import {
+    formatOptionShortcutRange,
     formatShortcutKey,
+    markMarkKeyGuardSeen,
     normalizeKeyEvent,
     resolveOptionByShortcut,
+    shouldGuardMarkKey,
   } from '../lib/shortcuts';
   import {
     getExpectedBlanks,
@@ -715,7 +718,7 @@
     }
     e.preventDefault();
     const bank = quizStore.bank;
-    const mistakes = syncStore.getExamStats(bank.id).mistakes;
+    const mistakes = capCountToBank(syncStore.getExamStats(bank.id).mistakes, bank.questions.length);
     if (quizStore.mode === 'mock') {
       onOpenContextMenu({
         x: e.clientX,
@@ -765,7 +768,7 @@
       showToast(`已交卷 · 连对 ${n} 次自动移出错题并加入已掌握，可在设置中调整`, 3400);
     } else {
       showToast(
-        `已交卷 · 客观题 ${res.summary.objectiveScore}/${res.summary.objectiveMax} 分，请对主观题自评`,
+        `已交卷 · 客观题 ${res.summary.objectiveScore}/${res.summary.objectiveMax} 分${res.summary.totalSubjectiveCount ? '，请对主观题自评' : ''}`,
         2800
       );
     }
@@ -846,6 +849,11 @@
   function handleSubmitBlank() {
     const q = quizStore.currentQuestion;
     if (!q) return;
+    // 预览时原位显示的是参考答案，不能误将屏幕上看不到的草稿提交判错。
+    if (quizStore.currentFenluAnswers && answerDisplayVisible && !quizStore.hasAnswered) {
+      quizStore.hideAnswer();
+      return;
+    }
     const wasCleanPass =
       quizStore.hasAnswered && !quizStore.isNextLocked && quizStore.lastSubmissionCorrect === true;
     const wasAnswerVisible = quizStore.isAnswerVisible;
@@ -876,7 +884,7 @@
     }
 
     if (quizStore.isNextLocked) {
-      showToast('请先订正全部错误填空后再继续');
+      showToast('请先订正全部错误空位后再继续');
       return;
     }
     if (quizStore.canGoNext) {
@@ -1158,7 +1166,7 @@
     suppressSwipeClickUntil = performance.now() + 450;
     if (dx < 0) {
       if (quizStore.isNextLocked) {
-        showToast('请先订正全部错误填空后再继续');
+        showToast('请先订正全部错误空位后再继续');
         snapSwipeBack(dx);
       } else if (quizStore.canGoNext) {
         cancelAutoNext();
@@ -1241,7 +1249,7 @@
     el.setSelectionRange(pos, pos);
   }
 
-  function handleBlankKeydown(e: KeyboardEvent) {
+  function handleBlankKeydown(e: KeyboardEvent, fenluIndex?: number) {
     if (e.isComposing || e.keyCode === 229) return;
     // 只拦 Enter 连发（连环提交/跳题）；退格等编辑键的长按连删要保留。
     if (e.repeat && e.key === 'Enter') {
@@ -1250,7 +1258,7 @@
     }
     // Grouped digits: Backspace/Delete landing on a grouping space would be
     // undone by re-formatting; remove the neighbouring digit instead.
-    if ((e.key === 'Backspace' || e.key === 'Delete') && e.currentTarget instanceof HTMLInputElement) {
+    if (fenluIndex === undefined && (e.key === 'Backspace' || e.key === 'Delete') && e.currentTarget instanceof HTMLInputElement) {
       const el = e.currentTarget;
       const start = el.selectionStart ?? 0;
       const end = el.selectionEnd ?? 0;
@@ -1269,6 +1277,19 @@
     }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
+      // 编号已校验为连续，DOM 顺序即空号顺序。回绕查找，避免漏填前面的空。
+      if (fenluIndex !== undefined && e.currentTarget instanceof HTMLInputElement) {
+        const inputs = e.currentTarget.closest('.drill-stem')?.querySelectorAll<HTMLInputElement>('input.fenlu-blank');
+        if (inputs) {
+          for (let step = 1; step <= inputs.length; step++) {
+            const next = inputs[(fenluIndex + step) % inputs.length];
+            if (!next.value.trim()) {
+              next.focus();
+              return;
+            }
+          }
+        }
+      }
       if (quizStore.mode === 'mock') {
         handleNextAction();
         return;
@@ -1283,6 +1304,21 @@
         handleSubmitBlank();
       }
     }
+  }
+
+  function handleMarkShortcut(action: 'toggleMistake' | 'toggleMastered', qid?: string) {
+    // 首次按默认 X/C 只提示不落账：A–D 直觉用户按 C 是想选选项 C，
+    // 直接标掌握会污染数据。提示后标记已读，再按一次才真正执行。
+    if (shouldGuardMarkKey(action, shortcuts)) {
+      markMarkKeyGuardSeen();
+      showToast(
+        `注意：${formatShortcutKey(shortcuts.toggleMastered)} 不是选项键——${formatShortcutKey(shortcuts.toggleMistake)} 进/出错题，${formatShortcutKey(shortcuts.toggleMastered)} 标掌握；选项是 ${formatOptionShortcutRange(shortcuts)} 或 1–6。本次未生效，再按一次才执行。`,
+        6000
+      );
+      return;
+    }
+    if (action === 'toggleMistake') handleToggleMistake(qid);
+    else handleToggleMastered(qid);
   }
 
   function handleWindowKeydown(e: KeyboardEvent) {
@@ -1345,7 +1381,7 @@
     const q = quizStore.currentQuestion;
     if (!q) return;
 
-    const qType = normalizeQuestionType(q.type);
+    const qType = quizStore.currentFenluAnswers ? 'fenlu' : normalizeQuestionType(q.type);
     const canSelectOptions =
       (qType === 'single' || qType === 'multi' || qType === 'judge') &&
       (quizStore.mode === 'mock' || (!quizStore.hasAnswered && !quizStore.isAnswerVisible));
@@ -1373,7 +1409,7 @@
         }
         return;
       }
-      if (qType === 'blank' && (!quizStore.hasAnswered || quizStore.isNextLocked)) {
+      if ((qType === 'blank' || qType === 'fenlu') && (!quizStore.hasAnswered || quizStore.isNextLocked)) {
         handleSubmitBlank();
         return;
       }
@@ -1406,15 +1442,10 @@
       return;
     }
 
-    if (normKey === shortcuts.toggleMistake) {
+    if (normKey === shortcuts.toggleMistake || normKey === shortcuts.toggleMastered) {
       e.preventDefault();
-      handleToggleMistake();
-      return;
-    }
-
-    if (normKey === shortcuts.toggleMastered) {
-      e.preventDefault();
-      handleToggleMastered();
+      const action = normKey === shortcuts.toggleMistake ? 'toggleMistake' : 'toggleMastered';
+      handleMarkShortcut(action);
       return;
     }
 
@@ -1423,6 +1454,7 @@
       // 自评只对主观题、已作答或已看答案的题生效；客观题未答按 E/W 不能直接判分，
       // 否则与选项键相邻的 W 一误触就污染错题本/掌握状态。管理员辅助模式数据隔离，
       // 高亮下手动判分是其既定用法，放行。
+      if (qType === 'fenlu') return;
       const canSelfGrade =
         isSubjectiveType(qType) ||
         quizStore.hasAnswered ||
@@ -1450,7 +1482,7 @@
     }
   }
 
-  function getQuestionTopicLabel(q: Question, qType: ReturnType<typeof normalizeQuestionType>): string {
+  function getQuestionTopicLabel(q: Question, qType: FilterQuestionType): string {
     const topic = q.topic?.trim();
     if (topic) return topic;
     const tag = q.examTag?.trim();
@@ -2046,7 +2078,8 @@
         onclickcapture={handleSwipeClickCapture}>
         {#key quizStore.bank.id}
           <RecitePanel bind:this={recitePanel} {topbarHeight} {aiActions} isOverlayOpen={isAnyOverlayOpen}
-            onMistake={handleToggleMistake} onMastered={handleToggleMastered} onGradeNotice={notifyGradeOutcome} />
+            onMistake={handleToggleMistake} onMastered={handleToggleMastered}
+            onMarkShortcut={handleMarkShortcut} onGradeNotice={notifyGradeOutcome} />
         {/key}
       </div>
     {:else if quizStore.mode === 'mock' && quizStore.mockSubmitted}
@@ -2137,7 +2170,7 @@
             </section>
           {:else}
             {@const q = quizStore.currentQuestion}
-            {@const qType = normalizeQuestionType(q.type)}
+            {@const qType = quizStore.getFenluAnswers(q) ? 'fenlu' : normalizeQuestionType(q.type)}
             {@const topicLabel = getQuestionTopicLabel(q, qType)}
             {@const mockItem = quizStore.currentMockItem}
             {@const displayedOptions = quizStore.getDisplayOptions(q)}
@@ -2183,7 +2216,7 @@
             </div>
 
             <div class="quiz-question-content" data-ai-qid={q.id}>
-              <RichText text={q.stem} widgets={quizStore.getWidgetsForQuestion(q.id)} class="drill-stem" />
+              <QuestionStem question={q} view="drill" reveal={answerDisplayVisible} onkeydown={handleBlankKeydown} />
 
               <!-- 答题交互区：按题型分支 -->
             {#if qType === 'single' || qType === 'judge'}
@@ -2229,8 +2262,9 @@
                   </button>
                 </div>
               {/if}
-            {:else if qType === 'blank'}
-              {@const blanks = getExpectedBlanks(q)}
+            {:else if qType === 'blank' || qType === 'fenlu'}
+              {@const blanks = qType === 'blank' ? getExpectedBlanks(q) : []}
+              {@const submitLabel = qType === 'fenlu' ? '核对分录' : '核对填空'}
               {@const letterOptions = getBlankLetterOptions(q, blanks)}
               <div class="flex flex-col gap-3">
                 {#each blanks as _, bIdx (bIdx)}
@@ -2292,10 +2326,11 @@
                     <button
                       type="button"
                       class="btn btn-primary"
-                      title={`核对填空 (${formatShortcutKey(shortcuts.submitOrNext)})`}
+                      disabled={qType === 'fenlu' && answerDisplayVisible && !quizStore.hasAnswered}
+                      title={`${submitLabel} (${formatShortcutKey(shortcuts.submitOrNext)})`}
                       onclick={handleSubmitBlank}
                     >
-                      核对填空
+                      {submitLabel}
                     </button>
                   </div>
 

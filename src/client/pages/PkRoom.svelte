@@ -687,8 +687,14 @@
       const ws = new WebSocket(url);
       let rejection: string | undefined;
       wsRef = ws;
+      // 握手挂死（弱网/门户拦截只连不回）时浏览器长时间不触发 close，
+      // onOnline 也因 wsRef 存在被挡住。超时主动关闭，交给 onclose 重连退避。
+      const handshakeTimer = setTimeout(() => {
+        if (wsRef === ws && ws.readyState === WebSocket.CONNECTING) ws.close();
+      }, 15_000);
 
       ws.onopen = () => {
+        clearTimeout(handshakeTimer);
         if (disposed || wsRef !== ws) return;
         connStatus = 'connected';
         connError = null;
@@ -732,6 +738,7 @@
       };
 
       ws.onclose = (event) => {
+        clearTimeout(handshakeTimer);
         if (disposed || wsRef !== ws) return;
         wsRef = null;
 
