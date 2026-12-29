@@ -2023,7 +2023,8 @@
   {/if}
 </div>
 
-<main class="quiz-shell" id="main-content" oncontextmenu={handleQuizContextMenu}>
+<main class="quiz-shell" class:is-ai-open={aiDrawerOpen && !loading && !loadError && quizStore.mode !== 'mock' && !!aiTargetQuestion}
+  id="main-content" oncontextmenu={handleQuizContextMenu}>
   <h1 class="visually-hidden">
     {quizStore.activeMockPaperTitle
       ? `${quizStore.activeMockPaperTitle} · ${quizStore.bank?.title ?? '学习空间'}`

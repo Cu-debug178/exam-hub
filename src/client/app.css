@@ -6002,10 +6002,15 @@
     display: none;
   }
 
-  /* Desktop / tablet (>=768px) right-edge vertical tab + sliding drawer */
-  .ai-edge-tab {
+  /* Keep the panel and the space reserved by the quiz on the same width tokens. */
+  :root {
     --ai-drawer-w: 340px;
     --ai-drawer-actual-w: min(var(--ai-drawer-w), calc(100dvw - 44px));
+    --ai-edge-w: 38px;
+  }
+
+  /* Desktop / tablet (>=768px) right-edge vertical tab + sliding drawer */
+  .ai-edge-tab {
     position: fixed;
     z-index: 36;
     inset-inline-end: 0;
@@ -6023,7 +6028,7 @@
     align-items: center;
     justify-content: center;
     gap: 4px;
-    min-inline-size: 38px;
+    min-inline-size: var(--ai-edge-w);
     min-block-size: 98px;
     padding: 11px 7px;
     border: 1px solid var(--border);
@@ -6092,8 +6097,6 @@
   }
 
   .ai-drawer {
-    --ai-drawer-w: 340px;
-    --ai-drawer-actual-w: min(var(--ai-drawer-w), calc(100dvw - 44px));
     position: fixed;
     z-index: 35;
     inset-inline-end: 0;
@@ -6137,8 +6140,7 @@
   }
 
   @media (min-width: 1024px) {
-    .ai-edge-tab,
-    .ai-drawer {
+    :root {
       --ai-drawer-w: 400px;
     }
   }
@@ -8382,6 +8384,22 @@
     min-block-size: calc(100dvh - var(--header-height) - env(safe-area-inset-top, 0px));
     display: flex;
     flex-direction: column;
+  }
+
+  @media (min-width: 768px) {
+    /* Keep the sticky action bar and readings in the same column. The fixed AI tab's
+       larger hit area fits inside the existing content gutter. */
+    .quiz-shell.is-ai-open {
+      margin-inline-end: calc(var(--ai-drawer-actual-w) + var(--ai-edge-w));
+    }
+  }
+
+  @media (768px <= width < 1100px) {
+    .quiz-shell.is-ai-open .recall-grid { grid-template-columns: minmax(0, 1fr); }
+  }
+
+  @media (1100px <= width < 1280px) {
+    .quiz-shell.is-ai-open .recall-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
 
   .quiz-topbar-inner {
