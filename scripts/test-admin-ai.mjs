@@ -17,7 +17,10 @@ const { request, env, sqlite, statements, assets, migrate } = createWorkerFixtur
 const migration = readFileSync('drizzle/migrations/0016_admin_read_amplification.sql', 'utf8');
 const entries = staticCatalog.subjects.flatMap((s) => s.banks);
 const [original, untouched] = entries;
-const totalStatic = entries.reduce((n, b) => n + b.questionCount, 0);
+// 后台统计包含仅 Worker 可读的库。静态资源访问断言仍只允许公开文件。
+const privateEntries = JSON.parse(readFileSync('src/worker/private-banks/catalog.json', 'utf8'))
+  .subjects.flatMap((s) => s.banks);
+const totalStatic = [...entries, ...privateEntries].reduce((n, b) => n + b.questionCount, 0);
 const staticPath = '/banks/catalog.json';
 const bank = {
   id: original.id, subjectId: staticCatalog.subjects[0].id, title: '覆盖库', version: 1,
@@ -216,7 +219,7 @@ test('概览空表补零，错题榜只取命中库，用户详情不取正文�
   assert.equal(bodyQueries().length, 1);
   assert.equal(statements.filter(({ sql }) => /\bquestion_states\b/i.test(sql)).length, 4);
   assert.equal(overview.stats.totalQuestions, totalStatic - original.questionCount + 3);
-  assert.equal(overview.stats.totalBanks, entries.length);
+  assert.equal(overview.stats.totalBanks, entries.length + privateEntries.length);
   assert.equal(overview.stats.overriddenBanks, 1);
   assert.equal(overview.stats.activeSessions, 4);
   for (const [field, filter] of [['totalQuestionStates', '1'], ['totalMistakeMarks', 'is_mistake=1'], ['totalMasteredMarks', 'is_mastered=1']]) {

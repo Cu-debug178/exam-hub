@@ -1,4 +1,6 @@
 mod secure_token;
+#[cfg(windows)]
+mod windows_study;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -10,10 +12,13 @@ pub fn run() {
             secure_token::secure_token_get,
             secure_token::secure_token_set,
             secure_token::secure_token_delete,
+            #[cfg(windows)]
+            windows_study::open_study_window,
         ]);
 
-    // 仅桌面自动保存和还原窗口几何信息。当前环境未编译验证，待 Windows 验证跨屏恢复。
-    #[cfg(desktop)]
+    #[cfg(windows)]
+    let builder = windows_study::configure(builder);
+    #[cfg(all(desktop, not(windows)))]
     let builder = builder.plugin(tauri_plugin_window_state::Builder::default().build());
 
     // active 是应用自己的开关。默认不注册桌面更新与安装后重启插件，避免误用占位公钥。

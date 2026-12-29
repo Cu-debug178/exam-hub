@@ -72,7 +72,9 @@
         const item = quizStore.getMockItemByQid(qid);
         return item && selfScore >= item.score ? 'correct' : selfScore > 0 ? 'answered' : 'other';
       }
-      return quizStore.mockObjectiveResults[qid] ? 'correct' : 'other';
+      if (!quizStore.isMockQuestionAnswered(qid)) return 'unanswered';
+      if (quizStore.mockObjectiveResults[qid]) return 'correct';
+      return quizStore.mockObjectiveFractions[qid] > 0 ? 'answered' : 'other';
     }
     return quizStore.isMockQuestionAnswered(qid) ? 'answered' : 'unanswered';
   }
@@ -127,7 +129,7 @@
         <span class="answer-sheet-legend">
           {#if quizStore.mockSubmitted}
             <span class="sheet-stat is-correct">
-              总分 {mockSummary.totalScore}/{mockSummary.totalMax}
+              {mockSummary.pendingSubjectiveCount ? '暂计' : '总分'} {mockSummary.totalScore}/{mockSummary.totalMax}
             </span>
           {:else}
             <span class="sheet-stat is-answered">已答 {mockSummary.answeredCount}</span>
@@ -284,7 +286,7 @@
         </button>
       {/if}
     </div>
-  {:else if quizStore.mode !== 'recite'}
+  {:else if quizStore.mode !== 'recite' && !quizStore.dailyReviewActive}
     <div class="popover-foot popover-foot-split">
       <button type="button" class="btn btn-sm" onclick={handleClearDrafts}>
         清空草稿

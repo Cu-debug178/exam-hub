@@ -342,10 +342,13 @@ test('App 登录后同步走远端并带设备令牌，Web 仍使用同源 cooki
     url: 'https://exam.zhoushoutong.us.ci/api/sync', credentials: 'omit', bearer: true, status: 200,
   });
   await app.logout();
-  await app.checkSession();
   assert.deepEqual(calls.at(-1), {
-    url: 'https://exam.zhoushoutong.us.ci/api/auth/me', credentials: 'omit', bearer: false, status: 200,
+    url: 'https://exam.zhoushoutong.us.ci/api/auth/device-revoke', credentials: 'omit', bearer: true, status: 200,
   });
+  const afterLogout = calls.length;
+  assert.equal(await app.checkSession(), null);
+  assert.equal(app.localOwnerId, 0);
+  assert.equal(calls.length, afterLogout);
 });
 
 test('PK 终止码不因 online / visibility 复活，1006 按退避时间最多重连 8 次', async () => {
@@ -442,7 +445,7 @@ test('竞速房主掉线，宽限内重连可继续，再次断线后到期结�
   assert.equal(r.room().players[0].offlineSince, r.start);
   await r.reconnect(r.host);
   assert.equal(r.room().players[0].offlineSince, undefined);
-  assert.equal(r.deadline(), r.start + 86400000);
+  assert.equal(r.deadline(), r.start + 300000, '仍在竞速，下一次唤醒为五分钟总时限');
   r.at(121000);
   await r.disconnect(r.host);
   r.at(122000);
@@ -474,7 +477,7 @@ test('竞速等未完成的在线玩家，跳过已过宽限，最后一人答�
   r.at(121000);
   await r.alarm();
   assert.equal(r.room().status, 'playing');
-  assert.equal(r.deadline(), r.start + 86400000);
+  assert.equal(r.deadline(), r.start + 300000, '仍在竞速，下一次唤醒为五分钟总时限');
   await r.send(r.viewer, 'answer');
   assert.equal(r.viewer.states.at(-1).status, 'finished');
 });

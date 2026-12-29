@@ -1,0 +1,26 @@
+{
+  "subjects": [
+    {
+      "banks": [
+        {
+          "file": "/api/banks/dip-exam",
+          "hasExamBlueprint": false,
+          "id": "dip-exam",
+          "questionCount": 230,
+          "title": "云计算（230题）",
+          "typeCounts": {
+            "application": 30,
+            "judge": 50,
+            "short": 50,
+            "single": 100
+          }
+        }
+      ],
+      "description": "主库 230 题（选择100 / 判断50 / 简答论述50 / 计算30）",
+      "id": "dip",
+      "insertAfter": "maogai",
+      "name": "云计算",
+      "shortName": "云计算"
+    }
+  ]
+}

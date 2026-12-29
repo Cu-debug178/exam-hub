@@ -41,7 +41,7 @@
     clearSubjectActivations,
   } from '../lib/subject-activation';
   import { invalidateBankCache } from '../lib/banks';
-  import { isAppShell, requestJson } from '../lib/platform-adapter';
+  import { isAppShell, requestJson, supportsVolumeKeys } from '../lib/platform-adapter';
   import { featureStore } from '../lib/features.svelte';
   import { quizStore, readReciteViewPreference, writeReciteViewPreference, type ReciteView } from '../stores/quiz.svelte';
   import { syncStore } from '../stores/sync.svelte';
@@ -76,9 +76,17 @@
   }: Props = $props();
 
   const modKey = getModKeyLabel();
-  const appShell = isAppShell();
+  const volumeKeySupport = supportsVolumeKeys();
   let practiceSaveMessage = $state('');
   let practiceSaveTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function toggleDailyReview(enabled: boolean) {
+    const saved = quizStore.setDailyReviewEnabled(enabled);
+    practiceSaveMessage = !saved ? '无法保存到本机，刷新后设置可能丢失'
+      : enabled ? '已在科目页开启每日复习' : '已隐藏每日复习，保留复测记录';
+    clearTimeout(practiceSaveTimer);
+    practiceSaveTimer = setTimeout(() => { practiceSaveMessage = ''; }, 2200);
+  }
 
   $effect(() => () => clearTimeout(practiceSaveTimer));
 
@@ -121,7 +129,11 @@
     try {
       const { checkForBankUpdates } = await import('../lib/app-bank-updates');
       const { offline, updated, failed, manifestRejected } = await checkForBankUpdates({ manual: true });
-      bankUpdateMessage = manifestRejected
+      bankUpdateMessage = manifestRejected === 'rollback'
+        ? '收到旧版或冲突的题库清单，已保留本地题库'
+        : manifestRejected === 'storage'
+        ? '无法保存题库清单校验记录，已保留本地题库'
+        : manifestRejected === 'signature'
         ? '题库清单签名校验失败，已保留本地题库'
         : updated.length
         ? `已更新 ${updated.length} 个题库（下次进入科目生效）` + (failed.length ? '，部分更新失败，已保留旧版' : '')
@@ -1097,6 +1109,19 @@
           </div>
         {:else if activeSection === 'practice'}
           <div class="settings-group">
+            <div class="settings-row">
+              <div>
+                <label class="settings-label" for="ehSettingsDailyReview">每日复习</label>
+                <p class="settings-control-hint">在科目页显示错题建议、薄弱知识点和隔日复测。仅本机当前账号生效，关闭后保留记录。</p>
+                {#if quizStore.dailyReviewActive}
+                  <p class="settings-control-hint">当前复习组可以继续完成。</p>
+                {/if}
+              </div>
+              <AppleSwitch id="ehSettingsDailyReview" checked={quizStore.dailyReviewEnabled}
+                disabled={!syncStore.authReady || syncStore.localOwnerChanging} onChange={toggleDailyReview} />
+            </div>
+          </div>
+          <div class="settings-group">
             <div class="settings-row settings-row-wrap">
               <span class="settings-label" id="ehMasteryLabel">自动掌握 / 移出错题</span>
               <div class="eh-seg-pill" role="group" aria-labelledby="ehMasteryLabel">
@@ -1186,20 +1211,16 @@
               />
             </div>
 
-            <div class="settings-row">
-              <div>
+            {#if volumeKeySupport}
+              <div class="settings-row">
                 <label class="settings-label" for="ehSettingsVolumeKeys">音量键上下题</label>
-                {#if !appShell}<p class="settings-control-hint">网页版无法拦截音量键，请在 App 内使用</p>{/if}
+                <AppleSwitch
+                  id="ehSettingsVolumeKeys"
+                  checked={syncStore.volumeKeys}
+                  onChange={(next) => savePracticeControl({ volumeKeys: next })}
+                />
               </div>
-              <AppleSwitch
-                id="ehSettingsVolumeKeys"
-                checked={appShell && syncStore.volumeKeys}
-                disabled={!appShell}
-                onChange={(next) => savePracticeControl({ volumeKeys: next })}
-              />
-            </div>
 
-            {#if appShell}
               <div class="settings-row settings-row-wrap">
                 <span class="settings-label" id="ehVolumeDirectionLabel">音量键方向</span>
                 <div class="eh-seg-pill" role="group" aria-labelledby="ehVolumeDirectionLabel">

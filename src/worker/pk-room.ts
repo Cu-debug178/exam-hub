@@ -124,6 +124,18 @@ const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
 const RACE_OFFLINE_GRACE_MS = 120_000;
 const MAX_PLAYERS = 12;
 const SPEED_BONUS_WINDOW_MS = 20_000;
+// 竞速总时限：每题 60s、下限 5 分钟。在线 AFK 到点按已有成绩结算，不再卡到 24h TTL。
+const RACE_PER_QUESTION_MS = 60_000;
+const RACE_MIN_LIMIT_MS = 5 * 60_000;
+const RESYNC_LIMIT = 20;
+const RESYNC_WINDOW_MS = 60_000;
+// 单房未过期入场票上限：铸票落盘，超限拒绝，防 meta?connect=1 灌满 DO 存储。
+const MAX_OUTSTANDING_TICKETS = 50;
+
+function raceDeadline(room: PkStoredRoom): number | null {
+  if (room.mode !== 'race' || room.startedAt === null) return null;
+  return room.startedAt + Math.max(RACE_MIN_LIMIT_MS, room.questions.length * RACE_PER_QUESTION_MS);
+}
 const MAX_SPEED_BONUS = 50;
 const BASE_CORRECT_SCORE = 100;
 
@@ -272,6 +284,7 @@ function rejectSocket(headers: Headers, message: string, code: number, reason: s
 export class PkRoom extends DurableObject<WorkerBindings> {
   // 校时限频无需跨休眠延续。唤醒时允许一次新采样，避免为此读写存储。
   private readonly lastClockPingAt = new WeakMap<WebSocket, number>();
+  private readonly resyncTimes = new WeakMap<WebSocket, number[]>();
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
@@ -325,9 +338,11 @@ export class PkRoom extends DurableObject<WorkerBindings> {
     const ttlAt = room.createdAt + ROOM_TTL_MS;
     const phaseAt =
       room.mode === 'duel' && room.duel && isDuelLiveStatus(room.status)
-        ? room.duel.phaseEndsAt
+        ? room.duel.phaseEndsAt + DUEL_SUBMIT_GRACE_MS
         : Number.POSITIVE_INFINITY;
     let next = Math.min(ttlAt, phaseAt);
+    const deadline = room.status === 'playing' ? raceDeadline(room) : null;
+    if (deadline !== null && deadline > now) next = Math.min(next, deadline);
     if (room.status === 'playing') {
       for (const p of room.players) {
         if (p.offlineSince === undefined || p.answered >= room.questions.length) continue;
@@ -465,6 +480,7 @@ export class PkRoom extends DurableObject<WorkerBindings> {
       status: room.status,
       createdAt: room.createdAt,
       startedAt: room.startedAt,
+      raceEndsAt: raceDeadline(room),
       finishedAt: room.finishedAt,
       players,
       myAnswers,
@@ -661,6 +677,20 @@ export class PkRoom extends DurableObject<WorkerBindings> {
       playerCount: room.players.length,
     };
     if (connect) {
+      // 顺带清过期票并限制未过期票数：铸票是落盘写，不能无限灌。
+      const now = Date.now();
+      let outstanding = 0;
+      const list = this.ctx.storage.list?.bind(this.ctx.storage);
+      if (list) {
+        const tickets = await list<{ until: number }>({ prefix: 'ticket:', limit: MAX_OUTSTANDING_TICKETS });
+        for (const [key, value] of tickets) {
+          if (!value || value.until <= now) await this.ctx.storage.delete(key);
+          else outstanding += 1;
+        }
+      }
+      if (outstanding >= MAX_OUTSTANDING_TICKETS) {
+        return jsonResponse({ error: '入场请求过于频繁，请稍后再试' }, 429);
+      }
       // 浏览器 WS 无法附加自定义请求头。长期激活凭证不进入 URL、Cookie 或房间存储。
       const ticket = randomHex(32);
       const pass: RoomPass | undefined = key && {
@@ -1063,6 +1093,11 @@ export class PkRoom extends DurableObject<WorkerBindings> {
   /** 离线时刻随席位持久化，重复 close 和 DO 休眠都不能延长宽限。返回是否刚结算。 */
   private reconcileRace(room: PkStoredRoom, now: number): boolean {
     if (room.mode !== 'race' || room.status !== 'playing') return false;
+    const deadline = raceDeadline(room);
+    if (deadline !== null && now >= deadline) {
+      this.finishMatch(room, now);
+      return true;
+    }
     const connected = this.getConnectedPlayerIds();
     let ready = room.players.length > 0;
     for (const p of room.players) {
@@ -1136,17 +1171,31 @@ export class PkRoom extends DurableObject<WorkerBindings> {
     }
 
     const now = Date.now();
+    const deadline = raceDeadline(room);
+    if (deadline !== null && now >= deadline) {
+      this.finishMatch(room, now);
+      await this.saveRoom(room);
+      await this.broadcastState(room);
+      this.sendMessage(ws, { type: 'error', message: '本局已到总时限，已按已有成绩结算' });
+      return;
+    }
     const prevTimes = Object.values(myAnswers).map((a) => a.answeredAt);
     const lastTimestamp =
       prevTimes.length > 0 ? Math.max(...prevTimes) : (room.startedAt ?? now);
     const elapsedMs = Math.max(0, now - lastTimestamp);
+    // 题目开局全下发：先看完想够再连答时，逐题间隔接近 0 会拿满速分。
+    // 速度分按 max(本题间隔, 开局至今总用时/已答题数) 均摊，先思考的时间摊到每题。
+    const answeredIncludingThis = prevTimes.length + 1;
+    const amortizedMs = room.startedAt === null
+      ? elapsedMs
+      : Math.max(elapsedMs, (now - room.startedAt) / answeredIncludingThis);
 
     const correct = isCorrectChoice(question, choice);
     const speedBonus = correct
       ? Math.max(
           0,
           Math.round(
-            MAX_SPEED_BONUS * (1 - Math.min(elapsedMs, SPEED_BONUS_WINDOW_MS) / SPEED_BONUS_WINDOW_MS)
+            MAX_SPEED_BONUS * (1 - Math.min(amortizedMs, SPEED_BONUS_WINDOW_MS) / SPEED_BONUS_WINDOW_MS)
           )
         )
       : 0;
@@ -1367,9 +1416,15 @@ export class PkRoom extends DurableObject<WorkerBindings> {
     }
 
     switch (parsed.type) {
-      case 'resync':
+      case 'resync': {
+        // resync 回全量 state（含全部题目），每连接滑动窗口限频防放大。
+        const kept = (this.resyncTimes.get(ws) ?? []).filter((t) => receivedAt - t < RESYNC_WINDOW_MS);
+        if (kept.length >= RESYNC_LIMIT) return;
+        kept.push(receivedAt);
+        this.resyncTimes.set(ws, kept);
         await this.broadcastState(room, { only: ws });
         return;
+      }
       case 'start':
         await this.handleStart(ws, room, meta.playerId);
         return;

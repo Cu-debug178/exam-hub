@@ -28,6 +28,12 @@ import type { WorkerBindings } from '../types';
 import { budgetCacheTtlMs, getD1BudgetState, type D1BudgetLevel } from './d1-budget';
 import { signBanksManifest } from './manifest-signing';
 import { listSubjectKeys, resolveSubjectActivations, resolveUnlockedSubjects } from './subject-keys';
+import {
+  getPrivateBank,
+  PRIVATE_BANK_IDS,
+  PRIVATE_CATALOG_SUBJECTS,
+  PRIVATE_SUBJECT_IDS,
+} from './private-banks';
 
 export const AUTHORITATIVE_MOCK_ID = 'llm-mock-01';
 export const GLOBAL_CONFIG_KEY = 'global';
@@ -344,19 +350,40 @@ export async function fetchStaticCatalog(
     return { version: 2, subjects: [] };
   }
   const version = typeof raw.version === 'number' ? raw.version : 2;
-  return {
-    version,
-    subjects: raw.subjects.map((s) => ({
+  // 公开静态目录绝不含密钥隐藏科目；即使误加回 public，运行时也以私有登记为准剔除，
+  // 隐藏科目的目录项只从 Worker 打包的私有目录合并进来（loadMode 恒为 api）。
+  const subjects: CatalogSubject[] = raw.subjects
+    .filter((s) => !PRIVATE_SUBJECT_IDS.has(s.id))
+    .map((s) => ({
       ...s,
       banks: sortCatalogBanks(
-        (Array.isArray(s.banks) ? s.banks : []).map((b) => ({
+        (Array.isArray(s.banks) ? s.banks : [])
+          .filter((b) => !PRIVATE_BANK_IDS.has(b.id))
+          .map((b) => ({
+            ...b,
+            loadMode: 'static' as const,
+            contentVersion: STATIC_BANK_HASHES[b.id] ?? `v${version}`,
+          }))
+      ),
+    }));
+  for (const priv of PRIVATE_CATALOG_SUBJECTS) {
+    const { insertAfter, ...subject } = priv;
+    const entry: CatalogSubject = {
+      ...subject,
+      banks: sortCatalogBanks(
+        subject.banks.map((b) => ({
           ...b,
-          loadMode: 'static' as const,
+          file: `/api/banks/${encodeURIComponent(b.id)}`,
+          loadMode: 'api' as const,
           contentVersion: STATIC_BANK_HASHES[b.id] ?? `v${version}`,
         }))
       ),
-    })),
-  };
+    };
+    const at = insertAfter ? subjects.findIndex((s) => s.id === insertAfter) : -1;
+    if (at >= 0) subjects.splice(at + 1, 0, entry);
+    else subjects.push(entry);
+  }
+  return { version, subjects };
 }
 
 export async function fetchStaticBank(
@@ -367,6 +394,14 @@ export async function fetchStaticBank(
   strict = false
 ): Promise<ExamBank | null> {
   if (!SAFE_ID_RE.test(bankId)) return null;
+  // 密钥隐藏库不在 Static Assets 里，只从 Worker 打包的私有副本取（深拷贝）。
+  const privateBank = getPrivateBank(bankId);
+  if (privateBank) {
+    if (strict && (privateBank.id !== bankId || !Array.isArray(privateBank.questions))) {
+      throw new AdminStoreError('admin_read_failed');
+    }
+    return privateBank;
+  }
   const candidatePath =
     staticFileHint && staticFileHint.startsWith('/banks/')
       ? staticFileHint
@@ -1153,7 +1188,7 @@ async function buildDegradedPublicBank(
   bankId: string
 ): Promise<ExamBank | null> {
   const staticBank = await fetchStaticBank(request, env, bankId);
-  if (!staticBank || !DEGRADED_PUBLIC_SUBJECT_IDS.has(staticBank.subjectId)) {
+  if (!staticBank || PRIVATE_BANK_IDS.has(bankId) || !DEGRADED_PUBLIC_SUBJECT_IDS.has(staticBank.subjectId)) {
     return null;
   }
   return normalizeObjectiveQuestions(staticBank);
@@ -1305,7 +1340,13 @@ async function loadAllAdminBankMetasFromD1(env: WorkerBindings) {
   try {
     const rows = await drizzle(env.DB).select().from(adminBankCatalog).all();
     for (const { bankId, summary } of rows) {
-      if (!Number.isSafeInteger(summary.version) || summary.version < 1 || !Array.isArray(summary.topicCounts)) {
+      // 0016 的嵌套聚合在部分 SQLite 版本中会丢失 JSON 子类型。兼容旧行和新回填，不改历史迁移。
+      for (const key of ['topicCounts', 'widgetKeys'] as const) {
+        const field: unknown = summary[key];
+        if (typeof field === 'string') summary[key] = JSON.parse(field);
+      }
+      if (!Number.isSafeInteger(summary.version) || summary.version < 1 ||
+          !Array.isArray(summary.topicCounts) || !Array.isArray(summary.widgetKeys)) {
         throw new Error('Invalid bank summary');
       }
       banks.set(bankId, { ...summary, bankId });
@@ -1612,7 +1653,9 @@ export async function resolvePublicCatalog(
     // 密钥隐藏：设了密钥且本机未激活（凭证校验不过）的科目，目录里直接不下发。
     const keyLockedSubjects = new Set(subjectKeyRecs.map((r) => r.subjectId));
     const { unlocked: unlockedSubjects, renewed, activationIds } = await resolveSubjectActivations(request, env, subjectKeyRecs, !manifest);
-    const isKeyHidden = (id: string) => keyLockedSubjects.has(id) && !unlockedSubjects.has(id);
+    // 私有科目恒需激活：管理员删掉密钥也不会自动公开，必须把题库移回 public 才算发布。
+    const isKeyHidden = (id: string) =>
+      (keyLockedSubjects.has(id) || PRIVATE_SUBJECT_IDS.has(id)) && !unlockedSubjects.has(id);
 
     const subjectMap = new Map<string, CatalogSubject>();
     const subjectOrder: string[] = [];
@@ -1647,7 +1690,7 @@ export async function resolvePublicCatalog(
           hasHiddenTopics: hiddenTopics.size > 0,
           configUpdatedAt,
           fallbackVersion: staticCatalog.version,
-          forceApi: keyLockedSubjects.has(staticSubj.id),
+          forceApi: keyLockedSubjects.has(staticSubj.id) || PRIVATE_SUBJECT_IDS.has(staticSubj.id),
         });
 
         const summary = override ?? STATIC_BANK_SUMMARIES[staticEntry.id];
@@ -1686,7 +1729,7 @@ export async function resolvePublicCatalog(
         hasHiddenTopics: hiddenTopics.size > 0,
         configUpdatedAt,
         fallbackVersion: staticCatalog.version,
-        forceApi: keyLockedSubjects.has(override.subjectId),
+        forceApi: keyLockedSubjects.has(override.subjectId) || PRIVATE_SUBJECT_IDS.has(override.subjectId),
       });
       subj.banks.push({
         id: override.bankId,
@@ -1784,8 +1827,10 @@ export async function resolvePublicBank(
     }
 
     // 密钥隐藏科目：没有有效激活凭证不下发题库（与目录过滤同一口径）。
+    // 私有科目即使密钥记录被删也保持隐藏，绝不退回公开下发。
     const subjectKeyRecs = await listSubjectKeys(env);
-    if (subjectKeyRecs.some((r) => r.subjectId === bank.subjectId)) {
+    if (PRIVATE_SUBJECT_IDS.has(bank.subjectId) ||
+        subjectKeyRecs.some((r) => r.subjectId === bank.subjectId)) {
       const unlocked = await resolveUnlockedSubjects(request, env, subjectKeyRecs);
       if (!unlocked.has(bank.subjectId)) return null;
     }
@@ -2012,6 +2057,7 @@ export async function resolveAdminFullCatalog(request: Request, env: WorkerBindi
       bankId: id, staticFile: entry?.file ?? null, override: override ?? null,
       hasHiddenTopics: getHiddenTopicSetForBank(config, id).size > 0,
       configUpdatedAt, fallbackVersion: index.catalog.version,
+      forceApi: PRIVATE_SUBJECT_IDS.has(subjectId),
     });
     subject.banks.push({
       id, subjectId, title, baseVersion, ...channel, file: entry?.file ?? channel.file,

@@ -4,8 +4,19 @@ import { pathToFileURL } from 'node:url';
 import { backupTables } from '../src/worker/lib/backup-tables.ts';
 
 export function writeImportSql(backup, emit) {
-  const { tables } = backup;
-  if (backup.kind !== 'full' || backup.version !== 1 || !tables ||
+  // v1 曾有两种旧清单。只接受完整的历史组合，避免把残缺的课表当成空表覆盖。
+  const tables = { ...backup?.tables };
+  const beforeTimetable = ['timetable_events', 'timetable_meta', 'pool_members', 'device_tokens']
+    .every(name => !Object.hasOwn(tables, name));
+  if (beforeTimetable) {
+    tables.timetable_events = [];
+    tables.timetable_meta = [];
+    tables.pool_members = [];
+  } else if (!Object.hasOwn(tables, 'pool_members') && Array.isArray(tables.device_tokens)) {
+    delete tables.device_tokens;
+    tables.pool_members = [];
+  }
+  if (backup?.kind !== 'full' || backup.version !== 1 || !backup.tables ||
       Object.keys(tables).length !== backupTables.length || !backupTables.every(t => Array.isArray(tables[t.name]))) {
     throw new Error('全量备份格式或表清单无效');
   }
@@ -15,6 +26,11 @@ export function writeImportSql(backup, emit) {
   }
   // 只从代码白名单生成标识符。十六进制文本避开 SQL 分隔符、换行和 NUL，留足 100 KB 语句上限。
   let staging = false;
+  // 新库跑完迁移已种入种子课表，先清空再导入备份行，避免同 id 冲突且不复活源库已删种子。
+  if (!beforeTimetable) {
+    emit('DELETE FROM "timetable_events";');
+    emit('DELETE FROM "timetable_meta";');
+  }
   for (const { name, columns } of backupTables) {
     for (const row of tables[name]) {
       if (!row || Object.keys(row).length !== columns.length || !columns.every(k => Object.hasOwn(row, k))) {

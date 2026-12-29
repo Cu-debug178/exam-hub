@@ -1,33 +1,13 @@
 // 可选本地浏览器回归。PLAYWRIGHT_MODULE 可指向已安装的 playwright-core/index.mjs。
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { statSync } from 'node:fs';
 import { build } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
+import { openFirefox } from './browser-fixture.mjs';
 import { localWorker } from './sync-sqlite.mjs';
 
 // 只有未配置的本机缺少可选依赖时才返回 77。加载、启动和断言失败均须报错。
-const { PLAYWRIGHT_MODULE, FIREFOX_BIN, EXAM_HUB_REQUIRE_BROWSER } = process.env;
-function missingBrowser(reason) {
-  const message = reason + '。请安装 Playwright 和 Firefox，或设置 PLAYWRIGHT_MODULE 与 FIREFOX_BIN。';
-  if (PLAYWRIGHT_MODULE || FIREFOX_BIN || EXAM_HUB_REQUIRE_BROWSER === '1') throw new Error(message);
-  console.warn('SKIP test-sync-indexeddb.mjs · ' + message);
-  process.exit(77);
-}
-
-let driver = PLAYWRIGHT_MODULE;
-if (!driver) {
-  try {
-    driver = import.meta.resolve('playwright');
-  } catch (error) {
-    if (error.code !== 'ERR_MODULE_NOT_FOUND') throw error;
-    missingBrowser('未找到 playwright 模块');
-  }
-}
-const { firefox } = await import(driver);
-if (!FIREFOX_BIN && !statSync(firefox.executablePath(), { throwIfNoEntry: false })) {
-  missingBrowser('未找到 Playwright 的 Firefox 可执行文件');
-}
+const launch = await openFirefox('test-sync-indexeddb.mjs');
 const bundle = await build({
   cacheDir: process.env.EXAM_HUB_VITE_CACHE ?? '.tmp-local/vite-indexeddb',
   configFile: false, logLevel: 'error', plugins: [svelte()],
@@ -37,7 +17,7 @@ const bundle = await build({
 });
 const script = [bundle].flat()[0].output.find(f => f.type === 'chunk' && f.isEntry).code;
 const { db, worker, close } = await localWorker();
-const browser = await firefox.launch({ executablePath: FIREFOX_BIN });
+const browser = await launch();
 try {
   const context = await browser.newContext();
   const origin = 'https://sync.invalid';
@@ -51,6 +31,7 @@ try {
     return { arrived: arrived.promise, release: release.resolve };
   };
   const requests = [];
+  const syncStatuses = [];
   // 同源页面和 API 均本地拦截。真实 Cookie、Hono 路由、SQLite 事务，实验不会命中远端。
   const handleRequest = async route => {
     const req = route.request();
@@ -62,6 +43,7 @@ try {
       if (offline) return route.fulfill({ status: 503, json: { error: 'offline' } });
     }
     const res = await worker.fetch(pathname, { method: req.method(), headers: await req.allHeaders(), body: req.postData() });
+    if (pathname === '/api/sync') syncStatuses.push(res.status);
     if (hold && pathname === '/api/sync') {
       const blocked = hold;
       hold = null;
@@ -111,7 +93,8 @@ try {
   await third.waitForFunction(() => store.syncStatus === 'error');
   await third.evaluate(() => store.logout());
   assert.deepEqual(await pending(third), []);
-  const other = await third.evaluate(pw => store.register('reader2', pw), randomUUID());
+  const otherPassword = randomUUID();
+  const other = await third.evaluate(pw => store.register('reader2', pw), otherPassword);
   assert.equal(other.ok, true);
   assert.deepEqual(await pending(third), []);
   assert.deepEqual(requests.at(-1).changes, []);
@@ -309,6 +292,35 @@ try {
   assert.deepEqual(await replay.evaluate(() => [store.theme, store.hasPendingSync]), ['dark', false]);
   assert.equal(await db.prepare("SELECT COUNT(*) n FROM question_states WHERE user_id=? AND qid='bad-ack'").bind(owner).first('n'), 1);
   console.log('✓ 服务端已提交但 200 回执损坏，题、设置和游标重开后可安全重试');
+
+  const observer = await open();
+  const staleTab = await open();
+  await observer.evaluate(async () => { await store.checkSession(); store.startLifecycleListeners(); });
+  await observer.waitForFunction(() => store.syncStatus === 'synced');
+  await staleTab.evaluate(() => store.checkSession());
+  await staleTab.waitForFunction(() => store.syncStatus === 'synced');
+  await staleTab.evaluate(() => { edit('owner-only'); store.recordResumeAnchor('demo', 'practice', 'owner-only'); });
+  offline = true;
+  await replay.evaluate(() => store.logout());
+  await observer.waitForFunction(() => store.localOwnerId === 0 && !store.localOwnerChanging);
+  assert.deepEqual(await observer.evaluate(() => [store.user, Object.keys(store.questionStates), store.settings.lastQid]), [null, [], null]);
+  const otherTabLogin = await replay.evaluate(pw => store.login('reader2', pw), otherPassword);
+  assert.equal(otherTabLogin.user.id, other.user.id);
+  await observer.waitForFunction(id => store.localOwnerId === id && store.user?.id === id, other.user.id);
+  assert.deepEqual(await observer.evaluate(() => [store.getQuestionState('demo', 'owner-only'), store.settings.lastQid]), [undefined, null]);
+  await observer.close();
+  offline = false;
+  const previousStatuses = syncStatuses.length;
+  assert.equal(await staleTab.evaluate(() => store.syncNow()), false);
+  assert.equal(syncStatuses[previousStatuses], 409, 'Worker 拒绝把旧标签的队列写给新 Cookie 账号');
+  assert.equal(await staleTab.evaluate(() => store.localOwnerId), other.user.id);
+  assert.equal(await db.prepare("SELECT COUNT(*) n FROM question_states WHERE user_id=? AND qid='owner-only'").bind(other.user.id).first('n'), 0);
+  const original = await replay.evaluate(pw => store.login('reader1', pw), password);
+  assert.equal(original.ok, true);
+  assert.equal(await db.prepare("SELECT COUNT(*) n FROM question_states WHERE user_id=? AND qid='owner-only'").bind(owner).first('n'), 1);
+  assert.equal(await replay.evaluate(() => store.settings.lastQid), 'owner-only');
+  await staleTab.close();
+  console.log('✓ Firefox 跨标签退出和换号，旧 Cookie 账号队列被 409 拒绝，回切原账号后补传');
 
   const imported = await browser.newContext();
   await imported.route('**/*', handleRequest);

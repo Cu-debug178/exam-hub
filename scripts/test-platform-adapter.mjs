@@ -80,7 +80,7 @@ test('客户端和共享代码只能通过 PlatformAdapter 发请求和访问凭
   const hits = [];
   for (const dir of ['src/client', 'src/shared']) {
     for (const path of sources(root + dir)) {
-      const file = relative(root, path);
+      const file = relative(root, path).replaceAll('\\', '/');
       // 只给 Worker 类型检查补签名，浏览器构建不会执行该声明。
       if (file === adapter || file === 'src/client/types/worker-ambient.d.ts') continue;
       hits.push(...violations(file, readFileSync(path, 'utf8')));

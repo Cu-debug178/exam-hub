@@ -51,19 +51,17 @@
           "file": "/banks/javaee-exam.json",
           "hasExamBlueprint": false,
           "id": "javaee-exam",
-          "questionCount": 683,
-          "title": "JavaEE · 线上测试+期中+资料+学习通自测+模拟卷（683题）",
+          "questionCount": 475,
+          "title": "JavaEE · zip权威单选判断+填空+分录（475题）",
           "typeCounts": {
-            "application": 3,
-            "blank": 96,
-            "judge": 298,
-            "multi": 5,
-            "short": 51,
-            "single": 230
+            "application": 9,
+            "blank": 94,
+            "judge": 238,
+            "single": 134
           }
         }
       ],
-      "description": "主库 683 题（含学习通模拟考试固定卷42题、学习通自测266题、第一次线上测试39题、资料98题、第2–7次线上测试与期中238题）。模拟卷部分答案存疑，已标注。",
+      "description": "主库 475 题：zip权威单选 134 题、判断 238 题（zip内部重复已合并），填空 94 题，分录 9 题（含2道模拟母题与6道变体）。固定卷42题，引用已校准。",
       "id": "javaee",
       "name": "JavaEE",
       "shortName": "JavaEE"
@@ -87,27 +85,6 @@
       "id": "maogai",
       "name": "毛泽东思想和中国特色社会主义理论体系概论",
       "shortName": "毛概"
-    },
-    {
-      "banks": [
-        {
-          "file": "/banks/dip-exam.json",
-          "hasExamBlueprint": false,
-          "id": "dip-exam",
-          "questionCount": 230,
-          "title": "云计算（230题）",
-          "typeCounts": {
-            "application": 30,
-            "judge": 50,
-            "short": 50,
-            "single": 100
-          }
-        }
-      ],
-      "description": "主库 230 题（选择100 / 判断50 / 简答论述50 / 计算30）",
-      "id": "dip",
-      "name": "云计算",
-      "shortName": "云计算"
     },
     {
       "banks": [

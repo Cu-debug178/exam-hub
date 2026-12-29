@@ -38,7 +38,8 @@
 
 <script lang="ts">
   import type { EhWidgetSpec } from '../../shared/types';
-  import { syncStore } from '../stores/sync.svelte';
+  import { getContext } from 'svelte';
+  const widgetsEnabled = getContext<() => boolean>('widgetsEnabled');
 
   interface Props {
     spec: EhWidgetSpec | null;
@@ -78,7 +79,7 @@
   });
 </script>
 
-{#if !syncStore.widgetsEnabled}
+{#if widgetsEnabled && !widgetsEnabled()}
   <div class="eh-widget-loading">可视化交互图已关闭，可在设置「外观与阅读」中开启</div>
 {:else if error}
   <div class="eh-widget-error" role="alert">

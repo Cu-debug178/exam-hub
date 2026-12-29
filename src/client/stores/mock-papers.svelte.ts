@@ -311,10 +311,19 @@ export class MockPaperStore {
 
   readonly #storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null;
   readonly #now: () => number;
+  #ownerId = 0;
 
   constructor(options: MockPaperStoreOptions = {}) {
     this.#storage = options.storage !== undefined ? options.storage : getDefaultStorage();
     this.#now = options.now ?? (() => Date.now());
+    this.#hydrate();
+  }
+
+  setLocalOwner(ownerId: number): void {
+    if (this.#ownerId === ownerId) return;
+    this.#ownerId = ownerId;
+    this.papers = [];
+    this.lastError = null;
     this.#hydrate();
   }
 
@@ -450,7 +459,7 @@ export class MockPaperStore {
   #hydrate(): void {
     if (!this.#storage) return;
     try {
-      const raw = this.#storage.getItem(STORAGE_KEY);
+      const raw = this.#storage.getItem(localStudyKey(STORAGE_KEY, this.#ownerId));
       if (!raw) return;
       const parsed: unknown = JSON.parse(raw);
       if (!isPlainObject(parsed) || parsed.version !== STORAGE_VERSION) return;
@@ -471,7 +480,7 @@ export class MockPaperStore {
     try {
       if (!this.#storage) throw new Error('Storage unavailable');
       this.#storage.setItem(
-        STORAGE_KEY,
+        localStudyKey(STORAGE_KEY, this.#ownerId),
         JSON.stringify({ version: STORAGE_VERSION, papers: this.papers })
       );
       this.lastError = null;
@@ -488,3 +497,4 @@ export function createMockPaperStore(options?: MockPaperStoreOptions): MockPaper
 }
 
 export const mockPaperStore = createMockPaperStore();
+import { localStudyKey } from '../lib/local-study-owner';

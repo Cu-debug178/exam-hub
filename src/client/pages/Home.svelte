@@ -4,6 +4,7 @@
   import { ANNOUNCEMENT_LEVEL_LABELS, formatAnnouncementExcerpt, isAnnouncementSeen, type SeenAnnouncementMap } from '../lib/announcements';
   import ShelfFilter from '../components/ShelfFilter.svelte';
   import { homeActivity } from '../lib/home-stats';
+  import { isWindowsApp } from '../lib/platform-adapter';
   import VersionConflictDialog from '../components/admin/VersionConflictDialog.svelte';
   import {
     cancelSubjectIntentPrefetch,
@@ -97,6 +98,8 @@
 
   const modKey = getModKeyLabel();
   const mobile = new MediaQuery('(width < 768px)');
+  const windowsApp = isWindowsApp();
+  let statsExpanded = $state(false);
   const announcementPriority: Record<AnnouncementLevel, number> = { urgent: 3, warning: 2, info: 1, success: 0 };
   const featuredAnnouncement = $derived(scopedAnnouncements
     .filter(item => !item.dismissible || !isAnnouncementSeen(item, seenAnnouncements))
@@ -220,7 +223,7 @@
           <circle cx="42" cy="42" r="34" stroke="var(--green)" pathLength="100" stroke-dasharray={activity.accuracy + ' 100'} />
         {/if}
       </svg>
-      <strong>{activity.accuracy}%</strong><span>今日正确率</span>
+      <strong>{windowsApp && !activity.answered ? '—' : activity.accuracy + '%'}</strong><span>今日正确率</span>
     </div>
     <div class="trend">
       <h3>本周刷题趋势</h3>
@@ -250,7 +253,34 @@
 {/snippet}
 
 <main class="page-container page-home" id="main-content">
-  {#if !mobile.current}
+  {#if windowsApp}
+    <header class="desktop-head">
+      <div class="greeting">
+        <p>周{'日一二三四五六'[now.getDay()]} · {now.getMonth() + 1} 月 {now.getDate()} 日</p>
+        <h1>{greeting}{name ? '，' + name : ''}</h1>
+      </div>
+      <button type="button" class="btn desktop-stats" aria-expanded={statsExpanded}
+        aria-controls="desktop-study-details" onclick={() => (statsExpanded = !statsExpanded)}>
+        <svg width="17" height="17" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round">
+          <path d="M4 16v-5m6 5V4m6 12V8" />
+        </svg>
+        <span>今日已答 <strong>{activity.answered}</strong></span>
+        <span>正确 <strong>{activity.correct}</strong></span>
+        <span>待清错题 <strong>{mistakeTotal}</strong></span>
+        <span class="visually-hidden">{statsExpanded ? '收起' : '展开'}学习统计</span>
+        <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d={statsExpanded ? 'M3 10l5-5 5 5' : 'M3 6l5 5 5-5'} />
+        </svg>
+      </button>
+      <button type="button" class="btn btn-primary" disabled={!target} onclick={() => target && onOpenSubject(target.id)}>继续刷题</button>
+    </header>
+    <section id="desktop-study-details" aria-label="学习统计" hidden={!statsExpanded} class="desktop-details">
+      {#if statsExpanded}
+        <h2>连续学习 {activity.streak} 天</h2>
+        {@render detailedStats()}
+      {/if}
+    </section>
+  {:else if !mobile.current}
   <header class="greeting">
     <p>周{'日一二三四五六'[now.getDay()]} · {now.getMonth() + 1} 月 {now.getDate()} 日</p>
     <h1>{greeting}{name ? '，' + name : ''}</h1>
@@ -283,7 +313,7 @@
     </section>
   {/if}
 
-  {#if mobile.current || scopedAnnouncements.length > 0}
+  {#if (mobile.current && !windowsApp) || scopedAnnouncements.length > 0}
     <section class="home-notices" aria-labelledby="home-notices-title">
       <div class="home-notice-heading">
         <h2 id="home-notices-title">通知公告</h2>
@@ -335,7 +365,7 @@
       </button>
     </div>
   {:else if catalog}
-    {#if !mobile.current}
+    {#if !mobile.current && !windowsApp}
     <section class="stats-panel" aria-labelledby="today-title">
       <div class="stats-head">
         <div>
@@ -468,13 +498,17 @@
     </section>
 
     {#if mobile.current}
+      {#if !windowsApp}
       <section class="stats-panel home-detail-stats" aria-labelledby="home-detail-title">
         <h2 id="home-detail-title">详细统计</h2>
         {@render detailedStats()}
       </section>
+      {/if}
       <section class="home-study" aria-labelledby="home-study-title">
         <h2 id="home-study-title">继续刷题 / 模式入口</h2>
-        <button type="button" class="btn btn-primary" disabled={!target} onclick={() => target && onOpenSubject(target.id)}>继续刷题</button>
+        {#if !windowsApp}
+          <button type="button" class="btn btn-primary" disabled={!target} onclick={() => target && onOpenSubject(target.id)}>继续刷题</button>
+        {/if}
         {#if bank}
           {@const bankId = bank.id}
           <div class="home-study-modes" aria-label={target?.name} role="group">
@@ -494,6 +528,30 @@
 
 <style>
   .page-home { padding-block-start: 24px; font-variant-numeric: tabular-nums; }
+  .desktop-head { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; margin-block-end: 24px; }
+  .desktop-head .greeting { flex: 1; min-width: 0; }
+  .desktop-head h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .desktop-stats {
+    color: var(--text-2); background: var(--surface); font-size: 13px; font-weight: 500;
+    gap: 12px; padding-inline: 16px; min-height: 40px; border: 1px solid var(--border);
+  }
+  .desktop-stats svg:first-child { color: var(--primary); }
+  .desktop-stats strong { color: var(--text); font-weight: 700; }
+  .desktop-stats span + span:not(.visually-hidden) { border-inline-start: 1px solid var(--border); padding-inline-start: 12px; }
+  .desktop-stats[aria-expanded="true"] { border-color: var(--primary); }
+  .desktop-details { padding-block: 0 22px; margin-block-end: 20px; border-block-end: 1px solid var(--border); font-size: 12.5px; color: var(--text-2); }
+  .desktop-details h2 { margin-block-end: 14px; color: var(--text); }
+  @media (width < 768px) {
+    .desktop-stats { order: 1; width: 100%; gap: 8px; padding-inline: 10px; font-size: 12px; }
+    .desktop-stats span + span:not(.visually-hidden) { padding-inline-start: 8px; }
+    .desktop-head { margin-block-end: 16px; }
+  }
+  @media (width < 430px) {
+    .desktop-stats svg:first-child { display: none; }
+    .desktop-stats { flex-wrap: wrap; row-gap: 2px; }
+  }
+  :global(html[data-eink="on"]) .desktop-stats { background: #fff; color: #000; border-color: #000; }
+  @media (forced-colors: active) { .desktop-stats { border: 1px solid ButtonText; } }
   .greeting p { color: var(--accent); font-size: 12px; font-weight: 700; letter-spacing: .08em; }
   h1 { font-size: 28px; margin-top: 4px; letter-spacing: -.02em; overflow-wrap: anywhere; }
   h2 { font-size: 17px; }

@@ -363,10 +363,19 @@ export interface RecitePosition {
   grades: Record<string, 'remember' | 'fuzzy' | 'forgot'>;
 }
 
-export interface QuizCheckpoint {
+export interface CheckpointBatch {
+  seeds: QuizSeeds;
+  ordered: boolean;
+  currentSetIds: string[];
+  currentIndex: number;
+  flaggedIds: string[];
+  elapsedMs: number;
+  paused: boolean;
+}
+
+export interface QuizCheckpoint extends CheckpointBatch {
   v: 2;
   algorithmVersion: 1;
-  seeds: QuizSeeds;
   name: string;
   savedAt: number;
   subjectId: string;
@@ -376,19 +385,15 @@ export interface QuizCheckpoint {
   bookType: FilterQuestionType | null;
   mode: CheckpointMode;
   filter: CheckpointFilter;
-  ordered: boolean;
-  currentSetIds: string[];
-  currentIndex: number;
   seenInCycleIds: string[];
   cycleCount: number;
+  /** 背题时临时挂起的刷题组。答案和选项顺序仍只存一份，旧 v2 没有此字段。 */
+  practice?: CheckpointBatch;
   drafts: Record<string, QuestionDraft>;
   optionOrders: Record<string, string[]>;
   // 本组中没有记录的题在保存时未做过，不能沿用之后的错题/掌握标记。
   states: Record<string, Pick<QuestionStateRecord, 'result' | 'isMistake' | 'isMastered'>>;
   streaks: Record<string, number>;
-  flaggedIds: string[];
-  elapsedMs: number;
-  paused: boolean;
   reciteAllRevealed: boolean;
   reciteRevealOverrides: Record<string, boolean>;
   recitePosition?: RecitePosition;
@@ -1072,6 +1077,8 @@ export interface PkRoomStatePayload {
   status: PkStatus;
   createdAt: number;
   startedAt: number | null;
+  /** 旧服务端未发送竞速截止时间，决斗没有该时限。 */
+  raceEndsAt?: number | null;
   finishedAt: number | null;
   players: PkPlayer[];
   /** 当前连接玩家自己的作答记录（防刷新丢进度，不泄露他人选择）；决斗回合内不含本回合记录（未揭晓前不露对错） */
@@ -1226,7 +1233,7 @@ export type PkLobbyDelta =
   | { type: 'lobby_delta'; seq: number; op: 'leave'; playerId: string };
 
 export type PkLobbyServerMessage =
-  | { type: 'lobby_state'; entries: PkLobbyEntry[]; youId: string; seq?: number }
+  | { type: 'lobby_state'; entries: PkLobbyEntry[]; youId: string; seq?: number; lobbyToken?: string }
   | PkLobbyDelta
   | { type: 'join_request'; requestId: string; fromId: string; fromName: string }
   /** 申请人撤回了申请，房主据此收起横幅 */

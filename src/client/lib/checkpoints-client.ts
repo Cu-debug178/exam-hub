@@ -1,20 +1,21 @@
 import { checkpointSummary, isQuizCheckpoint } from '../../shared/checkpoints';
 import type { CheckpointSlot, CheckpointSummary, QuizCheckpoint } from '../../shared/types';
 import { apiFetch } from './platform-adapter';
+import { localStudyKey } from './local-study-owner';
 
 const LOCAL_KEY = 'exam_hub_checkpoints_v2';
 export type SlotMap = Partial<Record<CheckpointSlot, QuizCheckpoint>>;
 
-export function readLocalSlots(): SlotMap {
+export function readLocalSlots(ownerId: number): SlotMap {
   try {
-    const raw = JSON.parse(localStorage.getItem(LOCAL_KEY) ?? '{}') as Record<string, unknown>;
+    const raw = JSON.parse(localStorage.getItem(localStudyKey(LOCAL_KEY, ownerId)) ?? '{}') as Record<string, unknown>;
     const out: SlotMap = {};
     for (const slot of [1, 2, 3] as const) if (isQuizCheckpoint(raw[slot])) out[slot] = raw[slot];
     return out;
   } catch { return {}; }
 }
-export function writeLocalSlots(slots: SlotMap): void {
-  localStorage.setItem(LOCAL_KEY, JSON.stringify(slots));
+export function writeLocalSlots(ownerId: number, slots: SlotMap): void {
+  localStorage.setItem(localStudyKey(LOCAL_KEY, ownerId), JSON.stringify(slots));
 }
 export function localSummaries(slots: SlotMap): CheckpointSummary[] {
   return ([1, 2, 3] as const).flatMap((s) => slots[s] ? [checkpointSummary(s, slots[s])] : []);

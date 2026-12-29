@@ -10,7 +10,7 @@
     "allow-secure-token-delete",
     {
       "identifier": "fs:allow-exists",
-      "allow": [{ "path": "$APPDATA/banks/*.json" }]
+      "allow": [{ "path": "$APPDATA/banks/*.json" }, { "path": "$APPDATA/banks/*.json.bak" }]
     },
     {
       "identifier": "fs:allow-mkdir",
@@ -18,7 +18,7 @@
     },
     {
       "identifier": "fs:allow-read-text-file",
-      "allow": [{ "path": "$APPDATA/banks/*.json" }]
+      "allow": [{ "path": "$APPDATA/banks/*.json" }, { "path": "$APPDATA/banks/*.json.bak" }]
     },
     {
       "identifier": "fs:allow-write-text-file",

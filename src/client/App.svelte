@@ -2,8 +2,9 @@
   import { online } from 'svelte/reactivity/window';
   import { networkButton, OFFLINE_HINT } from './lib/online-status';
   import { overlayStack, registerOverlay } from './lib/overlay-stack';
-  import { detectEinkDevice, isAppShell } from './lib/platform-adapter';
-  import { tick } from 'svelte';
+  import { detectEinkDevice, isAppShell, isWindowsApp } from './lib/platform-adapter';
+  import ReviewButton from './components/windows/ReviewButton.svelte';
+  import { setContext, tick, untrack } from 'svelte';
   import { MODES } from '../shared/sync-validation';
   import { isMember } from '../shared/validation';
   import type { AnnouncementRecord, FeedbackContext, FilterQuestionType, StudyMode, UserSettingsRecord } from '../shared/types';
@@ -18,6 +19,7 @@
     ANNOUNCEMENT_LEVEL_LABELS,
     formatAnnouncementExcerpt,
     isAnnouncementSeen,
+    pickAutoModalAnnouncement,
     loadActiveAnnouncements,
     matchesAnnouncementScope,
     readSeenAnnouncements,
@@ -25,6 +27,7 @@
     type SeenAnnouncementMap,
   } from './lib/announcements';
   import {
+    AUTHORITATIVE_MOCK_ID,
     consumeMemoryHitPreloadFlag,
     findSubjectById,
     findSubjectForBank,
@@ -69,9 +72,12 @@
   import { mockPaperStore, type SavedMockPaper } from './stores/mock-papers.svelte';
   import { quizStore, type FilterPreset } from './stores/quiz.svelte';
   import { syncStore, type RemoteResumeAnchor } from './stores/sync.svelte';
+  import { dailyReviewPreferenceKey, reviewBankAllowed, type ReviewItem } from './lib/daily-review';
 
   type ActiveView = 'home' | 'subject' | 'quiz' | 'pk' | 'pk-lobby' | 'admin' | 'guide';
 
+  // 独立只读窗口也复用 RichText，渲染器自身不能初始化主应用的同步仓库。
+  setContext('widgetsEnabled', () => syncStore.widgetsEnabled);
   let view = $state<ActiveView>(
     isAdminPathname() ? 'admin' : isGuidePathname() ? 'guide' : 'home'
   );
@@ -112,6 +118,7 @@
 
   let bankLoading = $state(false);
   let bankLoadError = $state<string | null>(null);
+  let dailyReviewVersion = $state<string | null>(null);
   let quizView = $state<ReturnType<typeof Quiz>>();
 
   let settingsOpen = $state(false);
@@ -126,6 +133,7 @@
   let exportOverrides = $state<ExportOpenOverrides>({});
   let ExportModalComponent = $state<typeof ExportModalType | null>(null);
   let bootRouteApplied = false;
+  let studyRevision = 0;
   let exportLoadPromise: Promise<void> | null = null;
   let contextMenuReq = $state<ExportContextMenuRequest | null>(null);
   let paletteJumpReq = $state<{ qid: string; seq: number } | null>(null);
@@ -159,6 +167,24 @@
   });
 
   let activeSubject = $derived(findSubjectById(activeSubjectId, catalog));
+  let paletteBank = $derived(view !== 'quiz' || !quizStore.bank ? null : quizStore.dailyReviewActive
+    ? { ...quizStore.bank, questions: quizStore.currentSet } : quizStore.bank);
+
+  $effect(() => {
+    if (!quizStore.dailyReviewActive) return;
+    if (view !== 'quiz') {
+      untrack(() => quizStore.leaveDailyReview());
+      return;
+    }
+    const entry = activeSubject?.banks.find((item) => item.id === activeExamId);
+    if (!entry || !reviewBankAllowed(entry, AUTHORITATIVE_MOCK_ID) || entry.contentVersion !== dailyReviewVersion) {
+      untrack(() => {
+        // 清单变化后重新安排题组，避免继续提交刚撤下或已更新的题。
+        void handleBackFromQuiz();
+        showToast('题库目录已更新，请重新开始复习');
+      });
+    }
+  });
 
   async function fetchCatalog(forceRefresh = false): Promise<BankCatalog | null> {
     catalogLoading = true;
@@ -280,6 +306,7 @@
       paper?: string | null;
       pk?: string | null;
       lobby?: boolean;
+      daily?: boolean;
       pathname?: string | null;
     },
     push = false
@@ -298,6 +325,7 @@
       };
       setOrDel('pk', params.pk);
       setOrDel('lobby', params.lobby ? '1' : null);
+      setOrDel('daily', params.daily ? '1' : null);
       setOrDel('subject', params.pk || params.lobby ? null : params.subject);
       setOrDel('exam', params.pk || params.lobby ? null : params.exam);
       setOrDel('mode', !params.pk && !params.lobby && params.exam ? params.mode : null);
@@ -336,6 +364,26 @@
     syncUrl({ subject: subjectId }, pushHistory);
   }
 
+  function startDailyReview(bankId: string, version: string, items: readonly ReviewItem[]) {
+    if (!syncStore.authReady || syncStore.localOwnerChanging || view !== 'subject' || !activeSubject) return;
+    const entry = activeSubject.banks.find((bank) => bank.id === bankId);
+    const bank = getCachedExamBank(bankId, version);
+    if (!entry || !reviewBankAllowed(entry, AUTHORITATIVE_MOCK_ID) || entry.contentVersion !== version ||
+        !bank || bank.subjectId !== activeSubject.id || !quizStore.loadDailyReview(bank, items)) {
+      showToast('复习建议已更新，请重新打开科目');
+      return;
+    }
+    activeExamId = bank.id;
+    dailyReviewVersion = version;
+    bankLoadError = null;
+    bankLoading = false;
+    paletteJumpReq = null;
+    view = 'quiz';
+    // 不在网址中暴露账号专属题号。刷新或历史前进时回到科目页，按当前记录重新安排。
+    syncUrl({ subject: bank.subjectId, daily: true }, true);
+    window.scrollTo({ top: 0 });
+  }
+
   async function openBank(
     examId: string,
     mode: StudyMode = 'practice',
@@ -367,6 +415,9 @@
       animate = true,
     } = options;
 
+    if (!syncStore.authReady || syncStore.localOwnerChanging) return;
+    const revision = studyRevision;
+    const current = () => revision === studyRevision && !syncStore.localOwnerChanging;
     const resolvedSubjectId =
       options.subjectId ?? activeSubjectId ?? findSubjectForBank(examId, catalog)?.id ?? null;
     const cachedBank = getCachedExamBank(examId);
@@ -460,6 +511,8 @@
         : null;
 
     const enterQuiz = async () => {
+      if (!current()) return;
+      quizStore.leaveDailyReview();
       view = 'quiz';
       activeSubjectId = resolvedSubjectId;
       activeExamId = examId;
@@ -519,7 +572,7 @@
       scheduleIdleSubjectPreload(parentSubj, [immediateLoadedInfo.bankId]);
     }
 
-    if (readyImmediately || !bankFetchPromise) return;
+    if (!current() || readyImmediately || !bankFetchPromise) return;
 
     syncUrl(
       {
@@ -534,7 +587,7 @@
 
     const fetchResult = await bankFetchPromise;
     // Guard against stale async completion if user navigated away mid-fetch.
-    if (view !== 'quiz' || activeExamId !== examId) return;
+    if (!current() || view !== 'quiz' || activeExamId !== examId) return;
     if (fetchResult.ok) {
       const { primaryRes, extraBanks } = fetchResult;
       applyLoadedBank(primaryRes.bank, extraBanks);
@@ -636,6 +689,11 @@
       return;
     }
     void openBank(bankId, 'mock', { presetPaperId: presetId });
+  }
+
+  // ≤430px 顶栏「更多」菜单：点选后收起 details（指南/下载/主题的次要入口）。
+  function closeNavMore(event: MouseEvent) {
+    (event.currentTarget as HTMLElement).closest('details')?.removeAttribute('open');
   }
 
   function cycleTheme() {
@@ -814,7 +872,7 @@
   async function navigateToAnchor(anchor: RemoteResumeAnchor) {
     if (!anchor.lastExamId) return;
     const targetMode = anchor.lastMode ?? 'practice';
-    if (view === 'quiz' && quizStore.bank?.id === anchor.lastExamId) {
+    if (view === 'quiz' && !quizStore.dailyReviewActive && quizStore.bank?.id === anchor.lastExamId) {
       if (quizStore.mode !== targetMode) {
         quizStore.setMode(targetMode);
       }
@@ -917,6 +975,18 @@
   $effect(() => {
     const stopGlow = attachCursorGlow();
     const stopSticky = attachStickyTopbar();
+    const stopOwner = syncStore.onLocalOwnerChange(() => {
+      studyRevision++;
+      exportOpen = false;
+      exportOverrides = {};
+      cmdPaletteOpen = false;
+      contextMenuReq = null;
+      paletteJumpReq = null;
+      feedbackContext = { page: 'home' };
+      if (bootRouteApplied && (view === 'quiz' || view === 'subject')) {
+        void backToHome({ pushHistory: false, animate: false });
+      }
+    });
     const stopResume = syncStore.onApplyRemoteResume((anchor) => {
       void navigateToAnchor(anchor);
     });
@@ -929,6 +999,11 @@
     const onPageHide = () => {
       quizStore.flushPendingMockPersist();
       quizStore.flushPendingSessionPersist();
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === dailyReviewPreferenceKey(syncStore.localOwnerId) || event.key === null) {
+        quizStore.refreshDailyReviewPreference();
+      }
     };
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
@@ -953,6 +1028,9 @@
           '.eh-popover-panel:is(:popover-open, .eh-popover-open, .\\:popover-open)'
         )
       );
+
+      if (isWindowsApp() && (e.defaultPrevented || hasOpenPopover ||
+        ((e.key === 'Enter' || e.key === ' ') && target?.closest?.('button, summary, a[href]')))) return;
 
       // 1. Cmd/Ctrl + K：全局命令面板（搜「导出」及刷题页内快速搜题）
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
@@ -1009,11 +1087,18 @@
     };
     window.addEventListener('popstate', onPopState);
     window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('storage', onStorage);
     document.addEventListener('visibilitychange', onVisibilityChange);
     // 捕获阶段注册全局快捷键，确保 Shift+E 等组合键先于子页面单键快捷键处理
     window.addEventListener('keydown', onGlobalKeydown, true);
 
-    void syncStore.checkSession();
+    if (!bootRouteApplied) {
+      void syncStore.checkSession().then(() => {
+        if (bootRouteApplied) return;
+        bootRouteApplied = true;
+        void applyRouteFromUrl(false);
+      });
+    }
     if (!isAdminPathname()) {
       reportVisitHeartbeat();
     }
@@ -1036,19 +1121,14 @@
       guideOpen = true;
     }
 
-    // Boot only: this effect must not re-apply the URL if it ever reruns,
-    // because reopening the current bank writes state that can retrigger it.
-    if (!bootRouteApplied) {
-      bootRouteApplied = true;
-      void applyRouteFromUrl(false);
-    }
-
     return () => {
       stopGlow();
       stopSticky();
+      stopOwner();
       stopResume();
       window.removeEventListener('popstate', onPopState);
       window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('storage', onStorage);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('keydown', onGlobalKeydown, true);
     };
@@ -1109,9 +1189,7 @@
       kbdHelpOpen ||
       pkEntryOpen
       ? null
-      : (scopedAnnouncements.find(
-          (a) => a.kind === 'modal' && !isAnnouncementSeen(a, seenAnnouncements)
-        ) ?? null)
+      : pickAutoModalAnnouncement(scopedAnnouncements, seenAnnouncements)
   );
   let unreadAnnouncementCount = $derived(
     announcements.filter((a) => !isAnnouncementSeen(a, seenAnnouncements)).length
@@ -1167,11 +1245,11 @@
     </aside>
   {/if}
   {#if catalogDegraded && !degradedBannerDismissed}
-    {@const isTightBudget = catalogBudgetLevel === 2}
+    {@const isUrgent = catalogBudgetLevel >= 3}
     <aside
-      class={`eh-ann-banner ${isTightBudget ? 'is-level-warning' : 'is-level-urgent'}`}
-      role={isTightBudget ? 'status' : 'alert'}
-      aria-live={isTightBudget ? 'polite' : 'assertive'}
+      class={`eh-ann-banner ${isUrgent ? 'is-level-urgent' : 'is-level-warning'}`}
+      role={isUrgent ? 'alert' : 'status'}
+      aria-live={isUrgent ? 'assertive' : 'polite'}
     >
       <div class="eh-ann-banner-inner" style="align-items: flex-start;">
         <div
@@ -1179,16 +1257,16 @@
           style="align-items: flex-start; min-width: 0; flex: 1; overflow: visible;"
         >
           <span
-            class={`eh-ann-level-tag ${isTightBudget ? 'is-level-warning' : 'is-level-urgent'}`}
+            class={`eh-ann-level-tag ${isUrgent ? 'is-level-urgent' : 'is-level-warning'}`}
             style="flex-shrink: 0; margin-top: 2px;"
           >
-            {isTightBudget ? '额度紧张' : '紧急'}
+            {catalogBudgetLevel >= 2 ? '额度紧张' : '本地模式'}
           </span>
           <span style="white-space: normal; line-height: 1.55; word-break: break-word;">
-            {#if isTightBudget}
-              今日数据库额度紧张，已切换静态题库模式，进度保存在本机，恢复后自动同步。
+            {#if catalogBudgetLevel >= 2}
+              云端额度紧张，暂用静态题库。进度保存在本机，登录和同步可能延迟。
             {:else}
-              紧急通知：网站用的免费数据库今日额度已用完，云端同步/登录暂时不可用，正在抢修。刷题已切换本地模式，进度保存在本机，请勿清除浏览器缓存、不要重复注册账号；预计明天（12月26日）早上8点恢复，恢复后进度自动同步。
+              暂时无法获取在线目录。可继续刷题，进度保存在本机。
             {/if}
           </span>
         </div>
@@ -1298,15 +1376,17 @@
 {/snippet}
 
 {#snippet topbarRightNav()}
-  <nav class="nav-actions" aria-label="主导航">
+  <nav class="nav-actions" class:windows-nav={isWindowsApp()} aria-label="主导航">
+    {#if isWindowsApp()}<ReviewButton />{/if}
     <button
       type="button"
-      class="btn btn-sm"
+      class="btn btn-sm nav-secondary"
       aria-current={view === 'guide' ? 'page' : undefined}
       onclick={() => openGuide()}
     >
       指南
     </button>
+    {#if !isAppShell()}<a class="btn btn-sm nav-secondary" href="/download.html">下载</a>{/if}
     {#if announcements.length > 0}
       <button
         type="button"
@@ -1348,12 +1428,36 @@
     {/if}
     <button
       type="button"
-      class="btn btn-sm"
+      class="btn btn-sm nav-secondary"
       title="切换主题"
       onclick={cycleTheme}
     >
       {THEME_LABEL_MAP[syncStore.settings.theme]}
     </button>
+    <!-- ≤430px：指南/下载/主题收进「更多」，顶栏只留公告/PK/更多/设置，避免换行成两行 -->
+    <details class="nav-more">
+      <summary class="btn btn-sm" aria-label={isWindowsApp() ? '更多入口，复习窗口、指南和主题' : isAppShell() ? '更多入口，指南和主题' : '更多入口，指南、下载和主题'}>更多</summary>
+      <div class="nav-more-menu">
+        {#if isWindowsApp()}<ReviewButton />{/if}
+        <button
+          type="button"
+          class="btn btn-sm"
+          aria-current={view === 'guide' ? 'page' : undefined}
+          onclick={(e) => { closeNavMore(e); openGuide(); }}
+        >
+          指南
+        </button>
+        {#if !isAppShell()}<a class="btn btn-sm" href="/download.html" onclick={closeNavMore}>下载</a>{/if}
+        <button
+          type="button"
+          class="btn btn-sm"
+          title="切换主题"
+          onclick={(e) => { closeNavMore(e); cycleTheme(); }}
+        >
+          主题：{THEME_LABEL_MAP[syncStore.settings.theme]}
+        </button>
+      </div>
+    </details>
     <button
       type="button"
       class="btn btn-primary btn-sm btn-compact nav-account-btn"
@@ -1406,7 +1510,7 @@
       <div class="brand-group">
         <button type="button" class="brand-title-link" onclick={() => void backToHome()}>
           <span class="brand-mark" aria-hidden="true"></span>
-          <span>个人学习图书馆</span>
+          <span class="brand-title-text">个人学习图书馆</span>
         </button>
       </div>
       {@render topbarRightNav()}
@@ -1476,6 +1580,7 @@
   {#if activeSubject}
     <SubjectSpace
       subject={activeSubject}
+      onStartDailyReview={startDailyReview}
       serverDefaultMockSource={catalog?.defaultMockSources?.[activeSubject.id] ?? null}
       onOpenFullBank={handleOpenFullBank}
       onOpenTypeBook={handleOpenTypeBook}
@@ -1551,6 +1656,7 @@
     onOpenSettings={openSettings}
     onModeSync={(mode) =>
       activeExamId &&
+      !quizStore.dailyReviewActive &&
       syncUrl(
         {
           subject: activeSubjectId,
@@ -1639,7 +1745,7 @@
   <CommandPaletteModal
     open={cmdPaletteOpen}
     view={studyView}
-    bank={view === 'quiz' ? quizStore.bank : null}
+    bank={paletteBank}
     subjectName={activeSubject?.name ?? ''}
     themeLabel={THEME_LABEL_MAP[syncStore.settings.theme]}
     mistakeCount={currentMistakeCount}
@@ -1700,6 +1806,48 @@
       .nav-actions { flex: 1 0 auto; max-width: 100%; gap: 4px; }
       .nav-actions .btn { flex-grow: 1; }
       .nav-account-btn { min-width: 0; }
+    }
+
+    /* 「更多」菜单默认隐藏，仅 ≤430px 顶栏收起次要入口时出现。 */
+    .nav-more { display: none; }
+
+    /* 分屏时先截断昵称与面包屑，保留返回、公告、PK 和设置的操作宽度。 */
+    .topbar-inner:has(.windows-nav) { flex-wrap: nowrap; }
+    .windows-nav .nav-account-btn { min-inline-size: 0; max-inline-size: clamp(64px, 16vw, 168px); }
+    @media (max-width: 620px) {
+      .topbar-inner:has(.windows-nav) .brand-title-text { display: none; }
+      .topbar-inner:has(.windows-nav) .brand-group .btn { flex: none; }
+      .nav-actions.windows-nav { flex: 0 1 auto; min-inline-size: 0; gap: 4px; }
+      .windows-nav .btn { flex-grow: 0; padding-inline: 7px; }
+      .windows-nav .nav-account-btn { min-inline-size: 46px; }
+    }
+
+    @media (max-width: 430px) {
+      /* 次要入口（指南/下载/主题）收进「更多」；品牌只留书标，科目名可截断，顶栏保持一行。 */
+      .nav-actions .nav-secondary { display: none; }
+      .brand-title-text { display: none; }
+      .topbar-crumb { min-inline-size: 0; }
+      .nav-actions { flex: 0 1 auto; }
+      .nav-actions .btn { flex-grow: 0; }
+      .nav-more { display: block; position: relative; flex-shrink: 0; }
+      .nav-more > summary { list-style: none; cursor: pointer; }
+      .nav-more > summary::-webkit-details-marker { display: none; }
+      .nav-more-menu {
+        position: absolute;
+        inset-block-start: calc(100% + 6px);
+        inset-inline-end: 0;
+        z-index: 50;
+        min-inline-size: 148px;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        padding: 6px;
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        background: var(--surface);
+        box-shadow: var(--shadow-md);
+      }
+      .nav-more-menu .btn { justify-content: flex-start; }
     }
   }
 </style>

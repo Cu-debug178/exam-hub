@@ -2,6 +2,7 @@
 // scripts/test-platform-adapter.mjs 守住传输与凭证边界，避免新调用漏带设备令牌。
 import { hc } from 'hono/client';
 import type { AppType } from '../../worker/index';
+import { SIGNED_OUT_KEY } from './local-study-owner.ts';
 
 export type ShellKind = 'web' | 'tauri' | 'capacitor';
 export type FormFactor = 'phone' | 'tablet' | 'desktop';
@@ -17,7 +18,7 @@ const APP_HOST = (() => {
 })();
 
 type ShellHost = Window & {
-  __TAURI_INTERNALS__?: { invoke?: (command: TokenCommand, args?: { token: string }) => Promise<unknown> };
+  __TAURI_INTERNALS__?: { invoke?: (command: TokenCommand | 'open_study_window', args?: { token: string }) => Promise<unknown> };
   __TAURI__?: unknown;
   Capacitor?: { isNativePlatform?: () => boolean };
 };
@@ -31,6 +32,22 @@ export function detectShell(): ShellKind {
   const host = shellHost();
   if (host?.__TAURI_INTERNALS__ || host?.__TAURI__) return 'tauri';
   return host?.Capacitor?.isNativePlatform?.() ? 'capacitor' : 'web';
+}
+
+/** 音量键桥接只存在于 Android Activity，不能按视口宽度判断。 */
+export function supportsVolumeKeys(): boolean {
+  return detectShell() === 'tauri' && typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
+}
+
+/** 桌面布局只在 Windows 宿主启用，浏览器和接键盘的平板沿用各自布局。 */
+export function isWindowsApp(): boolean {
+  return detectShell() === 'tauri' && typeof navigator !== 'undefined' && /Windows NT/i.test(navigator.userAgent);
+}
+
+export async function openStudyWindow(): Promise<void> {
+  const bridge = shellHost()?.__TAURI_INTERNALS__;
+  if (!isWindowsApp() || !bridge?.invoke) throw new Error('当前宿主不支持复习窗口');
+  await bridge.invoke('open_study_window');
 }
 
 export function isAppShell(): boolean {
@@ -144,8 +161,11 @@ export function openApiSocket(path: string, protocols?: string | string[]): WebS
 }
 
 // 系统安全存储负责持久化。undefined 表示尚未读取，null 表示当前没有令牌。
-let current: string | null | undefined;
+type DeviceCredential = { token: string; ownerId: number | null };
+const CREDENTIAL_PREFIX = 'v1:';
+let current: DeviceCredential | null | undefined;
 let restoring: Promise<unknown> | undefined;
+let credentialWrite = Promise.resolve();
 
 type TokenCommand = 'secure_token_get' | 'secure_token_set' | 'secure_token_delete';
 
@@ -162,28 +182,57 @@ async function invoke(command: TokenCommand, args?: { token: string }) {
   return null;
 }
 
+function writeCredential(command: 'secure_token_set' | 'secure_token_delete', args?: { token: string }) {
+  // 系统写入可能比下一次登录或退出慢。按调用顺序提交，避免旧操作覆盖新令牌。
+  return credentialWrite = credentialWrite.then(async () => { await invoke(command, args); });
+}
+
+function explicitlySignedOut(): boolean {
+  try { return shellHost()?.localStorage?.getItem(SIGNED_OUT_KEY) === '1'; }
+  catch { return false; }
+}
+
+function decodeCredential(value: unknown): DeviceCredential | null {
+  if (typeof value !== 'string' || !value) return null;
+  if (!value.startsWith(CREDENTIAL_PREFIX)) return { token: value, ownerId: null };
+  const end = value.indexOf(':', CREDENTIAL_PREFIX.length);
+  if (end < 0) return null;
+  const id = value.slice(CREDENTIAL_PREFIX.length, end);
+  const ownerId = Number(id);
+  const token = value.slice(end + 1);
+  return /^[1-9][0-9]*$/.test(id) && Number.isSafeInteger(ownerId) && token
+    ? { token, ownerId } : null;
+}
+
 // 设备令牌可直接用于登录，禁止把明文降级写入 localStorage、sessionStorage 或 IndexedDB。
 export const deviceToken = {
-  async get(): Promise<string | null> {
+  async restore(): Promise<DeviceCredential | null> {
     if (!isAppShell()) return null;
     if (current === undefined) {
+      // 启动时先检查本地退出标记，包含早于会话检查的普通 API 请求。
+      if (explicitlySignedOut()) return current = null;
       // 启动时多个请求共享一次安全存储读取，避免重复唤起宿主。
       const saved = await (restoring ??= invoke('secure_token_get'));
       // 读取期间可能已经退出或登录了另一个账号，不能恢复旧令牌。
-      if (current === undefined) current = typeof saved === 'string' && saved ? saved : null;
+      if (current === undefined) current = explicitlySignedOut() ? null : decodeCredential(saved);
       restoring = undefined;
     }
     return current;
   },
-  async set(token: string): Promise<void> {
+  async get(): Promise<string | null> {
+    return (await deviceToken.restore())?.token ?? null;
+  },
+  async set(token: string, ownerId?: number): Promise<void> {
     if (!isAppShell()) return;
-    current = token;
-    await invoke('secure_token_set', { token });
+    const owner = ownerId !== undefined && Number.isSafeInteger(ownerId) && ownerId > 0 ? ownerId : null;
+    current = { token, ownerId: owner };
+    // Android 进程被强停时 localStorage 可能尚未落盘。归属和凭据作为同一条目保存。
+    await writeCredential('secure_token_set', { token: owner === null ? token : CREDENTIAL_PREFIX + owner + ':' + token });
   },
   async clear(): Promise<void> {
     if (!isAppShell()) return;
     current = null;
-    await invoke('secure_token_delete');
+    await writeCredential('secure_token_delete');
   },
 };
 
@@ -228,8 +277,8 @@ async function sendApi(
   const activations = local ? Object.entries(subjectActivations ?? {}).slice(0, 32) : [];
   if (local) {
     // 首个请求可能先于 checkSession，必须等安全存储读完才发出。
-    if (app && current === undefined) await deviceToken.get();
-    if (app && current) headers.set('Authorization', 'Bearer ' + current);
+    if (app && current === undefined) await deviceToken.restore();
+    if (app && current) headers.set('Authorization', 'Bearer ' + current.token);
     if (activations.length) {
       headers.set('X-Subject-Activations', activations.map(([id, value]) => id + ':' + value).join(','));
     }

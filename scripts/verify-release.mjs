@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const tests = readdirSync(join(root, 'scripts')).filter(name => /^test-.*\.mjs$/.test(name)).sort();
+const browserTests = new Set(['test-sync-indexeddb.mjs', 'test-mock-ui.mjs', 'test-daily-review-ui.mjs']);
 if (!tests.length) throw new Error('未找到 scripts/test-*.mjs');
 
 const tmp = join(root, '.tmp-local');
@@ -30,7 +31,7 @@ function run(label, command, args) {
   const { error, status, signal } = spawnSync(command, args, { cwd: root, env, stdio: 'inherit' });
   if (error) console.error(error.message);
   // 77 只用于浏览器组的依赖预检，其他命令返回任何非零状态都算失败。
-  const skipped = label === 'test-sync-indexeddb.mjs' && !error && status === 77;
+  const skipped = browserTests.has(label) && !error && status === 77;
   results.push({ label, skipped, failed: !skipped && (!!error || status !== 0), reason: error?.code ?? signal ?? status });
 }
 
@@ -44,6 +45,10 @@ try {
   npmRun('check');
   // Worker 测试依赖本次产出的 dist/client 和 _headers，先构建再逐组启动独立进程。
   npmRun('build');
+  // Windows 和 Android 测试从当前 App 资源验证离线入口和平台差异。
+  npmRun('app:build');
+  npmRun('app:manifest', '--', '--check');
+  npmRun('app:version');
   for (const name of tests) run(name, process.execPath, [join('scripts', name)]);
   npmRun('verify:worker', '--', '--outdir', join(work, 'worker'));
 } finally {

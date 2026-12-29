@@ -20,8 +20,12 @@
     "test:manifest-signature": "node scripts/test-manifest-signature.mjs",
     "manifest:keygen": "node scripts/gen-manifest-key.mjs",
     "app:build": "npm run verify:banks && vite build --config vite.app.config.ts --configLoader native && npm run app:manifest",
-    "app:tauri": "echo 请先安装 @tauri-apps/cli 2.x，再使用本地 tauri 命令。此脚本仅作占位。",
-    "app:manifest": "node scripts/app-bank-manifest.mjs"
+    "app:tauri": "tauri",
+    "app:manifest": "node scripts/app-bank-manifest.mjs",
+    "app:version": "node scripts/app-version.mjs",
+    "test:worker-device-auth": "node --test scripts/test-worker-device-auth.mjs",
+    "test:pk-ticket": "node --test scripts/test-pk-ticket.mjs",
+    "test:timetable": "node --test scripts/test-timetable.mjs"
   },
   "dependencies": {
     "@tauri-apps/plugin-fs": "^2",
@@ -37,6 +41,7 @@
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@tailwindcss/vite": "^4.3.5",
+    "@tauri-apps/cli": "2.13.1",
     "svelte": "^5.60.0",
     "svelte-check": "^4.7.9",
     "tailwindcss": "^4.3.5",

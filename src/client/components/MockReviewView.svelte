@@ -149,21 +149,14 @@
   let summary = $derived(quizStore.mockScoreSummary);
   let blueprint = $derived(quizStore.examBlueprint);
 
-  let visibleItems = $derived.by(() => {
-    return quizStore.mockPaper.filter((item) => {
-      if (reviewFilter === 'subjective') {
-        return isSubjectiveType(item.type);
-      }
-      if (reviewFilter === 'wrong') {
-        if (isSubjectiveType(item.type)) {
-          const self = quizStore.getMockSelfScore(item.qid);
-          return self === null || self < item.score;
-        }
-        return !quizStore.mockObjectiveResults[item.qid];
-      }
-      return true;
-    });
-  });
+  // 分数未满的自评题也在复盘列表，计数和实际展示必须来自同一批题目。
+  const reviewItems = $derived(quizStore.mockPaper.filter(item => {
+    if (!isSubjectiveType(item.type)) return !quizStore.mockObjectiveResults[item.qid];
+    const self = quizStore.getMockSelfScore(item.qid);
+    return self === null || self < item.score;
+  }));
+  const visibleItems = $derived(reviewFilter === 'wrong' ? reviewItems : reviewFilter === 'subjective'
+    ? quizStore.mockPaper.filter(item => isSubjectiveType(item.type)) : quizStore.mockPaper);
 
   function optionReviewClass(question: Question, optKey: string, selected: string[]): string {
     const qType = normalizeQuestionType(question.type);
@@ -221,6 +214,7 @@
             : (blueprint?.title ?? '期末模拟卷')}
         </div>
         <div class="mock-score-total" aria-live="polite">
+          <span>{summary.pendingSubjectiveCount ? '暂计' : '总分'}</span>
           <strong>{summary.totalScore}</strong>
           <span>/ {summary.totalMax} 分</span>
         </div>
@@ -240,14 +234,14 @@
         <span class="mock-stat-label">客观题自动判分</span>
         <span class="mock-stat-val">
           {summary.objectiveScore} / {summary.objectiveMax} 分
-          <small>（对 {summary.objectiveCorrectCount}/{summary.objectiveTotalCount}）</small>
+          <small>答对 {summary.objectiveCorrectCount} · 答错 {summary.objectiveWrongCount} · 部分得分 {summary.objectivePartialCount} · 未答 {summary.objectiveUnansweredCount}</small>
         </span>
       </div>
       <div class="mock-stat-cell">
         <span class="mock-stat-label">主观 / 应用题自评</span>
         <span class="mock-stat-val">
           {summary.subjectiveScore} / {summary.subjectiveMax} 分
-          <small>（已评 {summary.gradedSubjectiveCount}/{summary.totalSubjectiveCount}）</small>
+          <small>已评 {summary.gradedSubjectiveCount} · 待评 {summary.pendingSubjectiveCount}</small>
         </span>
       </div>
     </div>
@@ -292,8 +286,7 @@
         aria-pressed={reviewFilter === 'wrong'}
         onclick={() => (reviewFilter = 'wrong')}
       >
-        错题与待评 ({summary.objectiveWrongCount +
-          (summary.totalSubjectiveCount - summary.gradedSubjectiveCount)})
+        失分与待评 ({reviewItems.length})
       </button>
     </div>
 
@@ -311,7 +304,7 @@
         </svg>
       </div>
       {#if reviewFilter === 'wrong'}
-        <p class="empty-state-title">暂无错题与待评题目</p>
+        <p class="empty-state-title">暂无失分与待评题目</p>
         <p class="empty-state-hint">客观题已全部答对，主观题也已完成自评。</p>
       {:else if reviewFilter === 'subjective'}
         <p class="empty-state-title">本卷无主观或应用题</p>
@@ -335,7 +328,9 @@
         {@const qType = normalizeQuestionType(q.type)}
         {@const subj = isSubjectiveType(qType)}
         {@const draft = quizStore.getMockDraft(q.id)}
-        {@const isObjOk = !subj ? Boolean(quizStore.mockObjectiveResults[q.id]) : null}
+        {@const attempted = quizStore.isMockQuestionAnswered(q.id)}
+        {@const objectivePoints = subj ? 0 : quizStore.getMockObjectiveScore(item)}
+        {@const isObjOk = subj || !attempted ? null : Boolean(quizStore.mockObjectiveResults[q.id])}
         {@const selfScore = subj ? quizStore.getMockSelfScore(q.id) : null}
         {@const ownerBankId = item.sourceBankId || quizStore.getOwnerBankId(q.id) || quizStore.bank?.id || ''}
         {@const userAnswer = draft?.shortDraft?.trim() ?? ''}
@@ -366,12 +361,12 @@
               {/if}
               {#if !subj}
                 <span class={isObjOk ? 'pill-badge-mastered' : 'pill-badge'}>
-                  {isObjOk ? `+${item.score} 分` : '0 分'}
+                  {!attempted ? '未答 · ' : isObjOk ? '答对 · ' : objectivePoints > 0 ? '部分得分 · ' : '答错 · '}{objectivePoints} 分
                 </span>
               {:else if selfScore !== null}
-                <span class="pill-badge-mastered">自评 {selfScore} 分</span>
+                <span class={selfScore >= item.score ? 'pill-badge-mastered' : 'pill-badge'}>{selfScore > 0 && selfScore < item.score ? '部分得分' : '自评'} {selfScore} 分</span>
               {:else}
-                <span class="pill-badge">待自评</span>
+                <span class="pill-badge">{attempted ? '待自评' : '未填写 · 待自评'}</span>
               {/if}
             </div>
 
@@ -432,8 +427,8 @@
             question={q}
             mode="mock"
             visible={true}
-            hasAnswered={true}
-            lastSubmissionCorrect={isObjOk}
+            hasAnswered={attempted}
+            lastSubmissionCorrect={!isObjOk && objectivePoints > 0 ? null : isObjOk}
             showPeekToggle={false}
             widgets={quizStore.getWidgetsForQuestion(q.id)}
             displayOptions={displayedOptions}

@@ -13,7 +13,7 @@ registerHooks({
         const sql = readFileSync(new URL(specifier, context.parentURL), 'utf8');
         return { shortCircuit: true, url: 'data:text/javascript,export default ' + encodeURIComponent(JSON.stringify(sql)) };
       }
-      if (!specifier.endsWith('.ts')) return next(specifier + '.ts', context);
+      if (!specifier.endsWith('.ts') && !specifier.endsWith('.json')) return next(specifier + '.ts', context);
     }
     return next(specifier, context);
   },
@@ -68,7 +68,7 @@ function fixture(Actor, count = 0, delta = true) {
 }
 
 // Node 原生 Response 不接受 101。仅在本次握手时替换，真实 fetch 负责能力协商与首次快照。
-async function connect(f, id, cap = 'delta', token = '') {
+async function connect(f, id, cap = 'delta', token = '', lobbyToken = '') {
   const NativeResponse = globalThis.Response;
   globalThis.WebSocketPair = class { 0 = {}; 1 = new Socket(); };
   globalThis.Response = class extends NativeResponse {
@@ -80,6 +80,7 @@ async function connect(f, id, cap = 'delta', token = '') {
   try {
     const params = new URLSearchParams({ playerId: id, name: '同学', token });
     if (cap) params.set('cap', cap);
+    if (lobbyToken) params.set('lt', lobbyToken);
     const res = await f.wake().fetch(new Request('http://pk/ws?' + params, { headers: { Upgrade: 'websocket' } }));
     assert.equal(res.status, 101);
     return f.sockets.at(-1);
@@ -132,6 +133,7 @@ test('12 人 × 20 题，逐答统计出站帧与存储操作，包含最后一�
     const { actor, sockets, io, data, alarmAt } = race(12, true);
     for (const s of sockets.slice(0, legacyCount)) delete s.meta.delta;
     await actor.scheduleAlarm(data.get('room'));
+    assert.equal(alarmAt(), START + 20 * 60_000);
     io.alarms = 0;
     for (let q = 0; q < 20; q++) {
       for (const socket of sockets) {
@@ -147,7 +149,7 @@ test('12 人 × 20 题，逐答统计出站帧与存储操作，包含最后一�
     assert.equal(stats.state.count + (stats.race_delta?.count ?? 0), 2880);
     assert.equal(io.roomGets, 240);
     assert.equal(io.puts, 480);
-    assert.equal(io.alarms, 0, '全员在线时保留开局已排定的 TTL');
+    assert.equal(io.alarms, 1, '竞速结束后从答题时限改回清理时限，只改排一次');
     assert.equal(alarmAt(), START + 86400000);
     if (legacyCount === 12) {
       assert.equal(stats.result.count, 240);
@@ -632,7 +634,10 @@ test('大厅混跑，首包、隐身、申请撤回、切房、同一玩家换�
   await send(f.wake(), watcher, idle);
   verify('join');
   const host = await connect(f, 'host');
-  assert.deepEqual(host.drain()[0].entries, entries);
+  const firstState = host.drain()[0];
+  assert.deepEqual(firstState.entries, entries);
+  const { lobbyToken } = firstState;
+  assert.ok(lobbyToken);
   await send(f.wake(), host, { ...idle, hidden: true });
   assert.equal(watcher.frames.length, 0, '隐身者没有短暂上线');
   await send(f.wake(), host, waiting);
@@ -667,7 +672,7 @@ test('大厅混跑，首包、隐身、申请撤回、切房、同一玩家换�
   await send(f.wake(), host, { ...waiting, roomCode: 'ROOM02' });
   verify('update');
   assert.equal(applicant.drain()[0].type, 'join_cancelled');
-  const replacement = await connect(f, 'host');
+  const replacement = await connect(f, 'host', 'delta', '', lobbyToken);
   verify('leave');
   assert.deepEqual(replacement.drain()[0].entries, entries);
   await send(f.wake(), replacement, waiting);
@@ -694,19 +699,24 @@ test('大厅混跑，首包、隐身、申请撤回、切房、同一玩家换�
   await send(f.wake(), watcher, { type: 'resync' });
   assert.deepEqual(watcher.drain(), [{ type: 'lobby_state', entries, youId: 'viewer', seq }]);
   assert.equal(old.frames.length, 0);
-  assert.equal(f.io.puts, 0);
+  // 四个首次认领各持久化一次。换连接、心跳和公开状态变化都不应再落盘。
+  assert.equal(f.io.puts, 4);
+  assert.deepEqual([...f.data.keys()].sort(), ['lobbytok:guest', 'lobbytok:host', 'lobbytok:legacy', 'lobbytok:viewer']);
+  assert.notEqual(f.data.get('lobbytok:host'), lobbyToken);
 });
 
 test('大厅持有最新序号的连接正在关闭时被隐身连接替代，公开席位只收回一次', async () => {
   const f = fixture(PkLobby);
   const watcher = await connect(f, 'viewer');
   const old = await connect(f, 'host');
+  const { lobbyToken } = old.drain()[0];
+  assert.ok(lobbyToken);
   await send(f.wake(), old, waiting);
   const { seq } = watcher.drain().at(-1);
   old.readyState = WebSocket.CLOSING;
   await send(f.wake(), watcher, idle);
   assert.equal(watcher.drain()[0].seq, seq + 1);
-  const replacement = await connect(f, 'host');
+  const replacement = await connect(f, 'host', 'delta', '', lobbyToken);
   await send(f.wake(), replacement, { ...idle, hidden: true });
   await f.wake().webSocketClose(old, 1000, '');
   assert.deepEqual(watcher.drain(), [{ type: 'lobby_delta', op: 'leave', playerId: 'host', seq: seq + 2 }]);

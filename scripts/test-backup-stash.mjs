@@ -383,6 +383,14 @@ test('全库 JSON 复用 D1 读取，KV 与 HTTPS 内容一致，排除会话、
   assert.equal(restored.prepare('SELECT enabled FROM feature_flags').get().enabled, 1);
   assert.equal(restored.prepare('SELECT count(*) AS n FROM device_tokens').get().n, 0);
   assert.deepEqual(restored.prepare('PRAGMA foreign_key_check').all(), []);
+  const legacy = { ...event, tables: { ...tables, device_tokens: [{ token_hash: deviceHash }] } };
+  delete legacy.tables.pool_members;
+  writeImportSql(legacy, sql => assert.doesNotMatch(sql, /device_tokens/));
+  delete legacy.tables.timetable_events;
+  assert.throws(() => writeImportSql(legacy, () => {}), /表清单无效/);
+  delete legacy.tables.timetable_meta;
+  delete legacy.tables.device_tokens;
+  writeImportSql(legacy, sql => assert.doesNotMatch(sql, /timetable_|pool_members|device_tokens/));
   event.tables.user_sync[0].version = 0;
   assert.throws(() => writeImportSql(event, () => {}), /同步版本/);
 });

@@ -1,6 +1,6 @@
 type Close = () => void;
 
-// 只在壳内绑定 History。Tauri Android 是否把系统返回键转为 WebView 后退仍待真机验证。
+// 只在壳内绑定 History。Tauri Android 的 AppPlugin 将系统返回键交给 WebView 历史。
 // 同一页共用一个同 URL 标记，避免弹层互换或乱序卸载留下多条空历史。
 export function createOverlayStack() {
   const layers: { close: Close }[] = [];

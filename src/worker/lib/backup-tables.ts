@@ -9,6 +9,8 @@ const tables = [
   schema.adminAnnouncements, schema.featureFlags, schema.feedback, schema.aiSettings, schema.aiQuota, schema.aiUsage,
   schema.subjectKeys, schema.subjectKeyMeta, schema.subjectKeyLegacy, schema.subjectLimitedKeys,
   schema.subjectActivations, schema.visitorDevices, schema.bankLoadMetrics,
+  // 设备登录与会话一起失效，避免恢复旧备份时重新启用已撤销的设备。班级选择属于用户数据。
+  schema.timetableEvents, schema.timetableMeta, schema.poolMembers,
 ];
 
 export const backupTables = tables.map(table => ({

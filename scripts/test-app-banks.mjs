@@ -9,7 +9,7 @@ const { default: worker } = await import('../src/worker/index.ts');
 const { checkForBankUpdates, readLocalBank, runBankUpdates, verifyRemoteManifest } = await import('../src/client/lib/app-bank-updates.ts');
 const { MANIFEST_PUBLIC_KEYS } = await import('../src/client/lib/manifest-keys.ts');
 const { canonicalManifestPayload, decodeBase64Url, deriveManifestKeyId } = await import('../src/shared/manifest-signature.ts');
-const { computeBankTypeStats, loadCatalog, loadExamBankWithMeta, invalidateBankCache, invalidateUpdatedBank } =
+const { studyProgressPercent, computeBankTypeStats, loadCatalog, loadExamBankWithMeta, invalidateBankCache, invalidateUpdatedBank } =
   await import('../src/client/lib/banks.ts');
 const { isCorrectChoice } = await import('../src/shared/judge.ts');
 const hash = (text) => createHash('sha256').update(text).digest('hex');
@@ -24,11 +24,11 @@ const entry = (id, text, source = 'static') => ({
 const manifest = (...entries) => ({ schema: 1, generatedAt: '2026-01-01T00:00:00.000Z',
   catalogVersion: 'test', banks: Object.fromEntries(entries.map((e) => [e.id, e])) });
 const subject = (id, ...ids) => ({ id, banks: ids.map((id) => ({ id, file: '/banks/' + id + '.json', questionCount: 1 })) });
-const catalog = { version: 2, subjects: [subject('coa', 'raw', 'edited', 'hidden'), subject('dip', 'key'), subject('other', 'other')] };
+const catalog = { version: 2, subjects: [subject('coa', 'raw', 'edited', 'hidden'), subject('locked', 'key'), subject('other', 'other')] };
 const raw = JSON.stringify(payload('raw'), null, 2) + '\r\n';
 const assets = new Map([
   ['/banks/catalog.json', JSON.stringify(catalog)], ['/banks/raw.json', raw],
-  ['/banks/key.json', JSON.stringify(payload('key', '密钥', 'dip'))],
+  ['/banks/key.json', JSON.stringify(payload('key', '密钥', 'locked'))],
   ['/banks/edited.json', JSON.stringify(payload('edited', '静态'))],
 ]);
 const env = { DB: db, ASSETS: { async fetch(request) {
@@ -60,8 +60,17 @@ sqlite.prepare('INSERT INTO admin_banks (bank_id, subject_id, title, bank_json, 
 sqlite.prepare('INSERT INTO admin_config VALUES (?,?,?)').run('global', JSON.stringify({
   hiddenBanks: ['hidden'], hiddenSubjects: ['other'], hiddenTopics: { edited: ['隐藏'] },
 }), 2);
-sqlite.prepare('INSERT INTO subject_keys VALUES (?,?,?,?)').run('dip', 'test', 'test', 3);
-const activations = { 'X-Subject-Activations': 'dip:' + hash('eh-subject-activation:dip:test:3') };
+sqlite.prepare('INSERT INTO subject_keys VALUES (?,?,?,?)').run('locked', 'test', 'test', 3);
+const activations = { 'X-Subject-Activations': 'locked:' + hash('eh-subject-activation:locked:test:3') };
+
+test('书架首题和末题区分未开始、进行中和已完成', () => {
+  assert.equal(studyProgressPercent(1, 489), 0.2);
+  assert.equal(studyProgressPercent(488, 489), 99.8);
+  assert.equal(studyProgressPercent(0, 489), 0);
+  assert.equal(studyProgressPercent(1, 3), 33);
+  assert.equal(studyProgressPercent(500, 489), 100);
+  assert.equal(studyProgressPercent(2, 0), 0);
+});
 
 test('壳内读取目录、清单和覆盖版可以带激活头，其他来源不放行', async () => {
   for (const path of ['/catalog', '/banks-manifest', '/banks/edited']) {
@@ -89,8 +98,9 @@ test('壳内读取目录、清单和覆盖版可以带激活头，其他来源�
   }
 });
 
-test('Worker 只下发可见库，静态原始 UTF-8、覆盖版过滤与 c.json 响应逐字节一致', async () => {
+test('Worker 只下发可见库，静态原始 UTF-8、覆盖版过滤与 c.json 响应逐字节一致', async t => {
   sqlite.exec('PRAGMA query_only=ON');
+  t.after(() => sqlite.exec('PRAGMA query_only=OFF'));
   const res = await request();
   assert.equal(res.status, 200);
   assert.equal(res.headers.get('Cache-Control'), 'no-cache');
@@ -116,7 +126,6 @@ test('Worker 只下发可见库，静态原始 UTF-8、覆盖版过滤与 c.json
   const keyBody = await (await request('/banks/key', activations)).text();
   assert.deepEqual((await active.json()).banks.key, entry('key', keyBody, 'override'));
   assert.equal(sqlite.prepare('SELECT count(*) n FROM subject_activations').get().n, 0);
-  sqlite.exec('PRAGMA query_only=OFF');
 });
 
 test('Worker 签名随授权范围变化，配置签名与轮换密钥都令旧 ETag 失效', async () => {
@@ -167,6 +176,7 @@ test('Worker 对缺文件、降级目录和覆盖正文缺失整轮返回 503，
 });
 
 const recordPath = 'banks/local-manifest.json';
+const floorPath = 'banks/signed-manifest.floor.json';
 const record = (id, text) => ({ ...entry(id, text), downloadedAt: '2026-01-10T00:00:00.000Z' });
 function disk() {
   const files = new Map();
@@ -203,6 +213,48 @@ test('远端验签失败时不读取随包清单、不访问磁盘、不下载�
   assert.deepEqual(blocked, []);
   assert.deepEqual(ops, []);
   assert.deepEqual(files, before);
+});
+
+test('已验签清单的持久时间下限允许重试，拒绝旧版和同时间的异内容', async () => {
+  const { files, fs, ops } = disk();
+  const first = await signingFixture();
+  const second = await signingFixture();
+  const keyring = { ...first.keyring, ...second.keyring };
+  const old = JSON.stringify(payload('raw', '旧版'));
+  const next = JSON.stringify(payload('raw', '新版'));
+  files.set(recordPath, JSON.stringify(manifest(record('raw', old))));
+  files.set('banks/raw.json', old);
+  let body = old;
+  const run = (remote) => runBankUpdates({ remote: async () => remote, keyring,
+    files: async () => fs, bundled: async () => null, download: async () => body, invalidate: async () => {},
+  });
+  const nextManifest = { ...manifest(entry('raw', next)), generatedAt: '2026-01-02T00:00:00.000Z' };
+  assert.equal((await run(first.signManifest(nextManifest))).failed.length, 1, '正文下载失败');
+  assert.equal(files.get('banks/raw.json'), old);
+  assert.equal(JSON.parse(files.get(floorPath)).issuedAt, Date.parse(nextManifest.generatedAt));
+  const before = new Map(files);
+  const count = ops.length;
+  assert.equal((await run(second.signManifest(manifest(entry('raw', old))))).manifestRejected, 'rollback');
+  assert.equal((await run(first.signManifest({ ...nextManifest, banks: { raw: entry('raw', old) } }))).manifestRejected, 'rollback');
+  assert.deepEqual(files, before);
+  assert.equal(ops.length, count);
+  body = next;
+  assert.deepEqual((await run(second.signManifest(nextManifest))).updated, ['raw'], '轮换密钥不影响相同载荷重试');
+  assert.equal(files.get('banks/raw.json'), next);
+  const rename = fs.rename;
+  fs.rename = async (from, to) => {
+    if (to === floorPath) throw new Error('disk full');
+    return rename(from, to);
+  };
+  const signedLater = second.signManifest({ ...manifest(entry('raw', old)), generatedAt: '2026-01-03T00:00:00.000Z' });
+  body = old;
+  assert.equal((await run(signedLater)).manifestRejected, 'storage');
+  assert.equal(files.get('banks/raw.json'), next);
+  assert.equal(files.has(floorPath + '.tmp'), false);
+  fs.rename = rename;
+  files.set(floorPath, '{损坏');
+  assert.equal((await run(signedLater)).manifestRejected, 'storage');
+  assert.equal(files.get('banks/raw.json'), next);
 });
 
 test('增量只下载变更库，失败清 tmp 不替换，后续库仍按先正文再清单的顺序原子更新', async () => {
@@ -302,6 +354,41 @@ test('替换或清单写入失败仅用 bak 改名恢复，不重读旧正文，
   }
 });
 
+test('续更时先恢复已提交的备份，二次失败也不会把它覆盖成未提交版', async () => {
+  const path = 'banks/raw.json';
+  const old = JSON.stringify(payload('raw', '已提交'));
+  const interrupted = JSON.stringify(payload('raw', '中断更新'));
+  for (const phase of ['仅剩备份', '正文已替换', '清单已提交']) {
+    const { files, fs } = disk();
+    const committed = phase === '清单已提交' ? interrupted : old;
+    files.set(recordPath, JSON.stringify(manifest(record('raw', committed))));
+    files.set(path + '.bak', old);
+    if (phase !== '仅剩备份') files.set(path, interrupted);
+    if (phase !== '清单已提交') files.set(recordPath + '.tmp', JSON.stringify(manifest(record('raw', interrupted))));
+    const deps = {
+      remote: async () => manifest(entry('raw', raw)), bundled: async () => null,
+      files: async () => fs, download: async () => raw, invalidate: async () => {},
+    };
+    // 同一摘要无需下载，哪怕仅剩备份也能继续离线使用。
+    const identical = await runBankUpdates({ ...deps,
+      remote: async () => manifest(entry('raw', committed)), download: assert.fail });
+    assert.equal(identical.unchanged, 1, phase);
+    const rename = fs.rename;
+    fs.rename = async (from, to) => {
+      if (to === recordPath) throw new Error('disk full');
+      return rename(from, to);
+    };
+    assert.equal((await runBankUpdates(deps)).failed[0].id, 'raw', phase);
+    assert.equal(files.get(path), committed);
+    assert.equal(JSON.parse(files.get(recordPath)).banks.raw.sha256, hash(committed));
+    assert.equal(files.has(path + '.bak'), false);
+    assert.equal(files.has(recordPath + '.tmp'), false);
+    fs.rename = rename;
+    assert.deepEqual((await runBankUpdates(deps)).updated, ['raw']);
+    assert.equal(files.get(path), raw);
+  }
+});
+
 test('Web 不检查，App 离线只开放白名单；并发检查合并，下次读新版，当前组不变', async (t) => {
   const { files, fs } = disk();
   const reads = [];
@@ -362,6 +449,26 @@ test('Web 不检查，App 离线只开放白名单；并发检查合并，下次
     files.set('banks/raw.json', nextText.replace('下一版', '已变化'));
     assert.equal((await readLocalBank({ id: 'raw' })).title, '题库');
   });
+  await t.test('进程中断后即使没有随包题库，离线也只读清单所提交的摘要', async () => {
+    const id = 'download-only';
+    const path = 'banks/' + id + '.json';
+    const old = JSON.stringify(payload(id, '备份旧版'));
+    const newest = JSON.stringify(payload(id, '新版正文'));
+    const save = text => files.set(recordPath, JSON.stringify(manifest(record(id, text))));
+    save(old);
+    files.set(path + '.bak', old);
+    files.set(path + '.tmp', newest);
+    files.set(recordPath + '.tmp', JSON.stringify(manifest(record(id, newest))));
+    assert.equal((await readLocalBank({ id })).title, '备份旧版');
+    files.set(path, newest);
+    assert.equal((await readLocalBank({ id })).title, '备份旧版');
+    save(newest);
+    assert.equal((await readLocalBank({ id })).title, '新版正文');
+    files.delete(path);
+    assert.equal(await readLocalBank({ id }), null, '拒绝旧摘要与未提交的临时文件');
+    assert.equal(files.get(path + '.bak'), old, '读取期间不改动备份');
+    files.clear();
+  });
   await t.test('升级后离线优先较新的随包版，时间相等、较旧或无效时保留已校验的下载版', async () => {
     files.set('banks/raw.json', nextText);
     const local = record('raw', nextText);
@@ -400,6 +507,20 @@ test('Web 不检查，App 离线只开放白名单；并发检查合并，下次
   assert.equal(wrong.mistakes, 1);
   assert.equal(wrong.total - wrong.answered, 0);
   assert.equal(current.bank.title, '题库');
+  await t.test('同名覆盖库必须按目录走 API，不能把旧随包版标上新版本', async () => {
+    const override = { ...subject('coa', 'raw'), banks: [{ id: 'raw', loadMode: 'api', contentVersion: '883' }] };
+    downloads.set(origin + '/api/catalog', JSON.stringify({ subjects: [override] }));
+    downloads.set(origin + '/api/banks/raw?v=883', nextText);
+    await loadCatalog(undefined, { forceRefresh: true });
+    const fresh = await loadExamBankWithMeta('raw');
+    assert.equal(fresh.loadSource, 'api');
+    assert.equal(fresh.bank.title, '下一版');
+    assert.equal(await readLocalBank({ id: 'raw', contentVersion: hash(nextText).slice(0, 8) }), null);
+    assert.equal((await readLocalBank({ id: 'raw', contentVersion: hash(raw).slice(0, 8) })).title, '题库');
+    downloads.delete(origin + '/api/catalog');
+    await invalidateUpdatedBank('raw');
+    await loadCatalog(undefined, { forceRefresh: true });
+  });
   files.set('banks/key.json', JSON.stringify(payload('key')));
   files.set('banks/extra.json', JSON.stringify(payload('extra')));
   await assert.rejects(loadExamBankWithMeta('key'), /激活/);
@@ -419,7 +540,8 @@ test('Web 不检查，App 离线只开放白名单；并发检查合并，下次
   const update = checkForBankUpdates();
   assert.equal(update, checkForBankUpdates({ manual: true }));
   assert.deepEqual((await update).updated, ['raw']);
-  assert.equal(new Headers(calls.at(-1)[1]).get('X-Subject-Activations'), 'dip:' + 'a'.repeat(64));
+  // 即使在线目录已有激活权限，也不能让离线更新器把私有题库写到共享磁盘。
+  for (const [, headers] of calls.slice(-2)) assert.equal(new Headers(headers).has('X-Subject-Activations'), false);
   assert.equal(new Headers(calls.at(-1)[1]).get('Authorization'), bearer);
   assert.equal((await loadExamBankWithMeta('raw')).bank.title, '下一版');
   assert.equal(current.bank.title, '题库');
@@ -456,7 +578,7 @@ test('Web 不检查，App 离线只开放白名单；并发检查合并，下次
   assert.deepEqual([...new Headers(calls.at(-1)[1])], []);
   assert.equal((await preload).bank.title, '题库');
   assert.equal((await loadExamBankWithMeta('raw')).bank.title, '静态新版');
-  await t.test('公开清单 304 仍补下载缺失正文，切换到激活科目时不复用 ETag', async t => {
+  await t.test('公开清单 304 仍补下载缺失正文，激活科目不改变公开清单范围', async t => {
     delete globalThis.localStorage;
     const requests = [];
     t.mock.method(globalThis, 'fetch', async (url, opts) => {
@@ -474,7 +596,7 @@ test('Web 不检查，App 离线只开放白名单；并发检查合并，下次
     assert.equal(files.get('banks/raw.json'), newest);
     globalThis.localStorage = { getItem: () => JSON.stringify({ dip: 'a'.repeat(64) }) };
     assert.equal((await checkForBankUpdates()).unchanged, 1);
-    assert.deepEqual(requests, [[], [['if-none-match', '"public-v1"']], [['x-subject-activations', 'dip:' + 'a'.repeat(64)]]]);
+    assert.deepEqual(requests, [[], [['if-none-match', '"public-v1"']], [['if-none-match', '"public-v1"']]]);
   });
 
   await t.test('公开清单验签失败清除 ETag，下一次完整拉取并验签', async (t) => {
@@ -501,6 +623,8 @@ test('Web 不检查，App 离线只开放白名单；并发检查合并，下次
     assert.equal((await checkForBankUpdates()).unchanged, 1);
     assert.equal((await checkForBankUpdates()).unchanged, 1);
     assert.deepEqual(validators, ['"public-v1"', null, '"signed-v1"']);
+    assert.ok(files.has(floorPath));
+    before.set(floorPath, files.get(floorPath));
     assert.deepEqual(files, before);
   });
 
@@ -519,7 +643,7 @@ test('Web 不检查，App 离线只开放白名单；并发检查合并，下次
     assert.equal((await readLocalBank({ id: 'raw' })).title, '题库');
 
     // 远端回到随包摘要，但随包清单验签失败时，仍应下载已验签的远端版本。
-    const remote = signManifest(manifest(entry('raw', raw)));
+    const remote = signManifest({ ...manifest(entry('raw', raw)), generatedAt: '2026-01-03T00:00:00.000Z' });
     // 签名不覆盖额外字段，远端不能借此写入本地选版标记。
     remote.banks.raw.preferBundled = true;
     remote.banks.raw.confirmedForBundle = packaged.generatedAt;

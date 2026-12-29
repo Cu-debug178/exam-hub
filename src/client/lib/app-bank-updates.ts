@@ -1,12 +1,12 @@
-import { isBankManifest, verifyManifestSignature } from '../../shared/manifest-signature';
+import { canonicalManifestPayload, isBankManifest, verifyManifestSignature } from '../../shared/manifest-signature';
 import type { BankManifest, BankManifestEntry, CatalogBankEntry, ExamBank } from '../../shared/types';
 import { pickBankSource, planBankUpdates, verifyBankPayload } from './app-banks';
 import { invalidateUpdatedBank } from './banks';
 import { MANIFEST_PUBLIC_KEYS } from './manifest-keys';
 import { apiFetch, bundledJson, fetchPublicAsset, isAppShell } from './platform-adapter';
-import { readSubjectActivations } from './subject-activation';
 
 const LOCAL_MANIFEST = 'banks/local-manifest.json';
+const SIGNED_MANIFEST_FLOOR = 'banks/signed-manifest.floor.json';
 const bankPath = (id: string) => 'banks/' + id + '.json';
 const validId = (id: string) => /^[a-zA-Z0-9_-]{1,64}$/.test(id) && id.toLowerCase() !== 'local-manifest';
 
@@ -27,7 +27,7 @@ interface UpdateResult {
   unchanged: number;
   failed: { id: string; error: string }[];
   offline?: boolean;
-  manifestRejected?: 'signature';
+  manifestRejected?: 'signature' | 'rollback' | 'storage';
 }
 
 const emptyResult = (): UpdateResult => ({ checked: 0, updated: [], unchanged: 0, failed: [] });
@@ -53,20 +53,21 @@ async function appFiles(): Promise<BankFiles> {
 }
 
 async function localBanks(files: BankFiles): Promise<LocalBanks> {
+  const banks: LocalBanks = Object.create(null);
   const text = await files.read(LOCAL_MANIFEST);
-  if (!text) return {};
+  if (!text) return banks;
   try {
     const data = JSON.parse(text);
     if (data?.schema === 1 && data.banks && typeof data.banks === 'object' && !Array.isArray(data.banks)) {
       // 单条记录损坏时只丢弃该库，不能让孤立的正文绕过摘要校验。
-      return Object.fromEntries(Object.entries<LocalEntry>(data.banks).filter(([id, record]) =>
+      Object.assign(banks, Object.fromEntries(Object.entries<LocalEntry>(data.banks).filter(([id, record]) =>
         validId(id) && record?.id === id && typeof record.sha256 === 'string' && /^[0-9a-f]{64}$/i.test(record.sha256) &&
         Number.isSafeInteger(record.bytes) && record.bytes > 0 && Number.isSafeInteger(record.questionCount) &&
         record.questionCount >= 0 && typeof record.downloadedAt === 'string' && Number.isFinite(Date.parse(record.downloadedAt))
-      ));
+      )));
     }
   } catch { /* 清单损坏按无下载记录处理，靠随包版与重新下载自愈，不永久离线。 */ }
-  return {};
+  return banks;
 }
 
 function localSources(bundled: BankManifest | null, id: string, record?: LocalEntry) {
@@ -79,11 +80,39 @@ function localSources(bundled: BankManifest | null, id: string, record?: LocalEn
 }
 
 async function sha256Hex(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return bytesSha256(new TextEncoder().encode(text));
+}
+
+async function bytesSha256(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-// 只在本次运行内复用公开清单。带激活头的清单是 private, no-store，不能跨授权状态复用。
+async function matchingBankText(files: BankFiles, path: string, record: LocalEntry): Promise<string | null> {
+  const text = await files.read(path).catch(() => null);
+  if (!text || !await verifyBankPayload(record, text, sha256Hex).catch(() => false)) return null;
+  return text;
+}
+
+async function readCommittedBank(files: BankFiles, record: LocalEntry): Promise<string | null> {
+  const path = bankPath(record.id);
+  // 清单是提交点。读者不移动任何文件，以免干扰正在替换正文的更新器。
+  return await matchingBankText(files, path, record) ?? await matchingBankText(files, path + '.bak', record);
+}
+
+async function prepareBackup(files: BankFiles, path: string, record: LocalEntry | undefined): Promise<void> {
+  const backup = path + '.bak';
+  if (!await files.exists(backup)) return;
+  // 若先前进程在清单提交前退出，唯一的已提交正文可能仍在 .bak。
+  // 必须先恢复它，再开始新事务，否则接下来的改名会用未提交正文覆盖它。
+  if (record && !await matchingBankText(files, path, record) && await matchingBankText(files, backup, record)) {
+    await files.rename(backup, path);
+  } else {
+    await files.remove(backup);
+  }
+}
+
+// 离线目录只接收公开清单。个性化目录与密钥题库仅由在线读库路径获取。
 let publicManifest: { etag: string; text: string } | undefined;
 
 async function fetchText(
@@ -127,18 +156,25 @@ async function readBundledManifest(signal?: AbortSignal): Promise<BankManifest |
 /** 只有目录授权的公开库可以读取本地文件。目录之外的随包文件不提供按 ID 打开的入口。 */
 export async function readLocalBank(entry: CatalogBankEntry, signal?: AbortSignal): Promise<ExamBank | null> {
   if (!isAppShell() || entry.requiresActivation || !validId(entry.id)) return null;
+  // API 的 contentVersion 来自覆盖时间和隐藏专题配置，不能以同 ID 的随包版代替。
+  // 离线目录走 static，仍能使用已校验的公开更新。
+  if (entry.loadMode === 'api') return null;
+  const expected = entry.contentVersion?.toLowerCase();
+  const matchesVersion = (sha?: string) => !expected || !/^[a-f0-9]{8,64}$/.test(expected) ||
+    !!sha?.toLowerCase().startsWith(expected);
   const valid = (bank: ExamBank | null) => bank?.id === entry.id && Array.isArray(bank.questions);
+  const bundled = await readBundledManifest(signal);
   try {
     const files = await appFiles();
     const record = (await localBanks(files))[entry.id];
-    if (record && !record.preferBundled) {
-      const bundled = await readBundledManifest(signal);
+    if (record && !record.preferBundled && matchesVersion(record.sha256)) {
       // 升级后远端可能仍指定旧下载版（如后台覆盖库）。确认只对这一次随包构建有效。
       const confirmed = record.confirmedForBundle && record.confirmedForBundle === bundled?.generatedAt;
-      const source = pickBankSource(localSources(bundled, entry.id, record), confirmed ? record : null);
+      const source = pickBankSource(localSources(bundled, entry.id, record),
+        confirmed || !matchesVersion(bundled?.banks?.[entry.id]?.sha256) ? record : null);
       if (source === 'downloaded') {
-        const text = await files.read(bankPath(entry.id));
-        if (text && await verifyBankPayload(record, text, sha256Hex)) {
+        const text = await readCommittedBank(files, record);
+        if (text) {
           const bank = JSON.parse(text);
           if (valid(bank)) return bank;
         }
@@ -147,6 +183,7 @@ export async function readLocalBank(entry: CatalogBankEntry, signal?: AbortSigna
   } catch {
     // 首次启动目录可能还不存在，磁盘损坏也不影响随包资源。
   }
+  if (!matchesVersion(bundled?.banks?.[entry.id]?.sha256)) return null;
   try {
     const bank = await bundledJson<ExamBank>(bankPath(entry.id), signal);
     if (valid(bank)) return bank;
@@ -159,6 +196,26 @@ export async function readLocalBank(entry: CatalogBankEntry, signal?: AbortSigna
 async function replaceFile(files: BankFiles, path: string, text: string) {
   await files.write(path + '.tmp', text);
   await files.rename(path + '.tmp', path);
+}
+
+async function acceptSignedManifest(files: BankFiles, manifest: BankManifest): Promise<'rollback' | 'storage' | undefined> {
+  const path = SIGNED_MANIFEST_FLOOR;
+  try {
+    const issuedAt = Date.parse(manifest.generatedAt);
+    const sha256 = await bytesSha256(canonicalManifestPayload(manifest));
+    if (await files.exists(path)) {
+      const prior = JSON.parse(await files.read(path) ?? 'null');
+      if (prior?.schema !== 1 || !Number.isSafeInteger(prior.issuedAt) ||
+          typeof prior.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(prior.sha256)) return 'storage';
+      if (issuedAt < prior.issuedAt) return 'rollback';
+      if (issuedAt === prior.issuedAt) return sha256 === prior.sha256 ? undefined : 'rollback';
+    }
+    // 先保存验签后的时间下限。即使随后下载中断，也只能以同一清单或更新的清单重试。
+    await replaceFile(files, path, JSON.stringify({ schema: 1, issuedAt, sha256 }));
+  } catch {
+    await files.remove(path + '.tmp').catch(() => {});
+    return 'storage';
+  }
 }
 
 async function saveRecord(files: BankFiles, local: LocalBanks, record: LocalEntry) {
@@ -175,16 +232,23 @@ export async function runBankUpdates(deps: {
   download(entry: BankManifestEntry): Promise<string>;
   invalidate(id: string): Promise<void>;
   verifyManifest?(manifest: BankManifest): Promise<boolean>;
+  keyring?: Readonly<Record<string, string>>;
 }): Promise<UpdateResult> {
   const result = emptyResult();
   let remote: BankManifest, bundled: BankManifest | null, local: LocalBanks, files: BankFiles;
   try {
     remote = await deps.remote();
     if (!isBankManifest(remote)) throw new Error('题库清单无效');
-    if (!await (deps.verifyManifest ?? verifyRemoteManifest)(remote)) {
+    const keyring = deps.keyring ?? MANIFEST_PUBLIC_KEYS;
+    if (!await (deps.verifyManifest ?? ((manifest) => verifyRemoteManifest(manifest, keyring)))(remote)) {
       return { ...result, manifestRejected: 'signature' };
     }
-    [files, bundled] = await Promise.all([deps.files(), deps.bundled().catch(() => null)]);
+    files = await deps.files();
+    if (Object.keys(keyring).length) {
+      const manifestRejected = await acceptSignedManifest(files, remote);
+      if (manifestRejected) return { ...result, manifestRejected };
+    }
+    bundled = await deps.bundled().catch(() => null);
     local = await localBanks(files);
   } catch {
     return { ...result, offline: true };
@@ -201,8 +265,7 @@ export async function runBankUpdates(deps: {
       // 已确定要下载新版本时，无需把旧正文读入内存。
       if (record.sha256.toLowerCase() !== entry.sha256.toLowerCase()) continue;
       // 清单存在但文件被清理或损坏时，下次检查应重新下载。
-      const text = await files.read(bankPath(id)).catch(() => null);
-      if (text && await verifyBankPayload(record, text, sha256Hex).catch(() => false)) hashes[id] = record.sha256;
+      if (await readCommittedBank(files, record)) hashes[id] = record.sha256;
       else selected = pickBankSource({ bundled: packaged?.sha256 }, entry);
     }
     if (selected === 'bundled' && packaged) {
@@ -242,6 +305,7 @@ export async function runBankUpdates(deps: {
       }
       // 临时文件写完后再挪走旧版。磁盘满时回滚只需改名，不再额外写一份旧正文。
       const backup = path + '.bak';
+      await prepareBackup(files, path, local[id]);
       await files.write(path + '.tmp', text);
       const previous = await files.exists(path);
       if (previous) await files.rename(path, backup);
@@ -275,17 +339,13 @@ export function checkForBankUpdates(opts: { manual?: boolean } = {}): Promise<Up
   if (!isAppShell()) return Promise.resolve(emptyResult());
   if (checking) return checking;
   checking = runBankUpdates({
-    remote: async () => {
-      const subjectActivations = readSubjectActivations();
-      return JSON.parse(await fetchText(init => apiFetch('/api/banks-manifest', { ...init, subjectActivations }), {
-        isPublicManifest: Object.keys(subjectActivations).length === 0,
-        timeoutMs: opts.manual ? 10_000 : 3000,
-      }));
-    },
+    remote: async () => JSON.parse(await fetchText(init => apiFetch('/api/banks-manifest', init), {
+      isPublicManifest: true, timeoutMs: opts.manual ? 10_000 : 3000,
+    })),
     bundled: readBundledManifest,
     files: appFiles,
     download: (entry) => entry.source === 'override'
-      ? fetchText(init => apiFetch('/api/banks/' + entry.id, { ...init, subjectActivations: readSubjectActivations() }))
+      ? fetchText(init => apiFetch('/api/banks/' + entry.id, init))
       : fetchText(init => fetchPublicAsset(entry.file, init)),
     invalidate: invalidateUpdatedBank,
   }).then((result) => {

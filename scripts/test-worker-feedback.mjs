@@ -14,7 +14,7 @@ registerHooks({
       const sql = readFileSync(new URL(specifier, context.parentURL), 'utf8');
       return { shortCircuit: true, url: 'data:text/javascript,export default ' + encodeURIComponent(JSON.stringify(sql)) };
     }
-    if (specifier.startsWith('.') && context.parentURL?.endsWith('.ts') && !specifier.endsWith('.ts')) {
+    if (specifier.startsWith('.') && context.parentURL?.endsWith('.ts') && !specifier.endsWith('.ts') && !specifier.endsWith('.json')) {
       return next(specifier + '.ts', context);
     }
     return next(specifier, context);

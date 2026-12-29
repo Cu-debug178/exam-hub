@@ -41,6 +41,7 @@
     savePkRoomSession,
   } from '../lib/pk';
   import { pkLobbyStore } from '../lib/pk-lobby.svelte';
+  import { normalizeKeyEvent, resolveOptionByShortcut } from '../lib/shortcuts';
   import {
     isPkMuted,
     playPkSfx,
@@ -966,6 +967,73 @@
     submitChoices(duelQuestion.index, choice);
   }
 
+  // 键盘作答：数字 1-6 与展示键字母（A-D…）直选，用户自定义选项键（默认 A/S/D/F）兜底。
+  // 两者冲突时展示键优先（如 D 选展示为 D 的选项，而非默认映射的第 3 项），所见即所按。
+  function resolvePkOptionKey(question: PkPublicQuestion, token: string): string | null {
+    if (/^[1-6]$/.test(token)) return question.options[Number(token) - 1]?.key ?? null;
+    const byLabel = question.options.find((opt) => normKey(opt.key) === token.toUpperCase());
+    if (byLabel) return byLabel.key;
+    return resolveOptionByShortcut(
+      question.options.map((opt) => ({ originKey: opt.key, displayKey: opt.key, text: opt.text })),
+      syncStore.shortcuts,
+      token
+    );
+  }
+
+  function handlePkKeydown(e: KeyboardEvent) {
+    // 长按连发、IME 组字、组合键都不算作答按键；Shift+字母放行给全局快捷键。
+    if (e.isComposing || e.keyCode === 229 || e.repeat) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.shiftKey && /^[a-zA-Z]$/.test(e.key)) return;
+    if (needsNameGate || settingsOpen) return;
+    const target = e.target as HTMLElement | null;
+    if (
+      target &&
+      (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)
+    ) {
+      return;
+    }
+    if (document.querySelector('dialog[open]')) return;
+    try {
+      if (document.querySelector('[popover]:popover-open')) return;
+    } catch {
+      // 旧浏览器不支持 :popover-open 时跳过这一层守卫，dialog/设置守卫仍在。
+    }
+    const token = normalizeKeyEvent(e);
+    if (!token) return;
+
+    const duelActive =
+      isDuel && roomState?.status === 'round' && duelQuestion !== null && !duelAnswerLocked;
+    const raceActive =
+      !isDuel &&
+      roomState?.status === 'playing' &&
+      currentQuestion !== null &&
+      !currentAnswerRecord;
+    const question = duelActive ? duelQuestion : raceActive ? currentQuestion : null;
+    if (!question || submittingQuestion !== null) return;
+
+    if (token === 'Enter') {
+      if (question.type !== 'multi') return;
+      // preventDefault 防止焦点在选项按钮上时 Enter 的原生 click 把已选项 toggle 掉。
+      e.preventDefault();
+      if (duelActive) handleDuelSubmitMulti();
+      else handleSubmitMulti();
+      return;
+    }
+
+    const optKey = resolvePkOptionKey(question, token);
+    if (!optKey) return;
+    e.preventDefault();
+    if (question.type === 'multi') {
+      if (duelActive) handleDuelToggleMulti(optKey);
+      else handleToggleMulti(optKey);
+    } else if (duelActive) {
+      handleDuelSelectSingleOrJudge(optKey);
+    } else {
+      handleSelectSingleOrJudge(optKey);
+    }
+  }
+
   function jumpToQuestion(idx: number) {
     if (advanceTimer !== null) {
       clearTimeout(advanceTimer);
@@ -1112,6 +1180,8 @@
     {/await}
   {/if}
 {/snippet}
+
+<svelte:window onkeydown={handlePkKeydown} />
 
 <header class="topbar">
   <div class="topbar-inner">
@@ -1341,11 +1411,12 @@
               class="opt-list"
               class:tf-grid={duelQuestion.type === 'judge' && duelQuestion.options.length === 2}
             >
-              {#each duelQuestion.options as opt (opt.key)}
+              {#each duelQuestion.options as opt, optIdx (opt.key)}
                 <button
                   type="button"
                   class={getDuelOptionClass(duelQuestion, opt.key)}
                   disabled={duelAnswerLocked}
+                  aria-keyshortcuts="{optIdx + 1} {opt.key.toLowerCase()}"
                   onclick={() => handleDuelSelectSingleOrJudge(opt.key)}
                 >
                   <span class="opt-key">{opt.key}</span>
@@ -1355,11 +1426,12 @@
             </div>
           {:else}
             <div class="opt-list is-multi">
-              {#each duelQuestion.options as opt (opt.key)}
+              {#each duelQuestion.options as opt, optIdx (opt.key)}
                 <button
                   type="button"
                   class={getDuelOptionClass(duelQuestion, opt.key)}
                   disabled={duelAnswerLocked}
+                  aria-keyshortcuts="{optIdx + 1} {opt.key.toLowerCase()}"
                   onclick={() => handleDuelToggleMulti(opt.key)}
                 >
                   <span class="opt-key">{opt.key}</span>
@@ -1374,6 +1446,7 @@
                   type="button"
                   class="btn btn-primary"
                   disabled={duelSelectedMultiKeys.length === 0 || duelAnswerLocked}
+                  aria-keyshortcuts="Enter"
                   onclick={handleDuelSubmitMulti}
                 >
                   {submittingQuestion === duelQuestion.index
@@ -1577,11 +1650,12 @@
                 class="opt-list"
                 class:tf-grid={currentQuestion.type === 'judge' && currentQuestion.options.length === 2}
               >
-                {#each currentQuestion.options as opt (opt.key)}
+                {#each currentQuestion.options as opt, optIdx (opt.key)}
                   <button
                     type="button"
                     class={getOptionClass(currentQuestion, opt.key, currentAnswerRecord)}
                     disabled={Boolean(currentAnswerRecord) || submittingQuestion === currentQuestion.index}
+                    aria-keyshortcuts="{optIdx + 1} {opt.key.toLowerCase()}"
                     onclick={() => handleSelectSingleOrJudge(opt.key)}
                   >
                     <span class="opt-key">{opt.key}</span>
@@ -1591,11 +1665,12 @@
               </div>
             {:else}
               <div class="opt-list is-multi">
-                {#each currentQuestion.options as opt (opt.key)}
+                {#each currentQuestion.options as opt, optIdx (opt.key)}
                   <button
                     type="button"
                     class={getOptionClass(currentQuestion, opt.key, currentAnswerRecord)}
                     disabled={Boolean(currentAnswerRecord) || submittingQuestion === currentQuestion.index}
+                    aria-keyshortcuts="{optIdx + 1} {opt.key.toLowerCase()}"
                     onclick={() => handleToggleMulti(opt.key)}
                   >
                     <span class="opt-key">{opt.key}</span>
@@ -1610,6 +1685,7 @@
                     type="button"
                     class="btn btn-primary"
                     disabled={selectedMultiKeys.length === 0 || submittingQuestion === currentQuestion.index}
+                    aria-keyshortcuts="Enter"
                     onclick={handleSubmitMulti}
                   >
                     {submittingQuestion === currentQuestion.index

@@ -92,6 +92,14 @@ export interface ProgressStats {
   pct: number;
 }
 
+/** 只给接近两个端点的进度保留小数，防止首题显示 0%、未做完提前显示 100%。 */
+export function studyProgressPercent(answered: number, total: number): number {
+  if (!(total > 0 && answered > 0)) return 0;
+  if (answered >= total) return 100;
+  const value = 100 * answered / total;
+  return value < 1 || value > 99 ? Math.max(0.1, Math.min(99.9, Math.round(value * 10) / 10)) : Math.round(value);
+}
+
 export function computeSubjectStats(
   subject: CatalogSubject,
   getExamStats: (examId: string) => {
@@ -119,7 +127,7 @@ export function computeSubjectStats(
     mastered += Math.min(bank.questionCount, Math.max(0, s.mastered));
   }
 
-  const pct = total > 0 ? Math.min(100, Math.round((answered / total) * 100)) : 0;
+  const pct = studyProgressPercent(answered, total);
   return { total, answered, correct, mistakes, mastered, pct };
 }
 
@@ -161,7 +169,7 @@ export function computeBankTypeStats(
 
   for (const qType of QUESTION_TYPE_BOOK_ORDER) {
     const b = out[qType];
-    b.pct = b.total > 0 ? Math.min(100, Math.round((b.answered / b.total) * 100)) : 0;
+    b.pct = studyProgressPercent(b.answered, b.total);
   }
   return out;
 }
@@ -400,6 +408,8 @@ export function invalidateBankCache(bankId?: string): void {
 
 /** 更新不触碰当前组持有的对象，也不取消前台加载。旧请求仍可完成，但不能再写回缓存。 */
 export function invalidateUpdatedBank(bankId: string): Promise<void> {
+  // 下次进科目须重取目录中的通道、题量和版本，当前组仍使用原题目对象。
+  cachedCatalog = null;
   cachedBanks.delete(bankId);
   preloadedBankIds.delete(bankId);
   inFlightLoads.delete(bankId);
@@ -631,11 +641,14 @@ export async function loadExamBankByFile(
   return normalized;
 }
 
-export function getCachedExamBank(examId: string): ExamBank | null {
+export function getCachedExamBank(examId: string, expectedVersion?: string): ExamBank | null {
   const mem = cachedBanks.get(examId);
   if (!mem) return null;
   const entry = findCatalogBankEntry(examId, cachedCatalog);
   if (!entry || entry.requiresActivation) return null;
+  if (expectedVersion !== undefined && (entry.contentVersion !== expectedVersion || mem.contentVersion !== expectedVersion)) {
+    return null;
+  }
   if (entry?.contentVersion && mem.contentVersion && mem.contentVersion !== entry.contentVersion) {
     return null;
   }

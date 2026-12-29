@@ -1,5 +1,8 @@
 <script lang="ts">
   import ShelfFilter from '../components/ShelfFilter.svelte';
+  import DailyReview from '../components/DailyReview.svelte';
+  import type { ReviewItem } from '../lib/daily-review';
+  import { isSubjectiveType } from '../lib/question-types';
   import { online } from 'svelte/reactivity/window';
   import { networkButton } from '../lib/online-status';
   import type {
@@ -13,6 +16,7 @@
     cancelBankIntentPrefetch,
     computeBankTypeStats,
     computeSubjectStats,
+    studyProgressPercent,
     getCachedExamBank,
     loadExamBankById,
     pickBookColor,
@@ -48,6 +52,7 @@
     type SavedMockPaper,
   } from '../stores/mock-papers.svelte';
   import { syncStore } from '../stores/sync.svelte';
+  import { quizStore } from '../stores/quiz.svelte';
 
   export interface GenerateMockPayload {
     blueprintBankId: string;
@@ -57,6 +62,7 @@
 
   interface Props {
     subject: CatalogSubject;
+    onStartDailyReview: (bankId: string, version: string, items: readonly ReviewItem[]) => void;
     serverDefaultMockSource?: MockSourceConfig | null;
     onOpenFullBank: (bankId: string, mode?: StudyMode) => void;
     onOpenTypeBook: (bankId: string, type: FilterQuestionType) => void;
@@ -70,6 +76,7 @@
 
   let {
     subject,
+    onStartDailyReview,
     serverDefaultMockSource = null,
     onOpenFullBank,
     onOpenTypeBook,
@@ -262,7 +269,7 @@
       correct: Math.min(answered, s.correct),
       mistakes: Math.min(entry.questionCount, s.mistakes),
       mastered: Math.min(entry.questionCount, s.mastered),
-      pct: Math.min(100, Math.round((answered / total) * 100)),
+      pct: studyProgressPercent(answered, total),
     };
   });
 
@@ -554,6 +561,10 @@
     </div>
   </header>
 
+  {#if quizStore.dailyReviewEnabled}
+    <DailyReview {subject} onStart={onStartDailyReview} />
+  {/if}
+
   <!-- 书架一：全量题库（首位） + 每个题型独立成书；多题库科目支持切换 -->
   <section class="shelf-group" aria-labelledby="shelf-banks-heading">
     <ShelfFilter
@@ -593,10 +604,7 @@
     <div class="bookshelf-grid">
       {#if authoritativeMockBank}
         {@const authStats = syncStore.getExamStats(authoritativeMockBank.id)}
-        {@const authPct = Math.min(
-          100,
-          Math.round((authStats.answered / Math.max(1, authoritativeMockBank.questionCount)) * 100)
-        )}
+        {@const authPct = studyProgressPercent(authStats.answered, authoritativeMockBank.questionCount)}
         <div class="book-slot book-stagger book-c-ochre" style="--stagger-i: 0;">
           <button
             type="button"
@@ -910,6 +918,7 @@
         {#each generatedPapers as paper, idx (paper.id)}
           {@const answered = getMockPaperAnsweredCount(paper)}
           {@const pct = getMockPaperProgressPct(paper)}
+          {@const pending = paper.submitted && paper.items.some(item => isSubjectiveType(item.type) && !Object.hasOwn(paper.selfScores, item.qid))}
           {@const colorName = pickBookColor(idx + 1, idx % 2 === 0 ? 'ochre' : 'plum')}
           <div
             class={`book-slot book-slot-mock book-stagger book-c-${colorName}`}
@@ -938,7 +947,7 @@
             >
               <span class="book-ribbon">
                 {#if paper.submitted}
-                  {paper.totalScore} 分
+                  {pending ? '暂计 ' : ''}{paper.totalScore} 分
                 {:else if answered > 0}
                   进行中
                 {:else}
@@ -986,7 +995,7 @@
                 aria-label={`${paper.title} ${paper.submitted ? `得分率 ${pct}%` : `作答进度 ${pct}%`}`}
               ></progress>
               <span class="book-prog-pct">
-                {paper.submitted ? `${paper.totalScore}分` : `${pct}%`}
+                {paper.submitted ? (pending ? '待自评' : paper.totalScore + '分') : `${pct}%`}
               </span>
             </div>
           </div>
@@ -1006,7 +1015,7 @@
       <div class="bookshelf-grid">
         {#each lowWeightBanks as b, idx (b.id)}
           {@const stats = syncStore.getExamStats(b.id)}
-          {@const pct = Math.min(100, Math.round((stats.answered / Math.max(1, b.questionCount)) * 100))}
+          {@const pct = studyProgressPercent(stats.answered, b.questionCount)}
           <div
             class={`book-slot book-stagger book-c-${pickBookColor(idx, 'plum')}`}
             style={`--stagger-i: ${idx};`}

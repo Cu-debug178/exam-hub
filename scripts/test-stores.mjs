@@ -340,6 +340,7 @@ async function runTests() {
     assert.equal(matchesBlueprintSection(mockBank.questions[0], { type: 'judge', examTag: '单选' }), false);
     const syncMod = await server.ssrLoadModule('/src/client/stores/sync.svelte.ts');
     const quizMod = await server.ssrLoadModule('/src/client/stores/quiz.svelte.ts');
+    const { isQuizCheckpoint, checkpointSummary, CHECKPOINT_BYTES } = await server.ssrLoadModule('/src/shared/checkpoints.ts');
     const mockPapersMod = await server.ssrLoadModule('/src/client/stores/mock-papers.svelte.ts');
     const { createSyncStore } = syncMod;
     const { createQuizStore } = quizMod;
@@ -929,10 +930,18 @@ async function runTests() {
       const okAfter401 = await sync.syncNow('manual');
       assert.equal(okAfter401, false);
       assert.equal(sync.isAuthenticated, false);
-      assert.equal(sync.pendingChangeCount, 1, '401 fallback must preserve unsynced local changes');
+      assert.equal(sync.localOwnerId, 0);
+      assert.equal(sync.pendingChangeCount, 0, 'Guests cannot see the previous account queue');
+      assert.equal(sync.getQuestionState('mock-sample', 'demo-2'), undefined);
 
       // Wrong mode filters strictly to mistakes
       const quiz = createQuizStore({ sync });
+      quiz.loadBank(mockBank, { mode: 'wrong', ordered: true });
+      assert.deepEqual(quiz.eligibleQuestions, []);
+      return401 = false;
+      assert.equal((await sync.login('zhoushoutong', 'pw')).ok, true);
+      assert.equal(sync.getQuestionState('mock-sample', 'demo-1')?.isMistake, true);
+      assert.equal(sync.pendingChangeCount, 0, 'The original account must upload its restored queue');
       quiz.loadBank(mockBank, { mode: 'wrong', ordered: true });
       assert.deepEqual(
         quiz.eligibleQuestions.map((q) => q.id),
@@ -1292,6 +1301,10 @@ async function runTests() {
       const submitRes = quiz.submitMockExam();
       assert.equal(quiz.mockSubmitted, true);
       assert.equal(submitRes.summary.objectiveScore, 15);
+      assert.equal(submitRes.summary.objectiveWrongCount, 1);
+      assert.equal(submitRes.summary.objectiveUnansweredCount, submitRes.summary.objectiveTotalCount - 2);
+      assert.equal(submitRes.summary.objectivePartialCount, 0);
+      assert.equal(submitRes.summary.pendingSubjectiveCount, 4);
       assert.equal(sync.isMistake('blueprint-sample', secondQ.id), true);
 
       // Self-grade subjective & application questions -> aggregates live into 100-pt total
@@ -1302,6 +1315,7 @@ async function runTests() {
       assert.equal(quiz.mockScoreSummary.subjectiveScore, 53.5);
       assert.equal(quiz.mockScoreSummary.totalScore, 68.5);
       assert.equal(quiz.mockScoreSummary.gradedSubjectiveCount, 4);
+      assert.equal(quiz.mockScoreSummary.pendingSubjectiveCount, 0);
 
       sync.destroy();
       console.log('✓ Test 13 passed: 100-point blueprint mock exam draw (keepOrder), auto-score & self-score');
@@ -2169,7 +2183,7 @@ async function runTests() {
           setOutcome: 'other',
         };
         storage.setItem(
-          'exam_hub_v2_quiz_session',
+          'exam_hub_v2_quiz_session:owner:0',
           JSON.stringify({
             v: 1,
             bankId: 'mock-sample',
@@ -2832,9 +2846,9 @@ async function runTests() {
       assert.deepEqual(resumed.selectedOptions, ['C']);
       assert.deepEqual(resumed.getDisplayOptions(single), singleView);
       resumed.setShuffleOptions(false);
-      assert.deepEqual(JSON.parse(storage.getItem('exam_hub_v2_quiz_session')).optionOrders, {});
+      assert.deepEqual(JSON.parse(storage.getItem('exam_hub_v2_quiz_session:owner:0')).optionOrders, {});
       resumed.setShuffleOptions(true);
-      assert.deepEqual(JSON.parse(storage.getItem('exam_hub_v2_quiz_session')).optionOrders[single.id], [...'bcdefa']);
+      assert.deepEqual(JSON.parse(storage.getItem('exam_hub_v2_quiz_session:owner:0')).optionOrders[single.id], [...'bcdefa']);
       sync.updateQuestionState(mappingBank.id, single.id, { result: 'other', isMistake: true });
       resumed.loadBank(mappingBank, { mode: 'wrong', ordered: true });
       assert.equal(resumed.selectOption(resumed.getDisplayOptions(single)[1].originKey).ok, true);
@@ -2849,6 +2863,22 @@ async function runTests() {
       assert.deepEqual(restoredWrong.getDisplayOptions(multi), searchView);
       sync.destroy();
       console.log('✓ Test 31 passed: shortcuts, grading, sheet, recite, wrong mode, search & restored choices');
+    }
+
+    // E/W 自评守卫：客观题未答、未看答案不能直接判分；看过答案后允许改判。
+    {
+      const storage = new MemoryStorage();
+      const sync = createSyncStore({ storage, autoAttachListeners: false });
+      const quiz = createQuizStore({ sync, storage, rng: () => 0 });
+      quiz.loadBank(mockBank, { ordered: true });
+      assert.equal(quiz.gradeCurrentResult(true), null);
+      assert.equal(quiz.gradeCurrentResult(false), null);
+      assert.equal(quiz.hasAnswered, false);
+      quiz.showAnswer();
+      assert.notEqual(quiz.gradeCurrentResult(false), null);
+      assert.equal(quiz.lastSubmissionCorrect, false);
+      sync.destroy();
+      console.log('✓ Test 31b passed: objective self-grade guard (E/W)');
     }
 
     {
@@ -3039,43 +3069,200 @@ async function runTests() {
     }
 
 
-    // Test 41: 节点种子复原（保存→做其他题→恢复一致、三槽不污染、旧v1导入）
+    // Test 41: 节点经过和本机 / 云端相同的 JSON 往返，逐题核对答题卡与当前题界面。
     {
       const sync = createSyncStore({ storage: new MemoryStorage(), documentTarget: null, windowTarget: null, autoAttachListeners: false });
       const quiz = createQuizStore({ sync, defaultBatchSize: 5, storage: new MemoryStorage() });
+      const card = () => ({
+        qid: quiz.currentQuestion.id, selectedOptions: [...quiz.selectedOptions], blankInputs: [...quiz.blankInputs],
+        shortDraft: quiz.shortDraft, hasAnswered: quiz.hasAnswered, isAnswerVisible: quiz.isAnswerVisible,
+        lastSubmissionCorrect: quiz.lastSubmissionCorrect, setOutcome: quiz.getSetQuestionOutcome(quiz.currentQuestion.id),
+        isNextLocked: quiz.isNextLocked, blankFailedOnce: quiz.blankFailedOnce, wrongBlankIndices: [...quiz.wrongBlankIndices],
+        result: quiz.currentQuestionState?.result, isMistake: quiz.currentIsMistake, isMastered: quiz.currentIsMastered,
+        streak: quiz.currentCorrectStreak, flagged: quiz.flaggedIds.includes(quiz.currentQuestion.id),
+      });
       quiz.loadBank(mockBank, { ordered: true });
-      quiz.selectOption('B'); // demo-1 答对
-      quiz.goToIndex(2); quiz.toggleFlag(); quiz.setTimerPaused(true);
-      const slot1 = quiz.captureCheckpoint('槽一', '演示科目');
+      const order = [...quiz.currentSetIds];
+      assert.equal(quiz.selectOption('B').ok, true);
+      quiz.toggleMastered();
+      const cards = [card()];
+      quiz.nextQuestion();
+      quiz.selectOption('D'); quiz.selectOption('A');
+      assert.equal(quiz.submitMultiAnswer().ok, false);
+      quiz.toggleFlag();
+      cards.push(card());
+      quiz.nextQuestion();
+      cards.push(card()); // 保存时未答，之后的对错和掌握状态都不能透过节点。
+      quiz.nextQuestion();
+      assert.equal(quiz.submitBlankAnswer(['错题集', '上一题']).locked, true);
+      assert.equal(quiz.submitBlankAnswer(['错题集', '下一题']).ok, true);
+      cards.push(card()); // 订正后最后一次答对，本组判错。
+      quiz.nextQuestion();
+      quiz.setTimerPaused(true);
+      quiz.setShortDraft('尚未提交');
+      cards.push(card());
+      const original = quiz.captureCheckpoint('槽一', '演示科目');
+      const slot1 = JSON.parse(JSON.stringify(original));
+      assert.ok(isQuizCheckpoint(slot1));
+      assert.equal(checkpointSummary(1, slot1).answered, 3);
       const slot2 = quiz.captureCheckpoint('槽二', '演示科目');
       assert.equal(slot1.seeds.pool.length > 0 && slot1.seeds.order.length > 0 && slot1.seeds.options.length > 0, true);
       assert.equal(slot1.paused, true);
-      assert.deepEqual(slot1.flaggedIds, ['demo-3']);
-      // 保存后继续做题污染当前状态
-      quiz.selectOption('T');
-      assert.equal(sync.hasQuestionRecord(mockBank.id, 'demo-3'), true);
-      quiz.setTimerPaused(false); quiz.toggleFlag(); quiz.goToIndex(0);
-      quiz.selectOption('A'); quiz.nextSet({ force: true });
-      const missing = quiz.restoreCheckpoint(mockBank, slot1);
-      assert.equal(missing, 0);
-      assert.equal(sync.hasQuestionRecord(mockBank.id, 'demo-3'), false, '节点未答题遮住后来的记录');
-      assert.deepEqual(quiz.currentSetIds, slot1.currentSetIds);
-      assert.equal(quiz.currentIndex, 2);
-      assert.deepEqual(quiz.flaggedIds, ['demo-3']);
+      assert.deepEqual(slot1.flaggedIds, ['demo-2']);
+      // 已答单选同组内不能改选，先换组，确保确实产生了相反结果。
+      quiz.nextSet();
+      quiz.goToQuestion('demo-1');
+      assert.equal(quiz.selectOption('A').ok, false);
+      quiz.goToQuestion('demo-2');
+      assert.equal(quiz.submitMultiAnswer(['A', 'B', 'C']).ok, true);
+      quiz.goToQuestion('demo-3');
+      assert.equal(quiz.selectOption('T').ok, true);
+      quiz.toggleMastered(); quiz.toggleFlag();
+      quiz.goToQuestion('demo-4');
+      quiz.submitBlankAnswer(['另一个', '答案']);
+      const pending = sync.getPendingChanges();
+      assert.equal(quiz.restoreCheckpoint(mockBank, slot1), 0);
+      assert.deepEqual(quiz.currentSetIds, order);
+      assert.equal(quiz.currentIndex, 4);
+      assert.deepEqual(card(), cards[4]);
+      assert.deepEqual(quiz.flaggedIds, ['demo-2']);
       assert.equal(quiz.paused, true);
-      assert.equal(quiz.getSetQuestionOutcome('demo-1'), 'correct');
       assert.deepEqual(quiz.getCurrentOptionOrders(), slot1.optionOrders);
+      assert.equal(quiz.setProgressSummary.answered, 3);
+      for (const [index, expected] of cards.entries()) {
+        assert.equal(quiz.goToIndex(index), true);
+        assert.deepEqual(card(), expected, expected.qid);
+      }
+      quiz.goToIndex(0);
+      assert.deepEqual(quiz.selectedOptions, ['B']);
+      assert.deepEqual(sync.getPendingChanges(), pending, '恢复和回看不能重写待同步题目');
       // 恢复不污染其他槽快照对象
-      assert.equal(slot2.name, '槽二');
-      assert.deepEqual(slot2.currentSetIds, slot1.currentSetIds);
+      assert.deepEqual(slot1, original);
+      assert.deepEqual(slot2.drafts, slot1.drafts);
       // 旧 v1 导入
       const imported = quiz.importLastSession(mockBank, '导入', '演示科目');
-      assert.equal(imported.v, 2);
+      assert.ok(isQuizCheckpoint(imported));
       assert.deepEqual(imported.currentSetIds, slot1.currentSetIds);
-      quiz.setMode('undone', { ordered: true });
-      assert.deepEqual(quiz.currentSetIds, ['demo-2', 'demo-3', 'demo-4', 'demo-5']);
+      // 恢复后首次操作只能改动该字段，保存后产生的错题 / 掌握标记不能复活。
+      quiz.toggleMastered();
+      assert.equal(quiz.currentQuestionState.result, 'correct');
+      assert.equal(quiz.currentIsMistake, false);
+      quiz.goToQuestion('demo-3');
+      assert.equal(quiz.selectOption('T').ok, true);
+      assert.equal(quiz.currentCorrectStreak, 1);
+      assert.equal(quiz.currentIsMastered, false);
       sync.destroy();
-      console.log('✓ Test 41 passed: checkpoint seed restore, slot isolation, legacy v1 import');
+      console.log('✓ Test 41 passed: 节点逐题还原、改答隔离、恢复后继续判分、旧 v1 导入');
+    }
+
+    // Test 47: 搜索把上一组的一题插到本组开头，不能丢掉该题答案，也不能夹带其余题。
+    {
+      const sync = createSyncStore({ storage: new MemoryStorage(), autoAttachListeners: false });
+      const quiz = createQuizStore({ sync, storage: new MemoryStorage() });
+      quiz.setPracticeOrder('by-type-topic');
+      quiz.loadBank(mockBank, { batchSize: 2 });
+      quiz.selectOption('D'); quiz.nextQuestion(); quiz.submitMultiAnswer(['A', 'C']);
+      quiz.nextSet();
+      assert.equal(quiz.setProgressSummary.answered, 0);
+      quiz.goToQuestion('demo-1'); quiz.nextQuestion();
+      const saved = JSON.parse(JSON.stringify(quiz.captureCheckpoint('回看', '演示科目')));
+      assert.ok(isQuizCheckpoint(saved));
+      assert.deepEqual(saved.currentSetIds, ['demo-1', 'demo-3', 'demo-4']);
+      assert.deepEqual(saved.drafts['demo-1']?.selectedOptions, ['D']);
+      assert.equal(saved.drafts['demo-2'], undefined);
+      quiz.nextSet(); quiz.restoreCheckpoint(mockBank, saved);
+      assert.equal(quiz.prevQuestion(), true);
+      assert.deepEqual(quiz.selectedOptions, ['D']);
+      assert.equal(quiz.lastSubmissionCorrect, false);
+      assert.equal(quiz.getSetQuestionOutcome('demo-1'), 'other');
+      // 真实重抽时仍是新题，不能用全局对错标记推测选项。
+      quiz.nextSet({ batchSize: 0 });
+      quiz.nextSet({ batchSize: 0 });
+      assert.equal(quiz.setProgressSummary.answered, 0);
+      assert.deepEqual(quiz.selectedOptions, []);
+      sync.destroy();
+      console.log('✓ Test 47 passed: 跨组搜索回看的答案随节点保存，新轮不泄题');
+    }
+
+    // Test 48: 刷题切到背题时答题卡被挂起，换设备恢复节点后切回仍需保留原组。
+    {
+      const sync = createSyncStore({ storage: new MemoryStorage(), autoAttachListeners: false });
+      const quiz = createQuizStore({ sync, storage: new MemoryStorage() });
+      quiz.setPracticeOrder('by-type-topic');
+      quiz.loadBank(mockBank, { batchSize: 3 });
+      quiz.selectOption('B'); quiz.nextQuestion(); quiz.submitMultiAnswer(['D', 'B']);
+      quiz.toggleFlag(); quiz.nextQuestion();
+      const ids = [...quiz.currentSetIds];
+      const orders = quiz.getCurrentOptionOrders();
+      quiz.setMode('recite');
+      const saved = JSON.parse(JSON.stringify(quiz.captureCheckpoint('背题', '演示科目')));
+      assert.ok(isQuizCheckpoint(saved));
+      sync.destroy();
+
+      const requests = [];
+      const other = createSyncStore({ storage: new MemoryStorage(), autoAttachListeners: false, fetch: async (url, init) => {
+        if (url.endsWith('/login')) return jsonResponse({ user: { id: 7, username: 'tester', role: 'user' } });
+        const body = JSON.parse(init.body);
+        requests.push(body);
+        const remote = syncMod.createDefaultSettings();
+        remote.filter.shuffleOptions = false;
+        remote.updatedAt = Date.now() + 1000;
+        return jsonResponse(syncPage(body, [{ examId: mockBank.id, qid: 'demo-1', updatedAt: remote.updatedAt,
+          result: 'other', isMistake: true, isMastered: false }], { ...remote, ...body.settings }));
+      } });
+      await other.login('tester', 'test');
+      const restored = createQuizStore({ sync: other, storage: new MemoryStorage() });
+      restored.restoreCheckpoint(mockBank, saved);
+      assert.equal(restored.mode, 'recite');
+      assert.equal(restored.hasAnswered, false);
+      assert.equal(other.hasPendingSync, false, '单独恢复节点不应调度同步');
+      assert.equal(await other.syncNow(), true);
+      assert.deepEqual(requests.at(-1).changes, []);
+      assert.equal(requests.at(-1).settings, undefined);
+      assert.equal(other.settings.lastQid, saved.currentSetIds[saved.currentIndex]);
+      assert.equal(other.getQuestionState(mockBank.id, 'demo-1').result, 'correct');
+      restored.setMode('practice');
+      assert.deepEqual(restored.currentSetIds, ids);
+      assert.equal(restored.currentIndex, 2);
+      assert.deepEqual(restored.flaggedIds, ['demo-2']);
+      assert.deepEqual(restored.getCurrentOptionOrders(), orders);
+      restored.goToIndex(0);
+      assert.deepEqual(restored.selectedOptions, ['B']);
+      restored.nextQuestion();
+      assert.deepEqual(restored.selectedOptions, ['D', 'B']);
+      assert.equal(restored.lastSubmissionCorrect, false);
+      assert.equal(other.pendingChangeCount, 0);
+      // 题集收窄时，即使旧答题卡还在，也只能收录现有题号。
+      restored.goToIndex(0);
+      restored.currentSetIds = ['demo-1'];
+      const narrowed = JSON.parse(JSON.stringify(restored.captureCheckpoint('收窄', '演示科目')));
+      assert.ok(isQuizCheckpoint(narrowed));
+      assert.deepEqual(Object.keys(narrowed.drafts), ['demo-1']);
+      // 用户另行修改偏好时，只上传真实编辑，不能借机把节点的筛选 / 打乱选项写回云端。
+      other.updateFilter({ cursorGlow: false });
+      assert.equal(await other.syncNow(), true);
+      assert.equal(requests.at(-1).settings.filter.shuffleOptions, false);
+      assert.equal(requests.at(-1).settings.filter.cursorGlow, false);
+      assert.equal(restored.shuffleOptions, true);
+      restored.setShuffleOptions(false);
+      assert.equal(restored.shuffleOptions, false);
+      other.destroy();
+      console.log('✓ Test 48 passed: 背题节点跨设备保留刷题答案、同步隔离、题集收窄');
+    }
+
+    // Test 49: 只回看已因偷看而判错的题，不应再次落账。
+    {
+      const sync = createSyncStore({ storage: new MemoryStorage(), autoAttachListeners: false });
+      const quiz = createQuizStore({ sync, storage: new MemoryStorage() });
+      quiz.loadBank(mockBank, { ordered: true });
+      quiz.showAnswer(); quiz.nextQuestion();
+      const saved = JSON.parse(JSON.stringify(quiz.captureCheckpoint('回看', '演示科目')));
+      const pending = sync.getPendingChanges();
+      quiz.restoreCheckpoint(mockBank, saved);
+      quiz.prevQuestion(); quiz.nextQuestion();
+      assert.deepEqual(sync.getPendingChanges(), pending);
+      sync.destroy();
+      console.log('✓ Test 49 passed: 节点回看已判错的偷看题不重复提交');
     }
 
     // 两个独立的 Store 共享同一个持久层，重开时必须读到两个标签的修改。
@@ -3274,7 +3461,7 @@ async function runTests() {
       const storage = new CountingStorage();
       const sync = createSyncStore({ storage, autoAttachListeners: false, windowTarget: null });
       const bank = { ...mockBank, questions: Array.from({ length: 683 }, (_, i) => ({ ...mockBank.questions[0], id: 'q' + i })) };
-      const key = 'exam_hub_v2_quiz_session';
+      const key = 'exam_hub_v2_quiz_session:owner:0';
       const first = createQuizStore({ sync, storage });
       first.loadBank(bank, { batchSize: 0 });
       first.selectOption('B');
@@ -3326,7 +3513,7 @@ async function runTests() {
       const cards = buildKnowledgeCards(bank.questions);
       assert.equal(cards.length, 1);
       const ids = cards[0].questions.map(q => q.id);
-      const streakKey = 'exam_hub_v2_correct_streaks';
+      const streakKey = 'exam_hub_v2_correct_streaks:owner:7';
       const syncKey = 'exam_hub_v3_sync_7';
       const noticeKey = 'exam_hub_v2_auto_clear_mistake_noticed';
       sync.updateQuestionState('other-bank', ids[0], { isMistake: true });
@@ -3405,7 +3592,7 @@ async function runTests() {
       assert.deepEqual(quiz.availableTopics, ['记忆强化', '展示与背题']);
 
       // 旧会话和最后停留的位置都可能包含已答题，重进不得插回本组。
-      storage.setItem('exam_hub_v2_quiz_session', JSON.stringify({
+      storage.setItem('exam_hub_v2_quiz_session:owner:0', JSON.stringify({
         v: 1, bankId, mode: 'undone', currentSetIds: ['demo-3', 'demo-4'], currentIndex: 0,
       }));
       const restored = createSyncStore({ storage, autoAttachListeners: false });
@@ -3608,9 +3795,12 @@ async function runTests() {
         return jsonResponse(syncPage(body, body.changes, remote));
       } });
       mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 100_000 });
+      const calls = mock.method(sync, 'syncNow');
+      let settledCalls = 0;
       const tick = async ms => {
         mock.timers.tick(ms);
-        await new Promise(resolve => setImmediate(resolve));
+        // 等待这一轮定时器实际启动的同步，包含异步落盘和下一次计时器的挂载。
+        while (settledCalls < calls.mock.calls.length) await calls.mock.calls[settledCalls++].result;
       };
       const anchor = qid => sync.recordResumeAnchor('demo', 'practice', qid);
       try {
@@ -3667,10 +3857,40 @@ async function runTests() {
         await tick(8000);
         assert.equal(remote.lastQid, 'another', '账号之间不共享节流窗口');
       } finally {
+        calls.mock.restore();
         sync.destroy();
         mock.timers.reset();
       }
       console.log('✓ Test 46 passed: throttled anchors, independent questions, rebase, explicit flush, retry and switch');
+    }
+
+    // Test 50: 以实际单选草稿构造 486 题全答节点，按 Worker 的 UTF-8 字节上限核对。
+    {
+      const storage = new MemoryStorage();
+      const sync = createSyncStore({ storage, autoAttachListeners: false });
+      const quiz = createQuizStore({ sync, storage });
+      const bank = { ...mockBank, questions: Array.from({ length: 486 }, (_, i) => ({
+        ...mockBank.questions[0], id: 'demo-large-question-' + i,
+      })) };
+      quiz.loadBank(bank, { batchSize: 0 });
+      quiz.selectOption('B');
+      const saved = quiz.captureCheckpoint('全量练习', '演示科目');
+      const first = saved.currentSetIds[0];
+      for (const id of saved.currentSetIds) {
+        saved.drafts[id] = saved.drafts[first];
+        saved.states[id] = saved.states[first];
+        saved.streaks[id] = 1;
+      }
+      quiz.restoreCheckpoint(bank, JSON.parse(JSON.stringify(saved)));
+      const json = JSON.stringify(quiz.captureCheckpoint('全量练习', '演示科目'));
+      const bytes = Buffer.byteLength(json);
+      assert.ok(bytes <= CHECKPOINT_BYTES);
+      const parsed = JSON.parse(json);
+      assert.ok(isQuizCheckpoint(parsed));
+      assert.equal(checkpointSummary(1, parsed).correct, 486);
+      assert.equal(sync.pendingChangeCount, 1);
+      sync.destroy();
+      console.log('✓ Test 50 passed: 486 题全答节点 ' + bytes + ' bytes');
     }
 
     {
@@ -3713,10 +3933,321 @@ async function runTests() {
         globalThis.fetch = originalFetch;
         delete globalThis.window;
       }
-      console.log('✓ Test 47 passed: App 注册、改密和登录只签发一次，关联访客与首次同步使用新令牌');
+      console.log('✓ Test 51 passed: App 注册、改密和登录只签发一次，关联访客与首次同步使用新令牌');
     }
 
-    console.log('\nAll 47 store verification suites passed (Svelte 5 client signal mode)!');
+    {
+      const storage = new MemoryStorage();
+      const practiceKey = 'exam_hub_v2_quiz_session';
+      const paperKey = 'exam_hub_v2_mock_papers';
+      const streakKey = 'exam_hub_v2_correct_streaks';
+      const open = () => {
+        const sync = createSyncStore({ storage, autoAttachListeners: false, fetch: async (url, init) => {
+          if (url.endsWith('/logout')) return jsonResponse({ ok: true });
+          const body = JSON.parse(init.body);
+          if (url.endsWith('/login')) {
+            return jsonResponse({ user: { id: Number(body.username), username: body.username, role: 'user' } });
+          }
+          return jsonResponse(syncPage(body, body.changes));
+        } });
+        const papers = createMockPaperStore({ storage });
+        const quiz = createQuizStore({ sync, mockPapers: papers, storage, rng: () => 0 });
+        return { sync, papers, quiz };
+      };
+      const a = open();
+      try {
+        assert.equal((await a.sync.login('61', 'test')).ok, true);
+        a.quiz.loadBank(mockBank, { batchSize: 0, ordered: true });
+        a.quiz.selectOption('B');
+        assert.ok(a.quiz.hasAnswered);
+        // Use valid payloads so the test distinguishes ownership checks from schema checks.
+        storage.setItem(practiceKey, storage.getItem(practiceKey + ':owner:61'));
+        storage.setItem(streakKey, storage.getItem(streakKey + ':owner:61'));
+        a.quiz.loadBank(BLUEPRINT_FIXTURE_BANK, { mode: 'practice' });
+        const paper = a.quiz.createSavedMockPaper('sqt');
+        assert.ok(paper?.persisted);
+        storage.setItem(paperKey, storage.getItem(paperKey + ':owner:61'));
+        assert.equal(a.quiz.goToQuestion('bp-sh1'), true);
+        a.quiz.setShortDraft('仅 A 可见的未提交主观题输入');
+
+        await a.sync.logout();
+        assert.equal(a.sync.localOwnerId, 0);
+        assert.equal(a.quiz.bank, null);
+        assert.equal(a.quiz.activeMockPaperId, null);
+        assert.equal(a.papers.getById(paper.id), null);
+        a.quiz.loadBank(mockBank, { batchSize: 0, ordered: true });
+        assert.deepEqual(a.quiz.selectedOptions, []);
+        assert.equal(a.quiz.getCorrectStreak(mockBank.id, a.quiz.currentQuestion.id), 0);
+        assert.equal((await a.sync.login('62', 'test')).ok, true);
+        assert.equal(a.sync.localOwnerId, 62);
+        assert.equal(a.papers.getById(paper.id), null);
+        a.quiz.loadBank(mockBank, { batchSize: 0, ordered: true });
+        assert.deepEqual(a.quiz.selectedOptions, []);
+        assert.equal(a.quiz.getCorrectStreak(mockBank.id, a.quiz.currentQuestion.id), 0);
+        for (const key of [practiceKey, streakKey, paperKey]) assert.ok(storage.getItem(key), key);
+
+        assert.equal((await a.sync.login('61', 'test')).ok, true);
+        assert.equal(a.sync.localOwnerId, 61);
+        const restored = a.papers.getById(paper.id);
+        assert.equal(restored.submitted, false);
+        assert.equal(restored.drafts['bp-sh1'].shortDraft, '仅 A 可见的未提交主观题输入');
+        a.sync.destroy();
+        const b = open();
+        try {
+          await b.sync.ready;
+          assert.equal(b.sync.localOwnerId, 61);
+          assert.deepEqual(b.papers.getById(paper.id), restored);
+          await b.sync.logout();
+        } finally { b.sync.destroy(); }
+        const guest = open();
+        try {
+          await guest.sync.ready;
+          assert.equal(guest.sync.localOwnerId, 0);
+          assert.equal(guest.papers.getById(paper.id), null);
+        } finally { guest.sync.destroy(); }
+      } finally { a.sync.destroy(); }
+      console.log('✓ Test 52 passed: 退出、换号、重启分仓，旧键不认领，待写模拟卷主观题只保存在 A 仓');
+    }
+
+    {
+      const auth = id => ({ user: { id, username: String(id), role: 'user' } });
+      const lateSync = Promise.withResolvers();
+      const sentSync = Promise.withResolvers();
+      const lateMe = Promise.withResolvers();
+      const sentMe = Promise.withResolvers();
+      const store = createSyncStore({ storage: new MemoryStorage(), autoAttachListeners: false,
+        fetch: async (url, init) => {
+          if (url.endsWith('/me')) { sentMe.resolve(); return lateMe.promise; }
+          const body = JSON.parse(init.body);
+          if (url.endsWith('/login')) return jsonResponse(auth(Number(body.username)));
+          if (body.changes.some(q => q.qid === 'a-only')) { sentSync.resolve(); return lateSync.promise; }
+          return jsonResponse(syncPage(body, body.changes));
+        },
+      });
+      try {
+        await store.login('61', 'test');
+        store.updateQuestionState('demo', 'a-only', { isMistake: true });
+        const oldSync = store.syncNow();
+        await sentSync.promise;
+        const next = await store.login('62', 'test');
+        assert.equal(next.ok, true);
+        lateSync.resolve(jsonResponse({ error: 'expired' }, 401));
+        assert.equal(await oldSync, false);
+        assert.equal(store.user.id, 62);
+        assert.equal(store.localOwnerId, 62);
+        assert.deepEqual(store.getPendingChanges(), []);
+        assert.equal(Object.values(store.questionStates).some(q => q.qid === 'a-only'), false);
+        const check = store.checkSession();
+        await sentMe.promise;
+        store.destroy();
+        lateMe.resolve(jsonResponse(auth(63)));
+        await check;
+        assert.equal(store.localOwnerId, 62);
+      } finally { store.destroy(); }
+      console.log('✓ Test 53 passed: 旧账号 401 和销毁后的会话回包不能覆盖当前仓');
+    }
+
+    const { buildDailyReview, dailyReviewKey, dailyReviewPreferenceKey, makeReviewEvent, nextReviewDay,
+      parseReviewLedger, reviewBankAllowed, reviewDay, reviewEventKey } = await server.ssrLoadModule('/src/client/lib/daily-review.ts');
+
+    // Test 54: 本地日历、题库复合键、蓝图匹配及复测优先级。
+    {
+      assert.equal(reviewDay(new Date(2028, 1, 29, 23, 59).valueOf()), '2028-02-29');
+      assert.equal(nextReviewDay('2028-02-28'), '2028-02-29');
+      assert.equal(nextReviewDay('2028-02-29'), '2028-03-01');
+      assert.equal(nextReviewDay('2027-12-31'), '2028-01-01');
+      const day = '2028-03-01';
+      const first = { ...mockBank, questions: mockBank.questions.map((q, i) => i === 0
+        ? { ...q, tags: [q.examTag, '共同知识点', '共同知识点'] } : q) };
+      const second = { ...first, id: 'second', questions: first.questions.map(q => ({ ...q, type: 'judge', examTag: '单选' })) };
+      const third = { ...first, id: 'third' };
+      const events = [makeReviewEvent(second.id, 'demo-1', '2028-02-28', 'due', 'other', 'objective'),
+        makeReviewEvent(first.id, 'demo-1', '2028-02-29', 'mistake', 'correct', 'objective'),
+        makeReviewEvent(third.id, 'demo-1', day, 'mistake', 'correct', 'objective')];
+      const ledger = parseReviewLedger(JSON.stringify([...events, { ...events[0], day: '2027-02-29' }, { ...events[0], dueDay: '2028-03-30' }]));
+      assert.equal(ledger.size, 3);
+      const plan = buildDailyReview([first, second, third], (_id, qid) => ({ isMistake: true, isMastered: qid === 'demo-5' }),
+        ledger, day, BLUEPRINT_FIXTURE_BANK.examBlueprint);
+      assert.deepEqual([...plan.groups.keys()], ['second', first.id, 'third']);
+      assert.deepEqual(plan.groups.get(first.id)[0], { qid: 'demo-1', kind: 'due' });
+      assert.deepEqual(plan.groups.get(second.id)[0], { qid: 'demo-1', kind: 'due' });
+      assert.equal(plan.groups.get(third.id).some(item => item.qid === 'demo-1'), false);
+      assert.equal([...plan.groups.values()].flat().length, 10);
+      assert.equal(plan.dueCount, 2);
+      assert.equal(plan.completedToday, 1);
+      assert.equal(plan.weakTopics.find(([tag]) => tag === '共同知识点')[1], 3);
+      assert.equal(plan.sections.find(row => row.section.id === 'sec-single').mistakes, 2, '同标签不同题型不得算入蓝图');
+      assert.equal(reviewBankAllowed({ id: 'llm-mock-01' }, 'llm-mock-01'), false);
+      assert.equal(reviewBankAllowed({ id: 'private', requiresActivation: true }, 'llm-mock-01'), false);
+      assert.equal(reviewBankAllowed({ id: 'low', lowWeight: true }, 'llm-mock-01'), false);
+      console.log('✓ Test 54 passed: 日历、跨库同号、十题建议、重复标签和模拟卷蓝图');
+    }
+
+    // Test 55: 真实提交、空输入与提前看答案、次日复测、自评、原练习恢复。
+    {
+      const storage = new MemoryStorage();
+      const sync = createSyncStore({ storage, autoAttachListeners: false });
+      let now = new Date(2028, 1, 29, 23, 59).valueOf();
+      const quiz = createQuizStore({ sync, storage, now: () => now });
+      const items = mockBank.questions.map(q => ({ qid: q.id, kind: 'mistake' }));
+      const read = qid => quiz.dailyReviewRecords.get(reviewEventKey(mockBank.id, qid));
+      try {
+        sync.updateFilter({ masteryThreshold: 1, instantGrade: true, topics: ['筛选与复习'] });
+        quiz.loadBank(mockBank, { mode: 'practice', ordered: true });
+        assert.equal(quiz.submitMultiAnswer(['A']).ok, false);
+        const practiceKey = 'exam_hub_v2_quiz_session:owner:0';
+        const oldDraft = storage.getItem(practiceKey);
+        assert.ok(oldDraft);
+        const persisted = JSON.parse(oldDraft);
+        assert.equal(persisted.mode, 'practice');
+        assert.deepEqual(persisted.currentSetIds, ['demo-2']);
+        assert.deepEqual(persisted.drafts['demo-2'].selectedOptions, ['A']);
+        for (const { qid } of items) sync.updateQuestionState(mockBank.id, qid, { result: 'other', isMistake: true, isMastered: false });
+        assert.equal(quiz.loadDailyReview(mockBank, items), false);
+        assert.equal(quiz.setDailyReviewEnabled(true), true);
+        assert.equal(quiz.loadDailyReview(mockBank, items), true);
+        assert.deepEqual(quiz.currentSetIds, items.map(item => item.qid));
+        assert.equal(quiz.selectOption('B')?.ok, true);
+        assert.equal(read('demo-1').dueDay, '2028-03-01');
+        assert.equal(sync.getQuestionState(mockBank.id, 'demo-1').isMastered, true);
+        assert.equal(quiz.nextQuestion(), true);
+        quiz.submitMultiAnswer([]);
+        assert.equal(quiz.hasAnswered, false);
+        assert.equal(read('demo-2'), undefined);
+        quiz.showAnswer();
+        assert.equal(quiz.gradeCurrentResult(true), null);
+        quiz.submitMultiAnswer(['A', 'B', 'C']);
+        assert.equal(read('demo-2'), undefined);
+        assert.equal(sync.getQuestionState(mockBank.id, 'demo-2').isMastered, false);
+        assert.equal(sync.getQuestionState(mockBank.id, 'demo-2').isMistake, true);
+        assert.equal(quiz.goToQuestion('demo-4'), true);
+        assert.equal(quiz.submitBlankAnswer([' ', '']).locked, false);
+        assert.equal(quiz.hasAnswered, false);
+        assert.equal(read('demo-4'), undefined);
+        assert.equal(quiz.submitBlankAnswer(['错', '']).locked, true);
+        assert.equal(quiz.submitBlankAnswer(['错题集', '下一题']).ok, true);
+        assert.equal(read('demo-4').result, 'other');
+        assert.equal(quiz.nextQuestion(), true);
+        assert.equal(quiz.selfGradeShort(true).ok, false);
+        quiz.showAnswer();
+        quiz.selfGradeShort(false);
+        quiz.selfGradeShort(true);
+        assert.equal(read('demo-5').grading, 'self');
+        assert.equal(read('demo-5').result, 'other');
+        assert.equal(quiz.dailyReviewAnswered, 3);
+        assert.equal(storage.getItem(practiceKey), oldDraft);
+        assert.equal(sync.settings.lastQid, 'demo-2');
+        assert.equal(quiz.setDailyReviewEnabled(false), true);
+        assert.equal(quiz.goToQuestion('demo-3'), true);
+        quiz.selectOption('T');
+        assert.equal(quiz.dailyReviewAnswered, 4, '关闭入口后现有复习组仍可做完');
+        quiz.leaveDailyReview();
+        assert.equal(quiz.bank, null);
+        assert.equal(quiz.dailyReviewActive, false);
+        now = new Date(2028, 2, 1, 0, 1).valueOf();
+        assert.equal(quiz.loadDailyReview(mockBank, items), false);
+        quiz.setDailyReviewEnabled(true);
+        assert.equal(quiz.loadDailyReview(mockBank, items), true);
+        assert.equal(quiz.dailyReviewKind('demo-1'), 'due', '自动掌握后仍按期复测');
+        quiz.selectOption('B');
+        assert.equal(read('demo-1').dueDay, null);
+        assert.equal(quiz.goToQuestion('demo-5'), true);
+        quiz.showAnswer();
+        quiz.selfGradeShort(false);
+        assert.equal(read('demo-5').dueDay, '2028-03-02');
+        quiz.leaveDailyReview();
+        quiz.loadBank(mockBank, { mode: 'practice', startQid: sync.settings.lastQid });
+        assert.deepEqual(sync.settings.filter.topics, ['筛选与复习']);
+        assert.deepEqual(quiz.selectedOptions, ['A']);
+        assert.deepEqual(quiz.currentSetIds, ['demo-2']);
+      } finally { sync.destroy(); }
+      console.log('✓ Test 55 passed: 提交、看答案、填空订正、主观自评、跨午夜复测和正常草稿恢复');
+    }
+
+    // Test 56: 同一账号的多个标签页读取最新日账本，账号及访客互不串仓。
+    {
+      const storage = new MemoryStorage();
+      const open = () => {
+        const sync = createSyncStore({ storage, autoAttachListeners: false, fetch: async (url, init) => {
+          if (url.endsWith('/logout')) return jsonResponse({ ok: true });
+          const body = JSON.parse(init.body);
+          if (url.endsWith('/login')) return jsonResponse({ user: { id: Number(body.username), username: body.username, role: 'user' } });
+          return jsonResponse(syncPage(body, body.changes));
+        } });
+        return { sync, quiz: createQuizStore({ sync, storage }) };
+      };
+      const a = open();
+      let b;
+      try {
+        assert.equal((await a.sync.login('61', 'test')).ok, true);
+        a.quiz.setDailyReviewEnabled(true);
+        b = open();
+        assert.equal((await b.sync.login('61', 'test')).ok, true);
+        assert.equal(b.quiz.dailyReviewEnabled, true);
+        const items = [{ qid: 'demo-1', kind: 'mistake' }];
+        for (const { quiz, sync } of [a, b]) {
+          sync.updateFilter({ instantGrade: true });
+          sync.updateQuestionState(mockBank.id, 'demo-1', { result: 'other', isMistake: true, isMastered: false });
+          assert.equal(quiz.loadDailyReview(mockBank, items), true);
+        }
+        a.quiz.selectOption('B');
+        b.quiz.selectOption('A');
+        assert.equal(b.quiz.dailyReviewAnswered, 0);
+        const first = storage.getItem(dailyReviewKey(61));
+        assert.equal(parseReviewLedger(first).get(reviewEventKey(mockBank.id, 'demo-1')).result, 'correct');
+        await a.sync.logout();
+        assert.equal(a.quiz.dailyReviewEnabled, false);
+        assert.equal(a.quiz.dailyReviewActive, false);
+        assert.equal(a.quiz.dailyReviewRecords.size, 0);
+        assert.equal(storage.getItem(dailyReviewKey(0)), null);
+        assert.equal((await a.sync.login('62', 'test')).ok, true);
+        assert.equal(a.quiz.dailyReviewEnabled, false);
+        a.quiz.refreshDailyReview();
+        assert.equal(a.quiz.dailyReviewRecords.size, 0);
+        assert.equal(storage.getItem(dailyReviewPreferenceKey(62)), null);
+        await a.sync.logout();
+        assert.equal((await a.sync.login('61', 'test')).ok, true);
+        assert.equal(a.quiz.dailyReviewEnabled, true);
+        a.quiz.refreshDailyReview();
+        assert.equal(a.quiz.dailyReviewRecords.size, 1);
+        assert.equal(storage.getItem(dailyReviewKey(61)), first);
+      } finally { a.sync.destroy(); b?.sync.destroy(); }
+      console.log('✓ Test 56 passed: 双标签页不覆盖当日复测，访客、换号和回登分仓');
+    }
+
+    // Test 57: 本地存储损坏或拒写时报告状态，保留本次记录，恢复可写后重试。
+    {
+      const backing = new MemoryStorage();
+      const key = dailyReviewKey(0);
+      let refuse = true;
+      const storage = {
+        getItem: k => backing.getItem(k), removeItem: k => backing.removeItem(k),
+        setItem(k, v) { if (refuse && k === key) throw new Error('fixture quota'); backing.setItem(k, v); },
+      };
+      const sync = createSyncStore({ storage, autoAttachListeners: false });
+      const quiz = createQuizStore({ sync, storage });
+      try {
+        backing.setItem(key, '{bad json');
+        quiz.setDailyReviewEnabled(true);
+        quiz.refreshDailyReview();
+        assert.equal(quiz.dailyReviewStorageError, true);
+        const items = ['demo-1', 'demo-3'].map(qid => ({ qid, kind: 'mistake' }));
+        sync.updateFilter({ instantGrade: true });
+        for (const { qid } of items) sync.updateQuestionState(mockBank.id, qid, { result: 'other', isMistake: true });
+        assert.equal(quiz.loadDailyReview(mockBank, items), true);
+        quiz.selectOption('B');
+        assert.equal(quiz.dailyReviewStorageError, true);
+        assert.equal(quiz.dailyReviewRecords.size, 1);
+        refuse = false;
+        quiz.nextQuestion();
+        quiz.selectOption('T');
+        assert.equal(quiz.dailyReviewStorageError, false);
+        assert.equal(parseReviewLedger(storage.getItem(key)).size, 2);
+      } finally { sync.destroy(); }
+      console.log('✓ Test 57 passed: 复测账本损坏、拒写、会话内保留及恢复');
+    }
+
+    console.log('\nAll 57 store verification suites passed (Svelte 5 client signal mode)!');
   } finally {
     await server.close();
   }

@@ -14,7 +14,7 @@ async function clientModuleUrl(file, env) {
   // 导出提示依赖 modern-ui，再按相同规则解析其相对导入。
   let source = outputText.replace(/from ['"]hono\/client['"]/g, () => 'from ' + JSON.stringify(import.meta.resolve('hono/client')));
   for (const [, specifier] of outputText.matchAll(/from ['"](\.\.?\/[^'"]+)['"]/g)) {
-    const url = await clientModuleUrl(new URL(specifier + '.ts', file));
+    const url = await clientModuleUrl(new URL(specifier.endsWith('.ts') ? specifier : specifier + '.ts', file));
     source = source.replace(specifier, url);
   }
   return `data:text/javascript;base64,${Buffer.from(setup + source).toString('base64')}`;
@@ -27,7 +27,7 @@ async function loadClientModule(name, env) {
 
 const {
   detectShell, isAppShell, classifyFormFactor, currentFormFactor, TABLET_USES_DESKTOP_LAYOUT,
-  apiFetch, openApiSocket, deviceLabel, detectEinkDevice, isApplePlatform,
+  apiFetch, openApiSocket, deviceLabel, detectEinkDevice, isApplePlatform, isWindowsApp, supportsVolumeKeys,
 } = await loadClientModule('platform-adapter');
 const { planBankUpdates, verifyBankPayload, pickBankSource } = await loadClientModule('app-banks');
 
@@ -116,6 +116,45 @@ test('VITE_APP_HOST 同时覆盖 App 的 HTTPS 和 WSS 主机与端口', async t
   const platform = await loadClientModule('platform-adapter', { VITE_APP_HOST: 'dev.example:8443' });
   assert.equal((await (await platform.apiFetch('api/catalog')).json()).url, 'https://dev.example:8443/api/catalog');
   assert.equal(platform.openApiSocket(path).url, 'wss://dev.example:8443' + path);
+});
+
+test('启动首个 API 请求遵守退出标记，重登后才使用新设备令牌', async t => {
+  let signedOut = true;
+  const commands = [];
+  const auth = [];
+  globalThis.window = {
+    localStorage: { getItem: key => signedOut && key === 'exam_hub_v3_signed_out' ? '1' : null },
+    __TAURI_INTERNALS__: { invoke: async command => { commands.push(command); return 'stale-test-token'; } },
+  };
+  t.after(() => { delete globalThis.window; });
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    auth.push(init.headers.get('Authorization'));
+    return Response.json({});
+  });
+  const platform = await loadClientModule('platform-adapter', { VITE_APP_HOST: 'session.invalid' });
+  await platform.apiFetch('/api/catalog');
+  assert.deepEqual(commands, []);
+  assert.deepEqual(auth, [null]);
+  assert.equal(await platform.deviceToken.get(), null);
+  await platform.deviceToken.set('new-test-token');
+  signedOut = false;
+  await platform.apiFetch('/api/catalog');
+  assert.deepEqual(commands, ['secure_token_set']);
+  assert.deepEqual(auth, [null, 'Bearer new-test-token']);
+});
+
+test('Windows 统计胶囊与 Android 音量键仅按原生宿主启用', t => {
+  const nav = { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' };
+  t.mock.getter(globalThis, 'navigator', () => nav);
+  globalThis.window = {};
+  t.after(() => { delete globalThis.window; });
+  assert.equal(isWindowsApp(), false);
+  globalThis.window.__TAURI_INTERNALS__ = {};
+  assert.equal(isWindowsApp(), true);
+  assert.equal(supportsVolumeKeys(), false);
+  nav.userAgent = 'Android 14';
+  assert.equal(isWindowsApp(), false);
+  assert.equal(supportsVolumeKeys(), true);
 });
 
 test('墨水屏和 Apple 快捷键线索沿用原有平台判断', t => {
@@ -349,7 +388,9 @@ test('壳只对 banks 范围授权文件操作，移除原生 HTTP，KaTeX 可�
   assert.doesNotMatch(await read('src/lib.rs'), /tauri_plugin_http/);
   assert.ok(!permissions.some(p => (p.identifier ?? p).startsWith('http:')));
   const paths = name => permissions.find(p => p.identifier === 'fs:allow-' + name).allow.map(p => p.path);
-  assert.deepEqual(paths('exists'), ['$APPDATA/banks/*.json']);
+  for (const op of ['exists', 'read-text-file']) {
+    assert.deepEqual(paths(op), ['$APPDATA/banks/*.json', '$APPDATA/banks/*.json.bak']);
+  }
   for (const op of ['rename', 'remove']) {
     assert.deepEqual(paths(op), ['$APPDATA/banks/*.json', '$APPDATA/banks/*.json.tmp', '$APPDATA/banks/*.json.bak']);
   }

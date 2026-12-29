@@ -7,6 +7,7 @@ import {
   buildSessionCookieHeader,
   createSessionCookie,
   deleteSession,
+  ensureDeviceTokensTable,
   issueDeviceToken,
   prepareDeviceToken,
   prepareSession,
@@ -138,6 +139,7 @@ export const authRoutes = new Hono<WorkerAppEnv>()
         return c.json({ error: usernameConflict }, 409);
       }
 
+      if (deviceLabel !== undefined) await ensureDeviceTokensTable(c.env.DB);
       const { saltHex, hashHex } = await hashPassword(password);
       const created = await db.insert(users)
         .values({
@@ -156,7 +158,7 @@ export const authRoutes = new Hono<WorkerAppEnv>()
       if (!created) return c.json({ error: usernameConflict }, 409);
       const user = toPublicUser({ id: created.id, username, displayName, role: 'user' });
       if (deviceLabel !== undefined) {
-        return c.json({ user, ...await issueDeviceToken(db, user.id, deviceLabel) }, 201);
+        return c.json({ user, ...await issueDeviceToken(c.env.DB, user.id, deviceLabel) }, 201);
       }
       c.header('Set-Cookie', await createSessionCookie(db, created.id, c.req.raw));
       return c.json({ user }, 201);
@@ -172,12 +174,17 @@ export const authRoutes = new Hono<WorkerAppEnv>()
     const input = c.req.valid('json');
     const login = await verifyLogin(c, input);
     if (login instanceof Response) return login;
-    const issued = await issueDeviceToken(login.db, login.user.id, input.label);
+    const issued = await issueDeviceToken(c.env.DB, login.user.id, input.label);
     return c.json({ user: login.user, ...issued }, 200);
   })
   .post('/device-revoke', requireAuth, async (c) => {
     const user = c.get('authUser');
-    const body = c.req.raw.body ? await c.req.json<{ deviceId?: number }>().catch(() => null) : {};
+    // 无 body 表示吊销当前设备；空流的 json() 会抛错，先读文本再判空。
+    const raw = await c.req.text().catch(() => '');
+    let body: { deviceId?: number } | null = {};
+    if (raw.trim()) {
+      try { body = JSON.parse(raw); } catch { body = null; }
+    }
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return c.json({ error: '请求格式错误' }, 400);
     }
@@ -185,13 +192,14 @@ export const authRoutes = new Hono<WorkerAppEnv>()
     if (typeof deviceId !== 'number' || !Number.isSafeInteger(deviceId) || deviceId <= 0) {
       return c.json({ error: '请指定有效的设备 ID' }, 400);
     }
-    if (!await revokeDeviceToken(drizzle(c.env.DB), user.id, deviceId)) {
+    if (!await revokeDeviceToken(c.env.DB, user.id, deviceId)) {
       return c.json({ error: '未找到指定设备' }, 404);
     }
     return c.json({ ok: true }, 200);
   })
   .get('/devices', requireAuth, async (c) => {
     const user = c.get('authUser');
+    await ensureDeviceTokensTable(c.env.DB);
     const devices = await drizzle(c.env.DB).select({
       id: deviceTokens.id, label: deviceTokens.label, createdAt: deviceTokens.createdAt,
       lastSeenAt: deviceTokens.lastSeenAt, expiresAt: deviceTokens.expiresAt,
@@ -281,6 +289,7 @@ export const authRoutes = new Hono<WorkerAppEnv>()
         return invalid();
       }
 
+      await ensureDeviceTokensTable(c.env.DB);
       const { saltHex, hashHex } = await hashPassword(newPassword);
       const credential = deviceLabel === undefined
         ? prepareSession(user.id, c.req.raw) : await prepareDeviceToken(user.id, deviceLabel);
@@ -362,7 +371,7 @@ export const authRoutes = new Hono<WorkerAppEnv>()
   .post('/logout', async (c) => {
     const user = await resolveAuthUser(c.req.raw, c.env);
     if (user?.authMethod === 'bearer') {
-      await revokeDeviceToken(drizzle(c.env.DB), user.id, user.deviceTokenId);
+      await revokeDeviceToken(c.env.DB, user.id, user.deviceTokenId);
     } else {
       if (user) await deleteSession(c.env.DB, user.token);
       c.header('Set-Cookie', buildSessionCookieHeader('', 0, c.req.raw));

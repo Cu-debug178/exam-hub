@@ -8,7 +8,7 @@ Exam Hub is a multi-subject review app with a cloud-synced mistake notebook, moc
 | --- | --- | --- | ---: |
 | Software Quality Testing | 软件质量测试 | `sqt-401` | 489 |
 | Computer Organization | 计算机组成原理 | `coa-exam` | 656 |
-| JavaEE | JavaEE | `javaee-exam` | 683 |
+| JavaEE | JavaEE | `javaee-exam` | 627 |
 | Introduction to Mao Zedong Thought and the Theory of Socialism with Chinese Characteristics | 毛泽东思想和中国特色社会主义理论体系概论 | `maogai-exam` | 486 |
 | Cloud Computing | 云计算 | `dip-exam` | 230 |
 | Cloud Computing Technology | 云计算技术 | `cloud-exam` | 206 |

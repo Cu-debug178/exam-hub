@@ -1,20 +1,15 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import ts from 'typescript';
+import { SIGNED_OUT_KEY } from '../src/client/lib/local-study-owner.ts';
 
 // 每个场景单独加载源码，模拟 App 重启后内存缓存丢失。
 async function client(t, host) {
   globalThis.window = host;
   t.after(() => { delete globalThis.window; });
   const file = new URL('../src/client/lib/platform-adapter.ts', import.meta.url);
-  const { outputText } = ts.transpileModule(await readFile(file, 'utf8'), {
-    fileName: file.pathname,
-    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2023 },
-  });
-  const code = outputText.replace(/from ['"]hono\/client['"]/g, () => 'from ' + JSON.stringify(import.meta.resolve('hono/client')));
-  return import('data:text/javascript;base64,' + Buffer.from(code).toString('base64') + '#' + randomBytes(8).toString('hex'));
+  file.search = randomBytes(8).toString('hex');
+  return import(file.href);
 }
 
 const fresh = () => randomBytes(32).toString('hex');
@@ -29,9 +24,11 @@ async function capturedBearer(t, apiFetch) {
 
 test('Tauri 命令缺失时仅缓存于内存，清除立即停止注入，重新启动不恢复', async t => {
   const access = t.mock.fn();
+  const unexpectedAccess = t.mock.fn();
   const host = { __TAURI_INTERNALS__: { async invoke() { throw new Error('命令未注册'); } } };
-  for (const key of ['localStorage', 'sessionStorage', 'indexedDB']) {
-    Object.defineProperty(host, key, { get: access });
+  Object.defineProperty(host, 'localStorage', { value: { getItem: access, setItem: unexpectedAccess } });
+  for (const key of ['sessionStorage', 'indexedDB']) {
+    Object.defineProperty(host, key, { get: unexpectedAccess });
   }
   const { deviceToken, apiFetch } = await client(t, host);
   assert.equal(await deviceToken.get(), null);
@@ -45,7 +42,21 @@ test('Tauri 命令缺失时仅缓存于内存，清除立即停止注入，重�
   assert.equal(await capturedBearer(t, apiFetch), null);
   await clearing;
   assert.equal(await deviceToken.get(), null);
-  assert.equal(access.mock.callCount(), 0);
+  assert.ok(access.mock.callCount() > 0);
+  assert.ok(access.mock.calls.every(call => call.arguments.length === 1 && call.arguments[0] === SIGNED_OUT_KEY));
+  assert.equal(unexpectedAccess.mock.callCount(), 0);
+});
+
+test('冷启动有退出标记时不读取宿主中残留的令牌', async t => {
+  const marker = t.mock.fn(key => key === SIGNED_OUT_KEY ? '1' : null);
+  const invoke = t.mock.fn(async () => fresh());
+  const { deviceToken, apiFetch } = await client(t, {
+    localStorage: { getItem: marker }, __TAURI_INTERNALS__: { invoke },
+  });
+  assert.equal(await capturedBearer(t, apiFetch), null);
+  assert.equal(await deviceToken.get(), null);
+  assert.deepEqual(marker.mock.calls.map(call => call.arguments), [[SIGNED_OUT_KEY]]);
+  assert.equal(invoke.mock.callCount(), 0);
 });
 
 test('壳命令可用时读取、写入和删除使用约定的接口', async t => {
@@ -61,6 +72,24 @@ test('壳命令可用时读取、写入和删除使用约定的接口', async t 
   assert.deepEqual(invoke.mock.calls.map(call => call.arguments[0]), ['secure_token_get', 'secure_token_set', 'secure_token_delete']);
   assert.deepEqual(invoke.mock.calls[1].arguments[1], { token });
   assert.equal(await capturedBearer(t, apiFetch), null);
+});
+
+test('账号归属与令牌在安全存储中一并恢复，请求只发送原令牌', async t => {
+  let stored;
+  const invoke = t.mock.fn(async (command, args) => {
+    if (command === 'secure_token_set') stored = args.token;
+    if (command === 'secure_token_get') return stored;
+    if (command === 'secure_token_delete') stored = undefined;
+  });
+  const host = { __TAURI_INTERNALS__: { invoke } };
+  const token = fresh();
+  const first = await client(t, host);
+  await first.deviceToken.set(token, 42);
+  const restarted = await client(t, host);
+  assert.deepEqual(await restarted.deviceToken.restore(), { ownerId: 42, token });
+  assert.equal(await capturedBearer(t, restarted.apiFetch), 'Bearer ' + token);
+  await restarted.deviceToken.clear();
+  assert.equal(await (await client(t, host)).deviceToken.restore(), null);
 });
 
 test('App 请求保留 JSON 和激活头，省略 cookie，外部地址不带设备令牌', async t => {

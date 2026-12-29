@@ -1,55 +1,50 @@
-# Exam Hub App 构建与题库更新
+# ExamHub App 构建与题库更新
 
-详细方案见仓库外的 `architecture.md`。以下命令均在仓库根目录执行。
+## 构建与验收
 
-## 目录与构建
+从仓库根目录执行。使用项目锁定的依赖以及已安装的 Node.js、Rust 和平台 SDK。原生环境见[原生壳说明](../src-tauri/README.md)。
 
-| 路径 | 用途 |
+| 命令 | 产出或用途 |
 | --- | --- |
-| `src/client/` | Web 与 App 共用的 Svelte 客户端 |
-| `public/banks/` | `catalog.json` 和全部随包题库 |
-| `vite.app.config.ts` | App 专用 Vite 配置 |
-| `scripts/app-bank-manifest.mjs` | 用 Node.js 内置模块生成和校验分发清单 |
-| `dist-app/` | App 前端产物，含 `banks/` 和生成后的 `banks-manifest.json` |
-| `src-tauri/` | Tauri 原生壳，Android 初始化后工程位于 `src-tauri/gen/android/` |
+| `npm run verify:release` | 跑类型检查、Web 构建、本地回归和 Worker 打包预检，不部署 |
+| `npm run app:build` | 构建 `dist-app/`，同时生成 `dist-app/banks-manifest.json` |
+| `npm run app:manifest -- --check` | 只读校验随包清单与题库 |
+| `npm run app:version` | 核对 npm、Cargo、Tauri 的版本，输出应用 ID、应用版本和 Android 版本号 |
+| `npm run app:tauri -- build --debug --no-bundle` | Windows 调试 EXE |
+| `npm run app:tauri -- android build --debug --apk --target aarch64` | Android ARM64 调试 APK |
 
-安装项目依赖后，按顺序构建并核对清单。每次 `app:build` 都会清空 `dist-app/`，需在它完成后生成清单。
+`verify:release` 可通过 `EXAM_HUB_REQUIRE_BROWSER=1` 强制运行 Playwright Firefox 回归。独立安装的 Playwright 可通过 `PLAYWRIGHT_MODULE` 指向入口文件。默认 Worker 测试使用本地 Node SQLite，不写生产数据库。Web 产物在 `dist/client/`，App 构建不会清理它。
 
-```sh
-npm run app:build
-npm run app:manifest
-npm run app:manifest -- --check
-```
+原生打包会自动运行 `app:build`。随包正文只取 `scripts/app-public-banks.mjs` 白名单中的公开题库，另带离线目录快照和配图。脚本逐库核对原始文件、题库 ID、题数以及全长 SHA-256。自定义清单输出可传 `--out <path>`。后续校验同一文件时传相同路径。
 
-清单默认输出到 `dist-app/banks-manifest.json`。`--check` 只读比对清单与 `public/banks/`。文件缺失、解析失败、题库 `id` 与文件名不符或清单内容不一致时，脚本以退出码 1 结束。自定义路径时，生成和校验都传 `--out <path>`。
+## 账号与离线学习
 
-Web 继续用 `npm run build` 输出到 `dist/client/`，App 构建、清单生成和原生打包都不写入或清理该目录。
+- 登录账号和游客使用独立本机分仓。练习草稿、连对次数、模拟卷和学习节点按账号隔离。同机退出后保留原账号的离线待传记录，重新验证为该账号才会恢复。无明确归属的旧草稿键保留原文，当前版本不会读取或认领。
+- App 冷启动从系统安全存储恢复设备令牌与本机账号归属，再异步验证云端会话。临时网络失败时可继续使用该账号的离线仓。安全存储无可用凭据时先打开游客仓，其他账号仓保留在本机。旧设备凭据继续使用既有的本机账号标记，重新登录时写入带归属的凭据。
+- 退出后本机保留退出标记，避免删除凭据失败时重启又读取到旧令牌。Web 使用 Cookie，旧标签的同步请求必须通过服务端账号校验。登录时对新游客题态的既有认领规则仍然生效。
 
-## 题库发布与客户端更新约定
+## 每日复习
 
-**在线目录以远程 `/api/catalog` 为准**，科目可见性、激活要求和公告开关由服务端下发。随包 `banks/catalog.json` 仅作离线兜底。`catalogVersion` 只标识随包目录快照，不触发目录下载或切换。
+在「设置 → 刷题与掌握 → 每日复习」开启，科目页才会显示入口。默认关闭。开关与复测记录保存在当前设备的账号分仓，游客单独保存，两者都不跨设备同步。关闭后隐藏入口、保留记录，已经进入的题组仍可完成。
 
-题库变更后重跑上述命令，先发布对应的静态 JSON，再将清单发布到站点根路径 `/banks-manifest.json`。`schema: 1` 的 `banks` 以去掉 `.json` 的文件名为键。`catalogVersion` 和各题库的 `version` 分别取对应文件 SHA-256 的前 12 位，均为十六进制字符串。
+- 优先安排到期复测，再从当前科目的公开主库补入未掌握错题。建议每轮至多十题，按题库分组，做完可继续下一轮。知识点按未掌握错题计数。模拟卷蓝图分值单独显示，不能用来推断真实考试权重。
+- 首次复习记录一次作答，次日本机日期到期。客观题提前看答案不计复测，主观题需要自评。复测通过后结束本轮安排，答错次日再测。如果原题仍在错题本，之后可以作为普通错题重新推荐。
+- 题组是临时练习，刷新后返回科目页。已完成的复测记录保留，普通刷题的续做位置和已提交草稿独立保存。离线时只为设备上已有的题库提供建议。
 
-1. 启动或手动检查更新时拉取清单，逐库比对完整 `sha256`，目录未变化时也要检查。默认保留本地独有的题库。
-2. 仅将新增或摘要变化的题库下载到 `$APPDATA/banks/<id>.json.tmp`。核对 UTF-8 字节数和完整 SHA-256，解析 JSON 并确认 `questions` 是长度等于 `questionCount` 的数组。
-3. 每个文件校验通过后，用同目录重命名原子替换 `<id>.json`，记录摘要和下载时间。下载、校验或替换失败时清理临时文件并保留旧版。
+## 题库更新与恢复
 
-读取时先选与远端摘要匹配的本地副本，两份都匹配时优先下载版。离线或两份都不匹配时，默认读已校验的下载版。若随包清单的 `generatedAt` 晚于该库的下载记录时间，调用方传入 `bundledIsNewerThanDownloaded: true`，优先读随包版。只有一份本地副本时直接读取，没有可用副本时才从远端获取。
+在线目录使用 `GET /api/catalog`，科目可见性和激活要求以服务端为准。随包目录只用于离线或在线目录不可用时兜底。在线更新读取 `GET /api/banks-manifest`，清单包含公开静态题库和公开覆盖库的分发信息。受激活限制的题库不进入随包及公开更新流程。
 
-清单覆盖未列入目录的随包文件。隐藏库仍需服务端校验激活资格，本地有文件不授予访问权限。PK 和同步继续走服务端。
+1. 清单通过结构检查。正式公钥表配置后再验证签名。`catalogVersion` 和单库 `version` 用于标识版本，更新按单库的完整 SHA-256 判断。
+2. 仅下载新增或摘要变化的题库。确认 UTF-8 字节数、全长摘要、题库 ID 和题数后写入 `$APPDATA/banks/<id>.json.tmp`。
+3. 将旧正文移到 `.bak`，再放入新正文，最后原子替换 `local-manifest.json` 提交该库。写入清单前中断时，离线读取仍以已提交的摘要为准，可从匹配的 `.bak` 恢复。未提交的 `.tmp` 不作为正文使用。
+4. 再次更新会保留唯一与已提交摘要相符的备份，避免后续失败把旧版一起覆盖。无法读到有效下载副本时，按目录权限、版本和来源选择随包版、有效缓存或远端。已下载的本地独有题库不会因远端未列出就被自动删除。
 
-## 原生构建与签名
+题库按库增量下载。应用二进制差分升级和正式发布后的自动回滚尚未启用。题库签名配置、轮换和失败策略见[题库清单签名](manifest-signing.md)。
 
-原生打包需另备 Rust、Cargo 和 Tauri 2 CLI。`src-tauri/tauri.conf.json` 的 `build.beforeBuildCommand` 已串联前端构建和清单生成，打包时自动执行以下命令。
+## 应用版本与发布开关
 
-```sh
-npm run app:build && npm run app:manifest
-```
-
-客户端通过宿主桥接对象识别 App。构建时可用 `VITE_APP_HOST` 覆盖 API 和 WebSocket 的主机名（可含端口，不含协议或路径）。此设置只影响地址拼接，切换主机时还需核对 Tauri 的 CSP 和服务端跨域配置。
-
-- **Windows** 安装 Visual Studio Build Tools 的 C++ 桌面开发组件、Windows SDK 和 WebView2 Runtime，使用 Rust MSVC 工具链。发布安装包时配置 Windows 代码签名，启用 updater 时单独配置更新签名。
-- **Android** 安装 Android Studio、JDK、Android SDK 和 NDK，配置 `JAVA_HOME`、`ANDROID_HOME`、`NDK_HOME` 以及目标架构的 Rust 工具链。首次构建前初始化 Android 工程，发布时用正式 keystore 签署 APK 或 AAB。
-
-**updater 私钥、Android keystore、Windows 代码签名私钥和所有签名口令均不得入库。** 使用本机安全存储或 CI 密钥管理，勿放入前端环境变量或分发目录。
+- `package.json` 的版本由 Tauri 配置读取。`verify:release` 会调用 `app:version` 校验源码和锁文件版本。发布前用 `npm run app:version -- --previous-android-code <上一正式包版本号>` 校验 Android 版本号递增，再核对 Windows 文件版本和 APK 的 `versionName`、`versionCode`。`app/tauri.properties` 由 Tauri 生成，避免手工编辑生成结果。
+- 保持应用 ID、本地 WebView 源和数据目录稳定。升级前用上一版本真实覆盖安装，检查已登录会话、题库缓存、待传队列、草稿与模拟卷。更新安装失败时须确认旧版可继续启动。若新版本迁移了存储，只有验证过降级兼容或具备数据备份时才允许覆盖回退。
+- 当前交付为调试 EXE 与 Android 调试签名 APK。Android 正式版使用正式签名与分发渠道。Windows 正式安装包的代码签名和桌面 updater 的签名分别管理。启用 updater 之前，应在测试渠道验证签名无效、下载中断、安装失败以及诊断步骤。
+- `MANIFEST_PUBLIC_KEYS` 暂为空，远端题库清单仍可未签名。桌面 updater 默认关闭。完成受控部署、正式公钥配置、升级链路验证后再启用。签名私钥、口令及凭据仅存于安全存储或 CI 密钥管理服务。

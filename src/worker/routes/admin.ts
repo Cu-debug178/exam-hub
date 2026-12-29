@@ -14,7 +14,7 @@ import {
   userSettings,
   users,
 } from '../db/schema';
-import { readBearerToken, requireAuth, requireAdminRole } from '../lib/auth';
+import { ensureDeviceTokensTable, readBearerToken, requireAuth, requireAdminRole } from '../lib/auth';
 import { getAiDefaults, setAiDefaults, todayUtc8 } from '../lib/ai-quota';
 import { getFeatureFlags, isFeatureFlagKey, setFeatureFlag } from '../lib/feature-flags';
 import {
@@ -1115,6 +1115,7 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     if (!target) {
       return c.json({ error: '未找到指定用户' }, 404);
     }
+    await ensureDeviceTokensTable(c.env.DB);
     const [removed, revoked] = await db.batch([
       db.delete(sessions).where(eq(sessions.userId, userId)),
       db.update(deviceTokens).set({ revokedAt: Date.now() })

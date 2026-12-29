@@ -42,7 +42,7 @@ export function homeActivity(
   let streak = 0;
   while (counts.has(today - streak)) streak++;
   return {
-    lastActivityAt, recentId, answered, streak, week,
+    lastActivityAt, recentId, answered, correct, streak, week,
     maximum: Math.max(1, ...week.map(day => day.count)),
     accuracy: answered ? Math.round(100 * correct / answered) : 0,
   };

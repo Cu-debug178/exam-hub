@@ -376,3 +376,39 @@ export const activationRateLimits = sqliteTable('activation_rate_limits', {
   windowStart: integer('window_start').notNull(),
   failCount: integer('fail_count').notNull().default(0),
 });
+
+export const timetableEvents = sqliteTable('timetable_events', {
+  id: text('id').primaryKey(),
+  title: text('title').notNull(),
+  room: text('room').notNull().default(''),
+  weekday: integer('weekday').notNull(),
+  start: integer('start_period').notNull(),
+  end: integer('end_period').notNull(),
+  kind: text('kind', { enum: ['COURSE', 'EXAM'] }).notNull().default('COURSE'),
+  pools: text('pools_json', { mode: 'json' }).$type<string[]>().notNull().default([]),
+  color: integer('color').notNull().default(0),
+  teacher: text('teacher').notNull().default(''),
+  weekStart: integer('week_start').notNull().default(1),
+  weekEnd: integer('week_end').notNull().default(18),
+  parity: text('parity', { enum: ['ALL', 'ODD', 'EVEN'] }).notNull().default('ALL'),
+  examDate: text('exam_date').notNull().default(''),
+  examStart: text('exam_start').notNull().default(''),
+  examEnd: text('exam_end').notNull().default(''),
+  classes: text('classes_json', { mode: 'json' }).$type<string[]>().notNull().default([]),
+  groupId: text('group_id').notNull().default(''),
+  createdById: integer('created_by_id').references(() => users.id, { onDelete: 'set null' }),
+  updatedBy: text('updated_by').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+});
+
+export const timetableMeta = sqliteTable('timetable_meta', {
+  key: text('key').primaryKey(),
+  value: integer('value').notNull(),
+});
+
+// 「我的班级」真实选择：一人一行，号池人数按 pool_id 计数，不写死。
+export const poolMembers = sqliteTable('pool_members', {
+  userId: integer('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  poolId: text('pool_id').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+}, (table) => [index('idx_pool_members_pool').on(table.poolId)]);

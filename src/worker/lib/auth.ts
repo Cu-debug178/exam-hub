@@ -2,11 +2,15 @@ import { and, eq, gt, isNull, lte } from 'drizzle-orm';
 import { drizzle, type DrizzleD1Database } from 'drizzle-orm/d1';
 import { createMiddleware } from 'hono/factory';
 import { HTTPException } from 'hono/http-exception';
+import deviceTokenSchema from '../../../drizzle/migrations/0018_device_tokens.sql';
+import { tableInitializer } from '../db/ensure-tables';
 import { deviceTokens, sessions, users } from '../db/schema';
 import type { AuthUser, PublicUser, WorkerAppEnv } from '../types';
 import { randomHex } from './crypto';
 import { sha256 } from './key-store';
 import { sanitizeNickname } from '../../shared/nickname';
+
+export const ensureDeviceTokensTable = tableInitializer(deviceTokenSchema);
 
 const SESSION_COOKIE = 'exam_sid';
 const SESSION_MAX_AGE_SECONDS = 30 * 86400;
@@ -103,7 +107,7 @@ export function toPublicUser(user: PublicUser): PublicUser {
 }
 
 // 后台 resolveAdminPrincipal 也调用这里。必须只认 cookie，不能让管理员的设备令牌进入后台。
-export async function getAuthUser(request: Request, env: Env): Promise<AuthUser | null> {
+export async function getAuthUser(request: Request, env: Env, { readOnly = false } = {}): Promise<AuthUser | null> {
   if (!env?.DB) return null;
   const token = parseCookie(request, SESSION_COOKIE);
   if (!token) return null;
@@ -125,7 +129,7 @@ export async function getAuthUser(request: Request, env: Env): Promise<AuthUser 
   if (!row) return null;
 
   if (Number(row.expiresAt) <= Date.now()) {
-    await db.delete(sessions).where(eq(sessions.token, token));
+    if (!readOnly) await db.delete(sessions).where(eq(sessions.token, token));
     return null;
   }
 
@@ -142,7 +146,9 @@ export async function prepareDeviceToken(userId: number, rawLabel?: string) {
   return { token, values: { userId, tokenHash: await sha256(token), label, createdAt: now, lastSeenAt: now, expiresAt } };
 }
 
-export async function issueDeviceToken(db: DrizzleD1Database, userId: number, rawLabel?: string) {
+export async function issueDeviceToken(d1: D1Database, userId: number, rawLabel?: string) {
+  await ensureDeviceTokensTable(d1);
+  const db = drizzle(d1);
   const { token, values } = await prepareDeviceToken(userId, rawLabel);
   const device = await db.insert(deviceTokens).values(values).returning({
     id: deviceTokens.id, label: deviceTokens.label, expiresAt: deviceTokens.expiresAt,
@@ -150,7 +156,9 @@ export async function issueDeviceToken(db: DrizzleD1Database, userId: number, ra
   return { token, device };
 }
 
-export async function revokeDeviceToken(db: DrizzleD1Database, userId: number, deviceId: number) {
+export async function revokeDeviceToken(d1: D1Database, userId: number, deviceId: number) {
+  await ensureDeviceTokensTable(d1);
+  const db = drizzle(d1);
   const owned = and(eq(deviceTokens.id, deviceId), eq(deviceTokens.userId, userId));
   const revoked = await db.update(deviceTokens).set({ revokedAt: Date.now() })
     .where(and(owned, isNull(deviceTokens.revokedAt))).returning({ id: deviceTokens.id }).get();
@@ -165,11 +173,12 @@ export function readBearerToken(request: Request): string | null {
   return match ? match[1] ?? '' : null;
 }
 
-export async function resolveAuthUser(request: Request, env: Env): Promise<AuthUser | null> {
+export async function resolveAuthUser(request: Request, env: Env, { readOnly = false } = {}): Promise<AuthUser | null> {
   const token = readBearerToken(request);
-  if (token === null) return getAuthUser(request, env);
+  if (token === null) return getAuthUser(request, env, { readOnly });
   if (!env?.DB || !/^[a-f0-9]{64}$/.test(token)) throw new HTTPException(401, { message: '请先登录' });
 
+  await ensureDeviceTokensTable(env.DB);
   const db = drizzle(env.DB);
   const now = Date.now();
   const active = and(isNull(deviceTokens.revokedAt), gt(deviceTokens.expiresAt, now));
@@ -183,7 +192,7 @@ export async function resolveAuthUser(request: Request, env: Env): Promise<AuthU
   // 12-26 写额度事故：同步等高频请求不能逐次写 D1。满 24 小时才续期，
   // 写入时再检查时间和吊销状态，避免并发重复写或给已吊销的设备续期。
   const cutoff = now - DAY_MS;
-  if (row.lastSeenAt <= cutoff) {
+  if (!readOnly && row.lastSeenAt <= cutoff) {
     await db.update(deviceTokens).set({ lastSeenAt: now, expiresAt: now + DEVICE_TTL_MS })
       .where(and(eq(deviceTokens.id, row.deviceTokenId), active, lte(deviceTokens.lastSeenAt, cutoff)));
   }

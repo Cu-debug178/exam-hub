@@ -11,6 +11,7 @@ import { nicknameBlockError, normalizePkName } from '../../shared/nickname';
 import { apiFetch, openApiSocket } from './platform-adapter';
 
 const PLAYER_ID_KEY = 'examhub_pk_player_id';
+const LOBBY_TOKEN_KEY = 'examhub_pk_lobby_token';
 const PLAYER_NAME_KEY = 'examhub_pk_name';
 const SESSION_TOKEN_PREFIX = 'examhub_pk_token_';
 const PLAYER_ID_RE = /^[a-zA-Z0-9_-]{4,64}$/;
@@ -96,6 +97,18 @@ export function getOrCreatePkPlayerId(): string {
   const created = generatePlayerId();
   writePkValue(PLAYER_ID_KEY, created);
   return created;
+}
+
+// 大厅身份凭证与 playerId 成对保存：换了 playerId 旧凭证即失效。
+export function getPkLobbyToken(playerId: string): string {
+  try {
+    const parsed = JSON.parse(readPkValue(LOBBY_TOKEN_KEY)) as { playerId?: unknown; token?: unknown };
+    return parsed.playerId === playerId && typeof parsed.token === 'string' ? parsed.token : '';
+  } catch { return ''; }
+}
+
+export function savePkLobbyToken(playerId: string, token: string): void {
+  writePkValue(LOBBY_TOKEN_KEY, JSON.stringify({ playerId, token }));
 }
 
 export function getSavedPkName(): string {

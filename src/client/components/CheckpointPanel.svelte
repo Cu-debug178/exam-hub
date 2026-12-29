@@ -23,20 +23,31 @@
   let names = $state<Record<number, string>>({});
   let pendingSync = $state<CheckpointSlot[]>([]);
   let local: SlotMap = {};
+  let panelOwner = 0;
+  let panelRevision = 0;
+  const current = (revision: number) => revision === panelRevision &&
+    panelOwner === syncStore.localOwnerId && !syncStore.localOwnerChanging;
 
   const modeLabel = (m: string) => m === 'recite' ? '背题' : m === 'wrong' ? '错题' : '刷题';
   const fmt = (t: number) => new Date(t).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   const summaryOf = (slot: CheckpointSlot) => summaries.find((s) => s.slot === slot);
 
   async function refresh() {
-    local = readLocalSlots();
+    const revision = panelRevision;
+    if (!current(revision)) return;
+    local = readLocalSlots(panelOwner);
     error = '';
     if (syncStore.user) {
       try {
-        summaries = await fetchRemoteSummaries(syncStore.user.id);
+        const remote = await fetchRemoteSummaries(syncStore.user.id);
+        if (!current(revision)) return;
+        summaries = remote;
         pendingSync = syncCandidates(local, summaries);
         return;
-      } catch (e) { error = e instanceof Error ? e.message : '云端节点读取失败，已显示本机节点。'; }
+      } catch (e) {
+        if (!current(revision)) return;
+        error = e instanceof Error ? e.message : '云端节点读取失败，已显示本机节点。';
+      }
     }
     summaries = localSummaries(local);
     pendingSync = [];
@@ -47,20 +58,30 @@
     if (open) return registerOverlay(close);
   });
   $effect(() => {
-    if (open && cloudOffline) {
+    if (open && (syncStore.localOwnerChanging || panelOwner !== syncStore.localOwnerId)) close();
+    else if (open && cloudOffline) {
       close();
       showToast(OFFLINE_HINT);
     }
   });
 
   export async function show() {
-    if (cloudOffline || !quizStore.bank || quizStore.mode === 'mock') return;
+    if (cloudOffline || syncStore.localOwnerChanging || !quizStore.bank || quizStore.mode === 'mock') return;
+    panelOwner = syncStore.localOwnerId;
+    const revision = ++panelRevision;
+    summaries = [];
+    names = {};
     open = true;
     dialogEl?.showModal();
     await refresh();
-    for (const s of summaries) names[s.slot] = s.name;
+    if (current(revision)) for (const s of summaries) names[s.slot] = s.name;
   }
-  function close() { dialogEl?.close(); open = false; }
+  function close() {
+    panelRevision++;
+    dialogEl?.close();
+    open = false;
+    busy = false;
+  }
 
   async function subjectName(): Promise<string> {
     const bank = quizStore.bank;
@@ -71,70 +92,83 @@
     } catch { return bank.title; }
   }
   async function save(slot: CheckpointSlot, snapshot?: QuizCheckpoint) {
-    if (busy) return;
+    const revision = panelRevision;
+    if (busy || !current(revision)) return;
     const existing = summaryOf(slot);
     if (existing && !snapshot && !confirm(`覆盖节点 ${slot}「${existing.name}」？`)) return;
     busy = true; error = '';
     try {
       const name = (names[slot]?.trim() || existing?.name || `节点 ${slot}`).slice(0, 64);
-      const snap = snapshot ?? quizStore.captureCheckpoint(name, await subjectName());
+      const subject = snapshot ? '' : await subjectName();
+      if (!current(revision)) return;
+      const snap = snapshot ?? quizStore.captureCheckpoint(name, subject);
       snap.name = name;
       if (syncStore.user) {
         const summary = await putRemoteSlot(syncStore.user.id, slot, existing?.savedAt ?? 0, snap);
+        if (!current(revision)) return;
         summaries = [...summaries.filter((s) => s.slot !== slot), summary].sort((a, b) => a.slot - b.slot);
         // 云端已是最新，本机副本同步更新，避免下次误报待同步。
-        local = { ...local, [slot]: snap }; writeLocalSlots(local);
+        local = { ...local, [slot]: snap }; writeLocalSlots(panelOwner, local);
         pendingSync = pendingSync.filter((s) => s !== slot);
       } else {
-        local = { ...local, [slot]: snap }; writeLocalSlots(local);
+        local = { ...local, [slot]: snap }; writeLocalSlots(panelOwner, local);
         summaries = localSummaries(local);
       }
       names[slot] = name;
       showToast(`已保存到节点 ${slot}`);
-    } catch (e) { error = e instanceof Error ? e.message : '保存失败'; await refresh(); }
-    busy = false;
+    } catch (e) { if (current(revision)) { error = e instanceof Error ? e.message : '保存失败'; await refresh(); } }
+    finally { if (current(revision)) busy = false; }
   }
   async function restore(slot: CheckpointSlot) {
+    const revision = panelRevision;
     const existing = summaryOf(slot);
-    if (!existing || busy) return;
+    if (!existing || busy || !current(revision)) return;
     if (!confirm(`恢复节点 ${slot}「${existing.name}」？当前进度将被覆盖，节点本身不会改变。`)) return;
     busy = true; error = '';
     try {
       const snap = syncStore.user && !error ? await fetchRemoteSlot(syncStore.user.id, slot).catch(() => local[slot]) : local[slot];
+      if (!current(revision)) return;
       if (!snap) throw new Error('节点不存在，请刷新后重试。');
       const bank = quizStore.bank?.id === snap.bankId ? quizStore.bank : await loadExamBankById(snap.bankId);
+      if (!current(revision)) return;
       const missing = quizStore.restoreCheckpoint(bank, snap);
       onModeSync?.(quizStore.mode);
       showToast(missing ? `已恢复，${missing} 题已被题库移除` : '已完整恢复到保存时的状态');
       close();
-    } catch (e) { error = e instanceof Error ? e.message : '恢复失败，当前进度未改变。'; }
-    busy = false;
+    } catch (e) { if (current(revision)) error = e instanceof Error ? e.message : '恢复失败，当前进度未改变。'; }
+    finally { if (current(revision)) busy = false; }
   }
   async function remove(slot: CheckpointSlot) {
+    const revision = panelRevision;
     const existing = summaryOf(slot);
     if (!existing || busy || !confirm(`删除节点 ${slot}「${existing.name}」？`)) return;
+    if (!current(revision)) return;
     busy = true; error = '';
     try {
       if (syncStore.user) await deleteRemoteSlot(syncStore.user.id, slot, existing.savedAt);
-      local = { ...local }; delete local[slot]; writeLocalSlots(local);
+      if (!current(revision)) return;
+      local = { ...local }; delete local[slot]; writeLocalSlots(panelOwner, local);
       summaries = summaries.filter((s) => s.slot !== slot);
       pendingSync = pendingSync.filter((s) => s !== slot);
       showToast(`已删除节点 ${slot}`);
-    } catch (e) { error = e instanceof Error ? e.message : '删除失败'; await refresh(); }
-    busy = false;
+    } catch (e) { if (current(revision)) { error = e instanceof Error ? e.message : '删除失败'; await refresh(); } }
+    finally { if (current(revision)) busy = false; }
   }
   async function importLast(slot: CheckpointSlot) {
-    if (busy) return;
+    const revision = panelRevision;
+    if (busy || !current(revision)) return;
     busy = true; error = '';
     try {
       const last = quizStore.getLastSession();
       if (!last) throw new Error('没有可导入的「继续上次」会话。');
       const bank = quizStore.bank?.id === last.bankId ? quizStore.bank : await loadExamBankById(last.bankId);
       const name = (names[slot]?.trim() || '继续上次导入').slice(0, 64);
-      const snap = quizStore.importLastSession(bank, name, await subjectName(), last);
+      const subject = await subjectName();
+      if (!current(revision)) return;
+      const snap = quizStore.importLastSession(bank, name, subject, last);
       busy = false;
       await save(slot, snap);
-    } catch (e) { error = e instanceof Error ? e.message : '导入失败'; busy = false; }
+    } catch (e) { if (current(revision)) { error = e instanceof Error ? e.message : '导入失败'; busy = false; } }
   }
   async function syncLocal(slot: CheckpointSlot) {
     const snap = local[slot];

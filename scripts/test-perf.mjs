@@ -1,7 +1,7 @@
 // npm run build && node scripts/test-perf.mjs
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
@@ -71,7 +71,7 @@ test('缺片、次序错误和多余分片均在输出前报错', () => {
     const assemble = () => assembleGuideVideos(pathToFileURL(temp + '/'));
     const first = 'guide-intro.00.txt';
     const second = 'guide-intro.01.txt';
-    const link = (src, dest = src) => symlinkSync(resolve(source, src), parts + dest);
+    const link = (src, dest = src) => copyFileSync(resolve(source, src), parts + dest);
     for (const name of readdirSync(source)) if (name !== first && name !== second) link(name);
     assert.throws(assemble, /缺少分片/);
     link(second, first);

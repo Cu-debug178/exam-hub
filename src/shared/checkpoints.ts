@@ -49,17 +49,25 @@ function validDraft(d: unknown): boolean {
     (d.setOutcome === 'unanswered' || d.setOutcome === 'correct' || d.setOutcome === 'other');
 }
 
+function validBatch(b: Record<string, unknown>): b is Record<string, unknown> & { currentSetIds: string[] } {
+  if (!validSeeds(b.seeds) || !ids(b.currentSetIds) || !uint(b.currentIndex) || b.currentIndex >= b.currentSetIds.length ||
+      !uint(b.elapsedMs) || !flags(b, ['ordered', 'paused']) || !ids(b.flaggedIds)) return false;
+  const set = new Set(b.currentSetIds);
+  return b.flaggedIds.every((qid) => set.has(qid));
+}
+
 /** 本机存储和 Worker 入口共用校验。校验完才能改动当前答题卡。 */
 export function isQuizCheckpoint(s: unknown): s is QuizCheckpoint {
-  if (!object(s) || s.v !== 2 || s.algorithmVersion !== 1 || !validSeeds(s.seeds) ||
+  if (!object(s) || s.v !== 2 || s.algorithmVersion !== 1 || !validBatch(s) ||
       !label(s.name, CHECKPOINT_NAME_LENGTH) || !uint(s.savedAt) || !s.savedAt || s.savedAt > 8.64e15 ||
       !id(s.bankId) || !id(s.subjectId) || !label(s.bankTitle) || !label(s.subjectName) ||
       !(s.bookType === null || (typeof s.bookType === 'string' && types.has(s.bookType))) ||
       !(s.mode === 'practice' || s.mode === 'wrong' || s.mode === 'recite') || !validCheckpointFilter(s.filter) ||
-      !ids(s.currentSetIds) || !uint(s.currentIndex) || s.currentIndex >= s.currentSetIds.length ||
-      !ids(s.seenInCycleIds) || !uint(s.cycleCount) || !s.cycleCount || !uint(s.elapsedMs) ||
-      !flags(s, ['ordered', 'paused', 'reciteAllRevealed'])) return false;
+      !ids(s.seenInCycleIds) || !uint(s.cycleCount) || !s.cycleCount || !bool(s.reciteAllRevealed)) return false;
   const set = new Set(s.currentSetIds);
+  const practice = s.practice;
+  if (practice !== undefined && (s.mode !== 'recite' || !object(practice) || !validBatch(practice) ||
+      !practice.currentSetIds.every((qid) => set.has(qid)))) return false;
   const map = (v: unknown, valid: (x: unknown) => boolean) =>
     object(v) && Object.entries(v).every(([key, value]) => set.has(key) && valid(value));
   const pos = s.recitePosition;
@@ -67,8 +75,7 @@ export function isQuizCheckpoint(s: unknown): s is QuizCheckpoint {
       strings(pos.cardOrder) && new Set(pos.cardOrder).size === pos.cardOrder.length &&
       object(pos.expanded) && Object.values(pos.expanded).every(bool) && object(pos.grades) &&
       Object.values(pos.grades).every((g) => g === 'remember' || g === 'forgot' || g === 'fuzzy'))) return false;
-  return ids(s.flaggedIds) && s.flaggedIds.every((key) => set.has(key)) &&
-    map(s.drafts, validDraft) && map(s.optionOrders, strings) && map(s.streaks, uint) &&
+  return map(s.drafts, validDraft) && map(s.optionOrders, strings) && map(s.streaks, uint) &&
     map(s.reciteRevealOverrides, bool) && map(s.states, (st) => object(st) &&
       (st.result === 'correct' || st.result === 'other') && flags(st, ['isMistake', 'isMastered']));
 }

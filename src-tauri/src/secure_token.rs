@@ -1,28 +1,38 @@
 use storage::Request;
 
 #[tauri::command]
-pub async fn secure_token_get() -> Result<Option<String>, String> {
-    run(Request::Get).await
+pub async fn secure_token_get(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    run(app, Request::Get).await
 }
 
 #[tauri::command]
-pub async fn secure_token_set(token: String) -> Result<(), String> {
-    run(Request::Set(token)).await.map(|_| ())
+pub async fn secure_token_set(app: tauri::AppHandle, token: String) -> Result<(), String> {
+    run(app, Request::Set(token)).await.map(|_| ())
 }
 
 #[tauri::command]
-pub async fn secure_token_delete() -> Result<(), String> {
-    run(Request::Delete).await.map(|_| ())
+pub async fn secure_token_delete(app: tauri::AppHandle) -> Result<(), String> {
+    run(app, Request::Delete).await.map(|_| ())
 }
 
-async fn run(request: Request) -> Result<Option<String>, String> {
+async fn run(app: tauri::AppHandle, request: Request) -> Result<Option<String>, String> {
     // 系统凭据库可能等待解锁或 D-Bus 响应，锁和 I/O 都留在阻塞线程。
-    tauri::async_runtime::spawn_blocking(move || platform::apply(request))
+    // 同机多种调试壳分别存储，正式包沿用原有服务名以兼容已有登录态。
+    let mut service = app.config().identifier.clone();
+    if cfg!(debug_assertions) {
+        service.push_str(".debug");
+    }
+    tauri::async_runtime::spawn_blocking(move || platform::apply(&service, request))
         .await
         .map_err(|_| "设备令牌安全存储任务失败".to_owned())?
 }
 
-#[cfg(any(target_os = "android", target_os = "linux", target_os = "macos", target_os = "windows"))]
+#[cfg(any(
+    target_os = "android",
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "windows"
+))]
 mod platform {
     use std::sync::Mutex;
 
@@ -30,21 +40,20 @@ mod platform {
 
     use super::storage::{apply_with, Credential, CredentialError, Request};
 
-    const SERVICE: &str = "ci.us.zhoushoutong.examhub";
     const ACCOUNT: &str = "device-token";
 
     // 同一系统条目的并发读写没有顺序保证，初始化和后续操作共用这把锁。
     static ENTRY: Mutex<Option<Entry>> = Mutex::new(None);
 
-    pub(super) fn apply(request: Request) -> Result<Option<String>, String> {
+    pub(super) fn apply(service: &str, request: Request) -> Result<Option<String>, String> {
         let mut entry = ENTRY.lock().map_err(|_| "设备令牌安全存储锁不可用")?;
         apply_with(&mut *entry, request, || {
             // 底层错误可能携带凭据字节，跨 IPC 只回传固定文案。
-            open_entry().map_err(|_| "设备令牌安全存储初始化失败")
+            open_entry(service).map_err(|_| "设备令牌安全存储初始化失败")
         })
     }
 
-    fn open_entry() -> keyring_core::Result<Entry> {
+    fn open_entry(service: &str) -> keyring_core::Result<Entry> {
         // 首次 IPC 时 Tauri Android 已发布 NDK Context，无需再次注册。
         #[cfg(target_os = "android")]
         let store = android_native_keyring_store::Store::new()?;
@@ -56,7 +65,27 @@ mod platform {
         let store = windows_native_keyring_store::Store::new()?;
 
         keyring_core::set_default_store(store);
-        Entry::new(SERVICE, ACCOUNT)
+        Entry::new(service, ACCOUNT)
+    }
+
+    #[cfg(all(test, target_os = "windows"))]
+    #[test]
+    fn windows_credential_roundtrip() {
+        // 使用单独的测试条目，关闭后重新创建句柄，避免只测到内存缓存。
+        let store = windows_native_keyring_store::Store::new().unwrap();
+        keyring_core::set_default_store(store);
+        let name = format!(
+            "ci.us.zhoushoutong.examhub.debug.test.{}",
+            std::process::id()
+        );
+        let entry = Entry::new(&name, ACCOUNT).unwrap();
+        assert!(matches!(entry.get_password(), Err(Error::NoEntry)));
+        entry.set_password("examhub-test-only").unwrap();
+        let reopened = Entry::new(&name, ACCOUNT).unwrap();
+        let value = reopened.get_password();
+        entry.delete_credential().unwrap();
+        assert_eq!(value.unwrap(), "examhub-test-only");
+        assert!(matches!(reopened.get_password(), Err(Error::NoEntry)));
     }
 
     impl From<Error> for CredentialError {
@@ -83,11 +112,16 @@ mod platform {
     }
 }
 
-#[cfg(not(any(target_os = "android", target_os = "linux", target_os = "macos", target_os = "windows")))]
+#[cfg(not(any(
+    target_os = "android",
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "windows"
+)))]
 mod platform {
     use super::Request;
 
-    pub(super) fn apply(request: Request) -> Result<Option<String>, String> {
+    pub(super) fn apply(_service: &str, request: Request) -> Result<Option<String>, String> {
         request.validate()?;
         Err("当前平台不支持设备令牌安全存储".to_owned())
     }
@@ -103,7 +137,9 @@ mod storage {
     impl Request {
         pub(super) fn validate(&self) -> Result<(), &'static str> {
             if let Self::Set(token) = self {
-                if !(16..=512).contains(&token.len()) || !token.bytes().all(|b| b.is_ascii_graphic()) {
+                if !(16..=512).contains(&token.len())
+                    || !token.bytes().all(|b| b.is_ascii_graphic())
+                {
                     return Err("设备令牌格式无效");
                 }
             }

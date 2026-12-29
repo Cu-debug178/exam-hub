@@ -13,6 +13,7 @@ registerHooks({
         const sql = readFileSync(new URL(specifier, context.parentURL), 'utf8');
         return { shortCircuit: true, url: 'data:text/javascript,export default ' + encodeURIComponent(JSON.stringify(sql)) };
       }
+      if (specifier.endsWith('.json')) return next(specifier, context);
       if (!specifier.endsWith('.ts')) return next(specifier + '.ts', context);
     }
     return next(specifier, context);
@@ -68,7 +69,7 @@ export function createWorkerFixture(bindings = {}) {
       try {
         const content = readFileSync('dist/client' + pathname);
         const headers = new Headers({ 'Content-Type': contentTypes[extname(pathname)] ?? 'application/octet-stream' });
-        for (const line of readFileSync('dist/client/_headers', 'utf8').trim().split(/\n\n/)) {
+        for (const line of readFileSync('dist/client/_headers', 'utf8').replaceAll('\r', '').trim().split(/\n\n/)) {
           const [pattern, ...rules] = line.split('\n');
           if (!new RegExp('^' + pattern.replaceAll('.', '\\.').replaceAll('*', '[^/]*') + '$').test(pathname)) continue;
           for (const rule of rules.map((r) => r.trim()).filter(Boolean)) {

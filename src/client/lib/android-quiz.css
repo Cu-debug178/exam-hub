@@ -1,0 +1,30 @@
+@layer overrides {
+  /* 横屏或分屏按当前 WebView 的高度适配，保留按钮触控面积。 */
+  @media (max-height: 460px) {
+    html[data-android-quiz] .quiz-topbar-inner {
+      min-block-size: 48px;
+      padding-block: 2px;
+    }
+    html[data-android-quiz] .drill-stage { padding-block: 10px 16px; }
+    html[data-android-quiz] .drill-subbar { margin-block-end: 8px; }
+    html[data-android-quiz] .drill-bottombar { padding-block: 4px; }
+    html[data-android-quiz] .drill-bottombar .btn { min-block-size: 44px; }
+  }
+
+  /* 矮窗口里固定两条栏会挤掉光标，改为随内容滚动，作答与导航仍可达。 */
+  @media (max-height: 260px) {
+    html[data-android-quiz] :is(.quiz-topbar, .drill-bottombar) { position: static; }
+    html[data-android-quiz] .essay-input {
+      min-block-size: 48px;
+      block-size: clamp(48px, 100dvh - 24px, 104px);
+      padding-block: 8px;
+    }
+  }
+
+  html[data-android-quiz][data-motion="reduce"] :is(.quiz-topbar, .quiz-shell, .eh-popover-panel),
+  html[data-android-quiz][data-motion="reduce"] :is(.quiz-topbar, .quiz-shell, .eh-popover-panel) * {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

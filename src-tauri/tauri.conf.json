@@ -21,7 +21,7 @@
       }
     ],
     "security": {
-      "capabilities": ["default", "desktop-window-state"],
+      "capabilities": ["default", "desktop-window-state", "windows-study"],
       "csp": {
         "default-src": "'self'",
         "base-uri": "'none'",

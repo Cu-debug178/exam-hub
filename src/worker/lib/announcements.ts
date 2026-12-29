@@ -1,4 +1,4 @@
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, lte, or, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import type {
   AnnouncementKind,
@@ -35,6 +35,13 @@ const ensuredAnnouncementDbs = new WeakSet<object>();
 
 // 管理员改配置后其它 isolate 最多延迟 60s（按 D1 额度等级动态拉长）生效；本 isolate 写操作主动失效。
 let publicAnnouncementsCache: { at: number; value: AnnouncementRecord[] } | null = null;
+// 写失效代次：读在途时发生写，回填旧快照会让已下线公告在本 isolate 复活整 TTL。
+let publicAnnouncementsCacheGen = 0;
+let publicAnnouncementsInflight: Promise<AnnouncementRecord[]> | null = null;
+function invalidatePublicAnnouncementsCache(): void {
+  invalidatePublicAnnouncementsCache();
+  publicAnnouncementsCacheGen += 1;
+}
 
 export async function ensureAnnouncementsTable(env: WorkerBindings): Promise<void> {
   if (!env.DB || ensuredAnnouncementDbs.has(env.DB)) return;
@@ -79,7 +86,10 @@ function parseOptionalTimestamp(raw: unknown): { ok: true; value: number | null 
   if (raw === null || raw === undefined || raw === '') {
     return { ok: true, value: null };
   }
-  const num = Number(raw);
+  if (typeof raw !== 'number' || !Number.isSafeInteger(raw) || raw <= 0) {
+    return { ok: false, error: '时间格式无效' };
+  }
+  const num = raw;
   if (!Number.isFinite(num) || num <= 0) {
     return { ok: false, error: '时间格式无效' };
   }
@@ -109,32 +119,39 @@ export function validateAnnouncementPayload(
     return { ok: false, error: '公告正文不能超过 4000 字' };
   }
 
+  if (raw.kind !== undefined && typeof raw.kind !== 'string') return { ok: false, error: '展示形式类型无效' };
   const rawKind = typeof raw.kind === 'string' ? raw.kind.trim() : 'banner';
   if (!VALID_KINDS.has(rawKind)) {
     return { ok: false, error: '展示形式仅支持 banner（顶部横幅）或 modal（重要弹窗）' };
   }
   const kind = rawKind as AnnouncementKind;
 
+  if (raw.level !== undefined && typeof raw.level !== 'string') return { ok: false, error: '重要级别类型无效' };
   const rawLevel = typeof raw.level === 'string' ? raw.level.trim() : 'info';
   if (!VALID_LEVELS.has(rawLevel)) {
     return { ok: false, error: '重要级别仅支持 info / success / warning / urgent' };
   }
   const level = rawLevel as AnnouncementLevel;
 
+  if (raw.targetScope !== undefined && typeof raw.targetScope !== 'string') return { ok: false, error: '投放范围类型无效' };
   const rawScope = typeof raw.targetScope === 'string' ? raw.targetScope.trim() : 'all';
   if (rawScope !== 'all' && rawScope !== 'home' && !SUBJECT_SCOPE_RE.test(rawScope)) {
     return { ok: false, error: '投放范围格式无效（仅支持全站、首页或指定科目）' };
   }
 
+  if (raw.status !== undefined && typeof raw.status !== 'string') return { ok: false, error: '状态类型无效' };
   const rawStatus = typeof raw.status === 'string' ? raw.status.trim() : 'published';
   if (!VALID_STATUSES.has(rawStatus)) {
     return { ok: false, error: '状态仅支持 draft / published / archived' };
   }
   const status = rawStatus as AnnouncementStatus;
 
-  const pinned = Boolean(raw.pinned);
+  if (raw.pinned !== undefined && typeof raw.pinned !== 'boolean') return { ok: false, error: '置顶标记类型无效' };
+  if (raw.dismissible !== undefined && typeof raw.dismissible !== 'boolean') return { ok: false, error: '可关闭标记类型无效' };
+  if (raw.repush !== undefined && typeof raw.repush !== 'boolean') return { ok: false, error: '重推标记类型无效' };
+  const pinned = raw.pinned === true;
   // Modals must always remain closeable so users are never trapped on screen.
-  const dismissible = kind === 'modal' ? true : raw.dismissible === undefined ? true : Boolean(raw.dismissible);
+  const dismissible = kind === 'modal' ? true : raw.dismissible === undefined ? true : raw.dismissible;
 
   const actionLabelRaw = typeof raw.actionLabel === 'string' ? raw.actionLabel.trim() : '';
   const actionUrlRaw = typeof raw.actionUrl === 'string' ? raw.actionUrl.trim() : '';
@@ -162,7 +179,7 @@ export function validateAnnouncementPayload(
 
   return {
     ok: true,
-    repush: Boolean(raw.repush),
+    repush: raw.repush === true,
     data: {
       title,
       content,
@@ -246,12 +263,24 @@ export async function listActivePublicAnnouncements(
       .slice(0, 20)
       .map((item) => ({ ...item }));
   }
-  try {
+  if (publicAnnouncementsInflight) {
+    const shared = await publicAnnouncementsInflight;
+    return shared.filter((item) => isAnnouncementLiveAt(item, now)).slice(0, 20).map((item) => ({ ...item }));
+  }
+  const genAtStart = publicAnnouncementsCacheGen;
+  const load = (async (): Promise<AnnouncementRecord[]> => {
     const db = drizzle(env.DB);
+    // 时间窗下推 SQL，避免未来/过期公告占满 limit 把生效公告挤没；
+    // startsAt 放宽到缓存最长 TTL 内，缓存期到点靠 isAnnouncementLiveAt 二次过滤。
+    const horizon = now + 30 * 60_000;
     const rows = await db
       .select()
       .from(adminAnnouncements)
-      .where(eq(adminAnnouncements.status, 'published'))
+      .where(and(
+        eq(adminAnnouncements.status, 'published'),
+        or(isNull(adminAnnouncements.startsAt), lte(adminAnnouncements.startsAt, horizon)),
+        or(isNull(adminAnnouncements.expiresAt), gt(adminAnnouncements.expiresAt, now))
+      ))
       .orderBy(
         desc(adminAnnouncements.pinned),
         desc(adminAnnouncements.updatedAt),
@@ -259,14 +288,22 @@ export async function listActivePublicAnnouncements(
       )
       .limit(40)
       .all();
-    const mapped = rows.map(mapRow);
-    publicAnnouncementsCache = { at: Date.now(), value: mapped };
+    return rows.map(mapRow);
+  })();
+  publicAnnouncementsInflight = load;
+  try {
+    const mapped = await load;
+    if (genAtStart === publicAnnouncementsCacheGen) {
+      publicAnnouncementsCache = { at: Date.now(), value: mapped };
+    }
     return mapped
       .filter((item) => isAnnouncementLiveAt(item, now))
       .slice(0, 20)
       .map((item) => ({ ...item }));
   } catch {
     return [];
+  } finally {
+    if (publicAnnouncementsInflight === load) publicAnnouncementsInflight = null;
   }
 }
 
@@ -300,7 +337,7 @@ export async function createAnnouncement(
     })
     .returning()
     .get();
-  publicAnnouncementsCache = null;
+  invalidatePublicAnnouncementsCache();
   return mapRow(inserted);
 }
 
@@ -342,7 +379,7 @@ export async function updateAnnouncement(
     .where(eq(adminAnnouncements.id, id))
     .returning()
     .get();
-  if (updated) publicAnnouncementsCache = null;
+  if (updated) invalidatePublicAnnouncementsCache();
   return updated ? mapRow(updated) : null;
 }
 
@@ -363,13 +400,16 @@ export async function repushAnnouncement(
     .update(adminAnnouncements)
     .set({
       status: 'published',
-      version: Number(existing.version || 1) + 1,
+      // 原子自增防并发 repush lost-update；已过期窗口清空避免假成功不可见
+      version: sql`${adminAnnouncements.version} + 1`,
+      expiresAt: existing.expiresAt !== null && existing.expiresAt <= Date.now() ? null : existing.expiresAt,
+      startsAt: existing.startsAt !== null && existing.startsAt > Date.now() ? null : existing.startsAt,
       updatedAt: Date.now(),
     })
     .where(eq(adminAnnouncements.id, id))
     .returning()
     .get();
-  if (updated) publicAnnouncementsCache = null;
+  if (updated) invalidatePublicAnnouncementsCache();
   return updated ? mapRow(updated) : null;
 }
 
@@ -381,6 +421,6 @@ export async function deleteAnnouncement(env: WorkerBindings, id: number): Promi
     .where(eq(adminAnnouncements.id, id))
     .returning({ id: adminAnnouncements.id })
     .all();
-  if (removed.length > 0) publicAnnouncementsCache = null;
+  if (removed.length > 0) invalidatePublicAnnouncementsCache();
   return removed.length > 0;
 }

@@ -1,5 +1,6 @@
 import type {
   AnswerFormat,
+  CheckpointFilter,
   DisplayNameStatus,
   FilterConfig,
   FilterQuestionType,
@@ -32,6 +33,7 @@ import { reportAuthLink } from '../lib/telemetry';
 import { createRpcClient, deviceLabel, deviceToken, isAppShell, type RpcOptions } from '../lib/platform-adapter';
 import { savePkName } from '../lib/pk';
 import { sanitizeShelfIds, sanitizeShelfSortMode } from '../lib/shelf-order';
+import { SIGNED_OUT_KEY } from '../lib/local-study-owner';
 
 export interface AuthUser {
   id: number;
@@ -433,6 +435,7 @@ async function extractErrorMessage(response: Response, fallback: string): Promis
 export class SyncStore {
   user = $state<AuthUser | null>(null);
   authReady = $state(false);
+  localOwnerChanging = $state(false);
   settings = $state<UserSettingsRecord>(createDefaultSettings());
   questionStates = $state<Record<string, QuestionStateRecord>>({});
   syncStatus = $state<SyncStatus>('idle');
@@ -480,18 +483,24 @@ export class SyncStore {
 
   answerFormat = $derived<AnswerFormat>(this.settings.answerFormat);
   theme = $derived<UserSettingsRecord['theme']>(this.settings.theme);
-  masteryThreshold = $derived<MasteryThreshold>(
-    sanitizeMasteryThreshold(this.settings.filter.masteryThreshold)
+  // 节点筛选只在本机覆盖云端设置，恢复本身不产生同步写入；用户真实改动时才落账。
+  #checkpointFilter = $state<CheckpointFilter | null>(null);
+  #checkpointAnchor: { lastExamId: string | null; lastMode: StudyMode | null; lastQid: string | null } | null = null;
+  effectiveFilter = $derived<FilterConfig>(
+    this.#checkpointFilter ? { ...this.settings.filter, ...this.#checkpointFilter } : this.settings.filter
   );
-  preferredBatchSize = $derived<number>(sanitizeBatchSize(this.settings.filter.batchSize));
-  practiceOrder = $derived<PracticeOrder>(sanitizePracticeOrder(this.settings.filter.practiceOrder));
+  masteryThreshold = $derived<MasteryThreshold>(
+    sanitizeMasteryThreshold(this.effectiveFilter.masteryThreshold)
+  );
+  preferredBatchSize = $derived<number>(sanitizeBatchSize(this.effectiveFilter.batchSize));
+  practiceOrder = $derived<PracticeOrder>(sanitizePracticeOrder(this.effectiveFilter.practiceOrder));
   crossDeviceResumeEnabled = $derived<boolean>(this.settings.filter.crossDeviceResume !== false);
-  autoNextOnCorrect = $derived<boolean>(this.settings.filter.autoNextOnCorrect !== false);
+  autoNextOnCorrect = $derived<boolean>(this.effectiveFilter.autoNextOnCorrect !== false);
   instantGrade = $derived<boolean>(this.settings.filter.instantGrade !== false);
   swipeConfirm = $derived<boolean>(this.settings.filter.swipeConfirm !== false);
   volumeKeys = $derived<boolean>(this.settings.filter.volumeKeys !== false);
   volumeKeysReversed = $derived<boolean>(this.settings.filter.volumeKeysReversed === true);
-  shuffleOptions = $derived<boolean>(this.settings.filter.shuffleOptions !== false);
+  shuffleOptions = $derived<boolean>(this.effectiveFilter.shuffleOptions !== false);
   cursorGlowEnabled = $derived<boolean>(this.settings.filter.cursorGlow !== false);
   widgetsEnabled = $derived<boolean>(this.settings.filter.widgetsEnabled === true);
   shortcuts = $derived<ShortcutMap>(resolveShortcutMap(this.settings.filter.shortcuts));
@@ -506,7 +515,12 @@ export class SyncStore {
 
   readonly ready: Promise<void>;
   readonly #repository: IndexedSyncStorage | InjectedSyncStorage | null;
-  #owner = 0; // 0 仅用于匿名仓，账号 ID 均为正整数。
+  #owner = $state(0); // 0 仅用于匿名仓，账号 ID 均为正整数。
+  #ownerListeners = new Set<(ownerId: number) => void>();
+  #authRevision = 0;
+  #activation = Promise.resolve();
+  #destroyed = false;
+  #signedOut = false;
   #epoch = 0;
   #version = 0;
   #generation = 0;
@@ -565,6 +579,29 @@ export class SyncStore {
     }
   }
 
+  /** 本机学习记录的归属。离线启动时可有本机账号而没有云端会话。 */
+  get localOwnerId(): number { return this.#owner; }
+
+  /** 同步通知旧仓保存待落盘草稿。 */
+  onLocalOwnerChange(listener: (ownerId: number) => void): () => void {
+    this.#ownerListeners.add(listener);
+    return () => this.#ownerListeners.delete(listener);
+  }
+
+  #setLocalOwner(ownerId: number): void {
+    if (this.#owner === ownerId) return;
+    for (const listener of this.#ownerListeners) listener(ownerId);
+    this.#owner = ownerId;
+  }
+
+  #rememberSignedOut(signedOut: boolean): void {
+    this.#signedOut = signedOut;
+    try {
+      if (signedOut) this.#storage?.setItem(SIGNED_OUT_KEY, '1');
+      else this.#storage?.removeItem(SIGNED_OUT_KEY);
+    } catch { /* 运行中的退出仍生效。 */ }
+  }
+
   get lastSyncSince(): number {
     return this.#version;
   }
@@ -586,6 +623,7 @@ export class SyncStore {
 
   showCheckpointStates(snapshot: QuizCheckpoint, ids: string[]): void {
     const { bankId: examId, savedAt: updatedAt, states } = snapshot;
+    this.#checkpointFilter = { ...snapshot.filter };
     this.#checkpointStates = Object.fromEntries(ids.map((qid) => [
       makeQuestionStateKey(examId, qid),
       states[qid] ? { ...states[qid], examId, qid, updatedAt } : null,
@@ -594,6 +632,8 @@ export class SyncStore {
 
   clearCheckpointStates(): void {
     this.#checkpointStates = {};
+    this.#checkpointFilter = null;
+    this.#checkpointAnchor = null;
   }
 
   getQuestionState(examId: string, qid: string): QuestionStateRecord | undefined {
@@ -683,11 +723,11 @@ export class SyncStore {
 
   #stageQuestionState(examId: string, qid: string, patch: QuestionStatePatch): QuestionStateRecord {
     const key = makeQuestionStateKey(examId, qid);
-    const existing = this.questionStates[key];
-    // 设备时钟只参与 LWW，服务端版本号与毫秒时间没有换算关系。
+    // 只继承节点里可见的字段（包括未答）。写入时间仍须超过真实记录，才能通过 LWW。
+    const existing = this.getQuestionState(examId, qid);
     const updatedAt = Math.max(
       Math.floor(this.#now()),
-      (existing?.updatedAt ?? 0) + 1,
+      (this.questionStates[key]?.updatedAt ?? 0) + 1,
       this.#lastIssuedQuestionUpdatedAt + 1
     );
     this.#lastIssuedQuestionUpdatedAt = updatedAt;
@@ -737,6 +777,14 @@ export class SyncStore {
       updatedAt,
     };
     if (Object.keys(edited).length === 1) return this.settings;
+    if (this.#checkpointFilter && edited.filter) {
+      // 真实改动覆盖节点值；未改动的节点字段仍只在本机，不借机写回云端。
+      const overlay = { ...this.#checkpointFilter };
+      for (const key of Object.keys(overlay) as (keyof CheckpointFilter)[]) {
+        if (key in edited.filter) Object.assign(overlay, { [key]: edited.filter[key] });
+      }
+      this.#checkpointFilter = overlay;
+    }
     this.settings = next;
     this.#pendingSettings = mergePatches(this.#pendingSettings, edited);
     this.#editedSettings = mergePatches(this.#editedSettings, edited);
@@ -768,6 +816,14 @@ export class SyncStore {
    * without clobbering sibling fields (e.g. `masteryThreshold`, `batchSize`, `cursorGlow`, `shortcuts`).
    */
   updateFilter(patch: Partial<FilterConfig>): UserSettingsRecord {
+    if (this.#checkpointFilter) {
+      // 节点值与云端值相同时 updateSettings 会判为无改动，覆盖层仍须跟随用户操作。
+      const overlay = { ...this.#checkpointFilter };
+      for (const key of Object.keys(overlay) as (keyof CheckpointFilter)[]) {
+        if (key in patch) Object.assign(overlay, { [key]: patch[key] });
+      }
+      this.#checkpointFilter = overlay;
+    }
     return this.updateSettings({
       filter: {
         ...this.settings.filter,
@@ -837,6 +893,12 @@ export class SyncStore {
     mode: StudyMode | null,
     qid: string | null
   ): void {
+    if (this.#checkpointFilter) {
+      this.#checkpointAnchor = { lastExamId: examId, lastMode: mode, lastQid: qid };
+      this.settings = { ...this.settings, lastExamId: examId, lastMode: mode, lastQid: qid };
+      this.#persistToStorage();
+      return;
+    }
     if (
       this.settings.lastExamId === examId &&
       this.settings.lastMode === mode &&
@@ -902,48 +964,66 @@ export class SyncStore {
   }
 
   async checkSession(): Promise<AuthUser | null> {
-    const epoch = this.#epoch;
+    const revision = this.#authRevision;
+    await this.ready;
+    if (this.#signedOut) {
+      this.authReady = true;
+      return null;
+    }
+    const current = () => revision === this.#authRevision && !this.#signedOut;
+    if (!current()) return this.user;
     try {
       const token = isAppShell() ? await deviceToken.get() : null;
-      const res = await this.#api.api.auth.me.$get();
-      if (epoch !== this.#epoch) return this.user;
+      if (!current()) return this.user;
+      const res = await this.#api.api.auth.me.$get(undefined, { init: { signal: AbortSignal.timeout(5000) } });
+      if (!current()) return this.user;
       if (!res.ok) {
         const status = res.status as number;
         // 仅在明确未认证/无权限（401/403）时清除登录态；
         // D1 宕机导致的 503/5xx 或其它临时错误保留现有 user（降级到本地模式继续刷题），避免把已登录用户踢出。
         if (status === 401 || status === 403) {
-          if (token) await deviceToken.clear();
-          await this.#activate(null);
+          const cleared = token ? deviceToken.clear() : undefined;
+          await this.#activate(null, current);
+          await cleared;
+          if (!current()) return this.user;
         }
         this.authReady = true;
         return this.user;
       }
       const data = await res.json();
-      if (epoch !== this.#epoch) return this.user;
+      if (!current()) return this.user;
       const authUser = data.user ?? null;
-      if (!authUser && token) await deviceToken.clear();
-      await this.#activate(authUser);
-      if (authUser) void this.syncNow('init');
-      return authUser;
+      const cleared = !authUser && token ? deviceToken.clear() : undefined;
+      await this.#activate(authUser, current);
+      await cleared;
+      if (current() && authUser) void this.syncNow('init');
+      return this.user;
     } catch {
-      this.authReady = true;
+      if (current()) this.authReady = true;
       return this.user;
     }
   }
 
-  async #finishLogin({ user, token }: { user: AuthUser; token?: string }, trigger: 'login' | 'register'): Promise<AuthActionResult> {
+  async #finishLogin({ user, token }: { user: AuthUser; token?: string }, trigger: 'login' | 'register', revision: number): Promise<AuthActionResult> {
+    if (revision !== this.#authRevision) return { ok: false, error: '登录操作已取消' };
     if (isAppShell()) {
       if (!user || !token) return { ok: false, error: '设备登录失败，请重新登录' };
       // 关联访客和首次同步都必须使用本次签发的令牌。
-      await deviceToken.set(token);
+      await deviceToken.set(token, user.id);
     }
-    await this.#activate(user);
+    if (revision !== this.#authRevision) return { ok: false, error: '登录操作已取消' };
+    this.#rememberSignedOut(false);
+    await this.#activate(user, () => revision === this.#authRevision);
+    if (revision !== this.#authRevision || this.user?.id !== user.id) return { ok: false, error: '登录操作已取消' };
     reportAuthLink();
     await this.syncNow(trigger);
-    return { ok: true, user };
+    return revision === this.#authRevision && this.user?.id === user.id
+      ? { ok: true, user } : { ok: false, error: '登录状态已变化，请重试' };
   }
 
   async login(username: string, password: string): Promise<AuthActionResult> {
+    await this.ready;
+    const revision = ++this.#authRevision;
     try {
       const res = isAppShell()
         ? await this.#api.api.auth['device-login'].$post({ json: { username, password, label: deviceLabel() } })
@@ -952,7 +1032,7 @@ export class SyncStore {
         const error = await extractErrorMessage(res, '登录失败，请检查用户名和密码');
         return { ok: false, error };
       }
-      return await this.#finishLogin(await res.json(), 'login');
+      return await this.#finishLogin(await res.json(), 'login', revision);
     } catch {
       return { ok: false, error: '网络连接失败，请稍后重试' };
     }
@@ -963,6 +1043,8 @@ export class SyncStore {
     password: string,
     displayName?: string
   ): Promise<AuthActionResult> {
+    await this.ready;
+    const revision = ++this.#authRevision;
     try {
       const res = await this.#api.api.auth.register.$post({
         json: {
@@ -976,7 +1058,7 @@ export class SyncStore {
         const error = await extractErrorMessage(res, '注册失败，请重试');
         return { ok: false, error };
       }
-      return await this.#finishLogin(await res.json(), 'register');
+      return await this.#finishLogin(await res.json(), 'register', revision);
     } catch {
       return { ok: false, error: '网络连接失败，请稍后重试' };
     }
@@ -1027,6 +1109,8 @@ export class SyncStore {
     code: string,
     newPassword: string
   ): Promise<AuthActionResult> {
+    await this.ready;
+    const revision = ++this.#authRevision;
     try {
       const res = await this.#api.api.auth['reset-password'].$post({
         json: { username, code, newPassword, ...(isAppShell() ? { deviceLabel: deviceLabel() } : {}) },
@@ -1035,27 +1119,33 @@ export class SyncStore {
         const error = await extractErrorMessage(res, '重置密码失败，请稍后重试');
         return { ok: false, error };
       }
-      return await this.#finishLogin(await res.json(), 'login');
+      return await this.#finishLogin(await res.json(), 'login', revision);
     } catch {
       return { ok: false, error: '网络连接失败，请稍后重试' };
     }
   }
 
   async logout(): Promise<void> {
+    await this.ready;
+    const revision = ++this.#authRevision;
+    this.#rememberSignedOut(true);
+    this.localOwnerChanging = true;
     this.#clearSyncTimer();
     this.#flushPendingPersist();
     if (this.user && this.hasPendingSync) {
-      await this.syncNow('manual');
+      let timeout: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([this.syncNow('manual'), new Promise(resolve => { timeout = setTimeout(resolve, 2500); })]);
+      } finally { clearTimeout(timeout); }
     }
-    try {
-      if (isAppShell()) await this.#api.api.auth['device-revoke'].$post();
-      else await this.#api.api.auth.logout.$post();
-    } catch {
-      // 离线时仍要清除本机登录态。
-    }
-    if (isAppShell()) await deviceToken.clear();
-    this.clearCheckpointStates();
-    await this.#activate(null);
+    if (revision !== this.#authRevision) return;
+    const options = { init: { signal: AbortSignal.timeout(5000) } };
+    const revoke = isAppShell()
+      ? this.#api.api.auth['device-revoke'].$post(undefined, options)
+      : this.#api.api.auth.logout.$post(undefined, options);
+    const revoked = Promise.allSettled([revoke, isAppShell() ? deviceToken.clear() : undefined]);
+    await this.#activate(null, () => revision === this.#authRevision);
+    await revoked;
   }
 
   /**
@@ -1100,6 +1190,7 @@ export class SyncStore {
       this.#doc?.addEventListener('visibilitychange', this.#handleVisibilityChange);
       this.#win?.addEventListener('pageshow', this.#handlePageShow);
       this.#win?.addEventListener('pagehide', this.#handlePageHide);
+      this.#win?.addEventListener('storage', this.#handleSessionStorageChange);
       this.#listenersAttached = true;
     }
     return () => this.stopLifecycleListeners();
@@ -1110,17 +1201,21 @@ export class SyncStore {
     this.#doc?.removeEventListener('visibilitychange', this.#handleVisibilityChange);
     this.#win?.removeEventListener('pageshow', this.#handlePageShow);
     this.#win?.removeEventListener('pagehide', this.#handlePageHide);
+    this.#win?.removeEventListener('storage', this.#handleSessionStorageChange);
     this.#listenersAttached = false;
   }
 
   destroy(): void {
     // 迟到的失败响应也不能重新挂上重试计时器。
+    this.#destroyed = true;
+    this.#authRevision++;
     this.#epoch++;
     this.#queuedResync = false;
     this.#clearSyncTimer();
     this.#flushPendingPersist();
     this.stopLifecycleListeners();
     this.#resumeListeners.clear();
+    this.#ownerListeners.clear();
   }
 
   #handleVisibilityChange = (): void => {
@@ -1134,6 +1229,21 @@ export class SyncStore {
 
   #handlePageShow = (): void => {
     this.#triggerForegroundPull('pageshow');
+  };
+
+  #handleSessionStorageChange = (event: Event): void => {
+    const key = (event as StorageEvent).key;
+    if (isAppShell() || (key !== SIGNED_OUT_KEY && key !== ACTIVE_USER_KEY)) return;
+    void this.ready.then(async () => {
+      if (this.#destroyed) return;
+      this.#signedOut = this.#storage?.getItem(SIGNED_OUT_KEY) === '1';
+      if (this.#signedOut) {
+        const revision = ++this.#authRevision;
+        await this.#activate(null, () => revision === this.#authRevision && this.#signedOut);
+      } else {
+        await this.checkSession();
+      }
+    }).catch(() => { /* 存储不可访问时，仍由请求的鉴权结果校验会话。 */ });
   };
 
   #handlePageHide = (): void => {
@@ -1237,12 +1347,14 @@ export class SyncStore {
 
     this.pendingRemoteResume = null;
     this.settings = cloneSettings(remote);
+    if (this.#checkpointAnchor) this.settings = { ...this.settings, ...this.#checkpointAnchor };
     saveLocalShortcuts(this.settings.filter.shortcuts ?? {}, this.#storage);
   }
 
   async #performSync(trigger: SyncTrigger): Promise<boolean> {
     const useKeepalive = trigger === 'pagehide';
     const epoch = this.#epoch;
+    const authRevision = this.#authRevision;
     const current = () => this.#epoch === epoch && this.user?.id === this.#owner;
     this.syncStatus = 'syncing';
     this.#syncError = null;
@@ -1276,11 +1388,17 @@ export class SyncStore {
         const res = await this.#api.api.sync.$post({ json: payload }, { init });
         if (!current()) return false;
         if ((res.status as number) === 401) {
-          this.#resetSyncBackoff();
-          this.user = null;
-          this.syncStatus = 'idle';
-          this.#syncError = '登录已过期';
-          if (isAppShell()) await deviceToken.clear();
+          if (authRevision !== this.#authRevision) return false;
+          const cleared = isAppShell() ? deviceToken.clear() : undefined;
+          await this.#activate(null, () => current() && authRevision === this.#authRevision);
+          if (authRevision === this.#authRevision && !this.user) this.#syncError = '登录已过期';
+          await cleared;
+          return false;
+        }
+        if ((res.status as number) === 409 && !isAppShell() && !this.#signedOut) {
+          // Cookie 可能已被另一标签换号。服务端拒绝了旧队列，重新确认后切仓。
+          await this.checkSession();
+          if (current()) this.#failSync('同步账号未确认，请重试');
           return false;
         }
         if (!res.ok) {
@@ -1432,11 +1550,22 @@ export class SyncStore {
     this.pendingChangeCount = this.#pendingChanges.size;
   }
 
-  async #activate(user: AuthUser | null): Promise<void> {
-    await this.ready;
+  #activate(user: AuthUser | null, allowed: () => boolean): Promise<void> {
+    // 切仓一个接一个完成。晚到的会话检查只能排队重新验证，不能中途覆盖目标仓。
+    const change = this.#activation.then(async () => {
+      await this.ready;
+      if (!this.#destroyed && allowed()) await this.#switchOwner(user);
+    });
+    this.#activation = change.catch(() => {});
+    return change;
+  }
+
+  async #switchOwner(user: AuthUser | null): Promise<void> {
     const owner = user?.id ?? 0;
     if (owner !== this.#owner) {
       const epoch = ++this.#epoch;
+      this.localOwnerChanging = true;
+      this.#clearSyncTimer();
       this.#queuedResync = false;
       this.#inFlightSync = null;
       this.user = null;
@@ -1462,7 +1591,8 @@ export class SyncStore {
         saved = await this.#repository?.read(owner) ?? null;
       } catch { this.storageError = SAVE_ERROR; }
       if (this.#epoch !== epoch) return;
-      this.#owner = owner;
+      this.#setLocalOwner(owner);
+      this.clearCheckpointStates();
       this.#clearProgress(0, 0);
       this.settings = createDefaultSettings();
       const memory = this.#unsaved.get(owner);
@@ -1480,6 +1610,7 @@ export class SyncStore {
       this.#preview(true);
     }
     this.user = user;
+    this.localOwnerChanging = false;
     this.authReady = true;
   }
 
@@ -1564,7 +1695,16 @@ export class SyncStore {
       }
       const activeId = this.#storage?.getItem(ACTIVE_USER_KEY);
       const active = Number(activeId ?? legacy?.owner ?? 0);
-      this.#owner = Number.isSafeInteger(active) && active > 0 ? active : 0;
+      this.#signedOut = this.#storage?.getItem(SIGNED_OUT_KEY) === '1';
+      let owner = Number.isSafeInteger(active) && active > 0 ? active : 0;
+      if (this.#signedOut) owner = 0;
+      else if (isAppShell()) {
+        const credential = await deviceToken.restore();
+        // 已绑定的凭据优先，避免快速退出或进程终止后恢复旧账号的本地指针。
+        owner = credential ? credential.ownerId ?? owner : 0;
+      }
+      this.#setLocalOwner(owner);
+      if (this.#signedOut || owner !== active) this.#preview(true);
       if (legacy && raw) {
         this.#legacySource = raw;
         if (legacy.owner === this.#owner) this.#restore(legacy);

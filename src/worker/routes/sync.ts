@@ -22,6 +22,10 @@ export const syncRoutes = new Hono<WorkerAppEnv>().post(
     if (body.userId !== undefined && body.userId !== userId) {
       return c.json({ error: '登录账号已切换，请刷新后重试' }, 409);
     }
+    // 钳制未来时间戳，防时钟拨快/恶意客户端永久毒化 LWW（设置无自愈路径）。
+    const maxUpdatedAt = Date.now() + 5 * 60_000;
+    for (const change of body.changes) change.updatedAt = Math.min(change.updatedAt, maxUpdatedAt);
+    if (body.settings?.updatedAt !== undefined) body.settings.updatedAt = Math.min(body.settings.updatedAt, maxUpdatedAt);
     const db = drizzle(c.env.DB);
     const generation = body.resetGeneration ?? 0;
     let settingsApplied: boolean;
@@ -40,6 +44,7 @@ export const syncRoutes = new Hono<WorkerAppEnv>().post(
       db.select().from(userSettings).where(eq(userSettings.userId, userId)),
       questionPage(db, userId, body),
     ]);
+    if (!meta) return c.json({ error: '登录状态已失效，请重新登录' }, 401);
     const { resetGeneration, resetAt } = meta;
     const cursor = body.sinceVersion !== undefined && generation !== resetGeneration ? 0 : body.sinceVersion;
     const response: IncrementalSyncResponse = {

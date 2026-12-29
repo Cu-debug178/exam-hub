@@ -210,7 +210,7 @@
                 <li>{point}</li>
               {/each}
               {#if section.id === 'practice'}
-                <li>
+                <li class="guide-kbd-hint">
                   用键盘时，按 <kbd>{formatOptionShortcutRange(shortcuts)}</kbd> 选前四项，
                   按 <kbd>{formatShortcutKey(shortcuts.submitOrNext)}</kbd> 提交或进入下一题。
                 </li>

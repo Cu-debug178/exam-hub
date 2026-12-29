@@ -19,3 +19,13 @@ dist/
 /src-tauri/gen/android/.idea/
 /src-tauri/gen/android/**/build/
 /src-tauri/gen/android/local.properties
+/src-tauri/gen/android/**/.gradle/
+/src-tauri/gen/android/**/.kotlin/
+/src-tauri/gen/android/**/.cxx/
+/src-tauri/gen/android/app/src/main/jniLibs/
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.apk
+*.aab

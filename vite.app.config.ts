@@ -1,4 +1,5 @@
-import { rmSync } from 'node:fs';
+import { copyFileSync, cpSync } from 'node:fs';
+import { copyAppBanks } from './scripts/app-public-banks.mjs';
 import { join } from 'node:path';
 import { defineConfig } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
@@ -25,14 +26,20 @@ export default defineConfig({
         if (id === emptyGuideVideo) return 'export default "";';
       },
       writeBundle({ dir }) {
-        // Vite 会复制整个 public，需一并剔除用于组装视频的 Base64 分片。
-        if (dir) rmSync(join(dir, 'videos/parts'), { recursive: true, force: true });
+        if (!dir) throw new Error('缺少 App 输出目录');
+        copyAppBanks(dir);
+        cpSync('public/images', join(dir, 'images'), { recursive: true });
+        copyFileSync('public/history-atlas.html', join(dir, 'history-atlas.html'));
       },
     },
     tailwindcss(),
     svelte(),
   ],
   build: {
+    // 复习窗口独立入口，不能触发 main.ts 的登录、草稿恢复或后台更新。
+    rollupOptions: { input: ['index.html', 'windows-review.html'] },
+    // 只交付明确引用的静态资源，不能将整个 public 复制后再删除个别文件。
+    copyPublicDir: false,
     outDir: 'dist-app',
     emptyOutDir: true,
   },

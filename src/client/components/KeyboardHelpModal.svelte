@@ -2,6 +2,7 @@
   import { getModKeyLabel } from '../lib/export/discoverability';
   import { closeDialog, openDialog, wireDialog } from '../lib/modern-ui';
   import { formatOptionShortcutRange, formatShortcutKey } from '../lib/shortcuts';
+  import { isWindowsApp } from '../lib/platform-adapter';
   import { syncStore } from '../stores/sync.svelte';
 
   interface Props {
@@ -112,6 +113,12 @@
         <span>全文搜索</span>
         <span><kbd>{formatShortcutKey(s.search)}</kbd></span>
       </div>
+      {#if isWindowsApp()}
+        <div>
+          <span>学习页专注模式</span>
+          <span>{#if !Object.values(s).includes('F8')}<kbd>F8</kbd> 切换 · {/if}<kbd>Esc</kbd> 退出</span>
+        </div>
+      {/if}
       <div>
         <span>命令面板（搜索 / 导出）</span>
         <span><kbd>{modKey}</kbd> + <kbd>K</kbd></span>

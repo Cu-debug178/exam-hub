@@ -54,11 +54,11 @@ export function questionPage(db: DrizzleD1Database, userId: number, body: Increm
   if (body.sinceVersion === undefined) {
     // 老客户端不识别分页，保留完整时间增量和原有的六字段记录。
     return query.where(and(owner, gt(questionStates.updatedAt, body.since)))
-      .orderBy(asc(questionStates.updatedAt), asc(questionStates.examId), asc(questionStates.qid));
+      .orderBy(asc(questionStates.updatedAt), asc(questionStates.examId), asc(questionStates.qid)).limit(5000);
   }
   // 代次不同时直接从第 0 版重拉。标量子查询与逐题行无关，范围扫描仍走 (user_id, version)。
   const cursor = sql`(SELECT CASE WHEN reset_generation = ${body.resetGeneration ?? 0}
-    THEN ${body.sinceVersion} ELSE 0 END FROM ${userSync} WHERE user_id = ${userId})`;
+    THEN MIN(${body.sinceVersion}, version) ELSE 0 END FROM ${userSync} WHERE user_id = ${userId})`;
   return query.where(and(owner, gt(questionStates.version, cursor)))
     .orderBy(asc(questionStates.version)).limit(PAGE_SIZE + 1);
 }

@@ -334,6 +334,7 @@
           class="btn btn-sm"
           class:btn-active-mastered={hasAnswered && lastSubmissionCorrect === true}
           aria-pressed={hasAnswered && lastSubmissionCorrect === true}
+          disabled={quizStore.dailyReviewActive && hasAnswered}
           title={`答对 (${formatShortcutKey(shortcuts.selfCorrect)})`}
           onclick={() => handleSelfGrade(true)}
         >
@@ -344,6 +345,7 @@
           class="btn btn-sm"
           class:btn-active-mistake={hasAnswered && lastSubmissionCorrect === false}
           aria-pressed={hasAnswered && lastSubmissionCorrect === false}
+          disabled={quizStore.dailyReviewActive && hasAnswered}
           title={`没记住，记入错题 (${formatShortcutKey(shortcuts.selfWrong)})`}
           onclick={() => handleSelfGrade(false)}
         >

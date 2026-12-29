@@ -1,13 +1,7 @@
-<script lang="ts" module>
-  declare global {
-    interface Window {
-      __examhubVolumeKey?: (dir: 'up' | 'down') => boolean;
-    }
-  }
-</script>
-
 <script lang="ts">
-  import { isAppShell } from '../lib/platform-adapter';
+  import { isWindowsApp, supportsVolumeKeys } from '../lib/platform-adapter';
+  import { isAndroidComposition, mountAndroidQuiz } from '../lib/android-quiz';
+  import StudyBar from '../components/windows/StudyBar.svelte';
   import { online } from 'svelte/reactivity/window';
   import { networkButton } from '../lib/online-status';
   import { registerOverlay } from '../lib/overlay-stack';
@@ -36,8 +30,10 @@
     type ExportOpenOverrides,
   } from '../lib/export/discoverability';
   import {
+    closeDialog,
     closePopoverAnimated,
     hasNativePopover,
+    openDialog,
     refreshSegmentedControls,
     runScopedDirectionalTransition,
     showToast,
@@ -91,7 +87,7 @@
   const modKey = getModKeyLabel();
 
   let searchOpen = $state(false);
-  let checkpointPanel: ReturnType<typeof CheckpointPanel>;
+  let checkpointPanel = $state<ReturnType<typeof CheckpointPanel>>();
   let flashQid = $state<string | null>(null);
   let lastExternalJumpSeq = 0;
   let stageEl = $state<HTMLElement | null>(null);
@@ -396,6 +392,20 @@
   ];
 
   let shortcuts = $derived(syncStore.shortcuts);
+  const windowsApp = isWindowsApp();
+  let focusMode = $state(false);
+  const canFocus = $derived(windowsApp && !loading && !loadError && !!quizStore.bank);
+  const focusShortcut = $derived(canFocus && !Object.values(shortcuts).includes('F8'));
+  function toggleFocus() {
+    if (!canFocus) return;
+    focusMode = !focusMode;
+    if (focusMode && aiDrawerOpen) setAiDrawerOpen(false);
+    // 从即将隐藏的模式栏进入专注时，后续 dialog 需要一个可归还的焦点。
+    if (focusMode && document.activeElement?.closest('.quiz-topbar, .ai-edge-tab, .ai-explain-trigger, .ai-mobile-trigger')) {
+      document.getElementById('windows-study')?.focus({ preventScroll: true });
+    }
+    if (!focusMode) void tick().then(() => refreshSegmentedControls());
+  }
 
   $effect(() => {
     const _mode = quizStore.mode;
@@ -623,21 +633,34 @@
     }
   });
 
+  const android = supportsVolumeKeys();
+  let androidPaused = $state(false);
   $effect(() => {
-    if (!isAppShell() || !syncStore.volumeKeys || quizStore.mode === 'recite') return;
-    const onVolumeKey: NonNullable<Window['__examhubVolumeKey']> = (dir) => {
-      // Consume boundary presses without changing volume, starting a new set or submitting a paper.
-      if (!quizStore.currentQuestion || loading || loadError || isAnyOverlayOpen() ||
-          (quizStore.mode === 'mock' && quizStore.mockSubmitted) || swipeTrack || swipeAnimating) return true;
-      cancelAutoNext();
-      if ((dir === 'up') !== syncStore.volumeKeysReversed) quizStore.prevQuestion();
-      else quizStore.nextQuestion();
-      return true;
-    };
-    window.__examhubVolumeKey = onVolumeKey;
-    return () => {
-      if (window.__examhubVolumeKey === onVolumeKey) window.__examhubVolumeKey = undefined;
-    };
+    if (!android) return;
+    return mountAndroidQuiz({
+      setPaused(paused) {
+        androidPaused = paused;
+        if (paused) {
+          cancelAutoNext();
+          swipeTrack = null;
+          swipePendingDx = null;
+          if (swipeRaf) cancelAnimationFrame(swipeRaf);
+          swipeRaf = 0;
+          clearSwipeStyles();
+        }
+      },
+      canUseVolume: () => syncStore.volumeKeys && quizStore.mode !== 'recite',
+      turnPage(up) {
+        // 只在本组内移动，锁题时双向拦截。勿复用末题会换组或交卷的按钮处理器。
+        if (!quizStore.currentQuestion || loading || loadError || isAnyOverlayOpen() || searchOpen ||
+            aiDrawerOpen || document.querySelector('.eh-ctx-menu') || quizStore.isNextLocked ||
+            (quizStore.mode === 'mock' && quizStore.mockSubmitted) ||
+            swipeTrack || swipeAnimating) return;
+        cancelAutoNext();
+        if (up !== syncStore.volumeKeysReversed) quizStore.prevQuestion();
+        else quizStore.nextQuestion();
+      },
+    });
   });
 
   // Dismiss the mobile-only overflow tray cleanly if viewport widens to desktop layout.
@@ -668,7 +691,9 @@
       fallbackOpenPanel = null;
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') fallbackOpenPanel = null;
+      if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229 || e.repeat) return;
+      if (windowsApp) e.preventDefault();
+      fallbackOpenPanel = null;
     };
     document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onKey);
@@ -702,12 +727,12 @@
 
   // 每次只安排一次选答或翻页。切题、换组、撤权都销毁旧定时器，最后一题不自动换组。
   $effect(() => {
-    if (!autoAnswer || loading || loadError) return;
+    if (!autoAnswer || loading || loadError || androidPaused) return;
     const question = quizStore.currentQuestion;
     const advance = quizStore.hasAnswered && !quizStore.isNextLocked;
     if (!question || (advance && !quizStore.canGoNext)) return;
     const step = () => {
-      if (!autoAnswer || quizStore.currentQuestion !== question) return;
+      if (!autoAnswer || androidPaused || quizStore.currentQuestion !== question) return;
       if (document.hidden || isAnyOverlayOpen() || swipeTrack || swipeAnimating) {
         timer = setTimeout(step, 250);
         return;
@@ -724,7 +749,9 @@
   async function advanceQuestionAnimated(direction: 'forward' | 'backward') {
     cancelAutoNext();
     hidePopover(morePopoverEl);
+    const question = quizStore.currentQuestion;
     await runScopedDirectionalTransition(drillInnerEl, direction, async () => {
+      if (android && (androidPaused || quizStore.currentQuestion !== question)) return;
       if (direction === 'forward') {
         quizStore.nextQuestion();
       } else {
@@ -756,7 +783,7 @@
       autoNextTimer = null;
       autoNextPending = false;
 
-      if (quizStore.mode !== expectedMode || autoAnswer) return;
+      if (quizStore.mode !== expectedMode || autoAnswer || androidPaused) return;
       if (!syncStore.autoNextOnCorrect) return;
       if (quizStore.bank?.id !== expectedBankId) return;
       if (quizStore.currentQuestion?.id !== expectedQid) return;
@@ -822,6 +849,7 @@
   }
 
   function handleModeKeydown(e: KeyboardEvent, currentIdx: number) {
+    if (e.repeat || e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
     let nextIdx = -1;
     if (e.key === 'ArrowRight') nextIdx = (currentIdx + 1) % MODE_TABS.length;
     else if (e.key === 'ArrowLeft') nextIdx = (currentIdx - 1 + MODE_TABS.length) % MODE_TABS.length;
@@ -870,6 +898,10 @@
   }
 
   async function jumpToQuestionFromSearch(qid: string) {
+    if (quizStore.dailyReviewActive) {
+      if (!quizStore.goToQuestion(qid)) showToast(quizStore.isNextLocked ? '请先订正当前填空' : '这道题不在当前复习组内');
+      return;
+    }
     if (quizStore.mode === 'mock') {
       const idx = quizStore.mockPaper.findIndex((item) => item.qid === qid);
       if (idx >= 0) {
@@ -999,7 +1031,41 @@
     });
   }
 
+  let submitDialog = $state<HTMLDialogElement | null>(null);
+  let confirmPaper = $state.raw<typeof quizStore.mockPaper | null>(null);
+  $effect(() => {
+    if (!confirmPaper) return;
+    if (quizStore.mode !== 'mock' || quizStore.mockSubmitted || quizStore.mockPaper !== confirmPaper) {
+      void closeDialog(submitDialog);
+      return;
+    }
+    return registerOverlay(() => void closeDialog(submitDialog));
+  });
+
+  // 顶栏、答题卡、末题、回车和手势共用此入口。只在仍有空题时增加一次确认。
   function handleSubmitMock() {
+    if (quizStore.mode !== 'mock' || quizStore.mockSubmitted || !quizStore.mockPaper.length) return;
+    if (mockSummary.answeredCount < mockSummary.totalQuestions) {
+      confirmPaper = quizStore.mockPaper;
+      openDialog(submitDialog);
+      return;
+    }
+    submitMock();
+  }
+
+  function finishSubmitDialog(action: 'jump' | 'submit') {
+    if (!submitDialog?.open || confirmPaper !== quizStore.mockPaper || quizStore.mockSubmitted) return;
+    confirmPaper = null;
+    void closeDialog(submitDialog);
+    if (action === 'jump') {
+      const first = quizStore.mockPaper.findIndex(item => !quizStore.isMockQuestionAnswered(item.qid));
+      if (first >= 0) quizStore.goToIndex(first);
+      return;
+    }
+    submitMock();
+  }
+
+  function submitMock() {
     const res = quizStore.submitMockExam();
     if (res.saveError) {
       showToast(res.saveError, 4200);
@@ -1107,6 +1173,10 @@
       quizStore.hasAnswered && !quizStore.isNextLocked && quizStore.lastSubmissionCorrect === true;
     const wasAnswerVisible = quizStore.isAnswerVisible;
     const res = quizStore.submitBlankAnswer();
+    if (quizStore.dailyReviewActive && !res.ok && !res.wrongIndices.length) {
+      showToast('请先填写答案');
+      return;
+    }
     if (!res.ok) {
       showToast(quizStore.assistedPractice ? '请订正错误空位' : '存在错误空位，已记入错题并锁定下一题');
       checkMistakeThresholdTip();
@@ -1138,6 +1208,10 @@
     }
     if (quizStore.canGoNext) {
       quizStore.nextQuestion();
+    } else if (quizStore.dailyReviewActive) {
+      const count = quizStore.dailyReviewAnswered;
+      showToast('本组已复习 ' + count + ' / ' + quizStore.currentSetIds.length + ' 题');
+      onBackHome();
     } else {
       const res = quizStore.nextSet();
       if (res.notice) showToast(res.notice, 2600);
@@ -1251,7 +1325,7 @@
         { duration: exitMs, easing: 'cubic-bezier(0.32, 0, 0.67, 0)', fill: 'forwards' }
       );
       await out.finished.catch(() => {});
-      if (!el.isConnected || quizStore.currentQuestion !== question) {
+      if (androidPaused || !el.isConnected || quizStore.currentQuestion !== question) {
         out.cancel();
         return;
       }
@@ -1460,6 +1534,10 @@
 
   function handleBlankInput(bIdx: number, e: Event & { currentTarget: HTMLInputElement }) {
     const el = e.currentTarget;
+    if (android && isAndroidComposition(e)) {
+      quizStore.setBlankInput(bIdx, el.value);
+      return;
+    }
     const formatted = formatGroupedDigits(el.value);
     if (formatted === null || formatted === el.value) {
       quizStore.setBlankInput(bIdx, el.value);
@@ -1481,7 +1559,12 @@
   }
 
   function handleBlankKeydown(e: KeyboardEvent) {
-    if (e.isComposing || e.keyCode === 229) return;
+    if (e.isComposing || e.keyCode === 229 || (android && isAndroidComposition(e))) return;
+    // 只拦 Enter 连发（连环提交/跳题）；退格等编辑键的长按连删要保留。
+    if (e.repeat && e.key === 'Enter') {
+      e.preventDefault();
+      return;
+    }
     // Grouped digits: Backspace/Delete landing on a grouping space would be
     // undone by re-formatting; remove the neighbouring digit instead.
     if ((e.key === 'Backspace' || e.key === 'Delete') && e.currentTarget instanceof HTMLInputElement) {
@@ -1535,7 +1618,8 @@
   }
 
   function handleWindowKeydown(e: KeyboardEvent) {
-    if (e.isComposing || e.keyCode === 229) return;
+    // 长按连发不算多次按键：否则长按方向键/Enter 连跳多题、长按选项键多选反复 toggle。
+    if (e.isComposing || e.keyCode === 229 || e.repeat) return;
 
     const target = e.target as HTMLElement | null;
     const isTyping =
@@ -1549,6 +1633,21 @@
             morePopoverEl?.matches(':popover-open')
         )
       : fallbackOpenPanel !== null;
+
+    if (windowsApp) {
+      // 先让原生控件和上层浮窗消费按键，尤其是模式标签上的方向键和按钮上的 Enter。
+      if (e.defaultPrevented || openDialog || hasOpenPopover || document.querySelector('.eh-ctx-menu')) return;
+      // 鼠标点选后焦点仍在选项上，Enter 要继续提交或前进。空格仍可激活选项。
+      const control = target?.closest?.('button, summary, a[href]');
+      if (control && (e.key === ' ' || (e.key === 'Enter' && !control.matches('.opt-item')))) return;
+      const drawerVisible = aiDrawerOpen && quizStore.mode !== 'mock';
+      if (!isTyping && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !drawerVisible &&
+          ((e.key === 'F8' && focusShortcut) || (e.key === 'Escape' && focusMode && canFocus))) {
+        e.preventDefault();
+        toggleFocus();
+        return;
+      }
+    }
 
     // Esc closes the AI drawer even while typing inside its composer, unless a higher modal/popover is open.
     if (
@@ -1642,26 +1741,39 @@
       return;
     }
 
-    if (normKey === shortcuts.selfCorrect) {
+    if (normKey === shortcuts.selfCorrect || normKey === shortcuts.selfWrong) {
       e.preventDefault();
-      const res = quizStore.gradeCurrentResult(true);
+      if (quizStore.dailyReviewActive && (!isSubjectiveType(qType) || !quizStore.isAnswerVisible || quizStore.hasAnswered)) {
+        if (!quizStore.hasAnswered) showToast(isSubjectiveType(qType) ? '请先对照参考答案自评' : '复习时客观题以首次提交为准');
+        return;
+      }
+      // 自评只对主观题、已作答或已看答案的题生效；客观题未答按 E/W 不能直接判分，
+      // 否则与选项键相邻的 W 一误触就污染错题本/掌握状态。管理员辅助模式数据隔离，
+      // 高亮下手动判分是其既定用法，放行。
+      const canSelfGrade =
+        isSubjectiveType(qType) ||
+        quizStore.hasAnswered ||
+        quizStore.isAnswerVisible ||
+        quizStore.assistedPractice;
+      if (!canSelfGrade) {
+        showToast('客观题请先作答，看过答案后才能自评');
+        return;
+      }
+      const isCorrect = normKey === shortcuts.selfCorrect;
+      const res = quizStore.gradeCurrentResult(isCorrect);
       if (res) {
-        if (res.notifyAutoClearedMistake || res.autoMastered) {
-          notifyGradeOutcome(res);
+        if (isCorrect) {
+          if (res.notifyAutoClearedMistake || res.autoMastered) {
+            notifyGradeOutcome(res);
+          } else {
+            showToast('已判对');
+          }
         } else {
-          showToast('已判对');
+          showToast(quizStore.assistedPractice ? '已判错' : '已记入错题');
+          checkMistakeThresholdTip();
         }
       }
       return;
-    }
-
-    if (normKey === shortcuts.selfWrong) {
-      e.preventDefault();
-      const res = quizStore.gradeCurrentResult(false);
-      if (res) {
-        showToast(quizStore.assistedPractice ? '已判错' : '已记入错题');
-        checkMistakeThresholdTip();
-      }
     }
   }
 
@@ -1729,7 +1841,7 @@
 <svelte:window onkeydown={handleWindowKeydown} />
 
 <!-- 极简单行顶部栏：模式切换 + 筛选 / 答题卡 / 搜索 / 设置（不放独立快捷键按钮） -->
-<header class="topbar quiz-topbar" bind:offsetHeight={topbarHeight}>
+<header class="topbar quiz-topbar" hidden={focusMode && canFocus} bind:offsetHeight={topbarHeight}>
   <div class="topbar-inner quiz-topbar-inner">
     <div class="quiz-topbar-left">
       <button
@@ -1764,7 +1876,9 @@
       </button>
     </div>
 
-    {#if quizStore.mode !== 'mock'}
+    {#if quizStore.dailyReviewActive}
+      <strong class="text-sm">每日复习</strong>
+    {:else if quizStore.mode !== 'mock'}
       <div
         bind:this={modeSwitchEl}
         class="mode-switch"
@@ -1789,7 +1903,7 @@
     {/if}
 
     <div class="quiz-topbar-right">
-      {#if quizStore.mode !== 'mock'}
+      {#if quizStore.mode !== 'mock' && !quizStore.dailyReviewActive}
         <button
           type="button"
           class="btn btn-sm quiz-tool-btn quiz-tool-iconable eh-anchor-filter"
@@ -1893,7 +2007,9 @@
         {/if}
       </button>
 
-      <CheckpointPanel bind:this={checkpointPanel} {onModeSync} />
+      {#if !quizStore.dailyReviewActive}
+        <CheckpointPanel bind:this={checkpointPanel} {onModeSync} />
+      {/if}
 
       <button
         type="button"
@@ -1973,7 +2089,7 @@
   class:eh-popover-open={!hasNativePopover && fallbackOpenPanel === 'filter'}
   ontoggle={(e) => handlePopoverToggle('filter', e)}
 >
-  {#if quizStore.bank && (filterPopoverOpen || (!hasNativePopover && fallbackOpenPanel === 'filter'))}
+  {#if quizStore.bank && !quizStore.dailyReviewActive && (filterPopoverOpen || (!hasNativePopover && fallbackOpenPanel === 'filter'))}
     <FilterBar onClose={() => hidePopover(filterPopoverEl)} />
   {/if}
 </div>
@@ -1997,9 +2113,11 @@
         <!-- 背题没有底栏「更多」，窄触屏统一在答题卡里保留收起的工具。 -->
         {#if quizStore.mode !== 'mock'}
           <div class="sheet-compact-tools">
+            {#if !quizStore.dailyReviewActive}
             <button type="button" class="btn"
               {...networkButton(!syncStore.user || online.current !== false, '节点保存与复原')}
-              onclick={() => { hidePopover(sheetPopoverEl); void checkpointPanel.show(); }}>节点</button>
+              onclick={() => { hidePopover(sheetPopoverEl); void checkpointPanel?.show(); }}>节点</button>
+            {/if}
             <button type="button" class="btn sheet-search-btn"
               onclick={() => { hidePopover(sheetPopoverEl); searchOpen = true; }}>搜索</button>
           </div>
@@ -2113,6 +2231,7 @@
           />
         </div>
 
+        {#if !quizStore.dailyReviewActive}
         <div class="more-sheet-actions">
           <button
             type="button"
@@ -2139,6 +2258,7 @@
             换一组 →
           </button>
         </div>
+        {/if}
 
         {#if onOpenExport}
           <!-- 仅触屏设备（pointer: coarse）显示，桌面端保持零导出按钮 -->
@@ -2160,7 +2280,10 @@
   {/if}
 </div>
 
-<main class="quiz-shell" id="main-content" oncontextmenu={handleQuizContextMenu}>
+<main class="quiz-shell" class:windows-focused={canFocus && focusMode} id="main-content" oncontextmenu={handleQuizContextMenu}>
+  {#if canFocus}
+    <StudyBar focused={focusMode} toggle={toggleFocus} shortcut={focusShortcut} />
+  {/if}
   <h1 class="visually-hidden">
     {quizStore.activeMockPaperTitle
       ? `${quizStore.activeMockPaperTitle} · ${quizStore.bank?.title ?? '学习空间'}`
@@ -2607,6 +2730,15 @@
             {@const mockItem = quizStore.currentMockItem}
             {@const displayedOptions = quizStore.getDisplayOptions(q)}
 
+            {#if quizStore.dailyReviewActive}
+              <div class="text-sm mb-3" role="status">
+                {quizStore.dailyReviewKind(q.id) === 'due' ? '隔日复测' : '错题复习'} · 本组已复习 {quizStore.dailyReviewAnswered}/{quizStore.currentSet.length}
+                {#if isSubjectiveType(qType)} · 主观题自评{/if}
+                {#if quizStore.dailyReviewStorageError}<p>复测记录暂未保存，刷新后可能丢失。</p>{/if}
+                {#if quizStore.hasPeeked && !isSubjectiveType(qType)}<p>已提前查看答案，本题不计入复测。</p>{/if}
+              </div>
+            {/if}
+
             {#if quizStore.mode === 'mock' && mockItem}
               <div class="mock-section-banner">
                 <span>{mockItem.sectionTitle}</span>
@@ -2801,6 +2933,7 @@
                         value={quizStore.blankInputs[bIdx] ?? ''}
                         placeholder={`输入第 ${bIdx + 1} 空`}
                         oninput={(e) => handleBlankInput(bIdx, e)}
+                        oncompositionend={android ? (e) => handleBlankInput(bIdx, e) : undefined}
                         onkeydown={handleBlankKeydown}
                       />
                     {/if}
@@ -2859,7 +2992,14 @@
             {/if}
             </div>
 
-            {#if quizStore.mode !== 'mock'}
+            {#if quizStore.dailyReviewActive}
+              {#if quizStore.dailyReviewAnswered === quizStore.currentSet.length && !quizStore.isNextLocked}
+                <div class="set-complete-strip" role="status">
+                  <span>本组复习完成 · 首次复习和未通过的复测将在明天再测</span>
+                  <button type="button" class="btn btn-sm" onclick={onBackHome}>返回科目</button>
+                </div>
+              {/if}
+            {:else if quizStore.mode !== 'mock'}
               {#if summary.completed}
                 <div class="set-complete-strip" role="status">
                   <span>
@@ -3013,6 +3153,8 @@
                 先订正填空
               {:else if quizStore.canGoNext}
                 下一题 →
+              {:else if quizStore.dailyReviewActive}
+                {quizStore.dailyReviewAnswered === quizStore.currentSet.length ? '完成复习' : '结束复习'}
               {:else}
                 再来一组 →
               {/if}
@@ -3024,15 +3166,30 @@
   {/if}
 </main>
 
+<dialog bind:this={submitDialog} class="eh-dialog" closedby="any" aria-labelledby="submit-mock-title"
+  aria-describedby="submit-mock-message" onclose={() => (confirmPaper = null)}>
+  <div class="eh-dialog-inner">
+    <div class="eh-modal-head">
+      <h2 class="eh-modal-title" id="submit-mock-title">还有 {mockSummary.totalQuestions - mockSummary.answeredCount} 题未答</h2>
+      <button type="button" class="eh-icon-close" aria-label="继续作答" onclick={() => void closeDialog(submitDialog)}>×</button>
+    </div>
+    <p id="submit-mock-message">已答 {mockSummary.answeredCount} / {mockSummary.totalQuestions} 题。交卷后无法修改答案，未答的客观题计 0 分，主观题可对照答案自评。</p>
+    <div class="eh-modal-foot flex-wrap">
+      <button type="button" class="btn" onclick={() => finishSubmitDialog('submit')}>仍然交卷</button>
+      <button type="button" class="btn btn-primary" onclick={() => finishSubmitDialog('jump')}>去第一道未答题</button>
+    </div>
+  </div>
+</dialog>
+
 <SearchModal
   open={searchOpen}
-  bank={quizStore.bank}
+  bank={quizStore.dailyReviewActive && quizStore.bank ? { ...quizStore.bank, questions: quizStore.currentSet } : quizStore.bank}
   onClose={() => (searchOpen = false)}
   onSelectQuestion={(qid) => void jumpToQuestionFromSearch(qid)}
   {onOpenExport}
 />
 
-{#if quizStore.bank && quizStore.mode !== 'mock' && aiTargetQuestion}
+{#if quizStore.bank && quizStore.mode !== 'mock' && aiTargetQuestion && !(focusMode && canFocus)}
   <AiPanel
     bankId={quizStore.getOwnerBankId(aiTargetQuestion.id) || quizStore.bank.id}
     question={aiTargetQuestion}
@@ -3054,7 +3211,7 @@
   />
 {/if}
 
-{#if selectionPill && quizStore.mode !== 'mock'}
+{#if selectionPill && quizStore.mode !== 'mock' && !(focusMode && canFocus)}
   <button
     type="button"
     class="ai-sel-pill"
