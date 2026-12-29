@@ -29,6 +29,7 @@ export const QUESTION_TYPE_LABELS: Record<FilterQuestionType, string> = {
   blank: '填空',
   matching: '连线',
   fenlu: '分录',
+  'ai-supplement': 'AI补充',
   short: '简答',
   application: '应用',
 };
@@ -40,6 +41,7 @@ export const QUESTION_TYPE_FULL_LABELS: Record<FilterQuestionType, string> = {
   blank: '填空题',
   matching: '连线题',
   fenlu: '分录题',
+  'ai-supplement': 'AI补充',
   short: '简答题',
   application: '应用题',
 };
@@ -71,6 +73,7 @@ export const QUESTION_TYPE_BOOK_COLORS: Record<FilterQuestionType, string> = {
   blank: 'ochre',
   matching: 'plum',
   fenlu: 'sage',
+  'ai-supplement': 'plum',
   short: 'walnut',
   application: 'terracotta',
 };
@@ -152,6 +155,7 @@ export function computeBankTypeStats(
     blank: empty(),
     matching: empty(),
     fenlu: empty(),
+    'ai-supplement': empty(),
     short: empty(),
     application: empty(),
   };

@@ -26,7 +26,7 @@ export interface BankManifest {
 export const STANDARD_QUESTION_TYPES = ['single', 'multi', 'judge', 'blank', 'short', 'application'] as const;
 export type QuestionType = (typeof STANDARD_QUESTION_TYPES)[number];
 /** 筛选、书架和同步共用此顺序。连线仍存 blank，JavaWeb 分录仍存 application。 */
-export const FILTER_QUESTION_TYPES = ['single', 'multi', 'judge', 'blank', 'matching', 'fenlu', 'short', 'application'] as const;
+export const FILTER_QUESTION_TYPES = ['single', 'multi', 'judge', 'blank', 'matching', 'fenlu', 'ai-supplement', 'short', 'application'] as const;
 export type FilterQuestionType = (typeof FILTER_QUESTION_TYPES)[number];
 export type AnswerFormat = 'points' | 'brief' | 'detail';
 export type StudyMode = 'practice' | 'recite' | 'wrong' | 'undone' | 'mock';

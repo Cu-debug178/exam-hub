@@ -665,6 +665,7 @@ export class QuizStore {
       blank: 0,
       matching: 0,
       fenlu: 0,
+      'ai-supplement': 0,
       short: 0,
       application: 0,
     };

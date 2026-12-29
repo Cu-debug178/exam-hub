@@ -45,6 +45,7 @@ export function normalizeQuestionType(rawType: string): QuestionType {
  * JavaWeb 分录题独立计数，缺少科目时保留原始 application，避免跨科误判。
  */
 export function questionFilterType(question: Question, subjectId?: string): FilterQuestionType {
+  if (subjectId === 'javaee' && question.tags?.includes('AI补充')) return 'ai-supplement';
   if (isFenluQuestion(subjectId, question)) return 'fenlu';
   if (normalizeQuestionType(question.type) === 'blank' && question.stem.includes('【连线匹配】')) {
     return 'matching';
@@ -58,7 +59,7 @@ export function exportSelectionType(type: FilterQuestionType): FilterQuestionTyp
 }
 
 export function isSubjectiveType(type: FilterQuestionType): boolean {
-  return type === 'short' || type === 'application';
+  return type === 'short' || type === 'application' || type === 'ai-supplement';
 }
 
 export function getExpectedBlanks(question: Question): string[] {

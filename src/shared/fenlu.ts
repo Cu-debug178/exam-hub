@@ -25,11 +25,11 @@ export function parseFenluAnswers(correctAnswer: Question['correctAnswer']): str
   return answers;
 }
 
-type FenluCandidate = Pick<Question, 'type' | 'stem' | 'correctAnswer'>;
+type FenluCandidate = Pick<Question, 'type' | 'stem' | 'correctAnswer'> & { tags?: string[] };
 
 // 构建脚本 verify-and-hash-banks.mjs 直接复用此判定。缺答案时保留应用题，避免锁死订正。
 export function fenluAnswersFor(subjectId: string | undefined, question: FenluCandidate): string[] | null {
-  if (subjectId !== 'javaee' || question.type !== 'application' || typeof question.stem !== 'string') return null;
+  if (subjectId !== 'javaee' || question.type !== 'application' || question.tags?.includes('AI补充') || typeof question.stem !== 'string') return null;
   const numbers = fenluBlankNumbers(question.stem);
   if (numbers.length < 2 || numbers.some((n, i) => n !== i + 1)) return null;
   const answers = parseFenluAnswers(question.correctAnswer);

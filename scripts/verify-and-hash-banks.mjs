@@ -614,7 +614,7 @@ function main() {
         const qType =
           rawType === 'blank' && typeof q.stem === 'string' && q.stem.includes('【连线匹配】')
             ? 'matching'
-            : isFenluQuestion(bank.subjectId, q) ? 'fenlu' : rawType;
+            : bank.subjectId==='javaee' && q.tags?.includes('AI补充') ? 'ai-supplement' : isFenluQuestion(bank.subjectId, q) ? 'fenlu' : rawType;
         actualTypeCounts[qType] = (actualTypeCounts[qType] ?? 0) + 1;
         const topic = (q.topic ?? '').trim();
         const pair = JSON.stringify([topic, qType]);
