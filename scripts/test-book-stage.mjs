@@ -7,9 +7,186 @@ import { createServer } from 'vite';
 
 const ROOT = process.cwd();
 
+const FORBIDDEN_FILLER_STRINGS = [
+  'EXAM HUB',
+  'VOL.',
+  'Vol.',
+  '纸上万象',
+  'THE COLLECTION',
+  '互动展厅',
+  '个人学习图书馆',
+  '滚轮 / ← →',
+  '左右滑动',
+  '试读一题',
+  '不计入学习进度',
+  'Cloud Computing',
+  'Computer Architecture',
+  'Enterprise Java',
+  'Theory & Practice',
+  'Software Testing',
+  'LaunchArt',
+];
+
+const SAMPLE_SUBJECTS = [
+  {
+    id: 'sqt',
+    name: '软件质量测试',
+    shortName: '软测',
+    description: '主库 489 题，支持期末真题配比随机组卷',
+    banks: [
+      {
+        id: 'sqt-401',
+        title: '软件质量测试 · 全题型精选题库',
+        file: '/banks/sqt-401.json',
+        questionCount: 489,
+        hasExamBlueprint: true,
+        loadMode: 'static',
+        contentVersion: 'v1',
+        typeCounts: { single: 150, multi: 74, judge: 110, short: 150, application: 5 },
+      },
+    ],
+  },
+  {
+    id: 'coa',
+    name: '计算机组成原理',
+    shortName: '计组',
+    description: '主库 656 题（含连线题）',
+    banks: [
+      {
+        id: 'coa-exam',
+        title: '计算机组成原理 · 期末考纲题库',
+        file: '/banks/coa-exam.json',
+        questionCount: 656,
+        hasExamBlueprint: true,
+        loadMode: 'static',
+        contentVersion: 'v1',
+        typeCounts: { single: 339, judge: 132, blank: 4, matching: 24, short: 70, application: 87 },
+      },
+    ],
+  },
+  {
+    id: 'javaee',
+    name: 'JavaEE',
+    shortName: 'JavaEE',
+    description: '主库 482 题，含分录题与固定模拟卷',
+    banks: [
+      {
+        id: 'javaee-exam',
+        title: 'JavaWeb 主库',
+        file: '/banks/javaee-exam.json',
+        questionCount: 482,
+        hasExamBlueprint: false,
+        loadMode: 'static',
+        contentVersion: 'v1',
+        typeCounts: { single: 138, judge: 241, blank: 94, fenlu: 3, 'ai-supplement': 6 },
+      },
+    ],
+  },
+  {
+    id: 'maogai',
+    name: '毛泽东思想和中国特色社会主义理论体系概论',
+    shortName: '毛概',
+    description: '主库 486 题',
+    banks: [
+      {
+        id: 'maogai-exam',
+        title: '毛概主库',
+        file: '/banks/maogai-exam.json',
+        questionCount: 486,
+        hasExamBlueprint: false,
+        loadMode: 'static',
+        contentVersion: 'v1',
+        typeCounts: { single: 274, multi: 187, short: 25 },
+      },
+    ],
+  },
+  {
+    id: 'cloud',
+    name: '云计算技术',
+    shortName: '云计算',
+    description: '单元测试 1～4',
+    banks: [
+      {
+        id: 'cloud-exam',
+        title: '云计算技术主库',
+        file: '/banks/cloud-exam.json',
+        questionCount: 206,
+        hasExamBlueprint: false,
+        loadMode: 'static',
+        contentVersion: 'v1',
+        typeCounts: { single: 90, judge: 27, blank: 29, short: 35, application: 25 },
+      },
+    ],
+  },
+  {
+    id: 'dip',
+    name: '数字图像处理',
+    shortName: '数图',
+    description: '密钥激活科目',
+    banks: [
+      {
+        id: 'dip-exam',
+        title: '数字图像处理主库',
+        file: '/banks/dip-exam.json',
+        questionCount: 180,
+        hasExamBlueprint: false,
+        loadMode: 'api',
+        contentVersion: 'v1',
+        typeCounts: { single: 100, judge: 40, short: 40 },
+      },
+    ],
+  },
+  {
+    id: 'custom-os',
+    name: '操作系统原理',
+    shortName: '操作系统',
+    description: '新增扩展科目',
+    banks: [
+      {
+        id: 'os-exam',
+        title: '操作系统主库',
+        file: '/banks/os-exam.json',
+        questionCount: 310,
+        hasExamBlueprint: false,
+        loadMode: 'static',
+        contentVersion: 'v1',
+        typeCounts: { single: 160, multi: 50, short: 100 },
+      },
+    ],
+  },
+];
+
+function makeStats(subject) {
+  const total = subject.banks.reduce((sum, b) => sum + b.questionCount, 0);
+  const answered = Math.min(total, Math.round(total * 0.42));
+  const correct = Math.round(answered * 0.85);
+  const mistakes = Math.max(0, answered - correct);
+  const mastered = Math.round(correct * 0.6);
+  const pct = total > 0 ? Math.round((answered / total) * 100) : 0;
+  return { total, answered, correct, mistakes, mastered, pct };
+}
+
+function assertSvelte5RunesOnly(source, label) {
+  assert.match(source, /\$props\s*\(/, `${label} must use $props()`);
+  assert.doesNotMatch(source, /\bexport\s+let\b/, `${label} must not use Svelte 4 export let`);
+  assert.doesNotMatch(source, /\$:/, `${label} must not use Svelte 4 $:`);
+  assert.doesNotMatch(source, /createEventDispatcher/, `${label} must not use createEventDispatcher`);
+}
+
+function assertNoForbiddenCopy(text, label) {
+  for (const word of FORBIDDEN_FILLER_STRINGS) {
+    assert.equal(text.includes(word), false, `forbidden string "${word}" found in ${label}`);
+  }
+}
+
 let server;
 let stage;
+let editions;
 let SubjectBookArt;
+let BookPlate;
+let BookCover;
+let BookSpread;
+let HomeBookshelf;
 let renderSvelte;
 
 before(async () => {
@@ -24,7 +201,12 @@ before(async () => {
     ssr: { resolve: { conditions: ['node', 'module', 'import', 'default'] } },
   });
   stage = await server.ssrLoadModule('/src/client/lib/book-stage.ts');
+  editions = await server.ssrLoadModule('/src/client/lib/book-editions.ts');
   SubjectBookArt = (await server.ssrLoadModule('/src/client/components/SubjectBookArt.svelte')).default;
+  BookPlate = (await server.ssrLoadModule('/src/client/components/BookPlate.svelte')).default;
+  BookCover = (await server.ssrLoadModule('/src/client/components/BookCover.svelte')).default;
+  BookSpread = (await server.ssrLoadModule('/src/client/components/BookSpread.svelte')).default;
+  HomeBookshelf = (await server.ssrLoadModule('/src/client/components/HomeBookshelf.svelte')).default;
   renderSvelte = (await server.ssrLoadModule('svelte/server')).render;
 });
 
@@ -73,7 +255,6 @@ describe('computeStageSlots', () => {
   });
 
   test('renders bounded non-duplicating slots for counts 2, 3, and 4', () => {
-    // count = 2
     assert.deepEqual(stage.computeStageSlots(0, 2), [
       { key: 0, offset: 0, index: 0 },
       { key: 1, offset: 1, index: 1 },
@@ -83,7 +264,6 @@ describe('computeStageSlots', () => {
       { key: 1, offset: 0, index: 1 },
     ]);
 
-    // count = 3
     assert.deepEqual(stage.computeStageSlots(0, 3), [
       { key: 0, offset: 0, index: 0 },
       { key: 1, offset: 1, index: 1 },
@@ -100,14 +280,12 @@ describe('computeStageSlots', () => {
       { key: 2, offset: 0, index: 2 },
     ]);
 
-    // count = 4
     assert.deepEqual(stage.computeStageSlots(3, 4), [
       { key: 1, offset: -2, index: 1 },
       { key: 2, offset: -1, index: 2 },
       { key: 3, offset: 0, index: 3 },
     ]);
 
-    // Zero duplicate indices across all cursors for bounded counts 2..4
     for (const count of [2, 3, 4]) {
       for (let cursor = -2; cursor <= count + 2; cursor++) {
         const slots = stage.computeStageSlots(cursor, count);
@@ -122,28 +300,22 @@ describe('computeStageSlots', () => {
 
   test('renders 5 circular slots with continuous keys for counts 5, 6, and 7+', () => {
     const slots5Zero = stage.computeStageSlots(0, 5);
-    assert.deepEqual(
-      slots5Zero,
-      [
-        { key: -2, offset: -2, index: 3 },
-        { key: -1, offset: -1, index: 4 },
-        { key: 0, offset: 0, index: 0 },
-        { key: 1, offset: 1, index: 1 },
-        { key: 2, offset: 2, index: 2 },
-      ]
-    );
+    assert.deepEqual(slots5Zero, [
+      { key: -2, offset: -2, index: 3 },
+      { key: -1, offset: -1, index: 4 },
+      { key: 0, offset: 0, index: 0 },
+      { key: 1, offset: 1, index: 1 },
+      { key: 2, offset: 2, index: 2 },
+    ]);
 
     const slots5Neg = stage.computeStageSlots(-1, 5);
-    assert.deepEqual(
-      slots5Neg,
-      [
-        { key: -3, offset: -2, index: 2 },
-        { key: -2, offset: -1, index: 3 },
-        { key: -1, offset: 0, index: 4 },
-        { key: 0, offset: 1, index: 0 },
-        { key: 1, offset: 2, index: 1 },
-      ]
-    );
+    assert.deepEqual(slots5Neg, [
+      { key: -3, offset: -2, index: 2 },
+      { key: -2, offset: -1, index: 3 },
+      { key: -1, offset: 0, index: 4 },
+      { key: 0, offset: 1, index: 0 },
+      { key: 1, offset: 2, index: 1 },
+    ]);
 
     for (const count of [5, 6, 7, 10]) {
       for (const cursor of [-9, -1, 0, 3, 14]) {
@@ -175,25 +347,20 @@ describe('clampOrStepCursor & computeStepDelta', () => {
     assert.equal(stage.computeStepDelta(0, 0, 0), 0);
     assert.equal(stage.computeStepDelta(0, 0, 1), 0);
 
-    // Bounded count = 4
     assert.equal(stage.computeStepDelta(0, 3, 4), 3);
     assert.equal(stage.computeStepDelta(3, 1, 4), -2);
     assert.equal(stage.computeStepDelta(2, 2, 4), 0);
 
-    // Looping count = 5
     assert.equal(stage.computeStepDelta(0, 4, 5), -1);
     assert.equal(stage.computeStepDelta(4, 0, 5), 1);
 
-    // Looping count = 6 (even half-circle)
     assert.equal(stage.computeStepDelta(0, 5, 6), -1);
     const half6 = stage.computeStepDelta(1, 4, 6);
     assert.ok(half6 === 3 || half6 === -3, `expected ±3 for 1->4 in 6, got ${half6}`);
 
-    // Looping count = 7
     assert.equal(stage.computeStepDelta(0, 5, 7), -2);
     assert.equal(stage.computeStepDelta(6, 1, 7), 2);
 
-    // Exhaustive shortest-path invariant for arbitrary looping counts
     for (const count of [5, 6, 7, 8, 11]) {
       const maxSteps = Math.floor(count / 2);
       for (let from = 0; from < count; from++) {
@@ -217,7 +384,6 @@ describe('reconcileActiveSubjectCursor', () => {
     const res = stage.reconcileActiveSubjectCursor(['c', 'a', 'b', 'd', 'e'], 'b', 1);
     assert.deepEqual(res, { cursor: 2, activeId: 'b' });
 
-    // Wrap across seam via shortest path (-1 instead of +4)
     const seamRes = stage.reconcileActiveSubjectCursor(['a', 'b', 'c', 'd', 'e'], 'e', 0);
     assert.deepEqual(seamRes, { cursor: -1, activeId: 'e' });
     assert.equal(stage.normalizeStageIndex(seamRes.cursor, 5), 4);
@@ -297,13 +463,17 @@ describe('resolveDragStep', () => {
   });
 });
 
-describe('createWheelStepper', () => {
-  test('steps on normal mouse wheel notch and scales deltaMode 1 & 2', () => {
+describe('createWheelStepper (crisp 28px threshold)', () => {
+  test('steps crisply at codex 28px threshold and scales deltaMode 1 & 2', () => {
     const stepper = stage.createWheelStepper();
+    assert.equal(stepper.feed(0, 14, 0, 0), 0);
+    assert.equal(stepper.feed(0, 14, 0, 16), 1);
+
+    stepper.reset();
     assert.equal(stepper.feed(0, 100, 0, 0), 1);
 
     stepper.reset();
-    assert.equal(stepper.feed(0, 3, 1, 0), 1);
+    assert.equal(stepper.feed(0, 2, 1, 0), 1);
 
     stepper.reset();
     assert.equal(stepper.feed(0, -1, 2, 0), -1);
@@ -314,16 +484,19 @@ describe('createWheelStepper', () => {
     const deltas = [50, 40, 30, 22, 15, 10, 8, 4];
     const results = deltas.map((dy, i) => stepper.feed(0, dy, 0, i * 16));
     assert.deepEqual(results, [1, 0, 0, 0, 0, 0, 0, 0]);
+
+    const softStepper = stage.createWheelStepper();
+    const softDeltas = [32, 24, 18, 12, 6];
+    const softResults = softDeltas.map((dy, i) => softStepper.feed(0, dy, 0, i * 16));
+    assert.deepEqual(softResults, [1, 0, 0, 0, 0]);
   });
 
   test('absorbs single-flick acceleration crest and still accepts fresh impulse spike after decay', () => {
     const stepper = stage.createWheelStepper();
-    // Single flick ramping up then decaying
     const ramp = [20, 45, 70, 55, 35, 20];
     const rampResults = ramp.map((dy, i) => stepper.feed(0, dy, 0, i * 16));
     assert.equal(rampResults.filter((r) => r !== 0).length, 1);
 
-    // Fresh deliberate impulse spike after decay triggers immediately
     assert.equal(stepper.feed(0, 55, 0, 112), 1);
   });
 
@@ -332,19 +505,14 @@ describe('createWheelStepper', () => {
     assert.equal(stepper.feed(0, 50, 0, 0), 1);
     assert.equal(stepper.feed(0, -55, 0, 200), -1);
 
-    // Immediate mid-gesture opposite swipe (no 200ms wait)
     assert.equal(stepper.feed(0, 55, 0, 232), 1);
-
-    // Same direction after > 160ms silence steps again
     assert.equal(stepper.feed(0, 100, 0, 410), 1);
 
-    // Horizontal swipe dominant axis
     stepper.reset();
-    assert.equal(stepper.feed(-55, 4, 0, 0), -1);
+    assert.equal(stepper.feed(-30, 4, 0, 0), -1);
   });
 
   test('steps continuously on rapid constant mouse-wheel notches without locking up', () => {
-    // Pixel-mode desktop notched wheel at 100ms intervals
     const pxStepper = stage.createWheelStepper();
     const pxResults = [0, 100, 200, 300].map((t) => pxStepper.feed(0, 100, 0, t));
     assert.deepEqual(pxResults, [1, 1, 1, 1]);
@@ -352,12 +520,10 @@ describe('createWheelStepper', () => {
     const revResults = [0, 95, 190, 285].map((t) => pxStepper.feed(0, -100, 0, 500 + t));
     assert.deepEqual(revResults, [-1, -1, -1, -1]);
 
-    // Line-mode mouse wheel (deltaMode = 1, dy = 3 -> 48px) at 100ms intervals
     const lineStepper = stage.createWheelStepper();
     const lineResults = [0, 100, 200, 300].map((t) => lineStepper.feed(0, 3, 1, t));
     assert.deepEqual(lineResults, [1, 1, 1, 1]);
 
-    // Heavy decaying trackpad inertia tail (> threshold after 80ms) must still fire only once
     const heavyInertia = stage.createWheelStepper();
     const heavyDeltas = [120, 90, 70, 55, 48, 36, 24];
     const heavyResults = heavyDeltas.map((dy, i) => heavyInertia.feed(0, dy, 0, i * 16));
@@ -385,25 +551,340 @@ describe('pickSubjectEmblemVariant', () => {
   });
 });
 
+describe('book-editions.ts', () => {
+  test('returns exact 5 codex clothbound editions for core subjects', () => {
+    assert.deepEqual(editions.getBookEdition('cloud', 0), {
+      cloth: '#153d43',
+      ink: '#fff2cf',
+      foil: '#e7c185',
+      spot: '#ff8750',
+      plate: 'cloud',
+    });
+    assert.deepEqual(editions.getBookEdition('coa', 1), {
+      cloth: '#ede4ce',
+      ink: '#162e40',
+      foil: '#254664',
+      spot: '#cb492b',
+      plate: 'coa',
+    });
+    assert.deepEqual(editions.getBookEdition('javaee', 2), {
+      cloth: '#314464',
+      ink: '#ffefd6',
+      foil: '#b6dbea',
+      spot: '#f2b85a',
+      plate: 'javaee',
+    });
+    assert.deepEqual(editions.getBookEdition('maogai', 3), {
+      cloth: '#763432',
+      ink: '#fff1ce',
+      foil: '#f1cb8d',
+      spot: '#ffb355',
+      plate: 'maogai',
+    });
+    assert.deepEqual(editions.getBookEdition('sqt', 4), {
+      cloth: '#c65830',
+      ink: '#fff5da',
+      foil: '#ffe1ab',
+      spot: '#332d26',
+      plate: 'sqt',
+    });
+    assert.deepEqual(editions.getBookEdition(' SQT ', 99), editions.getBookEdition('sqt', 0));
+  });
+
+  test('deterministically maps unknown and key-activated subjects across all 3 archival fallback editions', () => {
+    const allowedClothes = new Set(['#223c33', '#493852', '#3d342b']);
+    const allowedPlates = new Set(['arch', 'prism', 'fan']);
+    const seenPlates = new Set();
+
+    for (const id of ['dip', 'custom-os', 'net', 'algo', 'db', 'ml', 'ai', 'compiler']) {
+      const a = editions.getBookEdition(id, 0);
+      const b = editions.getBookEdition(id, 7);
+      assert.deepEqual(a, b, `edition for "${id}" must be stable across sort indices`);
+      assert.ok(allowedClothes.has(a.cloth), `unexpected fallback cloth ${a.cloth}`);
+      assert.ok(allowedPlates.has(a.plate), `unexpected fallback plate ${a.plate}`);
+      seenPlates.add(a.plate);
+    }
+    assert.equal(seenPlates.size, 3, 'fallback hash should span all 3 archival plates');
+
+    const vars = editions.editionStyleVars(editions.getBookEdition('cloud', 0));
+    assert.equal(vars, '--cloth:#153d43;--ink:#fff2cf;--foil:#e7c185;--spot:#ff8750');
+  });
+
+  test('scales standing spine dimensions monotonically with question count', () => {
+    const thin = editions.computeSpineDimensions(80, 0);
+    const thick = editions.computeSpineDimensions(650, 0);
+    assert.ok(thin.widthPx >= 54 && thick.widthPx > thin.widthPx);
+    assert.ok(thin.heightPx >= 220 && thick.heightPx > thin.heightPx);
+  });
+});
+
+describe('BookPlate.svelte SSR & craft contract', () => {
+  test('renders distinct full-bleed engraved woodcut SVG for all 8 plates with zero text/hardcoded colors', () => {
+    const source = readFileSync(resolve(ROOT, 'src/client/components/BookPlate.svelte'), 'utf8');
+    assertSvelte5RunesOnly(source, 'BookPlate.svelte');
+    assertNoForbiddenCopy(source, 'BookPlate.svelte');
+    assert.doesNotMatch(source, /<text\b/i);
+    assert.doesNotMatch(source, /#[0-9a-fA-F]{3,8}\b/);
+
+    const plates = ['cloud', 'coa', 'javaee', 'maogai', 'sqt', 'arch', 'prism', 'fan'];
+    const bodies = new Set();
+    for (const plate of plates) {
+      const { body } = renderSvelte(BookPlate, { props: { plate } });
+      assert.ok(body.includes('viewBox="0 0 360 265"'));
+      assert.ok(body.includes(`data-plate="${plate}"`));
+      assert.ok(body.includes('aria-hidden="true"'));
+      assert.ok(body.includes('var(--spot)'), `plate ${plate} should use var(--spot)`);
+      assert.doesNotMatch(body, /<text\b/i);
+      bodies.add(body);
+    }
+    assert.equal(bodies.size, 8, 'all 8 woodcut plates must have distinct markup');
+  });
+});
+
+describe('BookCover.svelte SSR & zero-filler contract', () => {
+  test('renders adaptive title, plate, count, pin badge, and inline rename without filler copy', () => {
+    const source = readFileSync(resolve(ROOT, 'src/client/components/BookCover.svelte'), 'utf8');
+    assertSvelte5RunesOnly(source, 'BookCover.svelte');
+    assertNoForbiddenCopy(source, 'BookCover.svelte');
+
+    const maogai = SAMPLE_SUBJECTS[3];
+    const edition = editions.getBookEdition(maogai.id, 3);
+    const { body } = renderSvelte(BookCover, {
+      props: { title: maogai.name, total: 486, edition, pinned: true },
+    });
+    assert.ok(body.includes('bk-binding eh-glow-surface'));
+    assert.ok(body.includes('bk-cover-title is-long'));
+    assert.ok(body.includes(maogai.name));
+    assert.ok(body.includes('486 题'));
+    assert.ok(body.includes('置顶'));
+    assert.ok(body.includes('data-plate="maogai"'));
+    assertNoForbiddenCopy(body, 'BookCover SSR');
+
+    const { body: renameBody } = renderSvelte(BookCover, {
+      props: {
+        title: maogai.name,
+        total: 486,
+        edition,
+        isRenaming: true,
+        editingName: '毛概新名',
+        renameError: '重名冲突',
+      },
+    });
+    assert.ok(renameBody.includes('bk-cover-rename'));
+    assert.ok(renameBody.includes('毛概新名'));
+    assert.ok(renameBody.includes('重名冲突'));
+  });
+});
+
+describe('BookSpread.svelte SSR & study dashboard contract', () => {
+  test('renders 2-page spread with real stats, type chips, cover-flip leaf, and direct SPA CTAs', () => {
+    const source = readFileSync(resolve(ROOT, 'src/client/components/BookSpread.svelte'), 'utf8');
+    assertSvelte5RunesOnly(source, 'BookSpread.svelte');
+    assertNoForbiddenCopy(source, 'BookSpread.svelte');
+    assert.doesNotMatch(source, /<a\b[^>]*href=/i, 'BookSpread must use SPA callbacks, not full-page <a href>');
+
+    const subject = SAMPLE_SUBJECTS[1]; // coa
+    const edition = editions.getBookEdition(subject.id, 1);
+    const stats = makeStats(subject);
+    const baseProps = {
+      subject,
+      edition,
+      stats,
+      pinned: true,
+      onClose: () => {},
+      onOpenSubject: () => {},
+      onStartPractice: () => {},
+      onStartTypePractice: () => {},
+    };
+
+    const { body } = renderSvelte(BookSpread, { props: baseProps });
+    assert.ok(body.includes('bk-frontispiece'));
+    assert.ok(body.includes('bk-stats-page'));
+    assert.ok(body.includes('bk-spread-leaf'));
+    assert.ok(body.includes('class="eh-progress"'));
+    assert.ok(body.includes('正确率'));
+    assert.ok(body.includes('已掌握'));
+    assert.ok(body.includes('待消错题'));
+    assert.ok(body.includes('未做新题'));
+    assert.ok(body.includes('合上书'));
+    assert.ok(body.includes('开始刷题'));
+    assert.ok(body.includes('科目书架'));
+    assert.ok(body.includes('刷错题'));
+    assert.ok(body.includes('背题'));
+    assert.ok(body.includes('未做'));
+    assert.ok(body.includes('连线'));
+    assert.ok(body.includes('data-plate="coa"'));
+    assertNoForbiddenCopy(body, 'BookSpread SSR');
+
+    const { body: resumeBody } = renderSvelte(BookSpread, {
+      props: {
+        ...baseProps,
+        resumeAnchor: { examId: 'coa-exam', mode: 'practice', qid: 'q-42' },
+      },
+    });
+    assert.ok(resumeBody.includes('继续刷题'));
+  });
+});
+
+describe('HomeBookshelf.svelte SSR across all 3 physical views & subject counts', () => {
+  test('renders carousel, spines, and stack cleanly for 0, 1, 3, 5, and 7 subjects with zero filler copy', () => {
+    const source = readFileSync(resolve(ROOT, 'src/client/components/HomeBookshelf.svelte'), 'utf8');
+    assertSvelte5RunesOnly(source, 'HomeBookshelf.svelte');
+    assertNoForbiddenCopy(source, 'HomeBookshelf.svelte');
+
+    const makeProps = (viewMode, list) => ({
+      viewMode,
+      subjects: list,
+      getStats: makeStats,
+      getResumeAnchor: (s) => (s.id === 'sqt' ? { examId: 'sqt-401', mode: 'practice', qid: 'q1' } : null),
+      pinnedIds: ['sqt'],
+      editingOrder: false,
+      isAdmin: false,
+      editingSubjectId: null,
+      editingName: '',
+      renameSaving: false,
+      renameError: '',
+      onOpenSubject: () => {},
+      onStartPractice: () => {},
+      onStartTypePractice: () => {},
+      onStartRename: () => {},
+      onEditingNameChange: () => {},
+      onCommitRename: () => {},
+      onCancelRename: () => {},
+      onContextMenu: () => {},
+      onMoveSubject: () => {},
+      onTogglePin: () => {},
+    });
+
+    // Empty shelf renders safely without crashing
+    for (const mode of ['carousel', 'spines', 'stack']) {
+      const { body } = renderSvelte(HomeBookshelf, { props: makeProps(mode, []) });
+      assert.equal(body.includes('bk-shelf'), false);
+    }
+
+    // 1, 3, 5, and 7 subjects (including key-activated dip & custom-os)
+    for (const n of [1, 3, 5, 7]) {
+      const slice = SAMPLE_SUBJECTS.slice(0, n);
+
+      const { body: carouselBody } = renderSvelte(HomeBookshelf, {
+        props: makeProps('carousel', slice),
+      });
+      assert.ok(carouselBody.includes('bk-rail'));
+      assert.match(carouselBody, /--drag:\s*0px/);
+      assert.ok(carouselBody.includes('bk-spine'));
+      assert.ok(carouselBody.includes('bk-pages'));
+      assert.ok(carouselBody.includes('data-slot="0"'));
+      assertNoForbiddenCopy(carouselBody, `HomeBookshelf carousel n=${n}`);
+
+      const { body: spinesBody } = renderSvelte(HomeBookshelf, {
+        props: makeProps('spines', slice),
+      });
+      assert.ok(spinesBody.includes('bk-spines-view'));
+      assert.ok(spinesBody.includes('bk-spine-book'));
+      assert.ok(spinesBody.includes('bk-spine-readout'));
+      for (const s of slice) {
+        assert.ok(spinesBody.includes(`data-book-id="${s.id}"`), `spines missing ${s.id}`);
+      }
+      assertNoForbiddenCopy(spinesBody, `HomeBookshelf spines n=${n}`);
+
+      const { body: stackBody } = renderSvelte(HomeBookshelf, {
+        props: makeProps('stack', slice),
+      });
+      assert.ok(stackBody.includes('bk-stack-deck'));
+      assert.ok(stackBody.includes('bk-stack-card'));
+      for (const s of slice) {
+        assert.ok(stackBody.includes(`data-book-id="${s.id}"`), `stack missing ${s.id}`);
+      }
+      assertNoForbiddenCopy(stackBody, `HomeBookshelf stack n=${n}`);
+    }
+  });
+});
+
+describe('bookshelf.css & CRLF craft invariants', () => {
+  test('enforces @layer scoping, true 3D geometry, single-var GPU rail, zero blur, and full mode parity', () => {
+    const css = readFileSync(resolve(ROOT, 'src/client/components/bookshelf.css'), 'utf8');
+
+    assert.ok(css.includes('@layer pages'), 'bookshelf.css must scope main rules in @layer pages');
+    assert.ok(css.includes('@layer overrides'), 'bookshelf.css must scope overrides in @layer overrides');
+    assert.doesNotMatch(css, /filter\s*:\s*blur\s*\(/i, 'bookshelf.css must have ZERO filter: blur()');
+    assert.ok(css.includes('transform: rotateY(90deg)'), 'left spine must project backward with rotateY(90deg)');
+    assert.ok(css.includes('transform: rotateY(-90deg)'), 'right pages must project backward with rotateY(-90deg)');
+    assert.ok(css.includes('translate3d(var(--drag, 0px), 0, 0)'), 'rail must drag with single --drag GPU variable');
+    assert.ok(css.includes('corner-shape: round'), 'classic book edges and circular controls must keep corner-shape: round');
+    assert.ok(css.includes('[data-theme="dark"]'), 'dark mode parity required');
+    assert.ok(css.includes('html[data-eink="on"]'), 'e-ink mode parity required');
+    assert.ok(css.includes('prefers-reduced-motion: reduce'), 'reduced motion parity required');
+    assert.ok(css.includes('forced-colors: active'), 'forced-colors parity required');
+    assert.ok(css.includes('pointer: coarse'), 'coarse pointer 44px touch targets required');
+
+    // Regression checks for vertical-rl spine truncation, squircle specificity, and dark+eink frontispiece parity
+    const spineTitleBlock = css.match(/\.bk-spine-title\s*\{[\s\S]*?\}/);
+    assert.ok(spineTitleBlock, '.bk-spine-title rule must exist');
+    assert.ok(spineTitleBlock[0].includes('flex: 1 1 0'), '.bk-spine-title must use flex: 1 1 0');
+    assert.ok(spineTitleBlock[0].includes('min-height: 0'), '.bk-spine-title must use physical min-height: 0');
+    assert.ok(spineTitleBlock[0].includes('max-height: 100%'), '.bk-spine-title must use physical max-height: 100%');
+    assert.ok(spineTitleBlock[0].includes('display: block'), '.bk-spine-title must use display: block for ellipsis');
+    assert.ok(spineTitleBlock[0].includes('padding-top: 4px'), '.bk-spine-title must use physical padding-top');
+    assert.ok(spineTitleBlock[0].includes('padding-bottom: 4px'), '.bk-spine-title must use physical padding-bottom');
+
+    const squircleBlock = css.match(/@supports\s*\(corner-shape:\s*squircle\)\s*\{[\s\S]*?\n\s*\}/);
+    assert.ok(squircleBlock, '@supports (corner-shape: squircle) override block must exist');
+    assert.ok(squircleBlock[0].includes(':is('), 'squircle round exemption must use :is(...) to outrank :where(*)');
+    assert.equal(squircleBlock[0].includes(':where('), false, 'squircle round exemption must not tie :where(*)');
+
+    assert.ok(
+      css.includes('html:not([data-eink="on"])[data-theme="dark"] .bk-spread-wrap[data-plate="sqt"] .bk-frontispiece-print'),
+      'dark SQT frontispiece spot override must exclude e-ink'
+    );
+    assert.ok(
+      css.includes('.bk-frontispiece-print') &&
+        /html\[data-eink="on"\]\s+\.bk-shelf\s+:is\([^)]*\.bk-frontispiece-print[^)]*\)/.test(css),
+      'e-ink palette reset must include .bk-frontispiece-print'
+    );
+
+    const shelfSrc = readFileSync(resolve(ROOT, 'src/client/components/HomeBookshelf.svelte'), 'utf8');
+    assert.ok(
+      shelfSrc.includes('if (editingOrder || editingSubjectId !== null) return;'),
+      'openSpreadFor must bail during editingOrder or active rename to prevent 1-frame flash'
+    );
+    assert.ok(
+      shelfSrc.includes("e.key === 'Enter' && !editingOrder"),
+      'Enter shortcut must not trigger openSpreadFor while editingOrder is active'
+    );
+  });
+
+  test('preserves CRLF line endings across all owned shelf files', () => {
+    const ownedFiles = [
+      'src/client/lib/book-editions.ts',
+      'src/client/lib/book-stage.ts',
+      'src/client/components/BookPlate.svelte',
+      'src/client/components/BookCover.svelte',
+      'src/client/components/BookSpread.svelte',
+      'src/client/components/HomeBookshelf.svelte',
+      'src/client/components/bookshelf.css',
+      'scripts/test-book-stage.mjs',
+    ];
+    for (const rel of ownedFiles) {
+      const raw = readFileSync(resolve(ROOT, rel), 'utf8');
+      const bareLf = raw.replace(/\r\n/g, '').includes('\n');
+      assert.equal(bareLf, false, `${rel} must use CRLF line endings (bareLF=0)`);
+    }
+  });
+});
+
 describe('SubjectBookArt.svelte clean-room contract', () => {
   test('implements Svelte 5 Runes clean-room hairline SVG for all 8 variants with zero forbidden strings', () => {
     const artPath = resolve(ROOT, 'src/client/components/SubjectBookArt.svelte');
     const source = readFileSync(artPath, 'utf8');
 
-    // Svelte 5 Runes only
-    assert.match(source, /\$props\s*\(/);
+    assertSvelte5RunesOnly(source, 'SubjectBookArt.svelte');
     assert.match(source, /\$derived\s*\(/);
-    assert.doesNotMatch(source, /\bexport\s+let\b/);
-    assert.doesNotMatch(source, /\$:/);
-    assert.doesNotMatch(source, /createEventDispatcher/);
 
-    // Required SVG root attributes
     assert.ok(source.includes('viewBox="0 0 180 112"'));
     assert.ok(source.includes('fill="none"'));
     assert.ok(source.includes('stroke="currentColor"'));
     assert.ok(source.includes('aria-hidden="true"'));
 
-    // All 8 variants present
     for (const variant of [
       'sqt',
       'coa',
@@ -417,33 +898,11 @@ describe('SubjectBookArt.svelte clean-room contract', () => {
       assert.ok(source.includes(`'${variant}'`), `SubjectBookArt.svelte must handle variant '${variant}'`);
     }
 
-    // Zero <text> elements and zero hardcoded external palette colors
     assert.doesNotMatch(source, /<text\b/i);
     assert.doesNotMatch(source, /#[0-9a-fA-F]{3,8}\b/);
     assert.doesNotMatch(source, /\brgba?\s*\(/i);
     assert.doesNotMatch(source, /\bhsla?\s*\(/i);
-
-    // Zero forbidden filler strings
-    const forbidden = [
-      'EXAM HUB',
-      'VOL.',
-      '纸上万象',
-      'THE COLLECTION',
-      '互动展厅',
-      '滚轮 / ← →',
-      '左右滑动',
-      '试读一题',
-      '不计入学习进度',
-      'Cloud Computing',
-      'Computer Architecture',
-      'Enterprise Java',
-      'Theory & Practice',
-      'Software Testing',
-      'LaunchArt',
-    ];
-    for (const word of forbidden) {
-      assert.equal(source.includes(word), false, `forbidden string "${word}" found in SubjectBookArt.svelte`);
-    }
+    assertNoForbiddenCopy(source, 'SubjectBookArt.svelte');
   });
 
   test('renders distinct clean-room SVG geometry for all 8 emblem variants', () => {

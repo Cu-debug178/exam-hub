@@ -64,7 +64,8 @@ const DEFAULT_STEP_PX = 220;
 
 const WHEEL_LINE_PX = 16;
 const WHEEL_PAGE_PX = 240;
-const WHEEL_STEP_THRESHOLD_PX = 44;
+// Match codex's crisp 28px wheel threshold while preserving crest/inertia-tail suppression.
+const WHEEL_STEP_THRESHOLD_PX = 28;
 const WHEEL_SILENCE_RESET_MS = 160;
 const WHEEL_CREST_WINDOW_MS = 80;
 const WHEEL_DISCRETE_GAP_MS = 70;
