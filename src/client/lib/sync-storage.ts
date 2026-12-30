@@ -37,7 +37,8 @@ export function applyPatch(settings: UserSettingsRecord, patch: SettingsPatch, b
     if (shelfViewMode === '') {
       delete filter.shelfViewMode;
     } else if (shelfViewMode !== undefined) {
-      filter.shelfViewMode = shelfViewMode;
+      // 兼容离线旧待发补丁里的历史 'grid' 值，重放时直接归一为 'spines'。
+      filter.shelfViewMode = (shelfViewMode as string) === 'grid' ? 'spines' : shelfViewMode;
     }
     if (patch.filter.shortcuts) {
       const shortcuts = { ...settings.filter.shortcuts, ...patch.filter.shortcuts };

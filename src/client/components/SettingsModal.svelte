@@ -1050,8 +1050,8 @@
                 <button
                   type="button"
                   class="eh-seg-opt"
-                  aria-pressed={shelfViewMode === 'grid'}
-                  onclick={() => syncStore.updateFilter({ shelfViewMode: 'grid' })}
+                  aria-pressed={shelfViewMode === 'spines'}
+                  onclick={() => syncStore.updateFilter({ shelfViewMode: 'spines' })}
                 >
                   网格
                 </button>

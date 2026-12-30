@@ -2441,10 +2441,13 @@ async function runTests() {
         await server.ssrLoadModule('/src/client/lib/shelf-order.ts');
       const subs = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }];
       const ids = (arr) => arr.map((x) => x.id).join(',');
-      // recent：最近刷的在前，没刷过的按目录顺序垫底
-      assert.equal(ids(sortShelfSubjects(subs, { mode: 'recent', customOrder: [], pinned: [], lastActivityAt: new Map([['c', 300], ['a', 100]]) })), 'c,a,b,d');
-      // recent + 置顶：置顶最前（按置顶先后），其余按最近
-      assert.equal(ids(sortShelfSubjects(subs, { mode: 'recent', customOrder: [], pinned: ['d', 'b'], lastActivityAt: new Map([['c', 300]]) })), 'd,b,c,a');
+      const nowMs = 1_760_000_000_000;
+      const dayMs = 86_400_000;
+      // recent：双权重动态排序（0.65 最近访问/刷题 + 0.35 目录加入新鲜度）
+      assert.equal(ids(sortShelfSubjects(subs, { mode: 'recent', customOrder: [], pinned: [], lastActivityAt: new Map([['c', nowMs], ['a', nowMs - 2 * dayMs]]), nowMs })), 'c,a,d,b');
+      assert.equal(ids(sortShelfSubjects(subs, { mode: 'recent', customOrder: [], pinned: [], lastActivityAt: new Map(), lastVisitedAt: new Map([['b', nowMs]]), nowMs })), 'b,d,c,a');
+      // recent + 置顶：置顶最前（按置顶先后），其余按双权重
+      assert.equal(ids(sortShelfSubjects(subs, { mode: 'recent', customOrder: [], pinned: ['d', 'b'], lastActivityAt: new Map([['c', nowMs]]), nowMs })), 'd,b,c,a');
       // custom：手动顺序优先，新科目补后面，失效 id 忽略
       assert.equal(ids(sortShelfSubjects(subs, { mode: 'custom', customOrder: ['c', 'gone', 'a'], pinned: [], lastActivityAt: new Map() })), 'c,a,b,d');
       // default：目录原样，置顶不生效

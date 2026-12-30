@@ -14,7 +14,7 @@ import { isMember, isPlainObject, MAX_ID_LENGTH, type ValidationResult } from '.
 const QUESTION_TYPES = new Set<FilterQuestionType>(FILTER_QUESTION_TYPES);
 const PRACTICE_ORDERS = new Set<PracticeOrder>(['by-type', 'by-type-topic', 'random']);
 const SHELF_SORT_MODES = new Set<ShelfSortMode>(['recent', 'custom', 'default']);
-const SHELF_VIEW_MODES = new Set<ShelfViewMode>(['carousel', 'grid']);
+const SHELF_VIEW_MODES = new Set<ShelfViewMode>(['carousel', 'spines', 'stack']);
 const MAX_SHELF_IDS = 64;
 const MASTERY_THRESHOLDS = new Set<MasteryThreshold>([0, 1, 2, 3]);
 const SHORTCUT_ACTIONS = new Set<ShortcutAction>([
@@ -138,10 +138,14 @@ export function validateFilterConfig(value: unknown): ValidationResult<FilterCon
     filter.shelfSortMode = value.shelfSortMode;
   }
   if (value.shelfViewMode !== undefined) {
-    if (!isMember(SHELF_VIEW_MODES, value.shelfViewMode)) {
-      return { ok: false, error: "settings.filter.shelfViewMode 必须为 'carousel' 或 'grid'" };
+    if (value.shelfViewMode === 'grid') {
+      // 兼容旧版 D1 同步偏好：历史平铺网格映射为书脊视图，避免老账号校验失败。
+      filter.shelfViewMode = 'spines';
+    } else if (isMember(SHELF_VIEW_MODES, value.shelfViewMode)) {
+      filter.shelfViewMode = value.shelfViewMode;
+    } else {
+      return { ok: false, error: "settings.filter.shelfViewMode 必须为 'carousel'、'spines' 或 'stack'" };
     }
-    filter.shelfViewMode = value.shelfViewMode;
   }
   for (const key of ['shelfOrder', 'shelfPinned'] as const) {
     if (value[key] === undefined) continue;
