@@ -22,6 +22,12 @@ import { getFeatureFlags } from '../lib/feature-flags';
 import { activateSubjectByKey, ACTIVATIONS_HEADER } from '../lib/subject-keys';
 import type { WorkerAppEnv } from '../types';
 
+function hasPersonalContentAuth(request: Request): boolean {
+  if (request.headers.has(ACTIVATIONS_HEADER)) return true;
+  const cookie = request.headers.get('cookie') ?? '';
+  return /(?:^|;\s*)(?:eh_admin_sid|exam_sid)=/.test(cookie);
+}
+
 /**
  * Public content routes with D1 override priority and automatic static asset fallback:
  * - `GET /api/health` (route path `/health`, actual URL depends on where `contentRoutes` is mounted, e.g. `/api/health`):
@@ -51,12 +57,12 @@ export const contentRoutes = new Hono<WorkerAppEnv>()
         : await resolvePublicCatalog(c.req.raw, c.env, undefined, {
             bypassBudgetDegrade: isAdmin,
           });
-    c.header('Cache-Control', c.req.header(ACTIVATIONS_HEADER) ? 'private, no-store' : 'no-cache');
-    c.header('Vary', ACTIVATIONS_HEADER);
+    c.header('Cache-Control', hasPersonalContentAuth(c.req.raw) ? 'private, no-store' : 'no-cache');
+    c.header('Vary', `${ACTIVATIONS_HEADER}, Cookie`);
     return c.json(catalog, 200);
   })
   .get('/banks-manifest', async (c) => {
-    c.header('Vary', 'X-Subject-Activations');
+    c.header('Vary', 'X-Subject-Activations, Cookie');
     const budget = await getD1BudgetState(c.env);
     const exhausted = isD1BudgetExhausted(budget);
     const isAdmin =
@@ -79,7 +85,7 @@ export const contentRoutes = new Hono<WorkerAppEnv>()
       const { manifest, etag } = await resolveBanksManifest(c.req.raw, c.env, {
         bypassBudgetDegrade: isAdmin,
       });
-      c.header('Cache-Control', c.req.raw.headers.has(ACTIVATIONS_HEADER) ? 'private, no-store' : 'no-cache');
+      c.header('Cache-Control', hasPersonalContentAuth(c.req.raw) ? 'private, no-store' : 'no-cache');
       c.header('ETag', etag);
       const validators = c.req.header('If-None-Match')?.split(',').map((v) => v.trim().replace(/^W\//, ''));
       if (validators?.some((v) => v === '*' || v === etag)) return c.body(null, 304);
@@ -194,7 +200,7 @@ export const contentRoutes = new Hono<WorkerAppEnv>()
     if (!bank) {
       return c.json({ error: '题库不存在或已隐藏' }, 404);
     }
-    c.header('Cache-Control', c.req.header(ACTIVATIONS_HEADER) ? 'private, no-store' : 'no-cache');
-    c.header('Vary', ACTIVATIONS_HEADER);
+    c.header('Cache-Control', hasPersonalContentAuth(c.req.raw) ? 'private, no-store' : 'no-cache');
+    c.header('Vary', `${ACTIVATIONS_HEADER}, Cookie`);
     return c.json(bank, 200);
   });
