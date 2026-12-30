@@ -147,6 +147,39 @@ export interface AdminD1BudgetUpdatePayload {
   writeLimit?: number;
 }
 
+export interface AdminForceReloadCommand {
+  id: string;
+  issuedAt: number;
+  reason: string;
+  issuedBy: string;
+}
+
+export interface AdminForceReloadSummary {
+  totalReported: number;
+  savedOkCount: number;
+  savedFailedCount: number;
+}
+
+export interface AdminForceReloadReport {
+  commandId: string;
+  savedOk: boolean;
+  errorMessage: string | null;
+  page: string;
+  examId: string | null;
+  mode: string | null;
+  qid: string | null;
+  userId: number | null;
+  username: string | null;
+  clientId: string;
+  reportedAt: number;
+}
+
+export interface AdminForceReloadResponse {
+  command: AdminForceReloadCommand | null;
+  summary: AdminForceReloadSummary;
+  reports: AdminForceReloadReport[];
+}
+
 export interface AdminOverviewResponse {
   authMode: 'secret' | 'user';
   stats: AdminOverviewStats;
@@ -266,6 +299,22 @@ export function updateAdminD1Budget(
     method: 'PUT',
     body: JSON.stringify(payload),
   });
+}
+
+export function fetchAdminForceReload(): Promise<AdminForceReloadResponse> {
+  return requestJson<AdminForceReloadResponse>('/api/admin/force-reload');
+}
+
+export function triggerAdminForceReload(
+  reason?: string
+): Promise<{ ok: boolean; command: AdminForceReloadCommand }> {
+  return requestJson<{ ok: boolean; command: AdminForceReloadCommand }>(
+    '/api/admin/force-reload',
+    {
+      method: 'POST',
+      body: JSON.stringify({ reason: reason?.trim() ?? '' }),
+    }
+  );
 }
 
 export function fetchAdminCatalog(): Promise<AdminCatalogResponse> {

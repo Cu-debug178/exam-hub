@@ -2,7 +2,14 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { defaultFeatureFlags } from '../../shared/types';
 import { isAdminRequestDuringBudgetCutoff } from '../lib/admin-auth';
+import { getAuthUser } from '../lib/auth';
 import { listActivePublicAnnouncements } from '../lib/announcements';
+import {
+  getPublicForceReloadCommand,
+  recordForceReloadReport,
+  sanitizeBoundedText,
+  sanitizeOptionalText,
+} from '../lib/force-reload';
 import {
   buildDegradedPublicBank,
   buildDegradedPublicCatalog,
@@ -116,6 +123,63 @@ export const contentRoutes = new Hono<WorkerAppEnv>()
     c.header('Cache-Control', 'no-cache');
     return c.json({ serverTime: now, announcements }, 200);
   })
+  .get('/force-reload', async (c) => {
+    const command = await getPublicForceReloadCommand(c.env);
+    c.header('Cache-Control', 'no-store');
+    return c.json({ command, serverTime: Date.now() }, 200);
+  })
+  .post(
+    '/force-reload/report',
+    bodyLimit({ maxSize: 4 * 1024, onError: (c) => c.json({ error: '请求过大' }, 413) }),
+    async (c) => {
+      const body: unknown = await c.req.json().catch(() => null);
+      if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+        return c.json({ error: '请求格式错误' }, 400);
+      }
+      const obj = body as Record<string, unknown>;
+      if (
+        typeof obj.commandId !== 'string' ||
+        !obj.commandId.trim() ||
+        obj.commandId.trim().length > 80
+      ) {
+        return c.json({ error: '无效的刷新指令 ID' }, 400);
+      }
+      if (typeof obj.savedOk !== 'boolean') {
+        return c.json({ error: '缺少有效的保存状态字段' }, 400);
+      }
+
+      // 仅在 D1 未触达 90% 保护线时从会话 cookie 解析真实账号，绝不采信客户端传来的 userId。
+      const budget = await getD1BudgetState(c.env);
+      const exhausted = isD1BudgetExhausted(budget);
+      let userId: number | null = null;
+      let username: string | null = null;
+      if (!exhausted) {
+        const authUser = await getAuthUser(c.req.raw, c.env, { readOnly: true }).catch(() => null);
+        if (authUser) {
+          userId = authUser.id;
+          username = authUser.username;
+        }
+      }
+
+      const result = await recordForceReloadReport(c.env, {
+        commandId: obj.commandId.trim(),
+        savedOk: obj.savedOk,
+        errorMessage: obj.savedOk ? null : sanitizeOptionalText(obj.errorMessage, 240),
+        page: sanitizeBoundedText(obj.page, 64) || 'unknown',
+        examId: sanitizeOptionalText(obj.examId, 80),
+        mode: sanitizeOptionalText(obj.mode, 32),
+        qid: sanitizeOptionalText(obj.qid, 128),
+        userId,
+        username,
+        clientId: sanitizeBoundedText(obj.clientId, 80),
+      });
+
+      if (!result.ok) {
+        return c.json({ error: result.error }, 400);
+      }
+      return c.json({ ok: true }, 200);
+    }
+  )
   .get('/banks/:id', async (c) => {
     const bankId = c.req.param('id').trim();
     const budget = await getD1BudgetState(c.env);

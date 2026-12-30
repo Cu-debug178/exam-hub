@@ -30,6 +30,10 @@ import {
   verifyAdminSecretInput,
 } from '../lib/admin-auth';
 import {
+  getAdminForceReloadState,
+  issueForceReloadCommand,
+} from '../lib/force-reload';
+import {
   D1_EXHAUSTED_THRESHOLD_RATIO,
   getD1BudgetState,
   isValidBudgetLevel,
@@ -366,6 +370,36 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
 
     const d1Budget = await saveD1BudgetState(c.env, patch);
     return c.json({ ok: true, d1Budget }, 200);
+  })
+  // -------------------------------------------------------------------------
+  // 1c. Force-Reload-All Command & Client Report Inspection
+  // -------------------------------------------------------------------------
+  .get('/force-reload', async (c) => {
+    const state = await getAdminForceReloadState(c.env);
+    return c.json(state, 200);
+  })
+  .post('/force-reload', bodyLimit({ maxSize: 4 * 1024, onError: (c) => c.json({ error: '请求过大' }, 413) }), async (c) => {
+    const text = await c.req.text();
+    let body: unknown = {};
+    if (text.trim()) {
+      try {
+        body = JSON.parse(text);
+      } catch {
+        return c.json({ error: '请求格式错误' }, 400);
+      }
+      if (!isPlainObject(body)) {
+        return c.json({ error: '请求格式错误' }, 400);
+      }
+    }
+    const reason = typeof (body as { reason?: unknown }).reason === 'string'
+      ? (body as { reason: string }).reason
+      : '';
+    const principal = c.get('adminPrincipal');
+    const command = await issueForceReloadCommand(c.env, {
+      reason,
+      issuedBy: principal.user?.username ?? principal.label,
+    });
+    return c.json({ ok: true, command }, 200);
   })
   // -------------------------------------------------------------------------
   // 2. Catalog, Visibility Config & Bank Override / History / Rollback

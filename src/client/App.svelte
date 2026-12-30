@@ -52,6 +52,12 @@
   import type { ExportContext } from './lib/export/types';
   import { normalizeRoomCode, PK_ROOM_CODE_RE } from './lib/pk';
   import { featureStore, loadFeatureFlags } from './lib/features.svelte';
+  import {
+    readPendingForceReloadRestore,
+    startForceReloadWatcher,
+    type ForceReloadNodeSnapshot,
+    type PendingForceReloadRestore,
+  } from './lib/force-reload';
   import { shouldAutoShowGuide } from './lib/guide-preference';
   import { normalizeKeyEvent } from './lib/shortcuts';
   import { recordSubjectVisit } from './lib/shelf-order';
@@ -966,6 +972,173 @@
     await backToHome({ pushHistory: false, animate });
   }
 
+  async function restoreAfterForceReload(pending: PendingForceReloadRestore): Promise<void> {
+    try {
+      await sessionReady?.catch(() => null);
+    } catch {
+      // Proceed with local restore even when session probe fails offline.
+    }
+
+    if (pending.view === 'quiz' && pending.examId) {
+      const targetMode: StudyMode = isMember(MODES, pending.mode) ? pending.mode : 'practice';
+      const urlParams =
+        typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+      const paperId = pending.paperId ?? urlParams?.get('paper') ?? null;
+      const savedPaper =
+        targetMode === 'mock' && paperId ? mockPaperStore.getById(paperId) : null;
+      const labelId =
+        targetMode !== 'mock'
+          ? (pending.checkpoint?.studyLabelId ?? pending.studyLabelId ?? null)
+          : null;
+
+      await openBank(pending.examId, targetMode, {
+        subjectId: pending.subjectId,
+        startQid: pending.qid,
+        studyLabelId: labelId,
+        savedMockPaper: savedPaper,
+        pushHistory: false,
+        animate: false,
+      });
+
+      if (
+        pending.checkpoint &&
+        view === 'quiz' &&
+        !bankLoadError &&
+        quizStore.bank?.id === pending.examId
+      ) {
+        try {
+          if (pending.checkpoint.studyLabelId) {
+            const owner = syncStore.user?.id ?? 0;
+            studyLabelStore.selectOwner(owner);
+            if (!studyLabelStore.byId.has(pending.checkpoint.studyLabelId)) {
+              await studyLabelStore.refresh({ force: true });
+            }
+          }
+          quizStore.restoreCheckpoint(quizStore.bank, pending.checkpoint);
+          syncUrl(
+            {
+              subject: activeSubjectId,
+              exam: activeExamId,
+              mode: quizStore.mode,
+              tag: quizStore.studyLabelId,
+              paper: quizStore.activeMockPaperId,
+            },
+            false
+          );
+        } catch {
+          if (pending.qid && quizStore.mode !== 'mock') {
+            quizStore.goToQuestion(pending.qid);
+          }
+        }
+      } else if (
+        pending.qid &&
+        view === 'quiz' &&
+        !bankLoadError &&
+        quizStore.bank?.id === pending.examId &&
+        quizStore.currentQuestion?.id !== pending.qid
+      ) {
+        quizStore.goToQuestion(pending.qid);
+      }
+    } else if (pending.view === 'subject' && pending.subjectId) {
+      await openSubject(pending.subjectId, { pushHistory: false, animate: false });
+    } else {
+      await applyRouteFromUrl(false);
+    }
+
+    await tick();
+    if (pending.scrollY > 0 && typeof window !== 'undefined') {
+      requestAnimationFrame(() => {
+        window.scrollTo({ top: pending.scrollY });
+      });
+    }
+
+    showToast(
+      pending.savedOk
+        ? '已按管理员指令刷新并恢复当前节点'
+        : '已刷新并从本机恢复当前节点（刷新前云端保存失败已上报管理员）',
+      pending.savedOk ? 3500 : 5000
+    );
+  }
+
+  function captureForceReloadNode(): ForceReloadNodeSnapshot {
+    return untrack(() => {
+      const inQuiz =
+        view === 'quiz' && !bankLoading && !bankLoadError && quizStore.bank?.id === activeExamId;
+      const qid = inQuiz
+        ? (quizView?.visibleQuestionId() ?? quizStore.currentQuestion?.id ?? null)
+        : null;
+      let checkpoint = null;
+      if (
+        inQuiz &&
+        quizStore.bank &&
+        quizStore.currentQuestion &&
+        quizStore.mode !== 'mock' &&
+        quizStore.mode !== 'undone' &&
+        !quizStore.assistedPractice
+      ) {
+        try {
+          checkpoint = quizStore.captureCheckpoint(
+            '强制刷新自动保存',
+            activeSubject?.name ?? quizStore.bank.title,
+            undefined,
+            qid
+          );
+        } catch {
+          checkpoint = null;
+        }
+      }
+      return {
+        url: typeof window !== 'undefined' ? window.location.pathname + window.location.search : '/',
+        view,
+        subjectId: activeSubjectId,
+        examId: activeExamId,
+        mode: inQuiz ? quizStore.mode : null,
+        qid,
+        paperId: inQuiz ? quizStore.activeMockPaperId : null,
+        studyLabelId: inQuiz ? quizStore.studyLabelId : null,
+        scrollY: typeof window !== 'undefined' ? Math.max(0, Math.round(window.scrollY)) : 0,
+        checkpoint,
+      };
+    });
+  }
+
+  async function forceSaveBeforeReload(node: ForceReloadNodeSnapshot) {
+    quizStore.flushPendingMockPersist();
+    quizStore.flushPendingSessionPersist();
+    const inQuiz = untrack(() => view === 'quiz' && quizStore.bank !== null);
+    if (inQuiz && quizStore.bank && node.qid) {
+      syncStore.recordResumeAnchor(quizStore.bank.id, quizStore.mode, node.qid);
+    }
+    if (mockPaperStore.lastError) {
+      return { savedOk: false, errorMessage: mockPaperStore.lastError };
+    }
+    if (quizStore.sessionSaveError) {
+      return { savedOk: false, errorMessage: quizStore.sessionSaveError };
+    }
+    if (syncStore.storageError) {
+      return { savedOk: false, errorMessage: syncStore.storageError };
+    }
+    if (syncStore.isAuthenticated) {
+      await syncStore.ready;
+      let ok = await syncStore.syncNow('manual');
+      if (ok && syncStore.hasPendingSync) {
+        ok = await syncStore.syncNow('manual');
+      }
+      if (
+        !ok ||
+        syncStore.storageError ||
+        syncStore.syncStatus === 'error' ||
+        syncStore.hasPendingSync
+      ) {
+        return {
+          savedOk: false,
+          errorMessage: syncStore.lastError || '云端进度同步失败',
+        };
+      }
+    }
+    return { savedOk: true, errorMessage: null };
+  }
+
   let adminCatalogFetched = false;
   $effect(() => {
     if (!syncStore.authReady || !syncStore.isAdmin || adminCatalogFetched) return;
@@ -1116,8 +1289,23 @@
       }
     });
 
-    // 直达指南时不再用首次使用引导遮住正文，也不写入「不再提示」。
-    if (!isAdminPathname() && !isGuidePathname() && shouldAutoShowGuide()) {
+    const stopForceReload = startForceReloadWatcher({
+      isAdminPortal: () => untrack(() => view === 'admin' || isAdminPathname()),
+      onCommandReceived: () => {
+        showToast('收到管理员强制刷新指令，正在保存当前进度…', 4000);
+      },
+      captureNode: captureForceReloadNode,
+      forceSave: forceSaveBeforeReload,
+      reload: () => {
+        if (typeof window !== 'undefined') {
+          window.location.reload();
+        }
+      },
+    });
+
+    // 直达指南或刚完成管理员强制刷新恢复时不再弹出首次引导遮挡正文。
+    const pendingForceReloadRestore = !isAdminPathname() ? readPendingForceReloadRestore() : null;
+    if (!isAdminPathname() && !isGuidePathname() && !pendingForceReloadRestore && shouldAutoShowGuide()) {
       guideOpen = true;
     }
 
@@ -1125,13 +1313,18 @@
     // because reopening the current bank writes state that can retrigger it.
     if (!bootRouteApplied) {
       bootRouteApplied = true;
-      void applyRouteFromUrl(false);
+      if (pendingForceReloadRestore) {
+        void restoreAfterForceReload(pendingForceReloadRestore);
+      } else {
+        void applyRouteFromUrl(false);
+      }
     }
 
     return () => {
       stopGlow();
       stopSticky();
       stopResume();
+      stopForceReload();
       window.removeEventListener('popstate', onPopState);
       window.removeEventListener('pagehide', onPageHide);
       window.removeEventListener('pageshow', onPageShow);

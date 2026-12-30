@@ -1,12 +1,18 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import {
     fetchAdminD1Budget,
+    fetchAdminForceReload,
+    triggerAdminForceReload,
     updateAdminD1Budget,
     type AdminCatalogResponse,
+    type AdminForceReloadReport,
+    type AdminForceReloadResponse,
     type AdminOverviewResponse,
     type D1BudgetSummary,
   } from '../../lib/admin-api';
   import { QUESTION_TYPE_LABELS } from '../../lib/banks';
+  import { markForceReloadCommandSeen } from '../../lib/force-reload';
   import { showToast } from '../../lib/modern-ui';
   import AdminIcon from './AdminIcon.svelte';
   import { formatDateTime, formatPercent, formatShortDate } from './admin-utils';
@@ -54,6 +60,72 @@
   });
 
   let d1Budget = $derived(budgetOverride ?? overview?.d1Budget ?? null);
+
+  // Force-reload-all command & live client report state
+  let forceReloadData = $state<AdminForceReloadResponse | null>(null);
+  let forceReloadLoading = $state(false);
+  let forceReloadTriggering = $state(false);
+  let forceReloadError = $state<string | null>(null);
+  let forceReloadReason = $state('');
+  let confirmingForceReload = $state(false);
+
+  async function loadForceReload(notify = false) {
+    if (forceReloadLoading) return;
+    forceReloadLoading = true;
+    forceReloadError = null;
+    try {
+      forceReloadData = await fetchAdminForceReload();
+      if (notify) showToast('已刷新全员刷新汇报');
+    } catch (err) {
+      forceReloadError = err instanceof Error ? err.message : '读取强制刷新状态失败';
+    } finally {
+      forceReloadLoading = false;
+    }
+  }
+
+  $effect(() => {
+    if (!overview) return;
+    untrack(() => void loadForceReload(false));
+  });
+
+  async function handleConfirmForceReload() {
+    if (forceReloadTriggering) return;
+    forceReloadTriggering = true;
+    forceReloadError = null;
+    try {
+      const res = await triggerAdminForceReload(forceReloadReason);
+      // Mark issued command seen locally so the admin's own browser does not self-reload on leaving /admin.
+      markForceReloadCommandSeen(res.command.id);
+      forceReloadReason = '';
+      confirmingForceReload = false;
+      forceReloadData = {
+        command: res.command,
+        summary: { totalReported: 0, savedOkCount: 0, savedFailedCount: 0 },
+        reports: [],
+      };
+      showToast('已下发强制全员刷新指令');
+    } catch (err) {
+      forceReloadError = err instanceof Error ? err.message : '下发强制刷新指令失败';
+    } finally {
+      forceReloadTriggering = false;
+    }
+  }
+
+  let sortedForceReloadReports = $derived.by<AdminForceReloadReport[]>(() => {
+    const list = forceReloadData?.reports ?? [];
+    return [...list].sort((a, b) => {
+      if (a.savedOk !== b.savedOk) return a.savedOk ? 1 : -1;
+      return b.reportedAt - a.reportedAt;
+    });
+  });
+
+  function formatReportLocation(report: AdminForceReloadReport): string {
+    const parts = [report.page || 'unknown'];
+    if (report.examId) parts.push(report.examId);
+    if (report.mode) parts.push(report.mode);
+    if (report.qid) parts.push(report.qid);
+    return parts.join(' · ');
+  }
 
   function formatQuotaCount(n: number): string {
     if (!Number.isFinite(n)) return '0';
@@ -464,6 +536,185 @@
       </div>
     {/if}
 
+    <!-- 强制全员刷新控制与异常汇报（单层分隔，绝不嵌套卡片） -->
+    <div class="adm-section adm-force-reload" aria-label="强制全员刷新">
+      <div class="adm-section-head">
+        <div class="adm-section-title-group">
+          <h2 class="adm-section-title">
+            <AdminIcon name="refresh" size={16} />
+            <span>强制全员刷新</span>
+          </h2>
+          {#if forceReloadData?.command}
+            {#if forceReloadData.summary.savedFailedCount > 0}
+              <span class="adm-pill is-warn">
+                保存失败 {forceReloadData.summary.savedFailedCount}
+              </span>
+            {:else}
+              <span class="adm-pill is-ok">指令已生效</span>
+            {/if}
+          {:else}
+            <span class="adm-pill">尚未下发指令</span>
+          {/if}
+        </div>
+
+        <div class="adm-row-actions">
+          <button
+            type="button"
+            class="adm-btn adm-btn-xs"
+            disabled={forceReloadLoading}
+            onclick={() => void loadForceReload(true)}
+          >
+            <AdminIcon name="refresh" size={13} class={forceReloadLoading ? 'adm-spin' : ''} />
+            <span>{forceReloadLoading ? '刷新中…' : '刷新汇报'}</span>
+          </button>
+        </div>
+      </div>
+
+      <form
+        class="adm-fr-trigger-row"
+        onsubmit={(e) => {
+          e.preventDefault();
+          if (!forceReloadTriggering) confirmingForceReload = true;
+        }}
+      >
+        <input
+          type="text"
+          class="adm-input adm-input-sm adm-flex-1"
+          maxlength="160"
+          aria-label="强制全员刷新原因（可选）"
+          placeholder="刷新原因（可选，如：题库更新 / 修复线上问题）"
+          disabled={forceReloadTriggering}
+          bind:value={forceReloadReason}
+        />
+        <button
+          type="submit"
+          class="adm-btn adm-btn-danger adm-btn-sm"
+          disabled={forceReloadTriggering || confirmingForceReload}
+        >
+          <AdminIcon name="refresh" size={14} class={forceReloadTriggering ? 'adm-spin' : ''} />
+          <span>强制全员刷新</span>
+        </button>
+      </form>
+
+      {#if confirmingForceReload}
+        <div class="adm-banner is-warn adm-dirty-bar" role="alert">
+          <div class="adm-inline-gap">
+            <AdminIcon name="alert" size={15} />
+            <span>确认向全站在线会话下发强制刷新指令？用户将先自动保存当前节点与进度再刷新，同一指令仅执行一次。</span>
+          </div>
+          <div class="adm-row-actions">
+            <button
+              type="button"
+              class="adm-btn adm-btn-danger-solid adm-btn-xs"
+              disabled={forceReloadTriggering}
+              onclick={() => void handleConfirmForceReload()}
+            >
+              {forceReloadTriggering ? '下发中…' : '确认下发'}
+            </button>
+            <button
+              type="button"
+              class="adm-btn adm-btn-xs"
+              disabled={forceReloadTriggering}
+              onclick={() => (confirmingForceReload = false)}
+            >
+              取消
+            </button>
+          </div>
+        </div>
+      {/if}
+
+      {#if forceReloadError}
+        <div class="adm-banner is-error" role="alert">
+          <AdminIcon name="alert" size={15} />
+          <div>{forceReloadError}</div>
+        </div>
+      {/if}
+
+      {#if forceReloadData?.command}
+        {@const cmd = forceReloadData.command}
+        {@const sum = forceReloadData.summary}
+        <div class="adm-fr-meta">
+          <span>指令 <code class="adm-mono adm-code-tag">{cmd.id}</code></span>
+          <span>下发于 <strong class="adm-num">{formatDateTime(cmd.issuedAt)}</strong></span>
+          <span>操作人 <strong>{cmd.issuedBy}</strong></span>
+          {#if cmd.reason}
+            <span>原因：{cmd.reason}</span>
+          {/if}
+        </div>
+
+        <div class="adm-fr-stats" aria-label="本次强制刷新执行统计">
+          <div class="adm-fr-stat">
+            <span class="adm-kpi-label">已执行</span>
+            <strong class="adm-fr-stat-val adm-num">{sum.totalReported}</strong>
+          </div>
+          <div class="adm-fr-stat is-ok">
+            <span class="adm-kpi-label">保存成功</span>
+            <strong class="adm-fr-stat-val adm-num adm-txt-ok">{sum.savedOkCount}</strong>
+          </div>
+          <div class="adm-fr-stat" class:is-warn={sum.savedFailedCount > 0}>
+            <span class="adm-kpi-label">保存失败</span>
+            <strong class="adm-fr-stat-val adm-num" class:adm-txt-danger={sum.savedFailedCount > 0}>
+              {sum.savedFailedCount}
+            </strong>
+          </div>
+        </div>
+
+        {#if sortedForceReloadReports.length > 0}
+          <div class="adm-table-wrap">
+            <table class="adm-table">
+              <thead>
+                <tr>
+                  <th>状态</th>
+                  <th>用户 / 会话</th>
+                  <th>页面 / 节点</th>
+                  <th>失败详情</th>
+                  <th class="is-end">上报时间</th>
+                </tr>
+              </thead>
+              <tbody>
+                {#each sortedForceReloadReports as rep (`${rep.commandId}:${rep.clientId}`)}
+                  <tr class:is-row-warn={!rep.savedOk}>
+                    <td>
+                      {#if rep.savedOk}
+                        <span class="adm-pill is-ok">保存成功</span>
+                      {:else}
+                        <span class="adm-pill is-warn">保存失败</span>
+                      {/if}
+                    </td>
+                    <td>
+                      <div class="adm-cell-main">
+                        {#if rep.username}
+                          <span>{rep.username}</span>
+                        {:else}
+                          <span class="adm-muted">游客</span>
+                        {/if}
+                      </div>
+                      <div class="adm-cell-sub adm-mono">
+                        {#if rep.userId}#{rep.userId} · {/if}{rep.clientId.slice(0, 14)}
+                      </div>
+                    </td>
+                    <td>
+                      <span class="adm-mono adm-fr-loc">{formatReportLocation(rep)}</span>
+                    </td>
+                    <td class="adm-fr-err-cell">
+                      {#if !rep.savedOk}
+                        <span class="adm-txt-danger">{rep.errorMessage || '保存失败（未提供详情）'}</span>
+                      {:else}
+                        <span class="adm-muted">—</span>
+                      {/if}
+                    </td>
+                    <td class="is-end adm-num adm-muted">{formatDateTime(rep.reportedAt)}</td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+        {:else}
+          <p class="adm-muted">暂未收到客户端回传，等待在线会话执行刷新并回报结果。</p>
+        {/if}
+      {/if}
+    </div>
+
     <!-- 近 14 天学习活跃度柱状图 -->
     {#if activityDays.length > 0}
       <div class="adm-section">
@@ -770,10 +1021,72 @@
       gap: 8px;
     }
 
+    .adm-fr-trigger-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .adm-fr-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 16px;
+      font-size: 0.8125rem;
+      color: var(--text-2);
+    }
+
+    .adm-fr-stats {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .adm-fr-stat {
+      padding: 2px 0 2px 12px;
+      border-inline-start: 2.5px solid var(--border-strong);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-inline-size: 0;
+    }
+
+    .adm-fr-stat.is-ok {
+      border-inline-start-color: var(--green);
+    }
+
+    .adm-fr-stat.is-warn {
+      border-inline-start-color: var(--red);
+    }
+
+    .adm-fr-stat-val {
+      font-size: 1.375rem;
+      font-weight: 750;
+      line-height: 1.2;
+      color: var(--text);
+    }
+
+    .adm-fr-loc {
+      color: var(--text-2);
+      overflow-wrap: anywhere;
+    }
+
+    .adm-fr-err-cell {
+      max-inline-size: 320px;
+      line-height: 1.45;
+      overflow-wrap: anywhere;
+    }
+
     @media (max-width: 760px) {
       .adm-d1-meters,
       .adm-d1-edit-form {
         grid-template-columns: 1fr;
+      }
+
+      .adm-fr-stats {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 10px;
       }
     }
   }
@@ -802,6 +1115,12 @@
       color: #000000;
     }
 
+    :global(html[data-eink='on']) .adm-fr-stat,
+    :global(html[data-eink='on']) .adm-fr-stat.is-ok,
+    :global(html[data-eink='on']) .adm-fr-stat.is-warn {
+      border-inline-start-color: #000000;
+    }
+
     @media (forced-colors: active) {
       .adm-d1-track {
         border: 1px solid CanvasText;
@@ -811,6 +1130,9 @@
       }
       .adm-d1-cutoff-mark {
         background: CanvasText;
+      }
+      .adm-fr-stat {
+        border-inline-start-color: CanvasText;
       }
     }
   }

@@ -123,15 +123,19 @@ const api = app
       return next();
     }
 
-    // 公开内容静态/空降级端点由 contentRoutes 直接返回（零 D1 读）。
+    // 公开内容静态/空降级端点与强制刷新控制面（走 KV/内存，零 D1 读写）直接放行。
     if (
       c.req.method === 'GET' &&
       (path === '/api/catalog' ||
         path === '/api/banks-manifest' ||
         path === '/api/announcements' ||
         path === '/api/features' ||
+        path === '/api/force-reload' ||
         /^\/api\/banks\/[^/]+$/.test(path))
     ) {
+      return next();
+    }
+    if (c.req.method === 'POST' && path === '/api/force-reload/report') {
       return next();
     }
 
