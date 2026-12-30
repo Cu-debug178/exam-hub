@@ -8767,8 +8767,8 @@
     },
     {
       "answerFormats": {
-        "brief": "默认配置文件为/WEB-INF/<servlet-name>-servlet.xml，题目写法错误。",
-        "detail": "Spring MVC的DispatcherServlet在未配置contextConfigLocation初始化参数时，默认加载/WEB-INF/<servlet-name>-servlet.xml，其中servlet-name为DispatcherServlet的配置名。题目写成servletName-。servlet.xml，缺少或写错-servlet部分，故错误。",
+        "brief": "默认找的是/WEB-INF/<servlet-name>-servlet.xml，servletName只是占位写法、不是固定文件名，故按官方答案判错。",
+        "detail": "Spring MVC的DispatcherServlet未通过<init-param>配置contextConfigLocation时，默认加载/WEB-INF/<servlet-name>-servlet.xml，其中<servlet-name>是web.xml里给DispatcherServlet起的实际名字（如springmvc-servlet.xml），并不存在一个固定叫servletName-servlet.xml的文件。题干把占位符写成servletName，官方答案判错，记住这个坑：文件名随servlet-name变。",
         "points": []
       },
       "correctAnswer": "F",

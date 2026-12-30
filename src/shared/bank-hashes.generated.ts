@@ -5,7 +5,7 @@ export const STATIC_BANK_HASHES: Readonly<Record<string, string>> = {
   "cloud-exam": "5e9226eb",
   "coa-exam": "b8c9cb19",
   "dip-exam": "8aec4ee5",
-  "javaee-exam": "19e48058",
+  "javaee-exam": "ff02f721",
   "maogai-exam": "40a53c2e",
   "sqt-401": "4722de2b",
 };
@@ -24,7 +24,7 @@ export interface StaticBankManifestEntry { file: string; sha256: string; bytes: 
 export const STATIC_BANK_MANIFEST: Readonly<Record<string, StaticBankManifestEntry>> = {
   "cloud-exam": {"file":"/banks/cloud-exam.json","sha256":"5e9226eb71f70766bc7396008060021740000aee3041bc0400f65a133271e87e","bytes":650849,"questionCount":206},
   "coa-exam": {"file":"/banks/coa-exam.json","sha256":"b8c9cb19179fa94518d2718c3a01fb4018d34692a2d0f40ae36506bdaac9c274","bytes":2151629,"questionCount":656},
-  "javaee-exam": {"file":"/banks/javaee-exam.json","sha256":"19e48058da40cfada12e721d75e3c62423360dbc8a993e0ad99df2131c5f772c","bytes":608962,"questionCount":482},
+  "javaee-exam": {"file":"/banks/javaee-exam.json","sha256":"ff02f7219e41208e8f1a5ecd3c19af5c3d3d0e470f0c5b38c952444107161576","bytes":609153,"questionCount":482},
   "maogai-exam": {"file":"/banks/maogai-exam.json","sha256":"40a53c2ecfc2ccbc4239824cbfe4e31c551e2aac5c83e7d13c3c75bc2e22ae0a","bytes":739001,"questionCount":486},
   "sqt-401": {"file":"/banks/sqt-401.json","sha256":"4722de2b4da6e056c8a1aa3778bc13822aada5b2958ee98804e2c8b2770c7c65","bytes":755566,"questionCount":489},
 };
