@@ -5,7 +5,9 @@
   import { volumes, folio, type Volume } from './collection';
   import Cover from './Cover.svelte';
   import Reader from './Reader.svelte';
+  import LaunchArt from './LaunchArt.svelte';
   import './gallery.css';
+  import './launch.css';
 
   let { initialTheme }: { initialTheme: AppTheme } = $props();
   let dark = $state(false);
@@ -16,6 +18,11 @@
   let pointer: { id: number; x: number; y: number } | null = null;
   let suppressClick = false;
   let openButton = $state<HTMLButtonElement>();
+  let desktop = $state(false);
+  let opening = $state(false);
+  let wheelTravel = 0;
+  let wheelTime = -Infinity;
+  let wheelStep = -Infinity;
   const wrap = (n: number) => ((n % volumes.length) + volumes.length) % volumes.length;
   const index = $derived(wrap(cursor));
   const volume = $derived(volumes[index]);
@@ -28,15 +35,32 @@
 
   onMount(() => {
     dark = initialTheme === 'dark';
-    return attachCursorGlow();
+    const glow = attachCursorGlow();
+    const widescreen = matchMedia('(min-width: 1000px) and (min-height: 620px) and (hover: hover) and (pointer: fine)');
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+    function syncOpeningSupport() {
+      desktop = widescreen.matches && !isMotionSuppressed();
+      if (!desktop) opening = false;
+    }
+    syncOpeningSupport();
+    opening = desktop;
+    widescreen.addEventListener('change', syncOpeningSupport);
+    reduce.addEventListener('change', syncOpeningSupport);
+    return () => {
+      glow();
+      widescreen.removeEventListener('change', syncOpeningSupport);
+      reduce.removeEventListener('change', syncOpeningSupport);
+    };
   });
 
   function step(n: number) {
+    opening = false;
     intro = false;
     cursor += n;
   }
 
   async function read(open: boolean) {
+    opening = false;
     intro = false;
     reading = open;
     await tick();
@@ -46,6 +70,7 @@
 
   function keys(e: KeyboardEvent) {
     if (e.altKey || e.metaKey || e.ctrlKey || e.defaultPrevented) return;
+    if (opening && e.key === 'Escape') finishOpening();
     if (reading) {
       if (e.key === 'Escape') void read(false);
       return;
@@ -56,6 +81,29 @@
     } else if (e.key === 'Enter' && e.target === document.body) {
       void read(true);
     }
+  }
+
+  function finishOpening() {
+    opening = false;
+    intro = false;
+  }
+
+  function onShelfWheel(e: WheelEvent) {
+    if (!e.cancelable || e.ctrlKey || e.metaKey || e.altKey || pointer !== null) return;
+    // 滚轮和触控板都支持；保留缩放手势，并压住触控板的惯性尾段。
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 64 : 1;
+    const delta = (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * unit;
+    if (!delta) return;
+    e.preventDefault();
+    const now = performance.now();
+    if (now - wheelTime > 200 || Math.sign(wheelTravel) !== Math.sign(delta)) wheelTravel = 0;
+    wheelTime = now;
+    if (now - wheelStep < 260) return;
+    wheelTravel += delta;
+    if (Math.abs(wheelTravel) < 28) return;
+    step(Math.sign(wheelTravel));
+    wheelStep = now;
+    wheelTravel = 0;
   }
 
   function begin(e: PointerEvent) {
@@ -107,7 +155,7 @@
   </svg>
 {/snippet}
 
-<div class="exhibition">
+<div class="exhibition" class:opening>
   <header>
     <h1>
       <svg width="34" height="34" viewBox="0 0 34 34" fill="currentColor" aria-hidden="true">
@@ -144,7 +192,8 @@
         <h2>纸上万象</h2>
         <p>THE COLLECTION</p>
       </div>
-      <div class="display" class:intro>
+      <div class="display" class:intro onwheel={onShelfWheel}>
+        {#if opening}<LaunchArt done={finishOpening} />{/if}
         <div class="rail" class:dragging={drag !== 0} style:--drag={drag + 'px'}>
           {#each shelf as item (item.key)}
             {@const book = volumes[item.index]}
@@ -186,7 +235,10 @@
             onclick={() => step(wrap(i - index + 2) - 2)}><span>{book.title}</span></button>
         {/each}
       </nav>
-      <span class="gesture"><span class="mouse">← → 方向键</span><span class="touch">左右滑动</span>切换</span>
+      <div class="gallery-tools">
+        <span class="gesture"><span class="mouse">滚轮 / ← → </span><span class="touch">左右滑动</span>切换</span>
+        {#if desktop}<button type="button" aria-label="重播开场" title="重播开场" onclick={() => { if (!opening) opening = true; }}>↻</button>{/if}
+      </div>
     </footer>
   {/if}
 </div>
