@@ -2,8 +2,8 @@
   "subject": "JavaEE",
   "source": "R4线2：基于 javaweb-deploy-20261228/knowledge-cards.json 15卡扩充，未改生产题库",
   "bankStats": {
-    "total": 475,
-    "types": "单选134/判断238/填空94/分录9",
+    "total": 482,
+    "types": "单选138/判断241/填空94/分录3/AI补充6",
     "topics": "MyBatis130、JavaWeb82、Spring70、Spring MVC67、SSM 框架整合27、Spring 事务管理26、MyBatis-Plus22、Spring JDBC19、Spring AOP14、Spring Boot9、数据库基础4、Java基础3、Maven1、Hibernate1"
   },
   "ratio": "MyBatis3:Spring3:MVC2:JavaWeb1.5:SSM0.5",

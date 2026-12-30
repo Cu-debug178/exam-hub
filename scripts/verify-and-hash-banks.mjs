@@ -604,6 +604,12 @@ function main() {
         if (typeof q.stem !== 'string' || !q.stem.trim()) {
           errors.push(`${bankLabel}: 题目 ${qid} 缺少题干 stem`);
         }
+        // 入库规范化：PDF/zip 文本抽取会把版面换行原样带入题干（行尾空格、
+        // "\n \n" 空行拆词、代码逐行空行）。入库前必须接回断行、代码进围栏，
+        // 构建期拦下残留，避免拆行距错误再次上线（2026-12-30 JavaWeb 156 题）。
+        if (typeof q.stem === 'string' && (/[ \t]\n/.test(q.stem) || /\n[ \t]+\n/.test(q.stem) || /\n{3,}/.test(q.stem))) {
+          errors.push(`${bankLabel}: 题目 ${qid} 题干含 PDF 拆行残留（行尾空格/空行拆行），入库前须规范化`);
+        }
         if (!VALID_QUESTION_TYPES.has(q.type)) {
           errors.push(`${bankLabel}: 题目 ${qid} 的题型 "${q.type}" 无效`);
         }

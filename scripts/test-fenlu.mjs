@@ -11,9 +11,9 @@ const question = {
   correctAnswer: '（1）herb_sheet\n(2) getName()',
 };
 
-test('JavaEE 475 题：分录题书 3 道（模拟2+自测1），AI补充书 6 道变体，均可内联填空', () => {
+test('JavaEE 482 题：分录题书 3 道（模拟2+自测1），AI补充书 6 道变体，均可内联填空', () => {
   const bank = JSON.parse(readFileSync(new URL('../public/banks/javaee-exam.json', import.meta.url), 'utf8'));
-  assert.equal(bank.questions.length, 475);
+  assert.equal(bank.questions.length, 482);
   const fenlu = bank.questions.filter(q => isFenluQuestion(bank.subjectId, q));
   assert.equal(fenlu.length, 9);
   const ai = fenlu.filter(q => q.tags?.includes('AI补充'));

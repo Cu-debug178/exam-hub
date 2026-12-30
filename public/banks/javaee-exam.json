@@ -2,83 +2,83 @@
   "id": "javaee-exam",
   "presetPapers": [
     {
-      "id": "javaee-mock-2026",
-      "title": "JavaEE模拟考试（固定卷）",
-      "description": "42题固定题序；单选、判断按权威zip校准，zip范围外题目已替换为同题型的权威题。分录母题保留。",
+      "description": "42题与学习通模拟考试PDF原卷题序、题型、分值一致（单选20×1+填空5×1+判断15×1+分录2×30=100），答案按PDF标准答案核对。",
       "durationMinutes": 90,
-      "totalScore": 100,
+      "id": "javaee-mock-2026",
       "sections": [
         {
           "id": "javaee-mock-2026-single",
-          "title": "一、单选题（每题 1.5 分，共 30 分）",
-          "scorePerQuestion": 1.5,
           "questionIds": [
-            "javaee-mock-1",
-            "javaee-selftest-37",
-            "javaee-selftest-129",
-            "javaee-selftest-20",
-            "javaee-312",
-            "javaee-mock-6",
-            "javaee-271",
-            "javaee-selftest-111",
-            "javaee-347",
-            "javaee-mock-10",
-            "javaee-199",
-            "javaee-selftest-128",
-            "javaee-266",
             "javaee-mock-14",
-            "javaee-selftest-22",
-            "javaee-selftest-80",
-            "javaee-231",
-            "javaee-mock-18",
+            "javaee-mock-11",
+            "javaee-selftest-128",
+            "javaee-mock-15",
+            "javaee-mock-4",
+            "javaee-271",
             "javaee-139",
-            "javaee-mock-20"
-          ]
+            "javaee-266",
+            "javaee-312",
+            "javaee-selftest-129",
+            "javaee-mock-1",
+            "javaee-mock-18",
+            "javaee-mock-10",
+            "javaee-mock-20",
+            "javaee-mock-6",
+            "javaee-selftest-37",
+            "javaee-347",
+            "javaee-mock-17",
+            "javaee-selftest-80",
+            "javaee-selftest-111"
+          ],
+          "scorePerQuestion": 1,
+          "title": "一、单选题（每题 1 分，共 20 分）"
         },
         {
           "id": "javaee-mock-2026-blank",
-          "title": "二、填空题（每题 2 分，共 10 分）",
-          "scorePerQuestion": 2,
           "questionIds": [
+            "javaee-mock-24",
+            "javaee-mock-25",
             "javaee-249",
             "javaee-7",
-            "javaee-mock-23",
-            "javaee-mock-24",
-            "javaee-mock-25"
-          ]
+            "javaee-mock-23"
+          ],
+          "scorePerQuestion": 1,
+          "title": "二、填空题（每题 1 分，共 5 分）"
         },
         {
           "id": "javaee-mock-2026-judge",
-          "title": "三、判断题（每题 1 分，共 15 分）",
-          "scorePerQuestion": 1,
           "questionIds": [
-            "javaee-374",
-            "javaee-15",
-            "javaee-selftest-266",
-            "javaee-selftest-308",
-            "javaee-selftest-292",
-            "javaee-287",
-            "javaee-selftest-157",
-            "javaee-163",
-            "javaee-218",
-            "javaee-selftest-245",
             "javaee-selftest-226",
+            "javaee-selftest-292",
+            "javaee-218",
+            "javaee-mock-32",
+            "javaee-mock-40",
             "javaee-165",
-            "javaee-selftest-146",
             "javaee-367",
-            "javaee-selftest-265"
-          ]
+            "javaee-mock-27",
+            "javaee-374",
+            "javaee-163",
+            "javaee-selftest-146",
+            "javaee-selftest-308",
+            "javaee-287",
+            "javaee-selftest-266",
+            "javaee-selftest-245"
+          ],
+          "scorePerQuestion": 1,
+          "title": "三、判断题（每题 1 分，共 15 分）"
         },
         {
-          "id": "javaee-mock-2026-application",
-          "title": "四、分录题（每题 22.5 分，共 45 分）",
-          "scorePerQuestion": 22.5,
+          "id": "javaee-mock-2026-fenlu",
           "questionIds": [
             "javaee-mock-41",
             "javaee-mock-42"
-          ]
+          ],
+          "scorePerQuestion": 30,
+          "title": "四、分录题（每题 30 分，共 60 分）"
         }
-      ]
+      ],
+      "title": "JavaWeb模拟考试（固定卷·PDF原卷）",
+      "totalScore": 100
     }
   ],
   "questions": [
@@ -147,7 +147,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 单选.txt:2",
-      "stem": "假设数据表user中的字段名和用户类User的属性名称一致，阅读如下代码，\n \nLambdaUpdateWrapper updateWrapper = new LambdaUpdateWrapper<>( );\nupdateWrapper.eq(User::getId, 1) .set(User::getName, \"NewName\")\nuserMapper.update(updateWrapper); 下列选项中，对于上述代码的作用描述正确的是( )。",
+      "stem": "假设数据表user中的字段名和用户类User的属性名称一致，阅读如下代码：\n\n```java\nLambdaUpdateWrapper updateWrapper = new LambdaUpdateWrapper<>();\nupdateWrapper.eq(User::getId, 1).set(User::getName, \"NewName\");\nuserMapper.update(updateWrapper);\n```\n\n下列选项中，对于上述代码的作用描述正确的是( )。",
       "tags": [
         "MyBatis-Plus",
         "条件更新"
@@ -305,14 +305,16 @@
       "type": "single"
     },
     {
-      "id": "javaee-zip-single-7",
-      "topic": "SSM 框架整合",
+      "answerFormats": {
+        "brief": "传统 DAO 开发既要定义 DAO 接口，也要编写实现类；实现类通过 Spring 注入的会话工厂或 SqlSessionDaoSupport 获取 SqlSession。",
+        "detail": "传统 DAO 开发既要定义 DAO 接口，也要编写实现类；实现类通过 Spring 注入的会话工厂或 SqlSessionDaoSupport 获取 SqlSession。只有 Mapper 代理方式才能省去手写实现类。",
+        "points": [
+          "传统 DAO 开发既要定义 DAO 接口，也要编写实现类；实现类通过 Spring 注入的会话工厂或 SqlSessionDaoSupport 获取 SqlSession。只有 Mapper 代理方式才能省去手写实现类。"
+        ]
+      },
+      "correctAnswer": "A",
       "examTag": "权威zip",
-      "tags": [
-        "SSM 框架整合"
-      ],
-      "type": "single",
-      "stem": "【单选题】以下有关采用传统DAO开发方式进行MyBatis与Spring框架的整合的说法错误的是()",
+      "id": "javaee-zip-single-7",
       "options": [
         {
           "key": "A",
@@ -331,15 +333,13 @@
           "text": "SqlSessionDaoSupport是一个抽象支持类,它继承了DaoSupport类,主要是作为DAO的基类来使用。可以通过\nSqlSessionDaoSupport类的getSqlSession()方法来获取所需的SqlSession"
         }
       ],
-      "correctAnswer": "A",
       "source": "权威zip 单选.txt:7",
-      "answerFormats": {
-        "brief": "传统 DAO 开发既要定义 DAO 接口，也要编写实现类；实现类通过 Spring 注入的会话工厂或 SqlSessionDaoSupport 获取 SqlSession。",
-        "detail": "传统 DAO 开发既要定义 DAO 接口，也要编写实现类；实现类通过 Spring 注入的会话工厂或 SqlSessionDaoSupport 获取 SqlSession。只有 Mapper 代理方式才能省去手写实现类。",
-        "points": [
-          "传统 DAO 开发既要定义 DAO 接口，也要编写实现类；实现类通过 Spring 注入的会话工厂或 SqlSessionDaoSupport 获取 SqlSession。只有 Mapper 代理方式才能省去手写实现类。"
-        ]
-      }
+      "stem": "【单选题】以下有关采用传统DAO开发方式进行MyBatis与Spring框架的整合的说法错误的是()",
+      "tags": [
+        "SSM 框架整合"
+      ],
+      "topic": "SSM 框架整合",
+      "type": "single"
     },
     {
       "answerFormats": {
@@ -371,7 +371,7 @@
         }
       ],
       "source": "第二次线上测试（2026-2027-1）；权威zip 单选.txt:8",
-      "stem": "以下基于XML方式的声明式事务管理配置文件中<tx:advice>元素的子元素<tx:method> \n属性描述错误的是()。",
+      "stem": "以下基于XML方式的声明式事务管理配置文件中<tx:advice>元素的子元素<tx:method>属性描述错误的是()。",
       "tags": [
         "第二次线上测试"
       ],
@@ -379,14 +379,16 @@
       "type": "single"
     },
     {
-      "id": "javaee-zip-single-9",
-      "topic": "Spring MVC",
+      "answerFormats": {
+        "brief": "@Autowired 默认按类型装配；多个候选 Bean 可再用 @Qualifier 限定名称。",
+        "detail": "@Autowired 默认按类型装配；多个候选 Bean 可再用 @Qualifier 限定名称。@Repository、@Service、@Controller 分别标识数据层、业务层和控制层组件。",
+        "points": [
+          "@Autowired 默认按类型装配；多个候选 Bean 可再用 @Qualifier 限定名称。@Repository、@Service、@Controller 分别标识数据层、业务层和控制层组件。"
+        ]
+      },
+      "correctAnswer": "A",
       "examTag": "权威zip",
-      "tags": [
-        "Spring MVC"
-      ],
-      "type": "single",
-      "stem": "Spring中定义了一系列的注解,以下有关其常用的注解说明错误的是()。",
+      "id": "javaee-zip-single-9",
       "options": [
         {
           "key": "A",
@@ -405,15 +407,13 @@
           "text": "@Controller通常作用在控制层(如Spring MVC的Controller),用于将控制层的类标识为Spring中的Bean"
         }
       ],
-      "correctAnswer": "A",
       "source": "权威zip 单选.txt:9",
-      "answerFormats": {
-        "brief": "@Autowired 默认按类型装配；多个候选 Bean 可再用 @Qualifier 限定名称。",
-        "detail": "@Autowired 默认按类型装配；多个候选 Bean 可再用 @Qualifier 限定名称。@Repository、@Service、@Controller 分别标识数据层、业务层和控制层组件。",
-        "points": [
-          "@Autowired 默认按类型装配；多个候选 Bean 可再用 @Qualifier 限定名称。@Repository、@Service、@Controller 分别标识数据层、业务层和控制层组件。"
-        ]
-      }
+      "stem": "Spring中定义了一系列的注解,以下有关其常用的注解说明错误的是()。",
+      "tags": [
+        "Spring MVC"
+      ],
+      "topic": "Spring MVC",
+      "type": "single"
     },
     {
       "answerFormats": {
@@ -445,7 +445,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 单选.txt:10",
-      "stem": "MyBatis 的\nset标签主要用于？",
+      "stem": "MyBatis 的set标签主要用于？",
       "tags": [
         "MyBatis",
         "动态 SQL"
@@ -483,7 +483,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 单选.txt:11",
-      "stem": "【单选题】以下不属于MapperScannerConfigurer类在Spring配置文件中使用时可以配\n \n置的属性的是()",
+      "stem": "【单选题】以下不属于MapperScannerConfigurer类在Spring配置文件中使用时可以配置的属性的是()",
       "tags": [
         "SSM 框架整合",
         "Mapper 扫描"
@@ -758,14 +758,16 @@
       "type": "single"
     },
     {
-      "id": "javaee-zip-single-19",
-      "topic": "SSM 框架整合",
+      "answerFormats": {
+        "brief": "MapperFactoryBean 用 mapperInterface 指定单个 Mapper 接口，并接收 SqlSessionFactory 或 SqlSessionTemplate。",
+        "detail": "MapperFactoryBean 用 mapperInterface 指定单个 Mapper 接口，并接收 SqlSessionFactory 或 SqlSessionTemplate。basePackage 是 MapperScannerConfigurer 批量扫描接口时使用的属性。",
+        "points": [
+          "MapperFactoryBean 用 mapperInterface 指定单个 Mapper 接口，并接收 SqlSessionFactory 或 SqlSessionTemplate。basePackage 是 MapperScannerConfigurer 批量扫描接口时使用的属性。"
+        ]
+      },
+      "correctAnswer": "D",
       "examTag": "权威zip",
-      "tags": [
-        "SSM 框架整合"
-      ],
-      "type": "single",
-      "stem": "【单选题】MapperFactoryBean是MyBatis-Spring团队提供的用于根据Mapper接口生\n \n成Mapper对象的类,该类在Spring配置文件中可以配置的参数不包括()。",
+      "id": "javaee-zip-single-19",
       "options": [
         {
           "key": "A",
@@ -784,15 +786,13 @@
           "text": "basePackage"
         }
       ],
-      "correctAnswer": "D",
       "source": "权威zip 单选.txt:19",
-      "answerFormats": {
-        "brief": "MapperFactoryBean 用 mapperInterface 指定单个 Mapper 接口，并接收 SqlSessionFactory 或 SqlSessionTemplate。",
-        "detail": "MapperFactoryBean 用 mapperInterface 指定单个 Mapper 接口，并接收 SqlSessionFactory 或 SqlSessionTemplate。basePackage 是 MapperScannerConfigurer 批量扫描接口时使用的属性。",
-        "points": [
-          "MapperFactoryBean 用 mapperInterface 指定单个 Mapper 接口，并接收 SqlSessionFactory 或 SqlSessionTemplate。basePackage 是 MapperScannerConfigurer 批量扫描接口时使用的属性。"
-        ]
-      }
+      "stem": "【单选题】MapperFactoryBean是MyBatis-Spring团队提供的用于根据Mapper接口生成Mapper对象的类,该类在Spring配置文件中可以配置的参数不包括()。",
+      "tags": [
+        "SSM 框架整合"
+      ],
+      "topic": "SSM 框架整合",
+      "type": "single"
     },
     {
       "answerFormats": {
@@ -899,7 +899,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 单选.txt:22",
-      "stem": "在MyBatis动态SQL中，若参数是JavaBean对象，标签的test属性引用对象属性时，正确\n \n的写法是？",
+      "stem": "在MyBatis动态SQL中，若参数是JavaBean对象，标签的test属性引用对象属性时，正确的写法是？",
       "tags": [
         "MyBatis",
         "动态 SQL"
@@ -908,14 +908,16 @@
       "type": "single"
     },
     {
-      "id": "javaee-zip-single-23",
-      "topic": "Spring",
+      "answerFormats": {
+        "brief": "Spring框架的主要功能是通过其核心容器来实现的。",
+        "detail": "Spring框架的主要功能是通过其核心容器来实现的",
+        "points": [
+          "Spring框架的主要功能是通过其核心容器来实现的"
+        ]
+      },
+      "correctAnswer": "A",
       "examTag": "权威zip",
-      "tags": [
-        "Spring"
-      ],
-      "type": "single",
-      "stem": "以下关于Spring核心容器相关说法错误的是()。",
+      "id": "javaee-zip-single-23",
       "options": [
         {
           "key": "A",
@@ -934,25 +936,25 @@
           "text": "通常在Java项目中,会采用通过ClassPathXmlApplicationContext类来实例化ApplicationContext容器的方式,而在\nWeb项目中,ApplicationContext容器的实例化工作会交由Web服务器来完成"
         }
       ],
-      "correctAnswer": "A",
       "source": "权威zip 单选.txt:23",
-      "answerFormats": {
-        "brief": "Spring框架的主要功能是通过其核心容器来实现的。",
-        "detail": "Spring框架的主要功能是通过其核心容器来实现的",
-        "points": [
-          "Spring框架的主要功能是通过其核心容器来实现的"
-        ]
-      }
-    },
-    {
-      "id": "javaee-zip-single-24",
-      "topic": "Spring",
-      "examTag": "权威zip",
+      "stem": "以下关于Spring核心容器相关说法错误的是()。",
       "tags": [
         "Spring"
       ],
-      "type": "single",
-      "stem": "以下有关Spring的四个基础包说法正确的是()。",
+      "topic": "Spring",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "spring-core 提供其他组件依赖的核心工具。",
+        "detail": "spring-core 提供其他组件依赖的核心工具。核心容器通常包括 Core、Beans、Context、SpEL；AOP 是独立模块，不能用 spring-aop 替代核心容器中的表达式模块。",
+        "points": [
+          "spring-core 提供其他组件依赖的核心工具。核心容器通常包括 Core、Beans、Context、SpEL；AOP 是独立模块，不能用 spring-aop 替代核心容器中的表达式模块。"
+        ]
+      },
+      "correctAnswer": "D",
+      "examTag": "权威zip",
+      "id": "javaee-zip-single-24",
       "options": [
         {
           "key": "A",
@@ -971,15 +973,13 @@
           "text": "spring-core.RELEASE.jar包含Spring框架基本的核心工具类,Spring其它组件都要用到这个包里的类,是其它组件的\n基本核心"
         }
       ],
-      "correctAnswer": "D",
       "source": "权威zip 单选.txt:24",
-      "answerFormats": {
-        "brief": "spring-core 提供其他组件依赖的核心工具。",
-        "detail": "spring-core 提供其他组件依赖的核心工具。核心容器通常包括 Core、Beans、Context、SpEL；AOP 是独立模块，不能用 spring-aop 替代核心容器中的表达式模块。",
-        "points": [
-          "spring-core 提供其他组件依赖的核心工具。核心容器通常包括 Core、Beans、Context、SpEL；AOP 是独立模块，不能用 spring-aop 替代核心容器中的表达式模块。"
-        ]
-      }
+      "stem": "以下有关Spring的四个基础包说法正确的是()。",
+      "tags": [
+        "Spring"
+      ],
+      "topic": "Spring",
+      "type": "single"
     },
     {
       "answerFormats": {
@@ -1011,7 +1011,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 单选.txt:25",
-      "stem": "【单选题】三有如下代码片段: public interface WorkerMapper { @Select(\"select * from\n \ntb_worker where id = #{id}\") Worker selectWorker(int id); } 下列关于@Select注解的说法错误的是\n()。",
+      "stem": "【单选题】有如下代码片段：\n\n```java\npublic interface WorkerMapper {\n    @Select(\"select * from tb_worker where id = #{id}\")\n    Worker selectWorker(int id);\n}\n```\n\n下列关于@Select注解的说法错误的是()。",
       "tags": [
         "MyBatis",
         "注解映射"
@@ -1169,14 +1169,16 @@
       "type": "single"
     },
     {
-      "id": "javaee-zip-single-30",
-      "topic": "MyBatis",
+      "answerFormats": {
+        "brief": "bind 可把 OGNL 表达式的结果绑定为上下文变量，并不限于模糊查询。",
+        "detail": "bind 可把 OGNL 表达式的结果绑定为上下文变量，并不限于模糊查询。if 判断单个条件，choose/when/otherwise 在分支中择一，foreach 遍历集合生成 SQL。",
+        "points": [
+          "bind 可把 OGNL 表达式的结果绑定为上下文变量，并不限于模糊查询。if 判断单个条件，choose/when/otherwise 在分支中择一，foreach 遍历集合生成 SQL。"
+        ]
+      },
+      "correctAnswer": "D",
       "examTag": "权威zip",
-      "tags": [
-        "MyBatis"
-      ],
-      "type": "single",
-      "stem": "以下有关MyBatis动态SQL中的主要元素说法错误的是()",
+      "id": "javaee-zip-single-30",
       "options": [
         {
           "key": "A",
@@ -1195,15 +1197,13 @@
           "text": "<bind>从OGNL表达式中创建一个变量,并将其绑定到上下文,只于模糊查询的sql中"
         }
       ],
-      "correctAnswer": "D",
       "source": "权威zip 单选.txt:30",
-      "answerFormats": {
-        "brief": "bind 可把 OGNL 表达式的结果绑定为上下文变量，并不限于模糊查询。",
-        "detail": "bind 可把 OGNL 表达式的结果绑定为上下文变量，并不限于模糊查询。if 判断单个条件，choose/when/otherwise 在分支中择一，foreach 遍历集合生成 SQL。",
-        "points": [
-          "bind 可把 OGNL 表达式的结果绑定为上下文变量，并不限于模糊查询。if 判断单个条件，choose/when/otherwise 在分支中择一，foreach 遍历集合生成 SQL。"
-        ]
-      }
+      "stem": "以下有关MyBatis动态SQL中的主要元素说法错误的是()",
+      "tags": [
+        "MyBatis"
+      ],
+      "topic": "MyBatis",
+      "type": "single"
     },
     {
       "answerFormats": {
@@ -1579,7 +1579,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 单选.txt:40",
-      "stem": "下列选项中，MyBatis-Plus条件构造器用于构建字段中值在指定区间的条件的方法是\n \n( )。",
+      "stem": "下列选项中，MyBatis-Plus条件构造器用于构建字段中值在指定区间的条件的方法是( )。",
       "tags": [
         "MyBatis-Plus",
         "条件构造器"
@@ -1739,14 +1739,16 @@
       "type": "single"
     },
     {
-      "id": "javaee-zip-single-45",
-      "topic": "Spring MVC",
+      "answerFormats": {
+        "brief": "Java 注解中只填写默认 value 属性时，可省略属性名，例如 @RequestParam(\"id\") 等价于 @RequestParam(value=\"id\")；其他属性须写属性名。",
+        "detail": "Java 注解中只填写默认 value 属性时，可省略属性名，例如 @RequestParam(\"id\") 等价于 @RequestParam(value=\"id\")；其他属性须写属性名。",
+        "points": [
+          "Java 注解中只填写默认 value 属性时，可省略属性名，例如 @RequestParam(\"id\") 等价于 @RequestParam(value=\"id\")；其他属性须写属性名。"
+        ]
+      },
+      "correctAnswer": "B",
       "examTag": "权威zip",
-      "tags": [
-        "Spring MVC"
-      ],
-      "type": "single",
-      "stem": "@RequestParam注解中可以省略属性名称的是()",
+      "id": "javaee-zip-single-45",
       "options": [
         {
           "key": "A",
@@ -1765,15 +1767,13 @@
           "text": "required"
         }
       ],
-      "correctAnswer": "B",
       "source": "权威zip 单选.txt:45",
-      "answerFormats": {
-        "brief": "Java 注解中只填写默认 value 属性时，可省略属性名，例如 @RequestParam(\"id\") 等价于 @RequestParam(value=\"id\")；其他属性须写属性名。",
-        "detail": "Java 注解中只填写默认 value 属性时，可省略属性名，例如 @RequestParam(\"id\") 等价于 @RequestParam(value=\"id\")；其他属性须写属性名。",
-        "points": [
-          "Java 注解中只填写默认 value 属性时，可省略属性名，例如 @RequestParam(\"id\") 等价于 @RequestParam(value=\"id\")；其他属性须写属性名。"
-        ]
-      }
+      "stem": "@RequestParam注解中可以省略属性名称的是()",
+      "tags": [
+        "Spring MVC"
+      ],
+      "topic": "Spring MVC",
+      "type": "single"
     },
     {
       "answerFormats": {
@@ -2154,14 +2154,16 @@
       "type": "single"
     },
     {
-      "id": "javaee-zip-single-56",
-      "topic": "Spring",
+      "answerFormats": {
+        "brief": "Spring 核心容器包括 Core、Beans、Context 和 SpEL，提供基础工具、Bean 管理、应用上下文及表达式支持。",
+        "detail": "Spring 核心容器包括 Core、Beans、Context 和 SpEL，提供基础工具、Bean 管理、应用上下文及表达式支持。AOP 是依托容器工作的独立面向切面模块，不属于核心容器四模块。",
+        "points": [
+          "Spring 核心容器包括 Core、Beans、Context 和 SpEL，提供基础工具、Bean 管理、应用上下文及表达式支持。AOP 是依托容器工作的独立面向切面模块，不属于核心容器四模块。"
+        ]
+      },
+      "correctAnswer": "D",
       "examTag": "权威zip",
-      "tags": [
-        "Spring"
-      ],
-      "type": "single",
-      "stem": "Spring的核心容器是其他模块建立的基础,以下哪个不是该容器的组成模块()。",
+      "id": "javaee-zip-single-56",
       "options": [
         {
           "key": "A",
@@ -2180,25 +2182,25 @@
           "text": "AOP模块"
         }
       ],
-      "correctAnswer": "D",
       "source": "权威zip 单选.txt:56",
-      "answerFormats": {
-        "brief": "Spring 核心容器包括 Core、Beans、Context 和 SpEL，提供基础工具、Bean 管理、应用上下文及表达式支持。",
-        "detail": "Spring 核心容器包括 Core、Beans、Context 和 SpEL，提供基础工具、Bean 管理、应用上下文及表达式支持。AOP 是依托容器工作的独立面向切面模块，不属于核心容器四模块。",
-        "points": [
-          "Spring 核心容器包括 Core、Beans、Context 和 SpEL，提供基础工具、Bean 管理、应用上下文及表达式支持。AOP 是依托容器工作的独立面向切面模块，不属于核心容器四模块。"
-        ]
-      }
+      "stem": "Spring的核心容器是其他模块建立的基础,以下哪个不是该容器的组成模块()。",
+      "tags": [
+        "Spring"
+      ],
+      "topic": "Spring",
+      "type": "single"
     },
     {
-      "id": "javaee-zip-single-57",
-      "topic": "Spring MVC",
+      "answerFormats": {
+        "brief": "包装对象自身的基本属性直接用属性名绑定；嵌套 POJO 的属性使用“对象属性名.子属性名”，通过属性路径逐层定位，而不是把属性值写入参数名。",
+        "detail": "包装对象自身的基本属性直接用属性名绑定；嵌套 POJO 的属性使用“对象属性名.子属性名”，通过属性路径逐层定位，而不是把属性值写入参数名。",
+        "points": [
+          "包装对象自身的基本属性直接用属性名绑定；嵌套 POJO 的属性使用“对象属性名.子属性名”，通过属性路径逐层定位，而不是把属性值写入参数名。"
+        ]
+      },
+      "correctAnswer": "A",
       "examTag": "权威zip",
-      "tags": [
-        "Spring MVC"
-      ],
-      "type": "single",
-      "stem": "下面关于包装POJO类型数据绑定的说法正确的是()。",
+      "id": "javaee-zip-single-57",
       "options": [
         {
           "key": "A",
@@ -2217,15 +2219,13 @@
           "text": "如果查询条件参数是包装类中POJO的子属性,则参数名必须为“对象.子属性.属性值”的形式"
         }
       ],
-      "correctAnswer": "A",
       "source": "权威zip 单选.txt:57",
-      "answerFormats": {
-        "brief": "包装对象自身的基本属性直接用属性名绑定；嵌套 POJO 的属性使用“对象属性名.子属性名”，通过属性路径逐层定位，而不是把属性值写入参数名。",
-        "detail": "包装对象自身的基本属性直接用属性名绑定；嵌套 POJO 的属性使用“对象属性名.子属性名”，通过属性路径逐层定位，而不是把属性值写入参数名。",
-        "points": [
-          "包装对象自身的基本属性直接用属性名绑定；嵌套 POJO 的属性使用“对象属性名.子属性名”，通过属性路径逐层定位，而不是把属性值写入参数名。"
-        ]
-      }
+      "stem": "下面关于包装POJO类型数据绑定的说法正确的是()。",
+      "tags": [
+        "Spring MVC"
+      ],
+      "topic": "Spring MVC",
+      "type": "single"
     },
     {
       "answerFormats": {
@@ -2265,14 +2265,16 @@
       "type": "single"
     },
     {
-      "id": "javaee-zip-single-59",
-      "topic": "Spring",
+      "answerFormats": {
+        "brief": "AOP 把日志、安全和事务等横切逻辑集中处理，提高复用性。",
+        "detail": "AOP 把日志、安全和事务等横切逻辑集中处理，提高复用性。IoC 可降低组件耦合，但不能保证完全杜绝耦合；Spring 的目标是简化常见企业应用开发。",
+        "points": [
+          "AOP 把日志、安全和事务等横切逻辑集中处理，提高复用性。IoC 可降低组件耦合，但不能保证完全杜绝耦合；Spring 的目标是简化常见企业应用开发。"
+        ]
+      },
+      "correctAnswer": "B",
       "examTag": "权威zip",
-      "tags": [
-        "Spring"
-      ],
-      "type": "single",
-      "stem": "以下有关Spring框架优点的说法正确的是()。",
+      "id": "javaee-zip-single-59",
       "options": [
         {
           "key": "A",
@@ -2291,15 +2293,13 @@
           "text": "Spring增加了Java EE开发中一些API的使用难度"
         }
       ],
-      "correctAnswer": "B",
       "source": "权威zip 单选.txt:59",
-      "answerFormats": {
-        "brief": "AOP 把日志、安全和事务等横切逻辑集中处理，提高复用性。",
-        "detail": "AOP 把日志、安全和事务等横切逻辑集中处理，提高复用性。IoC 可降低组件耦合，但不能保证完全杜绝耦合；Spring 的目标是简化常见企业应用开发。",
-        "points": [
-          "AOP 把日志、安全和事务等横切逻辑集中处理，提高复用性。IoC 可降低组件耦合，但不能保证完全杜绝耦合；Spring 的目标是简化常见企业应用开发。"
-        ]
-      }
+      "stem": "以下有关Spring框架优点的说法正确的是()。",
+      "tags": [
+        "Spring"
+      ],
+      "topic": "Spring",
+      "type": "single"
     },
     {
       "answerFormats": {
@@ -2451,14 +2451,16 @@
       "type": "single"
     },
     {
-      "id": "javaee-zip-single-64",
-      "topic": "SSM 框架整合",
+      "answerFormats": {
+        "brief": "MyBatis 与 Spring 的持久层整合需要数据库属性、Spring 容器及 MyBatis 配置；springmvc-config.xml 属于 Web 表现层配置，不是这项持久层整合的必需文件。",
+        "detail": "MyBatis 与 Spring 的持久层整合需要数据库属性、Spring 容器及 MyBatis 配置；springmvc-config.xml 属于 Web 表现层配置，不是这项持久层整合的必需文件。",
+        "points": [
+          "MyBatis 与 Spring 的持久层整合需要数据库属性、Spring 容器及 MyBatis 配置；springmvc-config.xml 属于 Web 表现层配置，不是这项持久层整合的必需文件。"
+        ]
+      },
+      "correctAnswer": "D",
       "examTag": "权威zip",
-      "tags": [
-        "SSM 框架整合"
-      ],
-      "type": "single",
-      "stem": "【单选题】进行MyBatis与Spring的整合配置文件编写时,不包括有()。",
+      "id": "javaee-zip-single-64",
       "options": [
         {
           "key": "A",
@@ -2477,25 +2479,25 @@
           "text": "springmvc-config.xml"
         }
       ],
-      "correctAnswer": "D",
       "source": "权威zip 单选.txt:64",
-      "answerFormats": {
-        "brief": "MyBatis 与 Spring 的持久层整合需要数据库属性、Spring 容器及 MyBatis 配置；springmvc-config.xml 属于 Web 表现层配置，不是这项持久层整合的必需文件。",
-        "detail": "MyBatis 与 Spring 的持久层整合需要数据库属性、Spring 容器及 MyBatis 配置；springmvc-config.xml 属于 Web 表现层配置，不是这项持久层整合的必需文件。",
-        "points": [
-          "MyBatis 与 Spring 的持久层整合需要数据库属性、Spring 容器及 MyBatis 配置；springmvc-config.xml 属于 Web 表现层配置，不是这项持久层整合的必需文件。"
-        ]
-      }
+      "stem": "【单选题】进行MyBatis与Spring的整合配置文件编写时,不包括有()。",
+      "tags": [
+        "SSM 框架整合"
+      ],
+      "topic": "SSM 框架整合",
+      "type": "single"
     },
     {
-      "id": "javaee-zip-single-65",
-      "topic": "Spring MVC",
+      "answerFormats": {
+        "brief": "@GetMapping、@PostMapping 等组合注解封装了特定 HTTP 方法的 @RequestMapping。",
+        "detail": "@GetMapping、@PostMapping 等组合注解封装了特定 HTTP 方法的 @RequestMapping。@GetMapping 只匹配 GET，不能同时代替 POST；这些注解简化常见请求映射。",
+        "points": [
+          "@GetMapping、@PostMapping 等组合注解封装了特定 HTTP 方法的 @RequestMapping。@GetMapping 只匹配 GET，不能同时代替 POST；这些注解简化常见请求映射。"
+        ]
+      },
+      "correctAnswer": "B",
       "examTag": "权威zip",
-      "tags": [
-        "Spring MVC"
-      ],
-      "type": "single",
-      "stem": "下面关于组合注解的说法正确的是()。",
+      "id": "javaee-zip-single-65",
       "options": [
         {
           "key": "A",
@@ -2514,15 +2516,13 @@
           "text": "@GetMapping注解可以用来匹配GET和POST方式的请求"
         }
       ],
-      "correctAnswer": "B",
       "source": "权威zip 单选.txt:65",
-      "answerFormats": {
-        "brief": "@GetMapping、@PostMapping 等组合注解封装了特定 HTTP 方法的 @RequestMapping。",
-        "detail": "@GetMapping、@PostMapping 等组合注解封装了特定 HTTP 方法的 @RequestMapping。@GetMapping 只匹配 GET，不能同时代替 POST；这些注解简化常见请求映射。",
-        "points": [
-          "@GetMapping、@PostMapping 等组合注解封装了特定 HTTP 方法的 @RequestMapping。@GetMapping 只匹配 GET，不能同时代替 POST；这些注解简化常见请求映射。"
-        ]
-      }
+      "stem": "下面关于组合注解的说法正确的是()。",
+      "tags": [
+        "Spring MVC"
+      ],
+      "topic": "Spring MVC",
+      "type": "single"
     },
     {
       "answerFormats": {
@@ -2589,7 +2589,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 单选.txt:67",
-      "stem": "下列选项中，MyBatis-Plus用于标识实体类中和数据表主键字段对应属性的注解是\n \n( )。",
+      "stem": "下列选项中，MyBatis-Plus用于标识实体类中和数据表主键字段对应属性的注解是( )。",
       "tags": [
         "MyBatis-Plus",
         "主键映射"
@@ -2673,14 +2673,16 @@
       "type": "single"
     },
     {
-      "id": "javaee-zip-single-70",
-      "topic": "MyBatis",
+      "answerFormats": {
+        "brief": "choose 类似 switch，只执行首个满足条件的 when；没有命中时执行 otherwise。",
+        "detail": "choose 类似 switch，只执行首个满足条件的 when；没有命中时执行 otherwise。多个独立 if 可以同时成立，因此不适用于只选一个分支的场景。",
+        "points": [
+          "choose 类似 switch，只执行首个满足条件的 when；没有命中时执行 otherwise。多个独立 if 可以同时成立，因此不适用于只选一个分支的场景。"
+        ]
+      },
+      "correctAnswer": "B",
       "examTag": "权威zip",
-      "tags": [
-        "MyBatis"
-      ],
-      "type": "single",
-      "stem": "当有多个选择的情况是,值需要从多个选项中选择一个去执行时,可以使用的动态SQL元\n \n素是()",
+      "id": "javaee-zip-single-70",
       "options": [
         {
           "key": "A",
@@ -2699,15 +2701,13 @@
           "text": "<set>"
         }
       ],
-      "correctAnswer": "B",
       "source": "权威zip 单选.txt:70",
-      "answerFormats": {
-        "brief": "choose 类似 switch，只执行首个满足条件的 when；没有命中时执行 otherwise。",
-        "detail": "choose 类似 switch，只执行首个满足条件的 when；没有命中时执行 otherwise。多个独立 if 可以同时成立，因此不适用于只选一个分支的场景。",
-        "points": [
-          "choose 类似 switch，只执行首个满足条件的 when；没有命中时执行 otherwise。多个独立 if 可以同时成立，因此不适用于只选一个分支的场景。"
-        ]
-      }
+      "stem": "当有多个选择的情况是,值需要从多个选项中选择一个去执行时,可以使用的动态SQL元素是()",
+      "tags": [
+        "MyBatis"
+      ],
+      "topic": "MyBatis",
+      "type": "single"
     },
     {
       "answerFormats": {
@@ -2747,14 +2747,16 @@
       "type": "single"
     },
     {
-      "id": "javaee-zip-single-72",
-      "topic": "SSM 框架整合",
+      "answerFormats": {
+        "brief": "指定 sqlSessionTemplateBeanName 后，会使用该 SqlSessionTemplate，其内部已关联会话工厂，因此 sqlSessionFactoryBeanName 不再生效。",
+        "detail": "指定 sqlSessionTemplateBeanName 后，会使用该 SqlSessionTemplate，其内部已关联会话工厂，因此 sqlSessionFactoryBeanName 不再生效。basePackage、annotationClass 分别控制扫描范围和注解筛选。",
+        "points": [
+          "指定 sqlSessionTemplateBeanName 后，会使用该 SqlSessionTemplate，其内部已关联会话工厂，因此 sqlSessionFactoryBeanName 不再生效。basePackage、annotationClass 分别控制扫描范围和注解筛选。"
+        ]
+      },
+      "correctAnswer": "D",
       "examTag": "权威zip",
-      "tags": [
-        "SSM 框架整合"
-      ],
-      "type": "single",
-      "stem": "【单选题】MapperScannerConfigurer类在Spring配置文件中使用时可以配置的属性及\n \n说明错误的是()",
+      "id": "javaee-zip-single-72",
       "options": [
         {
           "key": "A",
@@ -2773,15 +2775,13 @@
           "text": "sqlSessionTemplateBeanName:指定在Spring中定义的SqlSessionTemplate的Bean名称。如果定义此属性,则\nsqlSessionFactoryBeanName将起作用"
         }
       ],
-      "correctAnswer": "D",
       "source": "权威zip 单选.txt:72",
-      "answerFormats": {
-        "brief": "指定 sqlSessionTemplateBeanName 后，会使用该 SqlSessionTemplate，其内部已关联会话工厂，因此 sqlSessionFactoryBeanName 不再生效。",
-        "detail": "指定 sqlSessionTemplateBeanName 后，会使用该 SqlSessionTemplate，其内部已关联会话工厂，因此 sqlSessionFactoryBeanName 不再生效。basePackage、annotationClass 分别控制扫描范围和注解筛选。",
-        "points": [
-          "指定 sqlSessionTemplateBeanName 后，会使用该 SqlSessionTemplate，其内部已关联会话工厂，因此 sqlSessionFactoryBeanName 不再生效。basePackage、annotationClass 分别控制扫描范围和注解筛选。"
-        ]
-      }
+      "stem": "【单选题】MapperScannerConfigurer类在Spring配置文件中使用时可以配置的属性及说明错误的是()",
+      "tags": [
+        "SSM 框架整合"
+      ],
+      "topic": "SSM 框架整合",
+      "type": "single"
     },
     {
       "answerFormats": {
@@ -2959,7 +2959,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 单选.txt:77",
-      "stem": "【单选题】\n \n下列选项，不是HandlerInterceptor接口中的方法的是( )。",
+      "stem": "【单选题】下列选项，不是HandlerInterceptor接口中的方法的是( )。",
       "tags": [
         "Spring MVC",
         "拦截器"
@@ -3006,14 +3006,16 @@
       "type": "single"
     },
     {
-      "id": "javaee-zip-single-79",
-      "topic": "Spring",
+      "answerFormats": {
+        "brief": "事务传播行为决定方法如何加入或创建事务。",
+        "detail": "事务传播行为决定方法如何加入或创建事务。PlatformTransactionManager 管理提交回滚，TransactionDefinition 定义规则，TransactionStatus 保存状态；普通只读查询并非一概必须显式开启事务。",
+        "points": [
+          "事务传播行为决定方法如何加入或创建事务。PlatformTransactionManager 管理提交回滚，TransactionDefinition 定义规则，TransactionStatus 保存状态；普通只读查询并非一概必须显式开启事务。"
+        ]
+      },
+      "correctAnswer": "D",
       "examTag": "权威zip",
-      "tags": [
-        "Spring"
-      ],
-      "type": "single",
-      "stem": "以下有关Spring事务管理及核心接口说法错误的是()。",
+      "id": "javaee-zip-single-79",
       "options": [
         {
           "key": "A",
@@ -3032,15 +3034,13 @@
           "text": "在事务管理过程中,传播行为可以控制是否需要创建事务以及如何创建事务,通常情况下,对于数据的查询、插入、\n更新和删除操作,必须进行事务管理"
         }
       ],
-      "correctAnswer": "D",
       "source": "权威zip 单选.txt:79",
-      "answerFormats": {
-        "brief": "事务传播行为决定方法如何加入或创建事务。",
-        "detail": "事务传播行为决定方法如何加入或创建事务。PlatformTransactionManager 管理提交回滚，TransactionDefinition 定义规则，TransactionStatus 保存状态；普通只读查询并非一概必须显式开启事务。",
-        "points": [
-          "事务传播行为决定方法如何加入或创建事务。PlatformTransactionManager 管理提交回滚，TransactionDefinition 定义规则，TransactionStatus 保存状态；普通只读查询并非一概必须显式开启事务。"
-        ]
-      }
+      "stem": "以下有关Spring事务管理及核心接口说法错误的是()。",
+      "tags": [
+        "Spring"
+      ],
+      "topic": "Spring",
+      "type": "single"
     },
     {
       "answerFormats": {
@@ -3072,7 +3072,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 单选.txt:80",
-      "stem": "下列选项中，MyBatis-Plus条件构造器用于构建字段中值等于指定值的条件的方法是\n \n( )。",
+      "stem": "下列选项中，MyBatis-Plus条件构造器用于构建字段中值等于指定值的条件的方法是( )。",
       "tags": [
         "MyBatis-Plus",
         "条件构造器"
@@ -3379,14 +3379,16 @@
       "type": "single"
     },
     {
-      "id": "javaee-zip-single-89",
-      "topic": "Spring",
+      "answerFormats": {
+        "brief": "Spring 的主要优势是 IoC 解耦、AOP 和声明式事务，以及方便整合其他框架。",
+        "detail": "Spring 的主要优势是 IoC 解耦、AOP 和声明式事务，以及方便整合其他框架。“提供强大的页面标签以减少页面代码”不是此题所指的核心框架优势。",
+        "points": [
+          "Spring 的主要优势是 IoC 解耦、AOP 和声明式事务，以及方便整合其他框架。“提供强大的页面标签以减少页面代码”不是此题所指的核心框架优势。"
+        ]
+      },
+      "correctAnswer": "A",
       "examTag": "权威zip",
-      "tags": [
-        "Spring"
-      ],
-      "type": "single",
-      "stem": "下列选项中,不属于Spring框架优点的是()。",
+      "id": "javaee-zip-single-89",
       "options": [
         {
           "key": "A",
@@ -3405,15 +3407,13 @@
           "text": "方便集成各种优秀框架"
         }
       ],
-      "correctAnswer": "A",
       "source": "权威zip 单选.txt:89",
-      "answerFormats": {
-        "brief": "Spring 的主要优势是 IoC 解耦、AOP 和声明式事务，以及方便整合其他框架。",
-        "detail": "Spring 的主要优势是 IoC 解耦、AOP 和声明式事务，以及方便整合其他框架。“提供强大的页面标签以减少页面代码”不是此题所指的核心框架优势。",
-        "points": [
-          "Spring 的主要优势是 IoC 解耦、AOP 和声明式事务，以及方便整合其他框架。“提供强大的页面标签以减少页面代码”不是此题所指的核心框架优势。"
-        ]
-      }
+      "stem": "下列选项中,不属于Spring框架优点的是()。",
+      "tags": [
+        "Spring"
+      ],
+      "topic": "Spring",
+      "type": "single"
     },
     {
       "answerFormats": {
@@ -3608,14 +3608,16 @@
       "type": "single"
     },
     {
-      "id": "javaee-zip-single-95",
-      "topic": "Spring MVC",
+      "answerFormats": {
+        "brief": "按传统 Spring MVC 表单绑定口径，List 等集合通常作为包装 POJO 的属性，通过 users[0].name 一类路径绑定；数组可接收同名的多个参数。",
+        "detail": "按传统 Spring MVC 表单绑定口径，List 等集合通常作为包装 POJO 的属性，通过 users[0].name 一类路径绑定；数组可接收同名的多个参数。此题依 zip 选 D；现代 @RequestBody 或 @RequestParam 场景可以直接接收集合，需区分使用条件。",
+        "points": [
+          "按传统 Spring MVC 表单绑定口径，List 等集合通常作为包装 POJO 的属性，通过 users[0].name 一类路径绑定；数组可接收同名的多个参数。此题依 zip 选 D；现代 @RequestBody 或 @RequestParam 场景可以直接接收集合，需区分使用条件。"
+        ]
+      },
+      "correctAnswer": "D",
       "examTag": "权威zip",
-      "tags": [
-        "Spring MVC"
-      ],
-      "type": "single",
-      "stem": "以下有关Spring MVC数据绑定中集合数据绑定的说法正确的是()。",
+      "id": "javaee-zip-single-95",
       "options": [
         {
           "key": "A",
@@ -3634,25 +3636,25 @@
           "text": "在使用集合数据绑定时,后台方法中不支持直接使用集合形参进行数据绑定"
         }
       ],
-      "correctAnswer": "D",
       "source": "权威zip 单选.txt:95",
-      "answerFormats": {
-        "brief": "按传统 Spring MVC 表单绑定口径，List 等集合通常作为包装 POJO 的属性，通过 users[0].name 一类路径绑定；数组可接收同名的多个参数。",
-        "detail": "按传统 Spring MVC 表单绑定口径，List 等集合通常作为包装 POJO 的属性，通过 users[0].name 一类路径绑定；数组可接收同名的多个参数。此题依 zip 选 D；现代 @RequestBody 或 @RequestParam 场景可以直接接收集合，需区分使用条件。",
-        "points": [
-          "按传统 Spring MVC 表单绑定口径，List 等集合通常作为包装 POJO 的属性，通过 users[0].name 一类路径绑定；数组可接收同名的多个参数。此题依 zip 选 D；现代 @RequestBody 或 @RequestParam 场景可以直接接收集合，需区分使用条件。"
-        ]
-      }
-    },
-    {
-      "id": "javaee-zip-single-96",
-      "topic": "Spring MVC",
-      "examTag": "权威zip",
+      "stem": "以下有关Spring MVC数据绑定中集合数据绑定的说法正确的是()。",
       "tags": [
         "Spring MVC"
       ],
-      "type": "single",
-      "stem": "下面选项中,哪一个是Spring的编码过滤器类()",
+      "topic": "Spring MVC",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "CharacterEncodingFilter 是 Spring Web 提供的字符编码过滤器，通常设置 encoding 和强制编码策略，以便在读取请求参数前统一字符编码。",
+        "detail": "CharacterEncodingFilter 是 Spring Web 提供的字符编码过滤器，通常设置 encoding 和强制编码策略，以便在读取请求参数前统一字符编码。",
+        "points": [
+          "CharacterEncodingFilter 是 Spring Web 提供的字符编码过滤器，通常设置 encoding 和强制编码策略，以便在读取请求参数前统一字符编码。"
+        ]
+      },
+      "correctAnswer": "B",
+      "examTag": "权威zip",
+      "id": "javaee-zip-single-96",
       "options": [
         {
           "key": "A",
@@ -3671,15 +3673,13 @@
           "text": "org.springframework.web.filter.CharacterFilter"
         }
       ],
-      "correctAnswer": "B",
       "source": "权威zip 单选.txt:96",
-      "answerFormats": {
-        "brief": "CharacterEncodingFilter 是 Spring Web 提供的字符编码过滤器，通常设置 encoding 和强制编码策略，以便在读取请求参数前统一字符编码。",
-        "detail": "CharacterEncodingFilter 是 Spring Web 提供的字符编码过滤器，通常设置 encoding 和强制编码策略，以便在读取请求参数前统一字符编码。",
-        "points": [
-          "CharacterEncodingFilter 是 Spring Web 提供的字符编码过滤器，通常设置 encoding 和强制编码策略，以便在读取请求参数前统一字符编码。"
-        ]
-      }
+      "stem": "下面选项中,哪一个是Spring的编码过滤器类()",
+      "tags": [
+        "Spring MVC"
+      ],
+      "topic": "Spring MVC",
+      "type": "single"
     },
     {
       "answerFormats": {
@@ -3796,14 +3796,16 @@
       "type": "single"
     },
     {
-      "id": "javaee-zip-single-100",
-      "topic": "Spring",
+      "answerFormats": {
+        "brief": "void 返回类型不代表同时返回数据和跳转视图；方法可直接通过响应流写出异步结果。",
+        "detail": "void 返回类型不代表同时返回数据和跳转视图；方法可直接通过响应流写出异步结果。ModelAndView 可携带模型并指定视图，String 可配合 Model 参数传递数据并返回视图名。本题按 zip 单选答案取 D。",
+        "points": [
+          "void 返回类型不代表同时返回数据和跳转视图；方法可直接通过响应流写出异步结果。ModelAndView 可携带模型并指定视图，String 可配合 Model 参数传递数据并返回视图名。本题按 zip 单选答案取 D。"
+        ]
+      },
+      "correctAnswer": "D",
       "examTag": "权威zip",
-      "tags": [
-        "Spring"
-      ],
-      "type": "single",
-      "stem": "下面关于请求处理方法返回类型说法错误的是()。",
+      "id": "javaee-zip-single-100",
       "options": [
         {
           "key": "A",
@@ -3822,15 +3824,13 @@
           "text": "void类型主要在异步请求时使用,它既返回数据,又跳转视图"
         }
       ],
-      "correctAnswer": "D",
       "source": "权威zip 单选.txt:100",
-      "answerFormats": {
-        "brief": "void 返回类型不代表同时返回数据和跳转视图；方法可直接通过响应流写出异步结果。",
-        "detail": "void 返回类型不代表同时返回数据和跳转视图；方法可直接通过响应流写出异步结果。ModelAndView 可携带模型并指定视图，String 可配合 Model 参数传递数据并返回视图名。本题按 zip 单选答案取 D。",
-        "points": [
-          "void 返回类型不代表同时返回数据和跳转视图；方法可直接通过响应流写出异步结果。ModelAndView 可携带模型并指定视图，String 可配合 Model 参数传递数据并返回视图名。本题按 zip 单选答案取 D。"
-        ]
-      }
+      "stem": "下面关于请求处理方法返回类型说法错误的是()。",
+      "tags": [
+        "Spring"
+      ],
+      "topic": "Spring",
+      "type": "single"
     },
     {
       "answerFormats": {
@@ -3986,14 +3986,16 @@
       "type": "single"
     },
     {
-      "id": "javaee-zip-single-105",
-      "topic": "Spring JDBC",
+      "answerFormats": {
+        "brief": "Spring JDBC 的传统四包为 core、datasource、object、support。",
+        "detail": "Spring JDBC 的传统四包为 core、datasource、object、support。数据库驱动由 JDBC 驱动实现提供，driverClass 是数据源配置概念，不是其中一个 Spring JDBC 包。",
+        "points": [
+          "Spring JDBC 的传统四包为 core、datasource、object、support。数据库驱动由 JDBC 驱动实现提供，driverClass 是数据源配置概念，不是其中一个 Spring JDBC 包。"
+        ]
+      },
+      "correctAnswer": "C",
       "examTag": "权威zip",
-      "tags": [
-        "Spring JDBC"
-      ],
-      "type": "single",
-      "stem": "Spring JDBC模块主要由4个包组成，其中不包括（）。",
+      "id": "javaee-zip-single-105",
       "options": [
         {
           "key": "A",
@@ -4012,15 +4014,13 @@
           "text": "support（支持包）"
         }
       ],
-      "correctAnswer": "C",
       "source": "权威zip 单选.txt:105",
-      "answerFormats": {
-        "brief": "Spring JDBC 的传统四包为 core、datasource、object、support。",
-        "detail": "Spring JDBC 的传统四包为 core、datasource、object、support。数据库驱动由 JDBC 驱动实现提供，driverClass 是数据源配置概念，不是其中一个 Spring JDBC 包。",
-        "points": [
-          "Spring JDBC 的传统四包为 core、datasource、object、support。数据库驱动由 JDBC 驱动实现提供，driverClass 是数据源配置概念，不是其中一个 Spring JDBC 包。"
-        ]
-      }
+      "stem": "Spring JDBC模块主要由4个包组成，其中不包括（）。",
+      "tags": [
+        "Spring JDBC"
+      ],
+      "topic": "Spring JDBC",
+      "type": "single"
     },
     {
       "answerFormats": {
@@ -4124,7 +4124,7 @@
         }
       ],
       "source": "第七次线上测试（2026-2027-1）；权威zip 单选.txt:108",
-      "stem": "使用ORM框架后，应用程序不再直接访问底层数据库，而是以（）的方式来操作持久化对象\n（PO，即Persisent Object）。",
+      "stem": "使用ORM框架后，应用程序不再直接访问底层数据库，而是以（）的方式来操作持久化对象（PO，即Persisent Object）。",
       "tags": [
         "第七次线上测试",
         "期中测试"
@@ -4171,14 +4171,16 @@
       "type": "single"
     },
     {
-      "id": "javaee-zip-single-110",
-      "topic": "Spring",
+      "answerFormats": {
+        "brief": "在“多”的一方,添加“一”的一方的主键作为外键。",
+        "detail": "在“多”的一方,添加“一”的一方的主键作为外键",
+        "points": [
+          "在“多”的一方,添加“一”的一方的主键作为外键"
+        ]
+      },
+      "correctAnswer": "B",
       "examTag": "权威zip",
-      "tags": [
-        "Spring"
-      ],
-      "type": "single",
-      "stem": "下面关于数据库中多表之间关联关系说法错误的是()",
+      "id": "javaee-zip-single-110",
       "options": [
         {
           "key": "A",
@@ -4197,25 +4199,25 @@
           "text": "多对多关联关系的两个表的主键成可以为联合主键或使用新的字段作为主键"
         }
       ],
-      "correctAnswer": "B",
       "source": "权威zip 单选.txt:110",
-      "answerFormats": {
-        "brief": "在“多”的一方,添加“一”的一方的主键作为外键。",
-        "detail": "在“多”的一方,添加“一”的一方的主键作为外键",
-        "points": [
-          "在“多”的一方,添加“一”的一方的主键作为外键"
-        ]
-      }
+      "stem": "下面关于数据库中多表之间关联关系说法错误的是()",
+      "tags": [
+        "Spring"
+      ],
+      "topic": "Spring",
+      "type": "single"
     },
     {
-      "id": "javaee-zip-single-111",
-      "topic": "Spring JDBC",
+      "answerFormats": {
+        "brief": "JdbcTemplate 位于 org.springframework.jdbc.core，属于核心包；它封装连接、语句执行和资源释放，把结果映射交给 RowMapper 等回调。",
+        "detail": "JdbcTemplate 位于 org.springframework.jdbc.core，属于核心包；它封装连接、语句执行和资源释放，把结果映射交给 RowMapper 等回调。",
+        "points": [
+          "JdbcTemplate 位于 org.springframework.jdbc.core，属于核心包；它封装连接、语句执行和资源释放，把结果映射交给 RowMapper 等回调。"
+        ]
+      },
+      "correctAnswer": "A",
       "examTag": "权威zip",
-      "tags": [
-        "Spring JDBC"
-      ],
-      "type": "single",
-      "stem": "JdbcTemplate类包含在Spring JDBC模块的哪个包中（）",
+      "id": "javaee-zip-single-111",
       "options": [
         {
           "key": "A",
@@ -4234,15 +4236,13 @@
           "text": "支持包"
         }
       ],
-      "correctAnswer": "A",
       "source": "权威zip 单选.txt:111",
-      "answerFormats": {
-        "brief": "JdbcTemplate 位于 org.springframework.jdbc.core，属于核心包；它封装连接、语句执行和资源释放，把结果映射交给 RowMapper 等回调。",
-        "detail": "JdbcTemplate 位于 org.springframework.jdbc.core，属于核心包；它封装连接、语句执行和资源释放，把结果映射交给 RowMapper 等回调。",
-        "points": [
-          "JdbcTemplate 位于 org.springframework.jdbc.core，属于核心包；它封装连接、语句执行和资源释放，把结果映射交给 RowMapper 等回调。"
-        ]
-      }
+      "stem": "JdbcTemplate类包含在Spring JDBC模块的哪个包中（）",
+      "tags": [
+        "Spring JDBC"
+      ],
+      "topic": "Spring JDBC",
+      "type": "single"
     },
     {
       "answerFormats": {
@@ -4280,14 +4280,16 @@
       "type": "single"
     },
     {
-      "id": "javaee-zip-single-113",
-      "topic": "SSM 框架整合",
+      "answerFormats": {
+        "brief": "MyBatis 与 Spring 整合后由 Spring 管理事务。",
+        "detail": "MyBatis 与 Spring 整合后由 Spring 管理事务。配置事务管理器并启用事务注解后，通常在业务层方法或类上使用 @Transactional，而不是在表现层承担业务事务。",
+        "points": [
+          "MyBatis 与 Spring 整合后由 Spring 管理事务。配置事务管理器并启用事务注解后，通常在业务层方法或类上使用 @Transactional，而不是在表现层承担业务事务。"
+        ]
+      },
+      "correctAnswer": "C",
       "examTag": "权威zip",
-      "tags": [
-        "SSM 框架整合"
-      ],
-      "type": "single",
-      "stem": "【单选题】在MyBatis+Spring的项目中,以下有关事务的相关说法正确的是()",
+      "id": "javaee-zip-single-113",
       "options": [
         {
           "key": "A",
@@ -4306,25 +4308,25 @@
           "text": "进行注解开发时,需要使用@Transactional注解来标识表现层中的类"
         }
       ],
-      "correctAnswer": "C",
       "source": "权威zip 单选.txt:113",
-      "answerFormats": {
-        "brief": "MyBatis 与 Spring 整合后由 Spring 管理事务。",
-        "detail": "MyBatis 与 Spring 整合后由 Spring 管理事务。配置事务管理器并启用事务注解后，通常在业务层方法或类上使用 @Transactional，而不是在表现层承担业务事务。",
-        "points": [
-          "MyBatis 与 Spring 整合后由 Spring 管理事务。配置事务管理器并启用事务注解后，通常在业务层方法或类上使用 @Transactional，而不是在表现层承担业务事务。"
-        ]
-      }
+      "stem": "【单选题】在MyBatis+Spring的项目中,以下有关事务的相关说法正确的是()",
+      "tags": [
+        "SSM 框架整合"
+      ],
+      "topic": "SSM 框架整合",
+      "type": "single"
     },
     {
-      "id": "javaee-zip-single-114",
-      "topic": "Spring",
+      "answerFormats": {
+        "brief": "按本题传统 Spring 教材口径，核心接口是 PlatformTransactionManager、TransactionDefinition、TransactionStatus，分别管理事务、描述规则和记录状态；保留 zip 指定的 D。",
+        "detail": "按本题传统 Spring 教材口径，核心接口是 PlatformTransactionManager、TransactionDefinition、TransactionStatus，分别管理事务、描述规则和记录状态；保留 zip 指定的 D。",
+        "points": [
+          "按本题传统 Spring 教材口径，核心接口是 PlatformTransactionManager、TransactionDefinition、TransactionStatus，分别管理事务、描述规则和记录状态；保留 zip 指定的 D。"
+        ]
+      },
+      "correctAnswer": "D",
       "examTag": "权威zip",
-      "tags": [
-        "Spring"
-      ],
-      "type": "single",
-      "stem": "下列选项中,哪一个不是Spring中事务管理的核心接口()",
+      "id": "javaee-zip-single-114",
       "options": [
         {
           "key": "A",
@@ -4343,15 +4345,13 @@
           "text": "TransactionManager"
         }
       ],
-      "correctAnswer": "D",
       "source": "权威zip 单选.txt:114",
-      "answerFormats": {
-        "brief": "按本题传统 Spring 教材口径，核心接口是 PlatformTransactionManager、TransactionDefinition、TransactionStatus，分别管理事务、描述规则和记录状态；保留 zip 指定的 D。",
-        "detail": "按本题传统 Spring 教材口径，核心接口是 PlatformTransactionManager、TransactionDefinition、TransactionStatus，分别管理事务、描述规则和记录状态；保留 zip 指定的 D。",
-        "points": [
-          "按本题传统 Spring 教材口径，核心接口是 PlatformTransactionManager、TransactionDefinition、TransactionStatus，分别管理事务、描述规则和记录状态；保留 zip 指定的 D。"
-        ]
-      }
+      "stem": "下列选项中,哪一个不是Spring中事务管理的核心接口()",
+      "tags": [
+        "Spring"
+      ],
+      "topic": "Spring",
+      "type": "single"
     },
     {
       "answerFormats": {
@@ -4392,14 +4392,16 @@
       "type": "single"
     },
     {
-      "id": "javaee-zip-single-116",
-      "topic": "Spring",
+      "answerFormats": {
+        "brief": "Spring 4.3 的作用域包含 singleton、prototype，以及 Web 环境的 request、session、application、websocket 和 Portlet 场景的 globalSession。",
+        "detail": "Spring 4.3 的作用域包含 singleton、prototype，以及 Web 环境的 request、session、application、websocket 和 Portlet 场景的 globalSession。response 是响应对象，不是 Bean 作用域。",
+        "points": [
+          "Spring 4.3 的作用域包含 singleton、prototype，以及 Web 环境的 request、session、application、websocket 和 Portlet 场景的 globalSession。response 是响应对象，不是 Bean 作用域。"
+        ]
+      },
+      "correctAnswer": "C",
       "examTag": "权威zip",
-      "tags": [
-        "Spring"
-      ],
-      "type": "single",
-      "stem": "以下哪些不属于Spring 4.3版本中Bean的作用域()",
+      "id": "javaee-zip-single-116",
       "options": [
         {
           "key": "A",
@@ -4418,15 +4420,13 @@
           "text": "globalSession"
         }
       ],
-      "correctAnswer": "C",
       "source": "权威zip 单选.txt:116",
-      "answerFormats": {
-        "brief": "Spring 4.3 的作用域包含 singleton、prototype，以及 Web 环境的 request、session、application、websocket 和 Portlet 场景的 globalSession。",
-        "detail": "Spring 4.3 的作用域包含 singleton、prototype，以及 Web 环境的 request、session、application、websocket 和 Portlet 场景的 globalSession。response 是响应对象，不是 Bean 作用域。",
-        "points": [
-          "Spring 4.3 的作用域包含 singleton、prototype，以及 Web 环境的 request、session、application、websocket 和 Portlet 场景的 globalSession。response 是响应对象，不是 Bean 作用域。"
-        ]
-      }
+      "stem": "以下哪些不属于Spring 4.3版本中Bean的作用域()",
+      "tags": [
+        "Spring"
+      ],
+      "topic": "Spring",
+      "type": "single"
     },
     {
       "answerFormats": {
@@ -4507,14 +4507,16 @@
       "type": "single"
     },
     {
-      "id": "javaee-zip-single-119",
-      "topic": "Spring",
+      "answerFormats": {
+        "brief": "构造器、静态工厂和实例工厂都可提供具体对象。",
+        "detail": "构造器、静态工厂和实例工厂都可提供具体对象。抽象方法只有声明，没有创建对象所需的方法体，须先提供具体实现，因此不是独立的 Bean 实例化方式。",
+        "points": [
+          "构造器、静态工厂和实例工厂都可提供具体对象。抽象方法只有声明，没有创建对象所需的方法体，须先提供具体实现，因此不是独立的 Bean 实例化方式。"
+        ]
+      },
+      "correctAnswer": "D",
       "examTag": "权威zip",
-      "tags": [
-        "Spring"
-      ],
-      "type": "single",
-      "stem": "下列选项中,不属于Spring中实例化Bean的方式的是()。",
+      "id": "javaee-zip-single-119",
       "options": [
         {
           "key": "A",
@@ -4533,15 +4535,13 @@
           "text": "抽象方法实例化"
         }
       ],
-      "correctAnswer": "D",
       "source": "权威zip 单选.txt:119",
-      "answerFormats": {
-        "brief": "构造器、静态工厂和实例工厂都可提供具体对象。",
-        "detail": "构造器、静态工厂和实例工厂都可提供具体对象。抽象方法只有声明，没有创建对象所需的方法体，须先提供具体实现，因此不是独立的 Bean 实例化方式。",
-        "points": [
-          "构造器、静态工厂和实例工厂都可提供具体对象。抽象方法只有声明，没有创建对象所需的方法体，须先提供具体实现，因此不是独立的 Bean 实例化方式。"
-        ]
-      }
+      "stem": "下列选项中,不属于Spring中实例化Bean的方式的是()。",
+      "tags": [
+        "Spring"
+      ],
+      "topic": "Spring",
+      "type": "single"
     },
     {
       "answerFormats": {
@@ -4683,7 +4683,7 @@
         }
       ],
       "source": "第四次线上测试（2026-2027-1）；权威zip 单选.txt:123",
-      "stem": "下面选项中,能够正确访问下面代码中方法是()\n \n@Controller\n\n\n@RequestMapping(\"/first\")\n\n\npublic class FirstController{\n\n\n@RequestMapping(\"/first\")\n\n\npublic\n\n\nString handleRequest(HttpServletRequest request,\n\n\nHttpServletResponse\n\n\nresponse, Model model) throws Exception {\n\n\nmodel.addAttribute(\"msg\",\n\n\n\"这是我的第一个Spring\n\n\nMVC程序\");\n\n\nreturn\n\n\n\"first\";\n}\n\n\n}",
+      "stem": "下面选项中,能够正确访问下面代码中方法是()\n\n```java\n@Controller\n@RequestMapping(\"/first\")\npublic class FirstController {\n    @RequestMapping(\"/first\")\n    public String handleRequest(HttpServletRequest request,\n            HttpServletResponse response, Model model) throws Exception {\n        model.addAttribute(\"msg\", \"这是我的第一个Spring MVC程序\");\n        return \"first\";\n    }\n}\n```",
       "tags": [
         "第四次线上测试",
         "期中测试"
@@ -4756,7 +4756,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 单选.txt:125",
-      "stem": "在Spring配置文件中,Bean的作用域是通过<bean>元素的scope属性来指定的,该属性 \n值可以设值不包括有()。",
+      "stem": "在Spring配置文件中,Bean的作用域是通过<bean>元素的scope属性来指定的,该属性值可以设值不包括有()。",
       "tags": [
         "Spring",
         "Bean 作用域"
@@ -4878,14 +4878,16 @@
       "type": "single"
     },
     {
-      "id": "javaee-zip-single-129",
-      "topic": "Spring MVC",
+      "answerFormats": {
+        "brief": "@RequestMapping 的 value 用于指定路径，写单个 value 时可省略属性名；路径也可省略，由其他映射条件和类级映射约束请求。",
+        "detail": "@RequestMapping 的 value 用于指定路径，写单个 value 时可省略属性名；路径也可省略，由其他映射条件和类级映射约束请求。因此 value 不是必须标注的属性。",
+        "points": [
+          "@RequestMapping 的 value 用于指定路径，写单个 value 时可省略属性名；路径也可省略，由其他映射条件和类级映射约束请求。因此 value 不是必须标注的属性。"
+        ]
+      },
+      "correctAnswer": "D",
       "examTag": "权威zip",
-      "tags": [
-        "Spring MVC"
-      ],
-      "type": "single",
-      "stem": "下面关于@RequestMapping注解说法错误的是()。",
+      "id": "javaee-zip-single-129",
       "options": [
         {
           "key": "A",
@@ -4904,15 +4906,13 @@
           "text": "@RequestMapping注解的value属性必须标注"
         }
       ],
-      "correctAnswer": "D",
       "source": "权威zip 单选.txt:129",
-      "answerFormats": {
-        "brief": "@RequestMapping 的 value 用于指定路径，写单个 value 时可省略属性名；路径也可省略，由其他映射条件和类级映射约束请求。",
-        "detail": "@RequestMapping 的 value 用于指定路径，写单个 value 时可省略属性名；路径也可省略，由其他映射条件和类级映射约束请求。因此 value 不是必须标注的属性。",
-        "points": [
-          "@RequestMapping 的 value 用于指定路径，写单个 value 时可省略属性名；路径也可省略，由其他映射条件和类级映射约束请求。因此 value 不是必须标注的属性。"
-        ]
-      }
+      "stem": "下面关于@RequestMapping注解说法错误的是()。",
+      "tags": [
+        "Spring MVC"
+      ],
+      "topic": "Spring MVC",
+      "type": "single"
     },
     {
       "answerFormats": {
@@ -4944,7 +4944,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 单选.txt:130",
-      "stem": "下列选项中，MyBatis-Plus的@TableField注解用于标识属性在数据库是否有对应字段 \n的属性是( )。",
+      "stem": "下列选项中，MyBatis-Plus的@TableField注解用于标识属性在数据库是否有对应字段的属性是( )。",
       "tags": [
         "MyBatis-Plus",
         "实体映射"
@@ -4953,14 +4953,16 @@
       "type": "single"
     },
     {
-      "id": "javaee-zip-single-131",
-      "topic": "MyBatis",
+      "answerFormats": {
+        "brief": "SQL 注入风险取决于用户输入是否通过参数绑定传入。",
+        "detail": "SQL 注入风险取决于用户输入是否通过参数绑定传入。concat 与 #{} 配合可以安全构造模糊匹配；直接用 ${} 拼接输入仍有风险。concat 属于数据库函数，使用时还需考虑数据库移植性。",
+        "points": [
+          "SQL 注入风险取决于用户输入是否通过参数绑定传入。concat 与 #{} 配合可以安全构造模糊匹配；直接用 ${} 拼接输入仍有风险。concat 属于数据库函数，使用时还需考虑数据库移植性。"
+        ]
+      },
+      "correctAnswer": "C",
       "examTag": "权威zip",
-      "tags": [
-        "MyBatis"
-      ],
-      "type": "single",
-      "stem": "关于MyBatis模糊查询中进行SQL字符串拼接时，说法错误的是（）。",
+      "id": "javaee-zip-single-131",
       "options": [
         {
           "key": "A",
@@ -4979,15 +4981,13 @@
           "text": "使用MySQL中的concat()函数进行字符串拼接，导致数据库移植性变差"
         }
       ],
-      "correctAnswer": "C",
       "source": "权威zip 单选.txt:131",
-      "answerFormats": {
-        "brief": "SQL 注入风险取决于用户输入是否通过参数绑定传入。",
-        "detail": "SQL 注入风险取决于用户输入是否通过参数绑定传入。concat 与 #{} 配合可以安全构造模糊匹配；直接用 ${} 拼接输入仍有风险。concat 属于数据库函数，使用时还需考虑数据库移植性。",
-        "points": [
-          "SQL 注入风险取决于用户输入是否通过参数绑定传入。concat 与 #{} 配合可以安全构造模糊匹配；直接用 ${} 拼接输入仍有风险。concat 属于数据库函数，使用时还需考虑数据库移植性。"
-        ]
-      }
+      "stem": "关于MyBatis模糊查询中进行SQL字符串拼接时，说法错误的是（）。",
+      "tags": [
+        "MyBatis"
+      ],
+      "topic": "MyBatis",
+      "type": "single"
     },
     {
       "answerFormats": {
@@ -5019,7 +5019,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 单选.txt:132",
-      "stem": "MyBatis中，标签若同时设置prefix=\"WHERE\"和prefixOverrides=\"AND\"，当内部条件\n \n生成\"ANDid=1\"时，最终拼接结果为？",
+      "stem": "MyBatis中，标签若同时设置prefix=\"WHERE\"和prefixOverrides=\"AND\"，当内部条件生成\"ANDid=1\"时，最终拼接结果为？",
       "tags": [
         "MyBatis",
         "动态 SQL"
@@ -5047,7 +5047,7 @@
         }
       ],
       "source": "第七次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:1",
-      "stem": "MyBaits中的<choose>、<when>、<otherwise>元素用于多条件分支判断,当<when>元\n \n素中的条件为真,就进行动态组装<when>元素内的SQL片段,以此类推()。( )",
+      "stem": "MyBaits中的<choose>、<when>、<otherwise>元素用于多条件分支判断,当<when>元素中的条件为真,就进行动态组装<when>元素内的SQL片段,以此类推()。( )",
       "tags": [
         "第七次线上测试",
         "期中测试"
@@ -5105,7 +5105,7 @@
         }
       ],
       "source": "第四次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:3；学习通模拟考试",
-      "stem": "要使用集合数据绑定,需要在包装类中定义一个包含用户信息类的集合,然后在接收方法中\n \n将参数类型定义为该包装类的集合。( )",
+      "stem": "要使用集合数据绑定,需要在包装类中定义一个包含用户信息类的集合,然后在接收方法中将参数类型定义为该包装类的集合。( )",
       "tags": [
         "第四次线上测试",
         "模拟卷",
@@ -5136,7 +5136,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:4",
-      "stem": "【判断题】在@Results注解中,可以包含多个@Result注解,一个@Result注解完成实体类 \n中一个属性和数据表中一个字段的映射。",
+      "stem": "【判断题】在@Results注解中,可以包含多个@Result注解,一个@Result注解完成实体类中一个属性和数据表中一个字段的映射。",
       "tags": [
         "MyBatis",
         "注解映射"
@@ -5220,7 +5220,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:7",
-      "stem": "实例化Bean有三种方式,分别为构造器实例化、静态工厂方式实例化和实例工厂方式实例 \n化(其中最常用的是构造器实例化)()。( )",
+      "stem": "实例化Bean有三种方式,分别为构造器实例化、静态工厂方式实例化和实例工厂方式实例化(其中最常用的是构造器实例化)()。( )",
       "tags": [
         "Spring",
         "Bean 实例化"
@@ -5364,7 +5364,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:12",
-      "stem": "在传统模式下,采用“new 被调用者”的方式来创建对象会导致调用者与被调用者之间的 \n耦合性增加,不利于后期项目的升级和维护()。",
+      "stem": "在传统模式下,采用“new 被调用者”的方式来创建对象会导致调用者与被调用者之间的耦合性增加,不利于后期项目的升级和维护()。",
       "tags": [
         "Spring",
         "控制反转"
@@ -5392,7 +5392,7 @@
         }
       ],
       "source": "第七次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:13",
-      "stem": "MyBatis动态SQL中<trim>元素就是为了去除组装的SQL语句中第一个多余的and或or。 \n()",
+      "stem": "MyBatis动态SQL中<trim>元素就是为了去除组装的SQL语句中第一个多余的and或or。()",
       "tags": [
         "第七次线上测试"
       ],
@@ -5421,7 +5421,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:14",
-      "stem": "Spring框架模块大体分为Core\n \nContainer、Data Access/Integration、Web、IoC(Aspect\nOriented Programming)、Instrumentation、Messaging和Test()。",
+      "stem": "Spring框架模块大体分为Core Container、Data Access/Integration、Web、IoC(Aspect Oriented Programming)、Instrumentation、Messaging和Test()。",
       "tags": [
         "Spring",
         "框架模块"
@@ -5478,7 +5478,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:16",
-      "stem": "项目中使用了Lombok提供的功能，可以选择引入Lombok对应的依赖，或者在IDEA中 \n安装Lombok的插件。",
+      "stem": "项目中使用了Lombok提供的功能，可以选择引入Lombok对应的依赖，或者在IDEA中安装Lombok的插件。",
       "tags": [
         "Java基础",
         "Lombok"
@@ -5506,7 +5506,7 @@
         }
       ],
       "source": "第七次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:17",
-      "stem": "<bind>元素中value的属性值就是拼接的查询字符串,即必须与传递的参数变量名一致, \n如username()( )",
+      "stem": "<bind>元素中value的属性值就是拼接的查询字符串,即必须与传递的参数变量名一致,如username()( )",
       "tags": [
         "第七次线上测试"
       ],
@@ -5535,7 +5535,7 @@
         }
       ],
       "source": "期中测试（2026-2027-1）；学习通模拟考试；权威zip 判断加2单选.txt:18",
-      "stem": "【判断题】如果对Spring MVC中所有异常进行统一处理，可以使用Spring MVC提供的\n \n异常处理器HandlerExceptionResolver。",
+      "stem": "【判断题】如果对Spring MVC中所有异常进行统一处理，可以使用Spring MVC提供的异常处理器HandlerExceptionResolver。",
       "tags": [
         "期中测试",
         "模拟卷",
@@ -5622,7 +5622,7 @@
         }
       ],
       "source": "第六次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:21",
-      "stem": "SqlSessionFactory是MyBatis框架中十分重要的对象，它是单个数据库映射关系经过编译后的内存\n镜像，其主要作用是创建SqlSession（）",
+      "stem": "SqlSessionFactory是MyBatis框架中十分重要的对象，它是单个数据库映射关系经过编译后的内存镜像，其主要作用是创建SqlSession（）",
       "tags": [
         "第六次线上测试"
       ],
@@ -5651,7 +5651,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:22；学习通模拟考试",
-      "stem": "除了可以像上述通过外部配置文件来定义属性值外，还可以通过配置<properties>元素的子元素\n<property>，以及通过方法\n参数传递的方式来获取属性值（）",
+      "stem": "除了可以像上述通过外部配置文件来定义属性值外，还可以通过配置<properties>元素的子元素<property>，以及通过方法参数传递的方式来获取属性值（）",
       "tags": [
         "MyBatis",
         "属性配置",
@@ -5712,7 +5712,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:24",
-      "stem": "在Spring的所有JAR包中,包含一个名为spring-tx-4.3.6.RELEASE的JAR包,该包就是Spring\n \n提供的用于事务管理的依赖包()。( )",
+      "stem": "在Spring的所有JAR包中,包含一个名为spring-tx-4.3.6.RELEASE的JAR包,该包就是Spring提供的用于事务管理的依赖包()。( )",
       "tags": [
         "Spring 事务管理",
         "事务接口"
@@ -5740,7 +5740,7 @@
         }
       ],
       "source": "第七次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:25",
-      "stem": "可以将任何可迭代对象(如列表、集合等)和任何的字典或者数组对象传递给<foreach>\n \n作为集合参数()。( )",
+      "stem": "可以将任何可迭代对象(如列表、集合等)和任何的字典或者数组对象传递给<foreach>作为集合参数()。( )",
       "tags": [
         "第七次线上测试"
       ],
@@ -5767,7 +5767,7 @@
         }
       ],
       "source": "第七次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:26",
-      "stem": "SqlSession实例也是线程安全的，可以将其放在一个类的静态字段、实例字段或任何类型的管理范\n围（如Servlet的HttpSession）中使用（）",
+      "stem": "SqlSession实例也是线程安全的，可以将其放在一个类的静态字段、实例字段或任何类型的管理范围（如Servlet的HttpSession）中使用（）",
       "tags": [
         "第七次线上测试"
       ],
@@ -5794,7 +5794,7 @@
         }
       ],
       "source": "第六次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:27",
-      "stem": "MyBatis是一个全表映射的框架，通常开发者只需定义好持久化对象到数据库表的映射关系，就可\n以通过MyBatis提供的方法完成持久层操作。",
+      "stem": "MyBatis是一个全表映射的框架，通常开发者只需定义好持久化对象到数据库表的映射关系，就可以通过MyBatis提供的方法完成持久层操作。",
       "tags": [
         "第六次线上测试"
       ],
@@ -5823,7 +5823,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:28",
-      "stem": "【判断题】在实现MyBatis与Spring的整合时,涉及到数据库访问,还要根据具体的数据库\n \n类型选择对应的数据库驱动JAR包。()",
+      "stem": "【判断题】在实现MyBatis与Spring的整合时,涉及到数据库访问,还要根据具体的数据库类型选择对应的数据库驱动JAR包。()",
       "tags": [
         "SSM 框架整合",
         "数据源"
@@ -5851,7 +5851,7 @@
         }
       ],
       "source": "第四次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:29",
-      "stem": "自定义类型转换器的配置中,Bean的类名称必须为\n \norg.springframework.context.support.ConversionServiceFactoryBean( )",
+      "stem": "自定义类型转换器的配置中,Bean的类名称必须为org.springframework.context.support.ConversionServiceFactoryBean( )",
       "tags": [
         "第四次线上测试"
       ],
@@ -6021,7 +6021,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:35",
-      "stem": "【判断题】MyBaits与Spring进行整合时,Dao层开发可以使用传统的DAO方式的开发整 \n合,以及Mapper接口方式的开发整合()。",
+      "stem": "【判断题】MyBaits与Spring进行整合时,Dao层开发可以使用传统的DAO方式的开发整合,以及Mapper接口方式的开发整合()。",
       "tags": [
         "SSM 框架整合",
         "DAO 开发"
@@ -6051,7 +6051,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:36",
-      "stem": "MyBatis动态SQL中的<choose>、<when>、<otherwise>元素类似Java中的switch…\n \ncase…default语句,用于进行多条件分支判断()( )",
+      "stem": "MyBatis动态SQL中的<choose>、<when>、<otherwise>元素类似Java中的switch…case…default语句,用于进行多条件分支判断()( )",
       "tags": [
         "MyBatis",
         "动态 SQL"
@@ -6079,7 +6079,7 @@
         }
       ],
       "source": "第六次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:37",
-      "stem": "如果项目中使用的SSM整合开发，就需要在MyBatis中配置事务管理器，而在Spring中进行数据源\n配置（）",
+      "stem": "如果项目中使用的SSM整合开发，就需要在MyBatis中配置事务管理器，而在Spring中进行数据源配置（）",
       "tags": [
         "第六次线上测试"
       ],
@@ -6108,7 +6108,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:38",
-      "stem": "MyBatis映射文件中<association>元素的属性select用于指定引入嵌套查询的子SQL语\n \n句,该属性用于关联映射中的嵌套查询()",
+      "stem": "MyBatis映射文件中<association>元素的属性select用于指定引入嵌套查询的子SQL语句,该属性用于关联映射中的嵌套查询()",
       "tags": [
         "MyBatis",
         "关联映射"
@@ -6336,7 +6336,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:46",
-      "stem": "【判断题】SqlSessionTemplate是mybatis-spring的核心类,它负责管理MyBatis的\n \nSqlSession,调用MyBatis的SQL方法。当调用SQL方法时,SqlSessionTemplate将会保证使用的\nSqlSession和当前Spring的事务是相关的。()",
+      "stem": "【判断题】SqlSessionTemplate是mybatis-spring的核心类,它负责管理MyBatis的SqlSession,调用MyBatis的SQL方法。当调用SQL方法时,SqlSessionTemplate将会保证使用的SqlSession和当前Spring的事务是相关的。()",
       "tags": [
         "SSM 框架整合",
         "会话管理"
@@ -6366,7 +6366,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:47",
-      "stem": "【判断题】通常情况下,MapperScannerConfigurer在使用时只需通过basePackage属性 \n指定需要扫描的包即可,Spring会自动的通过包中的接口来生成映射器()",
+      "stem": "【判断题】通常情况下,MapperScannerConfigurer在使用时只需通过basePackage属性指定需要扫描的包即可,Spring会自动的通过包中的接口来生成映射器()",
       "tags": [
         "SSM 框架整合",
         "Mapper 扫描"
@@ -6396,7 +6396,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:48",
-      "stem": "<properties>是一个配置属性的元素，该元素通常用来将内部的配置外在化，即通过外部的配置来\n动态的替换内部定义的属性（）",
+      "stem": "<properties>是一个配置属性的元素，该元素通常用来将内部的配置外在化，即通过外部的配置来动态的替换内部定义的属性（）",
       "tags": [
         "MyBatis",
         "属性配置"
@@ -6426,7 +6426,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:49",
-      "stem": "【判断题】MyBatis中,@Update注解用于映射更新语句,其作用等同于XML配置文件中\n \n的<update>元素。",
+      "stem": "【判断题】MyBatis中,@Update注解用于映射更新语句,其作用等同于XML配置文件中的<update>元素。",
       "tags": [
         "MyBatis",
         "注解映射"
@@ -6481,7 +6481,7 @@
         }
       ],
       "source": "第四次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:51",
-      "stem": "在控制器类中,每一个请求处理方法都可以有一个多种类型的参数,以及多个不同类型的 \n返回结果。( )",
+      "stem": "在控制器类中,每一个请求处理方法都可以有一个多种类型的参数,以及多个不同类型的返回结果。( )",
       "tags": [
         "第四次线上测试"
       ],
@@ -6654,7 +6654,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:57",
-      "stem": "Spring是由Rod Johnson组织和开发的一个分层的JavaSE/EE\n \nfull-stack(一站式)轻量级开源框架()。",
+      "stem": "Spring是由Rod Johnson组织和开发的一个分层的JavaSE/EE full-stack(一站式)轻量级开源框架()。",
       "tags": [
         "Spring",
         "框架基础"
@@ -6684,7 +6684,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:58",
-      "stem": "MyBatis的全局配置文件，通常配置了MyBatis的运行环境等信息，其中主要内容是获取数据库连接\n（）。",
+      "stem": "MyBatis的全局配置文件，通常配置了MyBatis的运行环境等信息，其中主要内容是获取数据库连接（）。",
       "tags": [
         "MyBatis",
         "核心配置"
@@ -6714,7 +6714,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:59；学习通模拟考试",
-      "stem": "当表中的列名与对应对象的属性名称完全一致时,在查询映射文件中可以不使用 \nresultMap属性。",
+      "stem": "当表中的列名与对应对象的属性名称完全一致时,在查询映射文件中可以不使用resultMap属性。",
       "tags": [
         "MyBatis",
         "结果映射",
@@ -6743,7 +6743,7 @@
         }
       ],
       "source": "第七次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:60",
-      "stem": "在MyBaits映射文件中使用<set>和<if>元素组合进行update语句动态SQL组装时,如果 \n<set>元素内包含的内容都为空,则会出现SQL语法错误()。( )",
+      "stem": "在MyBaits映射文件中使用<set>和<if>元素组合进行update语句动态SQL组装时,如果<set>元素内包含的内容都为空,则会出现SQL语法错误()。( )",
       "tags": [
         "第七次线上测试"
       ],
@@ -6770,7 +6770,7 @@
         }
       ],
       "source": "第六次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:61",
-      "stem": "在配置文件中，<environments>元素用于对环境进行配置。MyBatis的环境配置实际上就是数据源\n的配置，我们可以通过<environments>元素配置多种数据源，即配置多种数据库（）",
+      "stem": "在配置文件中，<environments>元素用于对环境进行配置。MyBatis的环境配置实际上就是数据源的配置，我们可以通过<environments>元素配置多种数据源，即配置多种数据库（）",
       "tags": [
         "第六次线上测试",
         "期中测试"
@@ -6800,7 +6800,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:62",
-      "stem": "在数据库中,多对多的关联关系通常使用一个中间表来维护,比如中间表中的订单id作为\n \n外键参照订单表的id,商品id作为外键参照商品表的id()",
+      "stem": "在数据库中,多对多的关联关系通常使用一个中间表来维护,比如中间表中的订单id作为外键参照订单表的id,商品id作为外键参照商品表的id()",
       "tags": [
         "数据库基础",
         "表间关系"
@@ -6830,7 +6830,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:63",
-      "stem": "【判断题】MyBatis-Spring团队提供了一种自动扫描的的类MapperScannerConfigurer \n来配置MyBatis中的映射器以解决使用MapperFactoryBean时可能导致的Spring配置文件臃肿问题()",
+      "stem": "【判断题】MyBatis-Spring团队提供了一种自动扫描的的类MapperScannerConfigurer来配置MyBatis中的映射器以解决使用MapperFactoryBean时可能导致的Spring配置文件臃肿问题()",
       "tags": [
         "SSM 框架整合",
         "Mapper 扫描"
@@ -6858,7 +6858,7 @@
         }
       ],
       "source": "第六次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:64；学习通模拟考试",
-      "stem": "ORM就是一种为了解决面向对象与关系型数据库中数据类型不匹配的技术，它通过描述Java对象\n与数据库表之间的映射关系，自动将Java应用程序中的对象持久化到关系型数据库的表中（）。",
+      "stem": "ORM就是一种为了解决面向对象与关系型数据库中数据类型不匹配的技术，它通过描述Java对象与数据库表之间的映射关系，自动将Java应用程序中的对象持久化到关系型数据库的表中（）。",
       "tags": [
         "第六次线上测试",
         "期中测试",
@@ -6890,7 +6890,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:65",
-      "stem": "SqlSession是MyBatis框架中另一个重要的对象，它是应用程序与持久层之间执行交互操作的一个\n单线程对象，其主要作用是执行持久化操作（）",
+      "stem": "SqlSession是MyBatis框架中另一个重要的对象，它是应用程序与持久层之间执行交互操作的一个单线程对象，其主要作用是执行持久化操作（）",
       "tags": [
         "MyBatis",
         "会话管理"
@@ -6918,7 +6918,7 @@
         }
       ],
       "source": "第四次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:66",
-      "stem": "在使用POJO类型数据绑定时,前端请求的参数名必须与要绑定的POJO类中的属性名一 \n样。( )",
+      "stem": "在使用POJO类型数据绑定时,前端请求的参数名必须与要绑定的POJO类中的属性名一样。( )",
       "tags": [
         "第四次线上测试"
       ],
@@ -6975,7 +6975,7 @@
         }
       ],
       "source": "第七次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:68",
-      "stem": "MyBatis中的<set>元素主要用于更新操作,其主要作用是在动态包含的SQL语句前输出\n \n一个SET关键字,并将SQL语句中最后一个多余的逗号去除()( )",
+      "stem": "MyBatis中的<set>元素主要用于更新操作,其主要作用是在动态包含的SQL语句前输出一个SET关键字,并将SQL语句中最后一个多余的逗号去除()( )",
       "tags": [
         "第七次线上测试"
       ],
@@ -7004,7 +7004,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:69",
-      "stem": "在MyBatis配置文件中 <settings>元素的作用十分重要，所以必须要掌握并进行配置，否则会影响\nMyBatis的正常运行（）",
+      "stem": "在MyBatis配置文件中 <settings>元素的作用十分重要，所以必须要掌握并进行配置，否则会影响MyBatis的正常运行（）",
       "tags": [
         "MyBatis",
         "核心配置"
@@ -7032,7 +7032,7 @@
         }
       ],
       "source": "第四次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:70",
-      "stem": "Web.xml文件中必须使用<load-on-startup>元素和<init-param>元素,否则文件会报\n \n错。( )",
+      "stem": "Web.xml文件中必须使用<load-on-startup>元素和<init-param>元素,否则文件会报错。( )",
       "tags": [
         "第四次线上测试"
       ],
@@ -7059,7 +7059,7 @@
         }
       ],
       "source": "期中测试（2026-2027-1）；权威zip 判断加2单选.txt:71",
-      "stem": "【判断题】当程序中配置了多个拦截器时，拦截器中的postHandle()方法和\n \nafterCompletion()方法按照拦截器的配置顺序执行。",
+      "stem": "【判断题】当程序中配置了多个拦截器时，拦截器中的postHandle()方法和afterCompletion()方法按照拦截器的配置顺序执行。",
       "tags": [
         "期中测试"
       ],
@@ -7088,7 +7088,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:72",
-      "stem": "注册自定义的Formatter转换器类时,Bean的类名必须是\n \norg.springframework.format.support.FormattingConversionServiceFactoryBean,并且其属性为\nformatters 。( )",
+      "stem": "注册自定义的Formatter转换器类时,Bean的类名必须是org.springframework.format.support.FormattingConversionServiceFactoryBean,并且其属性为formatters 。( )",
       "tags": [
         "Spring MVC",
         "格式化"
@@ -7118,7 +7118,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:73",
-      "stem": "通常在Java项目中,会采用通过FileSystemXmlApplicationContext类来实例化\n \nApplicationContext容器的方式()。",
+      "stem": "通常在Java项目中,会采用通过FileSystemXmlApplicationContext类来实例化ApplicationContext容器的方式()。",
       "tags": [
         "Spring",
         "上下文加载"
@@ -7148,7 +7148,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:74",
-      "stem": "@Component注解用于描述Spring中的Bean,它是一个泛化的概念,仅仅表示一个组件,并\n \n且可以作用在任何层次,使用时只需将该注解标注在相应方法上即可()。( )",
+      "stem": "@Component注解用于描述Spring中的Bean,它是一个泛化的概念,仅仅表示一个组件,并且可以作用在任何层次,使用时只需将该注解标注在相应方法上即可()。( )",
       "tags": [
         "Spring",
         "组件扫描"
@@ -7178,7 +7178,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:75",
-      "stem": "Spring的事务管理简化了传统的事务管理流程,并且在一定程度上减少了开发者的工作\n \n量()。( )",
+      "stem": "Spring的事务管理简化了传统的事务管理流程,并且在一定程度上减少了开发者的工作量()。( )",
       "tags": [
         "Spring 事务管理",
         "事务管理"
@@ -7236,7 +7236,7 @@
         }
       ],
       "source": "第七次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:77",
-      "stem": "MyBatis框架提供了许多默认别名，由于别名不区分大小写，所以在使用时要注意重复定义的覆盖\n问题（）。",
+      "stem": "MyBatis框架提供了许多默认别名，由于别名不区分大小写，所以在使用时要注意重复定义的覆盖问题（）。",
       "tags": [
         "第七次线上测试",
         "期中测试"
@@ -7264,7 +7264,7 @@
         }
       ],
       "source": "第六次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:78",
-      "stem": "MyBatis映射文件的<insert>元素的属性与<select>元素的属性大部分相同，但还包含了3个特有属\n性（）。",
+      "stem": "MyBatis映射文件的<insert>元素的属性与<select>元素的属性大部分相同，但还包含了3个特有属性（）。",
       "tags": [
         "第六次线上测试"
       ],
@@ -7291,7 +7291,7 @@
         }
       ],
       "source": "第六次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:79",
-      "stem": "<settings>元素中的配置参数cacheEnabled用于影响所有映射器中配置的缓存全局开关，默认值为\nfalse（）。",
+      "stem": "<settings>元素中的配置参数cacheEnabled用于影响所有映射器中配置的缓存全局开关，默认值为false（）。",
       "tags": [
         "第六次线上测试",
         "第七次线上测试"
@@ -7321,7 +7321,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:80",
-      "stem": "Spring配置文件的名称可以自定义,通常在实际开发中,都会将配置文件命名为\n \napplicationContext.xml()。",
+      "stem": "Spring配置文件的名称可以自定义,通常在实际开发中,都会将配置文件命名为applicationContext.xml()。",
       "tags": [
         "Spring",
         "XML 配置"
@@ -7381,7 +7381,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:82",
-      "stem": "MyBatis映射文件中配置了操作数据库的SQL语句，需要在MyBatis的全局配置文件mybatis-\nconfig.xml中加载才能执行。mybatis-config.xml可以加载多个配置文件，每个配置文件对应数据库\n中的一张表（）。",
+      "stem": "MyBatis映射文件中配置了操作数据库的SQL语句，需要在MyBatis的全局配置文件mybatis-config.xml中加载才能执行。mybatis-config.xml可以加载多个配置文件，每个配置文件对应数据库中的一张表（）。",
       "tags": [
         "MyBatis",
         "XML 映射"
@@ -7438,7 +7438,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:84",
-      "stem": "【判断题】在项目中,业务层(Service层)既是处理业务的地方,又是管理数据库事务的地\n \n方()",
+      "stem": "【判断题】在项目中,业务层(Service层)既是处理业务的地方,又是管理数据库事务的地方()",
       "tags": [
         "Spring 事务管理",
         "事务边界"
@@ -7468,7 +7468,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:85",
-      "stem": "【判断题】MyBatis中,@Param注解的功能是指定SQL语句中的参数,通常用于SQL语句\n \n中参数比较多的情况。",
+      "stem": "【判断题】MyBatis中,@Param注解的功能是指定SQL语句中的参数,通常用于SQL语句中参数比较多的情况。",
       "tags": [
         "MyBatis",
         "参数绑定"
@@ -7496,7 +7496,7 @@
         }
       ],
       "source": "第六次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:86",
-      "stem": "<select>元素属性resultType表示从SQL语句中返回的类型的类的全限定名或者别名。如果是集合\n类型，那么返回的应该是集合可以包含的类型，而不是集合本身（）。",
+      "stem": "<select>元素属性resultType表示从SQL语句中返回的类型的类的全限定名或者别名。如果是集合类型，那么返回的应该是集合可以包含的类型，而不是集合本身（）。",
       "tags": [
         "第六次线上测试",
         "期中测试"
@@ -7587,7 +7587,7 @@
         }
       ],
       "source": "第二次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:89",
-      "stem": "Spring的声明式事务管理还可以通过Annotation(注解)的方式来实现,这种方式的使用非\n \n常简单()。( )",
+      "stem": "Spring的声明式事务管理还可以通过Annotation(注解)的方式来实现,这种方式的使用非常简单()。( )",
       "tags": [
         "第二次线上测试"
       ],
@@ -7616,7 +7616,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:90",
-      "stem": "【判断题】使用Mapper接口动态代理开发方式时,如果完全遵循了编写规范,那么在\n \nMyBatis的核心配置文件中可以不引入映射文件()",
+      "stem": "【判断题】使用Mapper接口动态代理开发方式时,如果完全遵循了编写规范,那么在MyBatis的核心配置文件中可以不引入映射文件()",
       "tags": [
         "SSM 框架整合",
         "Mapper 扫描"
@@ -7646,7 +7646,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:91",
-      "stem": "MyBaits中<trim>元素的作用是去除一些特殊的字符串,它的prefix属性代表的是语句的\n \n前缀,而prefixOverrides属性代表的是需要去除的哪些特殊字符串()。( )",
+      "stem": "MyBaits中<trim>元素的作用是去除一些特殊的字符串,它的prefix属性代表的是语句的前缀,而prefixOverrides属性代表的是需要去除的哪些特殊字符串()。( )",
       "tags": [
         "MyBatis",
         "动态 SQL"
@@ -7674,7 +7674,7 @@
         }
       ],
       "source": "期中测试（2026-2027-1）；权威zip 判断加2单选.txt:92",
-      "stem": "MyBatis是通过<resultMap>元素的<association>子元素该元素来处理一对一关联关系\n \n的()",
+      "stem": "MyBatis是通过<resultMap>元素的<association>子元素该元素来处理一对一关联关系的()",
       "tags": [
         "期中测试"
       ],
@@ -7703,7 +7703,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:93",
-      "stem": "singleton作用域对于无会话状态的Bean(如Dao 组件、Service组件)来说,是最理想的选\n \n择()。( )",
+      "stem": "singleton作用域对于无会话状态的Bean(如Dao 组件、Service组件)来说,是最理想的选择()。( )",
       "tags": [
         "Spring",
         "Bean 作用域"
@@ -7733,7 +7733,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:94",
-      "stem": "【判断题】使用<mvc:interceptor>元素声明拦截器时，<mvc:interceptor>中的子元素\n \n可以按照任意位置编写。",
+      "stem": "【判断题】使用<mvc:interceptor>元素声明拦截器时，<mvc:interceptor>中的子元素可以按照任意位置编写。",
       "tags": [
         "Spring MVC",
         "拦截器"
@@ -7793,7 +7793,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:96",
-      "stem": "【判断题】Spring提供了一个ResponseEntity类，在ResponseEntity对象中可以设置\n \nHTTP响应的相关信息(如状态码、头部信息以及响应体内容)。",
+      "stem": "【判断题】Spring提供了一个ResponseEntity类，在ResponseEntity对象中可以设置HTTP响应的相关信息(如状态码、头部信息以及响应体内容)。",
       "tags": [
         "Spring MVC",
         "HTTP 响应"
@@ -7823,7 +7823,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:97",
-      "stem": "对于prototype作用域的Bean,Spring只负责创建,当容器创建了Bean实例后,Bean的实例\n \n就交给客户端代码来管理,Spring容器将不再跟踪其生命周期()。( )",
+      "stem": "对于prototype作用域的Bean,Spring只负责创建,当容器创建了Bean实例后,Bean的实例就交给客户端代码来管理,Spring容器将不再跟踪其生命周期()。( )",
       "tags": [
         "Spring",
         "Bean 生命周期"
@@ -7851,7 +7851,7 @@
         }
       ],
       "source": "第六次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:98",
-      "stem": "与<insert>元素一样，<update>和<delete>元素在执行完之后，也会返回一个表示影响记录条数的\n整数（）",
+      "stem": "与<insert>元素一样，<update>和<delete>元素在执行完之后，也会返回一个表示影响记录条数的整数（）",
       "tags": [
         "第六次线上测试",
         "第七次线上测试"
@@ -7937,7 +7937,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:101",
-      "stem": "【判断题】MyBatis中,除了XML的映射方式,MyBatis还支持通过注解实现POJO对象和\n \n数据表之间的关系映射。",
+      "stem": "【判断题】MyBatis中,除了XML的映射方式,MyBatis还支持通过注解实现POJO对象和数据表之间的关系映射。",
       "tags": [
         "MyBatis",
         "注解映射"
@@ -7967,7 +7967,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:102",
-      "stem": "【判断题】要实现MyBatis与Spring的整合,只需要将这两个框架的JAR包进行整合即\n \n可。()",
+      "stem": "【判断题】要实现MyBatis与Spring的整合,只需要将这两个框架的JAR包进行整合即可。()",
       "tags": [
         "SSM 框架整合",
         "整合配置"
@@ -7997,7 +7997,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:103",
-      "stem": "【判断题】拦截器(Interceptor)是一种动态拦截Controller方法调用的对象，它可以在\n \n指定的方法调用前或者调用后，执行预先设定的代码。",
+      "stem": "【判断题】拦截器(Interceptor)是一种动态拦截Controller方法调用的对象，它可以在指定的方法调用前或者调用后，执行预先设定的代码。",
       "tags": [
         "Spring MVC",
         "拦截器"
@@ -8176,7 +8176,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:109",
-      "stem": "初学者学习Spring框架时,只需将Spring的4个基础包以及commons-logging.jar复制到 \n项目的lib目录,并发布到类路径中即可()。",
+      "stem": "初学者学习Spring框架时,只需将Spring的4个基础包以及commons-logging.jar复制到项目的lib目录,并发布到类路径中即可()。",
       "tags": [
         "Spring",
         "框架依赖"
@@ -8204,7 +8204,7 @@
         }
       ],
       "source": "第七次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:110",
-      "stem": "MyBatis动态SQL中<trim>元素<where>元素功能相同,都是对where 1=1”条件进行了 \n替换,去除一些特殊的字符串。( )",
+      "stem": "MyBatis动态SQL中<trim>元素<where>元素功能相同,都是对where 1=1”条件进行了替换,去除一些特殊的字符串。( )",
       "tags": [
         "第七次线上测试"
       ],
@@ -8231,7 +8231,7 @@
         }
       ],
       "source": "第七次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:111",
-      "stem": "动态SQL是MyBatis的强大特性之一,MyBatis3采用了功能强大的基于OGNL的表达式来\n \n完成动态SQL,它消除了之前版本中需要了解的大多数元素,使用不到原来一半的元素就能完成所需\n工作。()( )",
+      "stem": "动态SQL是MyBatis的强大特性之一,MyBatis3采用了功能强大的基于OGNL的表达式来完成动态SQL,它消除了之前版本中需要了解的大多数元素,使用不到原来一半的元素就能完成所需工作。()( )",
       "tags": [
         "第七次线上测试"
       ],
@@ -8260,7 +8260,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:112",
-      "stem": "当Bean的作用域为singleton时,Spring容器就只会存在一个共享的Bean实例,并且所有\n \n对Bean的请求,只要id与该Bean的id属性相匹配,就会返回同一个Bean实例()。( )",
+      "stem": "当Bean的作用域为singleton时,Spring容器就只会存在一个共享的Bean实例,并且所有对Bean的请求,只要id与该Bean的id属性相匹配,就会返回同一个Bean实例()。( )",
       "tags": [
         "Spring",
         "Bean 作用域"
@@ -8373,7 +8373,7 @@
         }
       ],
       "source": "第二次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:116",
-      "stem": "JdbcTemplate类中的List query(String sql, RowMapper rowMapper) 执行String类型参数提供的\nSQL语句，并通过RowMapper返回一个List类型的结果（）。",
+      "stem": "JdbcTemplate类中的List query(String sql, RowMapper rowMapper) 执行String类型参数提供的SQL语句，并通过RowMapper返回一个List类型的结果（）。",
       "tags": [
         "第二次线上测试"
       ],
@@ -8400,7 +8400,7 @@
         }
       ],
       "source": "第七次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:117",
-      "stem": "MyBaits中对原始SQL中的“where 1=1”的条件可以使用<where>与<if>元素组合进行\n \n替换()。( )",
+      "stem": "MyBaits中对原始SQL中的“where 1=1”的条件可以使用<where>与<if>元素组合进行替换()。( )",
       "tags": [
         "第七次线上测试"
       ],
@@ -8429,7 +8429,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:118",
-      "stem": "MyBatis允许在已映射语句执行过程中的某一点进行拦截调用，这种拦截调用是通过插件来实现\n的。<plugins>元素的作用就是配置用户所开发的插件（）",
+      "stem": "MyBatis允许在已映射语句执行过程中的某一点进行拦截调用，这种拦截调用是通过插件来实现的。<plugins>元素的作用就是配置用户所开发的插件（）",
       "tags": [
         "MyBatis",
         "插件机制"
@@ -8457,7 +8457,7 @@
         }
       ],
       "source": "第六次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:119",
-      "stem": "MyBatis映射文件中<mapper>的子元素必须按照指定的顺序进行配置，否则MyBatis在解析XML映\n射文件的时候会报错（）",
+      "stem": "MyBatis映射文件中<mapper>的子元素必须按照指定的顺序进行配置，否则MyBatis在解析XML映射文件的时候会报错（）",
       "tags": [
         "第六次线上测试"
       ],
@@ -8574,7 +8574,7 @@
         }
       ],
       "source": "第七次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:123",
-      "stem": "MyBatis提供了<bind>元素可以解决模糊查询时SQL注入问题,且不会影响数据库移植()\n \n()",
+      "stem": "MyBatis提供了<bind>元素可以解决模糊查询时SQL注入问题,且不会影响数据库移植()()",
       "tags": [
         "第七次线上测试"
       ],
@@ -8694,7 +8694,7 @@
         }
       ],
       "source": "学习通自测（李长青）；学习通模拟考试；权威zip 判断加2单选.txt:127",
-      "stem": "MyBatis动态SQL中<where>元素就是为了去除组装的SQL语句中第一个多余的and或\n \nor()( )",
+      "stem": "MyBatis动态SQL中<where>元素就是为了去除组装的SQL语句中第一个多余的and或or()( )",
       "tags": [
         "MyBatis",
         "动态 SQL",
@@ -8726,7 +8726,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:128",
-      "stem": "【判断题】在实现MyBatis与Spring的整合时,需要编写的配置文件一般有\n \ndb.properties文件、Spring的配置文件,以及MyBatis的配置文件。()",
+      "stem": "【判断题】在实现MyBatis与Spring的整合时,需要编写的配置文件一般有db.properties文件、Spring的配置文件,以及MyBatis的配置文件。()",
       "tags": [
         "SSM 框架整合",
         "整合配置"
@@ -8754,7 +8754,7 @@
         }
       ],
       "source": "第七次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:129",
-      "stem": "在MyBatis中,<if>元素是最常用的判断语句,它类似于Java中的if语句,主要用于实现某 \n些简单的条件选择()( )",
+      "stem": "在MyBatis中,<if>元素是最常用的判断语句,它类似于Java中的if语句,主要用于实现某些简单的条件选择()( )",
       "tags": [
         "第七次线上测试"
       ],
@@ -8781,7 +8781,7 @@
         }
       ],
       "source": "期中测试（2026-2027-1）；权威zip 判断加2单选.txt:130",
-      "stem": "如果没有通过<init-param>元素配置,则应用程序会默认去WEB-INF目录下寻找 \nservletName-servlet.xml。( )",
+      "stem": "如果没有通过<init-param>元素配置,则应用程序会默认去WEB-INF目录下寻找servletName-servlet.xml。( )",
       "tags": [
         "期中测试"
       ],
@@ -8810,7 +8810,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:131",
-      "stem": "当前端传递参数名为ids的封装id的集合参数时,<foreach>元素的collection属性值需要\n \n跟参数名ids对应()( )",
+      "stem": "当前端传递参数名为ids的封装id的集合参数时,<foreach>元素的collection属性值需要跟参数名ids对应()( )",
       "tags": [
         "MyBatis",
         "动态 SQL"
@@ -8930,7 +8930,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:135",
-      "stem": "【判断题】SqlSessionDaoSupport是一个抽象支持类,它继承了DaoSupport类,主要是\n \n作为DAO的基类来使用。",
+      "stem": "【判断题】SqlSessionDaoSupport是一个抽象支持类,它继承了DaoSupport类,主要是作为DAO的基类来使用。",
       "tags": [
         "SSM 框架整合",
         "DAO 开发"
@@ -8990,7 +8990,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:137",
-      "stem": "【判断题】@ControllerAdvice注解结合方法型注解@ExceptionHandler，可以捕获\n \nController中抛出的指定类型的异常，从而实现不同类型的异常统一处理。",
+      "stem": "【判断题】@ControllerAdvice注解结合方法型注解@ExceptionHandler，可以捕获Controller中抛出的指定类型的异常，从而实现不同类型的异常统一处理。",
       "tags": [
         "Spring MVC",
         "异常处理"
@@ -9018,7 +9018,7 @@
         }
       ],
       "source": "第二次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:138；权威zip 判断加2单选.txt:181",
-      "stem": "基于XML方式的声明式事务管理是通过在配置文件中配置事务规则的相关声明来实现\n \n的()。( )",
+      "stem": "基于XML方式的声明式事务管理是通过在配置文件中配置事务规则的相关声明来实现的()。( )",
       "tags": [
         "第二次线上测试"
       ],
@@ -9047,7 +9047,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:139",
-      "stem": "Spring可以被看做是一个大型工厂,这个工厂的作用就是生产和管理Spring容器中的\n \nBean。()。( )",
+      "stem": "Spring可以被看做是一个大型工厂,这个工厂的作用就是生产和管理Spring容器中的Bean。()。( )",
       "tags": [
         "Spring",
         "IoC 容器"
@@ -9077,7 +9077,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:140",
-      "stem": "JdbcTemplate类的继承关系十分简单。它继承自抽象类JdbcAccessor，同时实现了\nJdbcOperations接口（）。",
+      "stem": "JdbcTemplate类的继承关系十分简单。它继承自抽象类JdbcAccessor，同时实现了JdbcOperations接口（）。",
       "tags": [
         "Spring JDBC",
         "JdbcTemplate"
@@ -9132,7 +9132,7 @@
         }
       ],
       "source": "第七次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:142",
-      "stem": "使用MyBatis的<set>元素来更新操作时,前端需要传入所有参数字段,否则未传入字段\n \n会默认设置为空()( )",
+      "stem": "使用MyBatis的<set>元素来更新操作时,前端需要传入所有参数字段,否则未传入字段会默认设置为空()( )",
       "tags": [
         "第七次线上测试",
         "期中测试"
@@ -9251,7 +9251,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:146",
-      "stem": "MyBatis中<collection>元素的属性与<association>元素相同,且使用也很简单,同样有 \n嵌套查询和嵌套结果两种关联方式()错",
+      "stem": "MyBatis中<collection>元素的属性与<association>元素相同,且使用也很简单,同样有嵌套查询和嵌套结果两种关联方式()错",
       "tags": [
         "MyBatis",
         "关联映射"
@@ -9338,7 +9338,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:149",
-      "stem": "Spring的声明式事务管理可以通过两种方式来实现,一种是基于XML的方式,另一种是基 \n于Annotation的方式()。( )",
+      "stem": "Spring的声明式事务管理可以通过两种方式来实现,一种是基于XML的方式,另一种是基于Annotation的方式()。( )",
       "tags": [
         "Spring 事务管理",
         "声明式事务"
@@ -9369,7 +9369,7 @@
         }
       ],
       "source": "学习通自测（李长青）；学习通模拟考试；权威zip 判断加2单选.txt:150",
-      "stem": "当@RequestMapping标注在类上时,该控制器所处理的所有请求都被映射到value属性 \n值所指定的路径下。( )",
+      "stem": "当@RequestMapping标注在类上时,该控制器所处理的所有请求都被映射到value属性值所指定的路径下。( )",
       "tags": [
         "Spring MVC",
         "请求映射",
@@ -9428,7 +9428,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:152",
-      "stem": "MyBatis中默认的ObjectFactory的作用就是实例化目标类，它既可以通过默认构造方法实例化，也\n可以在参数映射存在的时候通过参数构造方法来实例化（）",
+      "stem": "MyBatis中默认的ObjectFactory的作用就是实例化目标类，它既可以通过默认构造方法实例化，也可以在参数映射存在的时候通过参数构造方法来实例化（）",
       "tags": [
         "MyBatis",
         "对象工厂"
@@ -9458,7 +9458,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:153",
-      "stem": "MybatisSqlSessionFactoryBean在SqlSessionFactoryBean的基础之上，添加了对 \nMyBatis-Plus特性的支持。",
+      "stem": "MybatisSqlSessionFactoryBean在SqlSessionFactoryBean的基础之上，添加了对MyBatis-Plus特性的支持。",
       "tags": [
         "SSM 框架整合",
         "SqlSessionFactoryBean"
@@ -9486,7 +9486,7 @@
         }
       ],
       "source": "第七次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:154",
-      "stem": "在MyBatis中<if>元素用于单条件分支判断,当某个<if>的test属性判断成立,然后跳过其 \n他<if>元素进行动态SQL组装()。( )",
+      "stem": "在MyBatis中<if>元素用于单条件分支判断,当某个<if>的test属性判断成立,然后跳过其他<if>元素进行动态SQL组装()。( )",
       "tags": [
         "第七次线上测试"
       ],
@@ -9513,7 +9513,7 @@
         }
       ],
       "source": "第一次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:155",
-      "stem": "Spring容器支持XML和Properties两种格式的配置文件,在实际开发中,最常使用的就是\n \nProperties格式的配置方式。()。( )",
+      "stem": "Spring容器支持XML和Properties两种格式的配置文件,在实际开发中,最常使用的就是Properties格式的配置方式。()。( )",
       "tags": [
         "Spring AOP"
       ],
@@ -9576,7 +9576,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:157",
-      "stem": "在使用Junit进行单一测试时，JUnit视图窗口的进度条为绿色表明运行结果正确；如果进度条为红\n色则表示有错误，并且会在窗口中显示所报的错误信息（）。",
+      "stem": "在使用Junit进行单一测试时，JUnit视图窗口的进度条为绿色表明运行结果正确；如果进度条为红色则表示有错误，并且会在窗口中显示所报的错误信息（）。",
       "tags": [
         "Java基础",
         "JUnit"
@@ -9604,7 +9604,7 @@
         }
       ],
       "source": "第六次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:158",
-      "stem": "<resultMap>元素表示结果映射集，是MyBatis中最重要也是最强大的元素。它的主要作用是定义映\n射规则、级联的更新以及定义类型转化器等（）",
+      "stem": "<resultMap>元素表示结果映射集，是MyBatis中最重要也是最强大的元素。它的主要作用是定义映射规则、级联的更新以及定义类型转化器等（）",
       "tags": [
         "第六次线上测试",
         "期中测试"
@@ -9722,7 +9722,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:162",
-      "stem": "依赖注入的作用就是在使用Spring框架创建对象时,动态的将其所依赖的对象注入到\n \nBean组件中()。",
+      "stem": "依赖注入的作用就是在使用Spring框架创建对象时,动态的将其所依赖的对象注入到Bean组件中()。",
       "tags": [
         "Spring",
         "依赖注入"
@@ -9750,7 +9750,7 @@
         }
       ],
       "source": "第六次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:163",
-      "stem": "MyBaits映射文件中<sql>元素的作用就是定义可重用的SQL代码片段，然后在其他语句中引用这一\n代码片段（）",
+      "stem": "MyBaits映射文件中<sql>元素的作用就是定义可重用的SQL代码片段，然后在其他语句中引用这一代码片段（）",
       "tags": [
         "第六次线上测试"
       ],
@@ -9867,7 +9867,7 @@
         }
       ],
       "source": "第二次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:167",
-      "stem": "<tx:method>元素的属性timeout用于指定事务超时的时间,其默认值为-1,即永不超 \n时。( )",
+      "stem": "<tx:method>元素的属性timeout用于指定事务超时的时间,其默认值为-1,即永不超时。( )",
       "tags": [
         "第二次线上测试"
       ],
@@ -9950,7 +9950,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:170",
-      "stem": "MyBatis关联映射的<association>元素和<collection>元素中都已默认配置了延迟加载 \n属性。",
+      "stem": "MyBatis关联映射的<association>元素和<collection>元素中都已默认配置了延迟加载属性。",
       "tags": [
         "MyBatis",
         "延迟加载"
@@ -9978,7 +9978,7 @@
         }
       ],
       "source": "第二次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:171",
-      "stem": "Spring中的事务管理分为两种方式:一种是传统的编程式事务管理,另一种是声明式事务\n \n管理()。( )",
+      "stem": "Spring中的事务管理分为两种方式:一种是传统的编程式事务管理,另一种是声明式事务管理()。( )",
       "tags": [
         "第二次线上测试"
       ],
@@ -10033,7 +10033,7 @@
         }
       ],
       "source": "第六次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:173",
-      "stem": "使用MyBatis框架非常简单，只需在应用程序中引入MyBatis的核心包和lib目录中的依赖包即可进行\n项目运行（）。",
+      "stem": "使用MyBatis框架非常简单，只需在应用程序中引入MyBatis的核心包和lib目录中的依赖包即可进行项目运行（）。",
       "tags": [
         "第六次线上测试"
       ],
@@ -10146,7 +10146,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:177",
-      "stem": "Spring中基于构造方法的依赖注入通过调用带参数的构造方法来实现,每个参数代表着\n \n一个依赖()。",
+      "stem": "Spring中基于构造方法的依赖注入通过调用带参数的构造方法来实现,每个参数代表着一个依赖()。",
       "tags": [
         "Spring",
         "构造器注入"
@@ -10235,7 +10235,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:180",
-      "stem": "【判断题】在运行程序时，拦截器的执行是有一定顺序的，该顺序与配置文件中所定\n \n义的拦截器的顺序相关。",
+      "stem": "【判断题】在运行程序时，拦截器的执行是有一定顺序的，该顺序与配置文件中所定义的拦截器的顺序相关。",
       "tags": [
         "Spring MVC",
         "拦截器"
@@ -10295,7 +10295,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:183",
-      "stem": "注解@RequestMapping的method属性是可选的,不写的话,默认支持所有HTTP请求方 \n法。( )",
+      "stem": "注解@RequestMapping的method属性是可选的,不写的话,默认支持所有HTTP请求方法。( )",
       "tags": [
         "Spring MVC",
         "请求映射"
@@ -10323,7 +10323,7 @@
         }
       ],
       "source": "第五次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:184",
-      "stem": "Formatter与Converter的作用相同,只是Formatter的源类型可以是任意类型,而 \nConverter必须是一个String类型。( )",
+      "stem": "Formatter与Converter的作用相同,只是Formatter的源类型可以是任意类型,而Converter必须是一个String类型。( )",
       "tags": [
         "第五次线上测试"
       ],
@@ -10350,7 +10350,7 @@
         }
       ],
       "source": "第六次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:185",
-      "stem": "MyBatis映射文件中<select>元素用来映射查询语句，它可以帮助我们从数据库中读取出数据，并\n组装数据给业务开发人员（）。",
+      "stem": "MyBatis映射文件中<select>元素用来映射查询语句，它可以帮助我们从数据库中读取出数据，并组装数据给业务开发人员（）。",
       "tags": [
         "第六次线上测试"
       ],
@@ -10379,7 +10379,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:186",
-      "stem": "使用基于基于Annotation的装配可以较大程度上解决基于XML方式装配导致的配置文\n \n件臃肿和难以维护等问题()。( )",
+      "stem": "使用基于基于Annotation的装配可以较大程度上解决基于XML方式装配导致的配置文件臃肿和难以维护等问题()。( )",
       "tags": [
         "Spring",
         "注解装配"
@@ -10435,7 +10435,7 @@
         }
       ],
       "source": "第二次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:188",
-      "stem": "JdbcOperations接口定义了在JdbcTemplate类中可以使用的操作集合，包括添加、修改、查询和\n删除等操作（）。",
+      "stem": "JdbcOperations接口定义了在JdbcTemplate类中可以使用的操作集合，包括添加、修改、查询和删除等操作（）。",
       "tags": [
         "第二次线上测试"
       ],
@@ -10464,7 +10464,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:189",
-      "stem": "JdbcTemplate类中的int update(String sql)方法是最简单的update方法重载形式，它直接执行传入\n的SQL语句，并返回受影响的行数（）。",
+      "stem": "JdbcTemplate类中的int update(String sql)方法是最简单的update方法重载形式，它直接执行传入的SQL语句，并返回受影响的行数（）。",
       "tags": [
         "Spring JDBC",
         "JdbcTemplate"
@@ -10548,7 +10548,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:192",
-      "stem": "Lombok的@Data注解在编译时会自动为类生成常用的方法，如getter、setter、 \ntoString( )等。",
+      "stem": "Lombok的@Data注解在编译时会自动为类生成常用的方法，如getter、setter、toString( )等。",
       "tags": [
         "Java基础",
         "Lombok"
@@ -10578,7 +10578,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:193",
-      "stem": "在JdbcTemplate类中，提供了大量的更新和查询数据库的方法，我们就是使用的这些方法来操作\n数据库的（）。",
+      "stem": "在JdbcTemplate类中，提供了大量的更新和查询数据库的方法，我们就是使用的这些方法来操作数据库的（）。",
       "tags": [
         "Spring JDBC",
         "JdbcTemplate"
@@ -10635,7 +10635,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:195",
-      "stem": "Spring的<bean>元素中包含一个autowire属性,我们可以通过设置autowire的属性值来 \n自动装配Bean()。( )",
+      "stem": "Spring的<bean>元素中包含一个autowire属性,我们可以通过设置autowire的属性值来自动装配Bean()。( )",
       "tags": [
         "Spring",
         "自动装配"
@@ -10777,7 +10777,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:200",
-      "stem": "在控制器类中,每一个请求处理方法都可以有多个不同类型的参数,以及一个多种类型 \n的返回结果。( )",
+      "stem": "在控制器类中,每一个请求处理方法都可以有多个不同类型的参数,以及一个多种类型的返回结果。( )",
       "tags": [
         "Spring MVC",
         "参数与返回值"
@@ -10835,7 +10835,7 @@
         }
       ],
       "source": "第七次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:202",
-      "stem": "使用<if>元素的test属性可以对传入参数进行条件判断,如果传入的条件成立就进行动 \n态SQL组装。()( )",
+      "stem": "使用<if>元素的test属性可以对传入参数进行条件判断,如果传入的条件成立就进行动态SQL组装。()( )",
       "tags": [
         "第七次线上测试",
         "期中测试"
@@ -10979,7 +10979,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:207",
-      "stem": "注解@Transactional与<tx:method>元素中的事务属性基本是对应的,并且其含义也基 \n本相似。( )",
+      "stem": "注解@Transactional与<tx:method>元素中的事务属性基本是对应的,并且其含义也基本相似。( )",
       "tags": [
         "Spring 事务管理",
         "声明式事务"
@@ -11007,7 +11007,7 @@
         }
       ],
       "source": "第六次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:208",
-      "stem": "MyBatis映射文件中<mappers>元素是配置文件的根元素，它包含一个namespace属性，该属性为\n这个<mapper>指定了唯一的命名空间（）。",
+      "stem": "MyBatis映射文件中<mappers>元素是配置文件的根元素，它包含一个namespace属性，该属性为这个<mapper>指定了唯一的命名空间（）。",
       "tags": [
         "第六次线上测试"
       ],
@@ -11066,7 +11066,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:210",
-      "stem": "【判断题】采用传统DAO开发方式进行MyBatis与Spring框架的整合时,需要编写DAO \n接口以及接口的实现类,并且需要向DAO实现类中注入SqlSessionFactory,然后在方法体内通过\nSqlSessionFactory创建SqlSession。()",
+      "stem": "【判断题】采用传统DAO开发方式进行MyBatis与Spring框架的整合时,需要编写DAO接口以及接口的实现类,并且需要向DAO实现类中注入SqlSessionFactory,然后在方法体内通过SqlSessionFactory创建SqlSession。()",
       "tags": [
         "SSM 框架整合",
         "DAO 开发"
@@ -11096,7 +11096,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:211",
-      "stem": "MyBatis的二级缓存中，同一SqlSessionFactory创建的SqlSession之间，其缓存是共享\n \n的。",
+      "stem": "MyBatis的二级缓存中，同一SqlSessionFactory创建的SqlSession之间，其缓存是共享的。",
       "tags": [
         "MyBatis",
         "二级缓存"
@@ -11126,7 +11126,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:212",
-      "stem": "MyBatis映射文件中<insert>元素用于映射插入语句，在执行完元素中定义的SQL语句后，没有返\n回结果（）",
+      "stem": "MyBatis映射文件中<insert>元素用于映射插入语句，在执行完元素中定义的SQL语句后，没有返回结果（）",
       "tags": [
         "MyBatis",
         "增删改查"
@@ -11154,7 +11154,7 @@
         }
       ],
       "source": "第五次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:213",
-      "stem": "自定义Converter类需要实现org.springframework.core.convert.converter.Converter接\n \n口( )",
+      "stem": "自定义Converter类需要实现org.springframework.core.convert.converter.Converter接口( )",
       "tags": [
         "第五次线上测试"
       ],
@@ -11181,7 +11181,7 @@
         }
       ],
       "source": "第四次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:214",
-      "stem": "当前端请求的参数比较简单时,可以在后台方法的形参中直接使用Spring MVC提供的\n \n默认参数类型进行数据绑定。( )",
+      "stem": "当前端请求的参数比较简单时,可以在后台方法的形参中直接使用Spring MVC提供的默认参数类型进行数据绑定。( )",
       "tags": [
         "第四次线上测试"
       ],
@@ -11210,7 +11210,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:215",
-      "stem": "<configuration>的子元素必须按照指定的顺序进行配置，否则MyBatis在解析XML配置文件的时候\n会报错（）。",
+      "stem": "<configuration>的子元素必须按照指定的顺序进行配置，否则MyBatis在解析XML配置文件的时候会报错（）。",
       "tags": [
         "MyBatis",
         "核心配置"
@@ -11240,7 +11240,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:216",
-      "stem": "Spring就是一个大工厂,可以将所有对象的创建和依赖关系的维护工作都交给Spring容\n \n器管理,大大的降低了组件之间的耦合性()。",
+      "stem": "Spring就是一个大工厂,可以将所有对象的创建和依赖关系的维护工作都交给Spring容器管理,大大的降低了组件之间的耦合性()。",
       "tags": [
         "Spring",
         "控制反转"
@@ -11270,7 +11270,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:217",
-      "stem": "在Spring入门程序开发中,只需将Spring的4个基础包以及commons-logging的JAR包复\n \n制到lib目录中即可()。",
+      "stem": "在Spring入门程序开发中,只需将Spring的4个基础包以及commons-logging的JAR包复制到lib目录中即可()。",
       "tags": [
         "Spring",
         "框架依赖"
@@ -11359,7 +11359,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:220",
-      "stem": "PlatformTransactionManager接口中操作事务的方法有getTransaction()、commit()和\n \nfallback()方法。( )",
+      "stem": "PlatformTransactionManager接口中操作事务的方法有getTransaction()、commit()和fallback()方法。( )",
       "tags": [
         "Spring 事务管理",
         "事务接口"
@@ -11389,7 +11389,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:221",
-      "stem": "使用MyBatis框架非常简单，只需在应用程序中引入MyBatis框架lib目录中的全部JAR包以及数据库\n驱动包即可进行项目运行（）。",
+      "stem": "使用MyBatis框架非常简单，只需在应用程序中引入MyBatis框架lib目录中的全部JAR包以及数据库驱动包即可进行项目运行（）。",
       "tags": [
         "MyBatis",
         "框架依赖"
@@ -11419,7 +11419,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:222",
-      "stem": "【判断题】MyBatis中,@Update注解的参数可以是一条插入语句,也可以是一条更新语 \n句。",
+      "stem": "【判断题】MyBatis中,@Update注解的参数可以是一条插入语句,也可以是一条更新语句。",
       "tags": [
         "MyBatis",
         "注解映射"
@@ -11449,7 +11449,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:223",
-      "stem": "MyBatis是同样是通过<resultMap>元素的<collection>子元素该元素来处理多对多关 \n联关系的()。",
+      "stem": "MyBatis是同样是通过<resultMap>元素的<collection>子元素该元素来处理多对多关联关系的()。",
       "tags": [
         "MyBatis",
         "关联映射"
@@ -11505,7 +11505,7 @@
         }
       ],
       "source": "第二次线上测试（2026-2027-1）；权威zip 判断加2单选.txt:225",
-      "stem": "编程式事务管理是通过编写代码实现的事务管理,包括定义事务的开始、正常执行后的\n \n事务提交和异常时的事务回滚()。( )",
+      "stem": "编程式事务管理是通过编写代码实现的事务管理,包括定义事务的开始、正常执行后的事务提交和异常时的事务回滚()。( )",
       "tags": [
         "第二次线上测试"
       ],
@@ -11534,7 +11534,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:226",
-      "stem": "MyBatis映射文件中<insert>中配置了子元素<selectKey>后，<selectKey>会首先运行，它会通过\n自定义的语句来设置数据表中的主键（）",
+      "stem": "MyBatis映射文件中<insert>中配置了子元素<selectKey>后，<selectKey>会首先运行，它会通过自定义的语句来设置数据表中的主键（）",
       "tags": [
         "MyBatis",
         "主键回填"
@@ -11622,7 +11622,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:229",
-      "stem": "Spring JDBC模块主要由4个包组成，分别是core（核心包）、dataSource（数据源包）、object\n（对象包）和support（支持包）（）。",
+      "stem": "Spring JDBC模块主要由4个包组成，分别是core（核心包）、dataSource（数据源包）、object（对象包）和support（支持包）（）。",
       "tags": [
         "Spring JDBC",
         "框架模块"
@@ -11652,7 +11652,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:230",
-      "stem": "【判断题】MapperFactoryBean的参数SqlSessionTemplate用于指定\n \nSqlSessionTemplate。如果与SqlSessionFactory同时设定,则只会启用SqlSessionFactory()。",
+      "stem": "【判断题】MapperFactoryBean的参数SqlSessionTemplate用于指定SqlSessionTemplate。如果与SqlSessionFactory同时设定,则只会启用SqlSessionFactory()。",
       "tags": [
         "SSM 框架整合",
         "Mapper 代理"
@@ -11682,7 +11682,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:231",
-      "stem": "【判断题】MapperFactoryBean是MyBatis-Spring团队提供的一个用于根据Mapper接\n \n口生成Mapper对象的类()",
+      "stem": "【判断题】MapperFactoryBean是MyBatis-Spring团队提供的一个用于根据Mapper接口生成Mapper对象的类()",
       "tags": [
         "SSM 框架整合",
         "Mapper 代理"
@@ -11712,7 +11712,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:232",
-      "stem": "构造器实例化是指Spring容器通过Bean对应类中默认的无参构造方法来实例化\n \nBean()。( )",
+      "stem": "构造器实例化是指Spring容器通过Bean对应类中默认的无参构造方法来实例化Bean()。( )",
       "tags": [
         "Spring",
         "Bean 实例化"
@@ -11742,7 +11742,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:233",
-      "stem": "在Spring中,XML配置文件的根元素是<beans>,<beans>中包含了多个<bean>子元素,\n \n每一个<bean>子元素定义了一个Bean,并描述了该Bean如何被装配到Spring容器中()。( )",
+      "stem": "在Spring中,XML配置文件的根元素是<beans>,<beans>中包含了多个<bean>子元素,每一个<bean>子元素定义了一个Bean,并描述了该Bean如何被装配到Spring容器中()。( )",
       "tags": [
         "Spring",
         "XML 配置"
@@ -11772,7 +11772,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:234",
-      "stem": "静态工厂的方法来创建Bean实例,其class属性指定的同样是Bean实例的实现类,同时还\n \n需要使用factory-method属性来指定所创建的静态工厂方法()。( )",
+      "stem": "静态工厂的方法来创建Bean实例,其class属性指定的同样是Bean实例的实现类,同时还需要使用factory-method属性来指定所创建的静态工厂方法()。( )",
       "tags": [
         "Spring",
         "Bean 实例化"
@@ -11802,7 +11802,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:235",
-      "stem": "Spring容器支持多种形式的Bean的装配方式,如基于XML的装配、基于注解\n \n(Annotation)的装配和自动装配(其中最常用的是基于XML的装配)()。( )",
+      "stem": "Spring容器支持多种形式的Bean的装配方式,如基于XML的装配、基于注解(Annotation)的装配和自动装配(其中最常用的是基于XML的装配)()。( )",
       "tags": [
         "Spring",
         "依赖注入"
@@ -11857,7 +11857,7 @@
         }
       ],
       "source": "期中测试（2026-2027-1）；权威zip 判断加2单选.txt:237",
-      "stem": "【判断题】MyBatis的@Insert注解就是将SQL语句直接写在接口上,使得代码书写更加\n \n简单,减少了大量的XML文件的配置。",
+      "stem": "【判断题】MyBatis的@Insert注解就是将SQL语句直接写在接口上,使得代码书写更加简单,减少了大量的XML文件的配置。",
       "tags": [
         "期中测试"
       ],
@@ -11916,7 +11916,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:239",
-      "stem": "【判断题】可以使用mybatis-spring包中所提供的SqlSessionTemplate类或\n \nSqlSessionDaoSupport类来实现向DAO实现类中注入SqlSessionFactory()。",
+      "stem": "【判断题】可以使用mybatis-spring包中所提供的SqlSessionTemplate类或SqlSessionDaoSupport类来实现向DAO实现类中注入SqlSessionFactory()。",
       "tags": [
         "SSM 框架整合",
         "会话管理"
@@ -13868,7 +13868,7 @@
       "examTag": "自测",
       "id": "javaee-selftest-471",
       "source": "学习通自测（李长青）；权威zip 分录.txt:1",
-      "stem": "某公司的雇员分为以下几类：Employee（父类，属性为姓名 name、生日月份 month；方法 getSalary(int month) 根据月份确定工资，该月过生日额外奖励 100 元）；SalariedEmployee（拿固定工资，属性 monthsalary）；HourlyEmployee（按小时计薪，每月超出 160 小时部分按 1.5 倍发放，属性 hourSalary、monthHour）。请用 setter 方法注入完成对象的创建，并编写单元测试。程序代码如下，请填写程序中注释提示的代码。\n\n一．applicationContext.xml（bean 工厂配置）\n\n```xml\n<!-- 装配固定月薪员工 -->\n<bean id=\"sm\" class=\"com.hkd.employee.______1______\"><!-- 1处填写固定月薪员工类名 -->\n<property name=\"name\" value=\"tom\"/>\n<property name=\"month\" value=\"10\"/>\n<property name=\"monthsalary\" value=\"______2______\"/><!-- 2处填写月薪数值 --></bean><!-- 装配小时工 -->\n<bean id=\"he\" class=\"com.hkd.employee.______3______\"><!-- 3处填写按小时计薪员工类名 -->\n<property name=\"name\" value=\"tom\"/><property name=\"month\" value=\"10\"/>\n<property name=\"______4______\" value=\"100\"/><!-- 4处填写每小时工资属性名 -->\n<property name=\"monthHour\" value=\"______5______\"/><!-- 5处填写月工作小时数 -->\n</bean>\n```\n\n二．单元测试类 EmployeeTest\n\n```java\n______6______ factory=null;//6处填写Bean工厂接口名\n@______7______//7处填写初始化方法注解\npublic void init(){\nfactory=new ______8______(\"app*.xml\");//8处填写加载配置文件的上下文类名\n}\n@______9______//9处填写测试方法注解\npublic void testSalaried(){\nSalariedEmployee sm=(SalariedEmployee)factory.______10______(\"sm\");//10处填写从工厂获取Bean的方法\nSystem.out.println(sm.______11______(10));//11处填写计算工资的方法\n}\n@______12______\npublic void testHourly(){\nHourlyEmployee he=(HourlyEmployee)factory.getBean(\"______13______\");//13处填写小时工Bean的id\nSystem.out.println(he.______14______());//14处填写输出员工信息的方法（需完善toString）\nSystem.out.println(he.getSalary(10));\n}\n```",
+      "stem": "某公司的雇员分为以下几类：Employee（父类，属性为姓名 name、生日月份 month；方法 getSalary(int month) 根据月份确定工资，该月过生日额外奖励 100 元）；SalariedEmployee（拿固定工资，属性 monthsalary）；HourlyEmployee（按小时计薪，每月超出 160 小时部分按 1.5 倍发放，属性 hourSalary、monthHour）。请用 setter 方法注入完成对象的创建，并编写单元测试。程序代码如下，请填写程序中注释提示的代码。\n\n一．applicationContext.xml（bean 工厂配置）\n\n```xml\n<!-- 装配固定月薪员工 -->\n<bean id=\"sm\" class=\"com.hkd.employee.______1______\"><!-- 1处填写固定月薪员工类名 -->\n<property name=\"name\" value=\"tom\"/>\n<property name=\"month\" value=\"10\"/>\n<property name=\"monthsalary\" value=\"______2______\"/><!-- 2处填写月薪数值 --></bean>\n<!-- 装配小时工 -->\n<bean id=\"he\" class=\"com.hkd.employee.______3______\"><!-- 3处填写按小时计薪员工类名 -->\n<property name=\"name\" value=\"tom\"/>\n<property name=\"month\" value=\"10\"/>\n<property name=\"______4______\" value=\"100\"/><!-- 4处填写每小时工资属性名 -->\n<property name=\"monthHour\" value=\"______5______\"/><!-- 5处填写月工作小时数 -->\n</bean>\n```\n\n二．单元测试类 EmployeeTest\n\n```java\n______6______ factory = null;//6处填写Bean工厂接口名\n@______7______//7处填写初始化方法注解\npublic void init() {\nfactory = new ______8______(\"app*.xml\");//8处填写加载配置文件的上下文类名\n}\n@______9______//9处填写测试方法注解\npublic void testSalaried() {\nSalariedEmployee sm = (SalariedEmployee) factory.______10______(\"sm\");//10处填写从工厂获取Bean的方法\nSystem.out.println(sm.______11______(10));//11处填写计算工资的方法\n}\n@______12______\npublic void testHourly() {\nHourlyEmployee he=(HourlyEmployee)factory.getBean(\"______13______\");//13处填写小时工Bean的id\nSystem.out.println(he.______14______());//14处填写输出员工信息的方法（需完善toString）\nSystem.out.println(he.getSalary(10));\n}\n```",
       "tags": [
         "Spring",
         "XML 装配",
@@ -13886,7 +13886,7 @@
         ]
       },
       "correctAnswer": [
-        "selectList()"
+        "selectList()或selectList"
       ],
       "examTag": "模拟考试",
       "id": "javaee-mock-23",
@@ -13976,12 +13976,11 @@
       ],
       "examTag": "模拟考试",
       "id": "javaee-mock-41",
-      "source": "学习通模拟考试",
+      "source": "学习通模拟考试（PDF标准答案核对 2026-12-29）",
       "stem": "某学生管理系统中需要按编号查询学生。student表结构：id（INT，主键）、name（VARCHAR，姓名）、gender（VARCHAR，性别）、class_name（VARCHAR，班级）。\n（1）下面是实现“根据 id 查询学生”的三层代码，请在空白处【1】～【8】填写正确内容。\nStudent.java\n```java\npackage com.itheima.entity;\nimport com.baomidou.mybatisplus.annotation.TableField;\nimport com.baomidou.mybatisplus.annotation.TableId;\nimport com.baomidou.mybatisplus.annotation.TableName;\nimport lombok.Data;\n@______1______  //1处请填写实体类上用于自动生成getter/setter等方法的注解\n@TableName(\"______2______\")  //2处请填写实体类对应的数据表名\npublic class Student {\n    @______3______(\"id\")  //3处请填写标识主键字段的注解\n    private Integer id;\n    @TableField(\"name\")\n    private String name;\n    @TableField(\"gender\")\n    private String gender;\n    @TableField(\"______4______\")  //4处请填写该字段对应的数据库列名\n    private String className;\n}\n```\nStudentMapper.java\n```java\npackage com.itheima.mapper;\nimport com.itheima.entity.Student;\nimport com.baomidou.mybatisplus.core.mapper.BaseMapper;\npublic interface StudentMapper extends ______5______<Student> {  //5处请填写Mapper接口需要继承的父接口\n}\n```\nStudentService.java\n```java\npackage com.itheima.service;\nimport com.itheima.entity.Student;\nimport com.baomidou.mybatisplus.extension.service.IService;\npublic interface StudentService extends ______6______<Student> {  //6处请填写Service接口需要继承的父接口\n    Student findStudentById(Integer id);\n}\n```\nStudentServiceImpl.java\n```java\npackage com.itheima.service.impl;\nimport com.itheima.entity.Student;\nimport com.itheima.mapper.StudentMapper;\nimport com.itheima.service.StudentService;\nimport com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;\nimport org.springframework.beans.factory.annotation.Autowired;\nimport org.springframework.stereotype.Service;\n@______7______  //7处请填写标识业务层实现类的注解\npublic class StudentServiceImpl extends ServiceImpl<StudentMapper, Student>\n        implements StudentService {\n    @Autowired\n    private StudentMapper studentMapper;\n    @Override\n    public Student findStudentById(Integer id) {\n        return studentMapper.______8______(id);  //8处请填写按主键id查询记录的Mapper方法\n    }\n}\n```\n（2）下面是控制器代码和配置文件（application-dao.xml），请在空白处【9】～【15】填写正确内容。\nStudentController.java\n```java\npackage com.itheima.controller;\nimport com.itheima.entity.Student;\nimport com.itheima.service.StudentService;\nimport org.springframework.beans.factory.annotation.Autowired;\nimport org.springframework.stereotype.Controller;\nimport org.springframework.web.bind.annotation.RequestMapping;\nimport org.springframework.web.bind.annotation.RequestParam;\nimport org.springframework.web.bind.annotation.ResponseBody;\n@______9______  //9处请填写标识控制层类的注解\n@______10______(\"/student\") //10处请填写控制器类的请求映射路径的注解标签\npublic class StudentController {\n    @______11______  //11处请填写自动注入Service对象的注解\n    private StudentService studentService;\n    @______12______  //12处请填写将方法返回值转为JSON数据的注解\n    @RequestMapping(\"/findStudentById\")\n    public Student findStudentById(@______13______(\"id\") Integer id) {  //13处请填写接收请求参数的注解\n        return studentService.findStudentById(id);\n    }\n}\n```\napplication-dao.xml\n```xml\n<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<beans xmlns=\"http://www.springframework.org/schema/beans\"\n       xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"\n       xmlns:context=\"http://www.springframework.org/schema/context\"\n       xsi:schemaLocation=\"\n       http://www.springframework.org/schema/beans\n       http://www.springframework.org/schema/beans/spring-beans.xsd\n       http://www.springframework.org/schema/context\n       http://www.springframework.org/schema/context/spring-context.xsd\">\n    <!-- 引入属性文件 -->\n    <context:property-placeholder location=\"classpath:db.properties\"/>\n    <!-- 数据源 -->\n    <bean id=\"dataSource\" class=\"com.alibaba.druid.pool.______14______\">  <!-- 14处请填写数据源连接池的实现类名 -->\n        <property name=\"driverClassName\"  value=\"${jdbc.driverClassName}\"/>\n        <property name=\"url\" value=\"${jdbc.url}\"/>\n        <property name=\"username\" value=\"${jdbc.username}\"/>\n        <property name=\"password\" value=\"${jdbc.password}\"/>\n    </bean>\n    <bean id=\"sessionFactory\" class=\"com.baomidou.mybatisplus.extension.spring.______15______\">  <!-- 15处请填写用于创建SqlSession的工厂Bean类名 -->\n        <property name=\"dataSource\" ref=\"dataSource\"/>\n    </bean>\n    <!-- 扫描 Mapper 包 -->\n    <bean class=\"org.mybatis.spring.mapper.MapperScannerConfigurer\">\n        <property name=\"basePackage\" value=\"com.itheima.mapper\"/>\n    </bean>\n</beans>\n```",
       "tags": [
         "模拟卷",
-        "按主键查询",
-        "答案存疑"
+        "按主键查询"
       ],
       "topic": "MyBatis-Plus",
       "type": "fenlu"
@@ -14004,7 +14003,7 @@
         "JDBC",
         "POOLED",
         "${mysql.password}",
-        "com/haust/mapper/UserMapper.xml",
+        "UserMapper.xml",
         "findByIds",
         "User",
         "array",
@@ -14016,30 +14015,26 @@
       ],
       "examTag": "模拟考试",
       "id": "javaee-mock-42",
-      "source": "学习通模拟考试",
+      "source": "学习通模拟考试（PDF标准答案核对 2026-12-29）",
       "stem": "MySQL 的 test 数据库中有 t_user 表，查询列为 id，对应的实体类名为 User。\n根据三层架构包名有：com.haust.pojo,com.haust.mapper,com.haust.service,com.haust.controller. 已知类路径下数据库属性文件db.properties中4个key分别为：mysql.driver,mysql.url,mysql.username,mysql.password。 请补全MyBatis核心配置文件与映射文件，完成“通过id数组查找多个用户信息”功能，并编写单元测试查询id为2、6、7的用户信息且输出。\n一．核心配置文件 mybatis-config.xml\n```xml\n<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE configuration PUBLIC \"-//mybatis.org//DTD Config 3.0//EN\"\n    \"http://mybatis.org/dtd/mybatis-3-config.dtd\">\n<configuration>\n    <!-- 加载db.properties属性文件 -->\n    <properties resource=\"______1______\"/> <!--1处请填写属性文件名-->\n    <typeAliases>\n        <package name=\"______2______\"/> <!--2处请填写实体类所在包名-->\n    </typeAliases>\n    <environments default=\"______3______\"> <!--3处请填写环境id-->\n        <environment id=\"environment\">\n            <transactionManager type=\"______4______\"/> <!--4处请填写事务管理器类型-->\n            <!-- 配置数据源 -->\n            <dataSource type=\"______5______\"> <!--5处请填写数据源类型-->\n                <property name=\"driver\" value=\"${mysql.driver}\"/>\n                <property name=\"url\" value=\"${mysql.url}\"/>\n                <property name=\"username\" value=\"${mysql.username}\"/>\n                <property name=\"password\" value=\"______6______\"/> <!--6处请填写密码取值表达式-->\n            </dataSource>\n        </environment>\n    </environments>\n    <!-- 加载映射文件 -->\n    <mappers>\n        <mapper resource=\"______7______\"/> <!--7处请填写映射文件名-->\n    </mappers>\n</configuration>\n```\n二．映射文件 UserMapper.xml（namespace=\"com.haust.mapper.UserMapper\"）\n```xml\n<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE mapper PUBLIC \"-//mybatis.org//DTD Mapper 3.0//EN\"\n    \"http://mybatis.org/dtd/mybatis-3-mapper.dtd\">\n<mapper namespace=\"com.haust.mapper.UserMapper\">\n    <!-- 通过id数组查找多个用户信息 -->\n    <select id=\"______8______\"  resultType=\"______9______\">   <!--8处填查询方法名；9处填返回值类型-->\n        select * from t_user where id in\n        <foreach collection=\"______10______\" item=\"id\" open=\"(\" separator=\",\" close=\")\"> <!--10处填collection属性值-->\n            ______11______ <!--11处填占位符表达式-->\n        </foreach>\n    </select>\n</mapper>\n```\n三．单元测试代码\n```java\n@Test\npublic void testFindByIds() throws java.io.IOException {\n    ______12______ ssfb = new SqlSessionFactoryBuilder(); //12处填类名\n    Reader reader = Resources.______13______(\"mybatis-config.xml\"); //13处填读取资源的方法名\n    SqlSessionFactory ssf = ssfb.build(reader);\n    SqlSession session = ssf.openSession();\n    List<User> list = session.______14______(\"findByIds\", new int[]{2,6,7}); //14处填查询多个结果的方法名\n    for (User u : list) System.out.println(u);\n    session.______15______(); //15关闭会话对象方法名\n}\n```",
       "tags": [
         "模拟卷",
-        "数组批量查询",
-        "答案存疑"
+        "数组批量查询"
       ],
       "topic": "MyBatis",
       "type": "fenlu"
     },
     {
-      "id": "javaee-variant-1-1",
-      "type": "fenlu",
-      "topic": "MyBatis-Plus",
-      "examTag": "变体模拟",
-      "tags": [
-        "AI补充",
-        "分录变体",
-        "按主键查询",
-        "RestController",
-        "新加"
-      ],
-      "source": "分录变体模拟（AI生成，母题变体）",
-      "stem": "标本馆扫码查档（15 空）\n扫描标本袋上的编号 3106，前端发送 GET /herb/sheets/3106，要求直接返回这一份标本的 JSON。herb_sheet 表中 sheet_no 为 BIGINT 主键，taxon、site_label、cabinet_code 均为 VARCHAR，依次记录分类名、采集地和柜号。Java 属性 origin 表示采集地。\n采用 SSM 和 MyBatis-Plus。各类分文件，省略导包。已启用组件扫描、MVC 注解驱动及 JSON 转换。按编号填空，只填缺少的部分。\n\n一、实体与业务层。用 Lombok 的组合注解生成存取方法、equals 和 toString。业务实现使用父类提供的 baseMapper。\n```java\n@______1______\n@TableName(\"______2______\")\npublic class HerbSheet {\n    @TableId(\"______3______\")\n    private Long sheetNo;\n    @TableField(\"taxon\")\n    private String taxon;\n    @TableField(\"______4______\")\n    private String origin;\n    @TableField(\"cabinet_code\")\n    private String cabinetCode;\n}\n\npublic interface SheetMapper extends ______5______<HerbSheet> {}\n\npublic interface SheetService extends ______6______<HerbSheet> {\n    HerbSheet readSheet(Long number);\n}\n\n@______7______ // Spring 业务层专用注解\npublic class SheetServiceImpl\n        extends ServiceImpl<SheetMapper, HerbSheet>\n        implements SheetService {\n    @Override\n    public HerbSheet readSheet(Long number) {\n        return baseMapper.______8______(number);\n    }\n}\n```\n二、控制层。用一个组合注解使全类方法默认写响应体，字段用 Spring 按类型自动装配。方法使用 GET 专用映射。\n```java\n@______9______\n@RequestMapping(\"/herb\")\npublic class SheetController {\n    @______10______\n    private SheetService sheets;\n\n    @______11______(\"/sheets/{sheetNo}\")\n    public HerbSheet show(@______12______(\"sheetNo\") Long number) {\n        return sheets.______13______(number);\n    }\n}\n```\n三、补全 Spring 配置中的两个类名。已加载连接属性，Mapper 位于 cn.herb.dao 包。\n```xml\n<bean id=\"herbPool\" class=\"com.alibaba.druid.pool.______14______\">\n    <property name=\"driverClassName\" value=\"${herb.driver}\"/>\n    <property name=\"url\" value=\"${herb.url}\"/>\n    <property name=\"username\" value=\"${herb.user}\"/>\n    <property name=\"password\" value=\"${herb.password}\"/>\n    <property name=\"validationQuery\" value=\"SELECT 1\"/>\n</bean>\n<bean id=\"herbFactory\"\n      class=\"com.baomidou.mybatisplus.extension.spring.______15______\">\n    <property name=\"dataSource\" ref=\"herbPool\"/>\n</bean>\n<bean class=\"org.mybatis.spring.mapper.MapperScannerConfigurer\">\n    <property name=\"basePackage\" value=\"cn.herb.dao\"/>\n</bean>\n```",
+      "answerFormats": {
+        "brief": "路径里的 sheetNo 绑定给 number，业务方法 readSheet 调用 baseMapper.selectById，以 sheet_no 为查询条件。",
+        "detail": "（1）`Data`　Lombok 的 @Data 同时提供 getter、setter、equals、hashCode 和 toString 等方法。\n（2）`herb_sheet`　@TableName 取数据库中的表名，类名 HerbSheet 仍用于 Java 泛型。\n（3）`sheet_no`　@TableId 的参数写主键列名。Java 的 sheetNo 对应 BIGINT 列 sheet_no。\n（4）`site_label`　origin 保存采集地。字段名与列名语义相同、拼写不同，须显式指定 site_label。\n（5）`BaseMapper`　持久层继承 BaseMapper<HerbSheet> 后就有按主键查询的通用方法。\n（6）`IService`　业务接口继承 IService，泛型仍是单个实体类型。\n（7）`Service`　@Service 让组件扫描将实现类注册为业务 Bean。\n（8）`selectById`　调用者 baseMapper 是 SheetMapper，传入一个主键时调用 selectById，返回一条实体或 null。\n（9）`RestController`　@RestController 组合了 @Controller 和 @ResponseBody，返回对象由消息转换器写出。\n（10）`Autowired`　@Autowired 按 SheetService 类型注入已注册的实现对象。\n（11）`GetMapping`　@GetMapping 只处理 GET，拼上类级路径得到 /herb/sheets/{sheetNo}。\n（12）`PathVariable`　编号在 URL 的路径段中。显式写出模板名 sheetNo 后，形参可以叫 number。\n（13）`readSheet`　变量 sheets 的类型是 SheetService，题设接口声明的业务方法为 readSheet。\n（14）`DruidDataSource`　完整类名为 com.alibaba.druid.pool.DruidDataSource，它管理数据库连接。\n（15）`MybatisSqlSessionFactoryBean`　MybatisSqlSessionFactoryBean 使用 herbPool 构建支持 MyBatis-Plus 的 SqlSessionFactory。注意 Mybatis 的小写 b。\n\n代入请求后，number 的值是 3106L。查询条件为 `WHERE sheet_no = ?`，返回行的 site_label 会出现在 JSON 的 origin 属性中。",
+        "points": [
+          "实体映射（第 1–4 空）`Data`、`herb_sheet`、`sheet_no`、`site_label`。",
+          "持久层和业务层（第 5–8 空）`BaseMapper`、`IService`、`Service`、`selectById`。",
+          "请求处理（第 9–13 空）`RestController`、`Autowired`、`GetMapping`、`PathVariable`、`readSheet`。",
+          "数据访问配置（第 14–15 空）`DruidDataSource`、`MybatisSqlSessionFactoryBean`。"
+        ]
+      },
       "correctAnswer": [
         "Data",
         "herb_sheet",
@@ -14057,31 +14052,31 @@
         "DruidDataSource",
         "MybatisSqlSessionFactoryBean"
       ],
-      "answerFormats": {
-        "brief": "路径里的 sheetNo 绑定给 number，业务方法 readSheet 调用 baseMapper.selectById，以 sheet_no 为查询条件。",
-        "detail": "（1）`Data`　Lombok 的 @Data 同时提供 getter、setter、equals、hashCode 和 toString 等方法。\n（2）`herb_sheet`　@TableName 取数据库中的表名，类名 HerbSheet 仍用于 Java 泛型。\n（3）`sheet_no`　@TableId 的参数写主键列名。Java 的 sheetNo 对应 BIGINT 列 sheet_no。\n（4）`site_label`　origin 保存采集地。字段名与列名语义相同、拼写不同，须显式指定 site_label。\n（5）`BaseMapper`　持久层继承 BaseMapper<HerbSheet> 后就有按主键查询的通用方法。\n（6）`IService`　业务接口继承 IService，泛型仍是单个实体类型。\n（7）`Service`　@Service 让组件扫描将实现类注册为业务 Bean。\n（8）`selectById`　调用者 baseMapper 是 SheetMapper，传入一个主键时调用 selectById，返回一条实体或 null。\n（9）`RestController`　@RestController 组合了 @Controller 和 @ResponseBody，返回对象由消息转换器写出。\n（10）`Autowired`　@Autowired 按 SheetService 类型注入已注册的实现对象。\n（11）`GetMapping`　@GetMapping 只处理 GET，拼上类级路径得到 /herb/sheets/{sheetNo}。\n（12）`PathVariable`　编号在 URL 的路径段中。显式写出模板名 sheetNo 后，形参可以叫 number。\n（13）`readSheet`　变量 sheets 的类型是 SheetService，题设接口声明的业务方法为 readSheet。\n（14）`DruidDataSource`　完整类名为 com.alibaba.druid.pool.DruidDataSource，它管理数据库连接。\n（15）`MybatisSqlSessionFactoryBean`　MybatisSqlSessionFactoryBean 使用 herbPool 构建支持 MyBatis-Plus 的 SqlSessionFactory。注意 Mybatis 的小写 b。\n\n代入请求后，number 的值是 3106L。查询条件为 `WHERE sheet_no = ?`，返回行的 site_label 会出现在 JSON 的 origin 属性中。",
-        "points": [
-          "实体映射（第 1–4 空）`Data`、`herb_sheet`、`sheet_no`、`site_label`。",
-          "持久层和业务层（第 5–8 空）`BaseMapper`、`IService`、`Service`、`selectById`。",
-          "请求处理（第 9–13 空）`RestController`、`Autowired`、`GetMapping`、`PathVariable`、`readSheet`。",
-          "数据访问配置（第 14–15 空）`DruidDataSource`、`MybatisSqlSessionFactoryBean`。"
-        ]
-      }
-    },
-    {
-      "id": "javaee-variant-1-2",
-      "type": "fenlu",
-      "topic": "MyBatis-Plus",
       "examTag": "变体模拟",
+      "id": "javaee-variant-1-1",
+      "source": "分录变体模拟（AI生成，母题变体）",
+      "stem": "标本馆扫码查档（15 空）\n扫描标本袋上的编号 3106，前端发送 GET /herb/sheets/3106，要求直接返回这一份标本的 JSON。herb_sheet 表中 sheet_no 为 BIGINT 主键，taxon、site_label、cabinet_code 均为 VARCHAR，依次记录分类名、采集地和柜号。Java 属性 origin 表示采集地。\n采用 SSM 和 MyBatis-Plus。各类分文件，省略导包。已启用组件扫描、MVC 注解驱动及 JSON 转换。按编号填空，只填缺少的部分。\n\n一、实体与业务层。用 Lombok 的组合注解生成存取方法、equals 和 toString。业务实现使用父类提供的 baseMapper。\n```java\n@______1______\n@TableName(\"______2______\")\npublic class HerbSheet {\n    @TableId(\"______3______\")\n    private Long sheetNo;\n    @TableField(\"taxon\")\n    private String taxon;\n    @TableField(\"______4______\")\n    private String origin;\n    @TableField(\"cabinet_code\")\n    private String cabinetCode;\n}\n\npublic interface SheetMapper extends ______5______<HerbSheet> {}\n\npublic interface SheetService extends ______6______<HerbSheet> {\n    HerbSheet readSheet(Long number);\n}\n\n@______7______ // Spring 业务层专用注解\npublic class SheetServiceImpl\n        extends ServiceImpl<SheetMapper, HerbSheet>\n        implements SheetService {\n    @Override\n    public HerbSheet readSheet(Long number) {\n        return baseMapper.______8______(number);\n    }\n}\n```\n二、控制层。用一个组合注解使全类方法默认写响应体，字段用 Spring 按类型自动装配。方法使用 GET 专用映射。\n```java\n@______9______\n@RequestMapping(\"/herb\")\npublic class SheetController {\n    @______10______\n    private SheetService sheets;\n\n    @______11______(\"/sheets/{sheetNo}\")\n    public HerbSheet show(@______12______(\"sheetNo\") Long number) {\n        return sheets.______13______(number);\n    }\n}\n```\n三、补全 Spring 配置中的两个类名。已加载连接属性，Mapper 位于 cn.herb.dao 包。\n```xml\n<bean id=\"herbPool\" class=\"com.alibaba.druid.pool.______14______\">\n    <property name=\"driverClassName\" value=\"${herb.driver}\"/>\n    <property name=\"url\" value=\"${herb.url}\"/>\n    <property name=\"username\" value=\"${herb.user}\"/>\n    <property name=\"password\" value=\"${herb.password}\"/>\n    <property name=\"validationQuery\" value=\"SELECT 1\"/>\n</bean>\n<bean id=\"herbFactory\"\n      class=\"com.baomidou.mybatisplus.extension.spring.______15______\">\n    <property name=\"dataSource\" ref=\"herbPool\"/>\n</bean>\n<bean class=\"org.mybatis.spring.mapper.MapperScannerConfigurer\">\n    <property name=\"basePackage\" value=\"cn.herb.dao\"/>\n</bean>\n```",
       "tags": [
         "AI补充",
         "分录变体",
         "按主键查询",
-        "构造器注入",
+        "RestController",
         "新加"
       ],
-      "source": "分录变体模拟（AI生成，母题变体）",
-      "stem": "快递柜格口定位（15 空）\n维修员在页面输入格口编号 46。浏览器发出 GET /lockers/lookup?bayId=46，页面根据返回的 JSON 显示所属柜机和楼层。parcel_bay 表含 bay_id（INT 主键）、locker_code（VARCHAR，柜机编码）、floor_no（INT，楼层）、door_state（VARCHAR，门状态）。实体用包装类型表示整数。\n请补齐 SSM 与 MyBatis-Plus 代码。各类分文件，省略导包，Spring 已启用组件扫描和 MVC 的 JSON 转换。使用普通控制器，显式标注 Spring 的构造器自动装配注解。\n\n一、从请求进入控制层。形参 slot 接收问号后的编号。只让当前方法将对象写入响应体。\n```java\n@______1______\n@RequestMapping(\"/lockers\")\npublic class BayController {\n    private final BayService service;\n\n    @______2______\n    public BayController(BayService service) {\n        this.service = service;\n    }\n\n    @GetMapping(\"/lookup\")\n    @______3______\n    public ParcelBay locate(@______4______(\"______5______\") Integer slot) {\n        return service.lookupBay(slot);\n    }\n}\n```\n二、实体和 Mapper。cabinet 存柜机编码，Mapper 位于 cn.campus.locker.persistence 包。\n```java\n@Data\n@______6______(\"parcel_bay\")\npublic class ParcelBay {\n    @TableId(\"bay_id\")\n    private ______7______ bayId;\n    @TableField(\"______8______\")\n    private String cabinet;\n    @TableField(\"floor_no\")\n    private Integer floor;\n    @TableField(\"door_state\")\n    private String state;\n}\n\npublic interface BayMapper extends BaseMapper<______9______> {}\n```\n三、业务实现直接调用自身继承的通用业务层方法，按主键取一条记录。\n```java\npublic interface BayService extends ______10______<ParcelBay> {\n    ParcelBay lookupBay(Integer slot);\n}\n\n@Service\npublic class BayServiceImpl\n        extends ______11______<______12______, ParcelBay>\n        implements BayService {\n    @Override\n    public ParcelBay lookupBay(Integer slot) {\n        return this.______13______(slot);\n    }\n}\n```\n四、Spring 配置片段。连接池 Bean 的 id 为 lockerPool，按包扫描格口 Mapper。\n```xml\n<bean id=\"bayFactory\"\n      class=\"com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean\">\n    <property name=\"dataSource\" ref=\"______14______\"/>\n</bean>\n<bean class=\"org.mybatis.spring.mapper.MapperScannerConfigurer\">\n    <property name=\"basePackage\" value=\"______15______\"/>\n</bean>\n```",
+      "topic": "MyBatis-Plus",
+      "type": "fenlu"
+    },
+    {
+      "answerFormats": {
+        "brief": "用 @RequestParam(\"bayId\") 接收 46，构造器注入 BayService，服务内部的 this.getById(slot) 按 bay_id 查询。",
+        "detail": "（1）`Controller`　普通 MVC 控制器用 @Controller。此题把响应体注解限定在 locate 方法上。\n（2）`Autowired`　@Autowired 标在构造器上，Spring 在创建控制器时传入 BayService，构造器再给 final 字段赋值。单构造器通常可省略该注解，本题要求写出。\n（3）`ResponseBody`　@ResponseBody 使方法返回的 ParcelBay 经 JSON 消息转换器写入响应体。\n（4）`RequestParam`　编号出现在问号后的参数表中，用 @RequestParam 做绑定。\n（5）`bayId`　浏览器发送的键名是 bayId。slot 只是形参名，bay_id 则是数据库列名。\n（6）`TableName`　@TableName 指定整张表与 ParcelBay 的对应关系。\n（7）`Integer`　INT 对应 Java 的 int，本题指定包装类型，所以填写 Integer。\n（8）`locker_code`　cabinet 保存柜机编码，@TableField 需要的实际列名是 locker_code。\n（9）`ParcelBay`　BaseMapper 的泛型决定单行记录的实体类型，因此用 ParcelBay。\n（10）`IService`　BayService 要继承 MyBatis-Plus 通用业务接口 IService<ParcelBay>。\n（11）`ServiceImpl`　ServiceImpl 是通用业务实现类，它封装对 Mapper 的调用。\n（12）`BayMapper`　两个泛型按 Mapper、实体排列。BayMapper 已经继承 BaseMapper<ParcelBay>，与第二个泛型匹配。\n（13）`getById`　此处的 this 是业务对象，按主键查询用 getById。若在这里再次调用 lookupBay，会递归调用自身。\n（14）`lockerPool`　ref 按 Bean 名引用连接池，name 中的 dataSource 是工厂的属性名。\n（15）`cn.campus.locker.persistence`　basePackage 需要 Mapper 接口的 Java 包名。保留点号，末尾无需加 BayMapper。\n\n带入样例可沿着 `locate(46) → lookupBay(46) → getById(46)` 核对。最终条件是 `WHERE bay_id = ?`，查询到的 locker_code 映射为 cabinet。",
+        "points": [
+          "控制器与参数（第 1–5 空）`Controller`、`Autowired`、`ResponseBody`、`RequestParam`、`bayId`。",
+          "实体与 Mapper（第 6–9 空）`TableName`、`Integer`、`locker_code`、`ParcelBay`。",
+          "业务接口与实现（第 10–13 空）`IService`、`ServiceImpl`、`BayMapper`、`getById`。",
+          "依赖装配（第 14–15 空）`lockerPool`、`cn.campus.locker.persistence`。"
+        ]
+      },
       "correctAnswer": [
         "Controller",
         "Autowired",
@@ -14099,31 +14094,31 @@
         "lockerPool",
         "cn.campus.locker.persistence"
       ],
-      "answerFormats": {
-        "brief": "用 @RequestParam(\"bayId\") 接收 46，构造器注入 BayService，服务内部的 this.getById(slot) 按 bay_id 查询。",
-        "detail": "（1）`Controller`　普通 MVC 控制器用 @Controller。此题把响应体注解限定在 locate 方法上。\n（2）`Autowired`　@Autowired 标在构造器上，Spring 在创建控制器时传入 BayService，构造器再给 final 字段赋值。单构造器通常可省略该注解，本题要求写出。\n（3）`ResponseBody`　@ResponseBody 使方法返回的 ParcelBay 经 JSON 消息转换器写入响应体。\n（4）`RequestParam`　编号出现在问号后的参数表中，用 @RequestParam 做绑定。\n（5）`bayId`　浏览器发送的键名是 bayId。slot 只是形参名，bay_id 则是数据库列名。\n（6）`TableName`　@TableName 指定整张表与 ParcelBay 的对应关系。\n（7）`Integer`　INT 对应 Java 的 int，本题指定包装类型，所以填写 Integer。\n（8）`locker_code`　cabinet 保存柜机编码，@TableField 需要的实际列名是 locker_code。\n（9）`ParcelBay`　BaseMapper 的泛型决定单行记录的实体类型，因此用 ParcelBay。\n（10）`IService`　BayService 要继承 MyBatis-Plus 通用业务接口 IService<ParcelBay>。\n（11）`ServiceImpl`　ServiceImpl 是通用业务实现类，它封装对 Mapper 的调用。\n（12）`BayMapper`　两个泛型按 Mapper、实体排列。BayMapper 已经继承 BaseMapper<ParcelBay>，与第二个泛型匹配。\n（13）`getById`　此处的 this 是业务对象，按主键查询用 getById。若在这里再次调用 lookupBay，会递归调用自身。\n（14）`lockerPool`　ref 按 Bean 名引用连接池，name 中的 dataSource 是工厂的属性名。\n（15）`cn.campus.locker.persistence`　basePackage 需要 Mapper 接口的 Java 包名。保留点号，末尾无需加 BayMapper。\n\n带入样例可沿着 `locate(46) → lookupBay(46) → getById(46)` 核对。最终条件是 `WHERE bay_id = ?`，查询到的 locker_code 映射为 cabinet。",
-        "points": [
-          "控制器与参数（第 1–5 空）`Controller`、`Autowired`、`ResponseBody`、`RequestParam`、`bayId`。",
-          "实体与 Mapper（第 6–9 空）`TableName`、`Integer`、`locker_code`、`ParcelBay`。",
-          "业务接口与实现（第 10–13 空）`IService`、`ServiceImpl`、`BayMapper`、`getById`。",
-          "依赖装配（第 14–15 空）`lockerPool`、`cn.campus.locker.persistence`。"
-        ]
-      }
-    },
-    {
-      "id": "javaee-variant-1-3",
-      "type": "fenlu",
-      "topic": "MyBatis-Plus",
       "examTag": "变体模拟",
+      "id": "javaee-variant-1-2",
+      "source": "分录变体模拟（AI生成，母题变体）",
+      "stem": "快递柜格口定位（15 空）\n维修员在页面输入格口编号 46。浏览器发出 GET /lockers/lookup?bayId=46，页面根据返回的 JSON 显示所属柜机和楼层。parcel_bay 表含 bay_id（INT 主键）、locker_code（VARCHAR，柜机编码）、floor_no（INT，楼层）、door_state（VARCHAR，门状态）。实体用包装类型表示整数。\n请补齐 SSM 与 MyBatis-Plus 代码。各类分文件，省略导包，Spring 已启用组件扫描和 MVC 的 JSON 转换。使用普通控制器，显式标注 Spring 的构造器自动装配注解。\n\n一、从请求进入控制层。形参 slot 接收问号后的编号。只让当前方法将对象写入响应体。\n```java\n@______1______\n@RequestMapping(\"/lockers\")\npublic class BayController {\n    private final BayService service;\n\n    @______2______\n    public BayController(BayService service) {\n        this.service = service;\n    }\n\n    @GetMapping(\"/lookup\")\n    @______3______\n    public ParcelBay locate(@______4______(\"______5______\") Integer slot) {\n        return service.lookupBay(slot);\n    }\n}\n```\n二、实体和 Mapper。cabinet 存柜机编码，Mapper 位于 cn.campus.locker.persistence 包。\n```java\n@Data\n@______6______(\"parcel_bay\")\npublic class ParcelBay {\n    @TableId(\"bay_id\")\n    private ______7______ bayId;\n    @TableField(\"______8______\")\n    private String cabinet;\n    @TableField(\"floor_no\")\n    private Integer floor;\n    @TableField(\"door_state\")\n    private String state;\n}\n\npublic interface BayMapper extends BaseMapper<______9______> {}\n```\n三、业务实现直接调用自身继承的通用业务层方法，按主键取一条记录。\n```java\npublic interface BayService extends ______10______<ParcelBay> {\n    ParcelBay lookupBay(Integer slot);\n}\n\n@Service\npublic class BayServiceImpl\n        extends ______11______<______12______, ParcelBay>\n        implements BayService {\n    @Override\n    public ParcelBay lookupBay(Integer slot) {\n        return this.______13______(slot);\n    }\n}\n```\n四、Spring 配置片段。连接池 Bean 的 id 为 lockerPool，按包扫描格口 Mapper。\n```xml\n<bean id=\"bayFactory\"\n      class=\"com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean\">\n    <property name=\"dataSource\" ref=\"______14______\"/>\n</bean>\n<bean class=\"org.mybatis.spring.mapper.MapperScannerConfigurer\">\n    <property name=\"basePackage\" value=\"______15______\"/>\n</bean>\n```",
       "tags": [
         "AI补充",
         "分录变体",
         "按主键查询",
-        "TableId",
+        "构造器注入",
         "新加"
       ],
-      "source": "分录变体模拟（AI生成，母题变体）",
-      "stem": "按器材条码查镜头套件（15 空）\n摄影实验室将条码 LK-008 贴在镜头包上。lab_lens_kit 表使用 kit_code（VARCHAR）作主键，业务人员在入库时填写条码。另有 maker_name（VARCHAR，厂商）、focal_mm（INT，焦距）、bag_tag（VARCHAR，包签）。输入 GET /gear/lens/LK-008 应当返回对应套件的 JSON。\n补齐采用 SSM、MyBatis-Plus 的代码。各类分文件并省略导包，已启用 MVC 注解驱动和 JSON 转换。保持条码原样，使用调用方输入主键的策略。\n\n一、补齐实体注解、主键类型和焦距列映射。\n```java\n@Data\n@TableName(\"lab_lens_kit\")\npublic class LensKit {\n    @______1______(value = \"______2______\", type = IdType.______3______)\n    private ______4______ code;\n    @TableField(\"maker_name\")\n    private String maker;\n    @______5______(\"______6______\")\n    private Integer focalLength;\n    @TableField(\"bag_tag\")\n    private String bagTag;\n}\n```\n二、Mapper 与业务层。实现类通过父类的公开 getter 取得本实体对应的 Mapper，再调用其主键查询方法。\n```java\npublic interface LensMapper extends BaseMapper<LensKit> {}\n\npublic interface LensCatalog extends IService<LensKit> {\n    LensKit loadKit(String barcode);\n}\n\n@Service\npublic class LensCatalogImpl\n        extends ServiceImpl<LensMapper, ______7______>\n        implements ______8______ {\n    @Override\n    public LensKit loadKit(String barcode) {\n        LensMapper dao = this.______9______();\n        return dao.______10______(barcode);\n    }\n}\n```\n三、控制层按 setter 方式自动装配。类和方法都用 Spring MVC 的通用请求映射注解，方法限定 GET。按路径模板显式指定绑定名。\n```java\n@Controller\n@______11______(\"/gear\")\npublic class LensController {\n    private LensCatalog catalog;\n\n    @Autowired\n    public void setCatalog(LensCatalog catalog) {\n        this.catalog = catalog;\n    }\n\n    @ResponseBody\n    @RequestMapping(value = \"/lens/{tag}\", method = RequestMethod.______12______)\n    public LensKit detail(@PathVariable(\"______13______\") String code) {\n        return catalog.loadKit(code);\n    }\n}\n```\n四、在 Spring 配置中补齐 Mapper 扫描器的类名和扫描包名。已定义数据源及唯一的 MyBatis-Plus 会话工厂。LensMapper 的全限定名是 cn.studio.gear.mapper.LensMapper。\n```xml\n<bean class=\"org.mybatis.spring.mapper.______14______\">\n    <property name=\"basePackage\" value=\"______15______\"/>\n</bean>\n```",
+      "topic": "MyBatis-Plus",
+      "type": "fenlu"
+    },
+    {
+      "answerFormats": {
+        "brief": "kit_code 是外部给定的字符串主键，路径名 tag 绑定给 code，业务层用 getBaseMapper().selectById(barcode) 查询。",
+        "detail": "（1）`TableId`　@TableId 在实体上声明主键，通用的按 ID 查询方法从这里取得主键映射。\n（2）`kit_code`　value 填数据库主键列 kit_code，映射到 Java 属性 code。\n（3）`INPUT`　IdType.INPUT 表示插入时由调用方提供主键。它说明条码的来源，查询仍使用传入的完整主键值。\n（4）`String`　条码含字母、连字符和前导零，VARCHAR 对应的 Java 类型为 String。\n（5）`TableField`　焦距是普通列，使用 @TableField 指定映射。\n（6）`focal_mm`　focalLength 表示以毫米计的焦距，对应 focal_mm。直接按驼峰转换会得到另一列名。\n（7）`LensKit`　ServiceImpl 的第二个泛型是实体，与 LensMapper 处理的 LensKit 一致。\n（8）`LensCatalog`　implements 后填写控制器所依赖的业务接口 LensCatalog，loadKit 正是它声明的方法。\n（9）`getBaseMapper`　getBaseMapper() 返回 ServiceImpl 第一个泛型对应的 Mapper，此处可赋给 LensMapper。\n（10）`selectById`　dao 是持久层接口，调用 selectById，参数 barcode 已是主键值。\n（11）`RequestMapping`　类上的 @RequestMapping 提供公共前缀 /gear，方法上的路径接在它后面。\n（12）`GET`　RequestMethod.GET 使该映射仅响应 GET 请求。\n（13）`tag`　路径占位符为 {tag}，注解里写 tag，去掉花括号。形参名 code 可以不同。\n（14）`MapperScannerConfigurer`　MapperScannerConfigurer 将指定包中的 Mapper 接口注册到 Spring 容器。\n（15）`cn.studio.gear.mapper`　从全限定名去掉末尾的 .LensMapper，剩下的部分才是扫描包。\n\n请求到达 detail 时，code 完整保留 `LK-008`。最后绑定到 `WHERE kit_code = ?` 的也是这串字符。包签 bag_tag 只是普通字段。",
+        "points": [
+          "主键与字段（第 1–6 空）`TableId`、`kit_code`、`INPUT`、`String`、`TableField`、`focal_mm`。",
+          "业务层调用（第 7–10 空）`LensKit`、`LensCatalog`、`getBaseMapper`、`selectById`。",
+          "路由与绑定（第 11–13 空）`RequestMapping`、`GET`、`tag`。",
+          "扫描配置（第 14–15 空）`MapperScannerConfigurer`、`cn.studio.gear.mapper`。"
+        ]
+      },
       "correctAnswer": [
         "TableId",
         "kit_code",
@@ -14141,31 +14136,30 @@
         "MapperScannerConfigurer",
         "cn.studio.gear.mapper"
       ],
-      "answerFormats": {
-        "brief": "kit_code 是外部给定的字符串主键，路径名 tag 绑定给 code，业务层用 getBaseMapper().selectById(barcode) 查询。",
-        "detail": "（1）`TableId`　@TableId 在实体上声明主键，通用的按 ID 查询方法从这里取得主键映射。\n（2）`kit_code`　value 填数据库主键列 kit_code，映射到 Java 属性 code。\n（3）`INPUT`　IdType.INPUT 表示插入时由调用方提供主键。它说明条码的来源，查询仍使用传入的完整主键值。\n（4）`String`　条码含字母、连字符和前导零，VARCHAR 对应的 Java 类型为 String。\n（5）`TableField`　焦距是普通列，使用 @TableField 指定映射。\n（6）`focal_mm`　focalLength 表示以毫米计的焦距，对应 focal_mm。直接按驼峰转换会得到另一列名。\n（7）`LensKit`　ServiceImpl 的第二个泛型是实体，与 LensMapper 处理的 LensKit 一致。\n（8）`LensCatalog`　implements 后填写控制器所依赖的业务接口 LensCatalog，loadKit 正是它声明的方法。\n（9）`getBaseMapper`　getBaseMapper() 返回 ServiceImpl 第一个泛型对应的 Mapper，此处可赋给 LensMapper。\n（10）`selectById`　dao 是持久层接口，调用 selectById，参数 barcode 已是主键值。\n（11）`RequestMapping`　类上的 @RequestMapping 提供公共前缀 /gear，方法上的路径接在它后面。\n（12）`GET`　RequestMethod.GET 使该映射仅响应 GET 请求。\n（13）`tag`　路径占位符为 {tag}，注解里写 tag，去掉花括号。形参名 code 可以不同。\n（14）`MapperScannerConfigurer`　MapperScannerConfigurer 将指定包中的 Mapper 接口注册到 Spring 容器。\n（15）`cn.studio.gear.mapper`　从全限定名去掉末尾的 .LensMapper，剩下的部分才是扫描包。\n\n请求到达 detail 时，code 完整保留 `LK-008`。最后绑定到 `WHERE kit_code = ?` 的也是这串字符。包签 bag_tag 只是普通字段。",
-        "points": [
-          "主键与字段（第 1–6 空）`TableId`、`kit_code`、`INPUT`、`String`、`TableField`、`focal_mm`。",
-          "业务层调用（第 7–10 空）`LensKit`、`LensCatalog`、`getBaseMapper`、`selectById`。",
-          "路由与绑定（第 11–13 空）`RequestMapping`、`GET`、`tag`。",
-          "扫描配置（第 14–15 空）`MapperScannerConfigurer`、`cn.studio.gear.mapper`。"
-        ]
-      }
-    },
-    {
-      "id": "javaee-variant-2-1",
-      "type": "fenlu",
-      "topic": "MyBatis",
       "examTag": "变体模拟",
+      "id": "javaee-variant-1-3",
+      "source": "分录变体模拟（AI生成，母题变体）",
+      "stem": "按器材条码查镜头套件（15 空）\n摄影实验室将条码 LK-008 贴在镜头包上。lab_lens_kit 表使用 kit_code（VARCHAR）作主键，业务人员在入库时填写条码。另有 maker_name（VARCHAR，厂商）、focal_mm（INT，焦距）、bag_tag（VARCHAR，包签）。输入 GET /gear/lens/LK-008 应当返回对应套件的 JSON。\n补齐采用 SSM、MyBatis-Plus 的代码。各类分文件并省略导包，已启用 MVC 注解驱动和 JSON 转换。保持条码原样，使用调用方输入主键的策略。\n\n一、补齐实体注解、主键类型和焦距列映射。\n```java\n@Data\n@TableName(\"lab_lens_kit\")\npublic class LensKit {\n    @______1______(value = \"______2______\", type = IdType.______3______)\n    private ______4______ code;\n    @TableField(\"maker_name\")\n    private String maker;\n    @______5______(\"______6______\")\n    private Integer focalLength;\n    @TableField(\"bag_tag\")\n    private String bagTag;\n}\n```\n二、Mapper 与业务层。实现类通过父类的公开 getter 取得本实体对应的 Mapper，再调用其主键查询方法。\n```java\npublic interface LensMapper extends BaseMapper<LensKit> {}\n\npublic interface LensCatalog extends IService<LensKit> {\n    LensKit loadKit(String barcode);\n}\n\n@Service\npublic class LensCatalogImpl\n        extends ServiceImpl<LensMapper, ______7______>\n        implements ______8______ {\n    @Override\n    public LensKit loadKit(String barcode) {\n        LensMapper dao = this.______9______();\n        return dao.______10______(barcode);\n    }\n}\n```\n三、控制层按 setter 方式自动装配。类和方法都用 Spring MVC 的通用请求映射注解，方法限定 GET。按路径模板显式指定绑定名。\n```java\n@Controller\n@______11______(\"/gear\")\npublic class LensController {\n    private LensCatalog catalog;\n\n    @Autowired\n    public void setCatalog(LensCatalog catalog) {\n        this.catalog = catalog;\n    }\n\n    @ResponseBody\n    @RequestMapping(value = \"/lens/{tag}\", method = RequestMethod.______12______)\n    public LensKit detail(@PathVariable(\"______13______\") String code) {\n        return catalog.loadKit(code);\n    }\n}\n```\n四、在 Spring 配置中补齐 Mapper 扫描器的类名和扫描包名。已定义数据源及唯一的 MyBatis-Plus 会话工厂。LensMapper 的全限定名是 cn.studio.gear.mapper.LensMapper。\n```xml\n<bean class=\"org.mybatis.spring.mapper.______14______\">\n    <property name=\"basePackage\" value=\"______15______\"/>\n</bean>\n```",
       "tags": [
         "AI补充",
         "分录变体",
-        "foreach",
-        "List传参",
+        "按主键查询",
+        "TableId",
         "新加"
       ],
-      "source": "分录变体模拟（AI生成，母题变体）",
-      "stem": "步道驿站批量定位（15 空）\n路线编辑器给出编号数组 {19, 4, 12}。测试程序先用 Arrays.asList 将 Integer[] 转成 List<Integer>，再一次查出这些驿站，按站号升序逐条输出。编号数组非空。\nMySQL 表 trail_stop 含 stop_id（INT 主键）、stop_name、line_code。实体 cn.walk.model.TrailStop 已提供属性 stopId、spot、lineCode 及存取方法和 toString。连接参数在类路径根目录 walk-db.properties，键为 walk.driver、walk.url、walk.user、walk.password。映射文件放在类路径的 sql 目录，文件名为 WalkQuery.xml。\n补齐以下 MyBatis 3 片段。XML 声明和 DTD、测试类的导包已省略。事务用 JDBC 管理，数据源选 MyBatis 内置连接池，类型别名沿用类名大小写。\n\n一、walk-config.xml\n```xml\n<configuration>\n    <properties resource=\"______1______\"/>\n    <typeAliases>\n        <package name=\"______2______\"/>\n    </typeAliases>\n    <environments default=\"______3______\">\n        <environment id=\"hike\">\n            <transactionManager type=\"______4______\"/>\n            <dataSource type=\"______5______\">\n                <property name=\"driver\" value=\"${walk.driver}\"/>\n                <property name=\"url\" value=\"${walk.url}\"/>\n                <property name=\"username\" value=\"${walk.user}\"/>\n                <property name=\"password\" value=\"______6______\"/>\n            </dataSource>\n        </environment>\n    </environments>\n    <mappers>\n        <mapper resource=\"______7______\"/>\n    </mappers>\n</configuration>\n```\n二、WalkQuery.xml。按测试中的完整语句名填写局部 id。遍历时用专指 List 的内置名称，循环体填完整的预编译参数占位符。\n```xml\n<mapper namespace=\"cn.walk.dao.WalkQuery\">\n    <select id=\"______8______\" resultType=\"______9______\">\n        SELECT stop_id AS stopId, stop_name AS spot, line_code AS lineCode\n        FROM trail_stop WHERE stop_id IN\n        <foreach collection=\"______10______\" item=\"sid\"\n                 open=\"(\" separator=\",\" close=\")\">\n            ______11______\n        </foreach>\n        ORDER BY stop_id\n    </select>\n</mapper>\n```\n三、补全测试，使用字符流读取配置，在 finally 中释放会话。\n```java\n@Test\npublic void routePreview() throws IOException {\n    Integer[] chosen = {19, 4, 12};\n    List<Integer> keys = Arrays.asList(chosen);\n    try (Reader in = Resources.______12______(\"walk-config.xml\")) {\n        SqlSessionFactory f = new ______13______().build(in);\n        SqlSession session = f.openSession();\n        try {\n            List<TrailStop> rows = session.______14______(\n                \"cn.walk.dao.WalkQuery.matchStops\", keys);\n            for (TrailStop row : rows) System.out.println(row);\n        } finally {\n            session.______15______();\n        }\n    }\n}\n```",
+      "topic": "MyBatis-Plus",
+      "type": "fenlu"
+    },
+    {
+      "answerFormats": {
+        "brief": "看传给 selectList 的第二个参数。chosen 已转换为 keys，foreach 遍历 list，每次绑定 #{sid}。",
+        "detail": "（1）`walk-db.properties`　属性文件在类路径根目录，resource 只写文件名 walk-db.properties。\n（2）`cn.walk.model`　包扫描使用实体所在的包名 cn.walk.model，扫描后可以直接用类名作为别名。\n（3）`hike`　default 要与下层 environment 的 id 完全相同，此处为 hike。\n（4）`JDBC`　JDBC 事务管理器使用 JDBC 连接的提交与回滚机制。\n（5）`POOLED`　POOLED 是 MyBatis 内置池化数据源的类型别名。\n（6）`${walk.password}`　属性文件中存放密码的键是 walk.password。在配置加载阶段，用 ${walk.password} 取出它的值。\n（7）`sql/WalkQuery.xml`　资源地址从类路径根开始，用斜杠连接目录 sql 和文件名 WalkQuery.xml。\n（8）`matchStops`　测试语句名去掉 namespace 和随后的点号，余下的 matchStops 是 select 的 id。\n（9）`TrailStop`　resultType 表示一行对应的实体。三个 SQL 列别名分别匹配 TrailStop 的三个属性。\n（10）`list`　第二个实参 keys 是 List<Integer>。MyBatis 为直接传入的 List 提供 list 键。这里要求 List 专用名，不能按原数组填 array。\n（11）`#{sid}`　item 将本轮站号命名为 sid。#{sid} 生成一个 JDBC 参数，三轮分别绑定 19、4、12。\n（12）`getResourceAsReader`　左侧声明为 Reader，Resources.getResourceAsReader 按字符流方式读取配置。\n（13）`SqlSessionFactoryBuilder`　先创建 SqlSessionFactoryBuilder，再用它的 build(in) 解析配置、生成工厂。\n（14）`selectList`　查询可能返回多行，selectList 把每一行映射为 TrailStop 并组成列表。\n（15）`close`　在 finally 内调用 close()，即使读取结果时发生异常也会释放已打开的会话。外层 try 自动关闭 Reader。\n\n三次迭代得到 `WHERE stop_id IN (?, ?, ?) ORDER BY stop_id`。若三个站号均存在，输出顺序是 4、12、19。排序来自 ORDER BY，IN 中的参数顺序不能保证结果顺序。",
+        "points": [
+          "核心配置（第 1–7 空）`walk-db.properties`、`cn.walk.model`、`hike`、`JDBC`、`POOLED`、`${walk.password}`、`sql/WalkQuery.xml`。",
+          "动态查询（第 8–11 空）`matchStops`、`TrailStop`、`list`、`#{sid}`。",
+          "测试与资源释放（第 12–15 空）`getResourceAsReader`、`SqlSessionFactoryBuilder`、`selectList`、`close`。"
+        ]
+      },
       "correctAnswer": [
         "walk-db.properties",
         "cn.walk.model",
@@ -14183,30 +14177,31 @@
         "selectList",
         "close"
       ],
-      "answerFormats": {
-        "brief": "看传给 selectList 的第二个参数。chosen 已转换为 keys，foreach 遍历 list，每次绑定 #{sid}。",
-        "detail": "（1）`walk-db.properties`　属性文件在类路径根目录，resource 只写文件名 walk-db.properties。\n（2）`cn.walk.model`　包扫描使用实体所在的包名 cn.walk.model，扫描后可以直接用类名作为别名。\n（3）`hike`　default 要与下层 environment 的 id 完全相同，此处为 hike。\n（4）`JDBC`　JDBC 事务管理器使用 JDBC 连接的提交与回滚机制。\n（5）`POOLED`　POOLED 是 MyBatis 内置池化数据源的类型别名。\n（6）`${walk.password}`　属性文件中存放密码的键是 walk.password。在配置加载阶段，用 ${walk.password} 取出它的值。\n（7）`sql/WalkQuery.xml`　资源地址从类路径根开始，用斜杠连接目录 sql 和文件名 WalkQuery.xml。\n（8）`matchStops`　测试语句名去掉 namespace 和随后的点号，余下的 matchStops 是 select 的 id。\n（9）`TrailStop`　resultType 表示一行对应的实体。三个 SQL 列别名分别匹配 TrailStop 的三个属性。\n（10）`list`　第二个实参 keys 是 List<Integer>。MyBatis 为直接传入的 List 提供 list 键。这里要求 List 专用名，不能按原数组填 array。\n（11）`#{sid}`　item 将本轮站号命名为 sid。#{sid} 生成一个 JDBC 参数，三轮分别绑定 19、4、12。\n（12）`getResourceAsReader`　左侧声明为 Reader，Resources.getResourceAsReader 按字符流方式读取配置。\n（13）`SqlSessionFactoryBuilder`　先创建 SqlSessionFactoryBuilder，再用它的 build(in) 解析配置、生成工厂。\n（14）`selectList`　查询可能返回多行，selectList 把每一行映射为 TrailStop 并组成列表。\n（15）`close`　在 finally 内调用 close()，即使读取结果时发生异常也会释放已打开的会话。外层 try 自动关闭 Reader。\n\n三次迭代得到 `WHERE stop_id IN (?, ?, ?) ORDER BY stop_id`。若三个站号均存在，输出顺序是 4、12、19。排序来自 ORDER BY，IN 中的参数顺序不能保证结果顺序。",
-        "points": [
-          "核心配置（第 1–7 空）`walk-db.properties`、`cn.walk.model`、`hike`、`JDBC`、`POOLED`、`${walk.password}`、`sql/WalkQuery.xml`。",
-          "动态查询（第 8–11 空）`matchStops`、`TrailStop`、`list`、`#{sid}`。",
-          "测试与资源释放（第 12–15 空）`getResourceAsReader`、`SqlSessionFactoryBuilder`、`selectList`、`close`。"
-        ]
-      }
-    },
-    {
-      "id": "javaee-variant-2-2",
-      "type": "fenlu",
-      "topic": "MyBatis",
       "examTag": "变体模拟",
+      "id": "javaee-variant-2-1",
+      "source": "分录变体模拟（AI生成，母题变体）",
+      "stem": "步道驿站批量定位（15 空）\n路线编辑器给出编号数组 {19, 4, 12}。测试程序先用 Arrays.asList 将 Integer[] 转成 List<Integer>，再一次查出这些驿站，按站号升序逐条输出。编号数组非空。\nMySQL 表 trail_stop 含 stop_id（INT 主键）、stop_name、line_code。实体 cn.walk.model.TrailStop 已提供属性 stopId、spot、lineCode 及存取方法和 toString。连接参数在类路径根目录 walk-db.properties，键为 walk.driver、walk.url、walk.user、walk.password。映射文件放在类路径的 sql 目录，文件名为 WalkQuery.xml。\n补齐以下 MyBatis 3 片段。XML 声明和 DTD、测试类的导包已省略。事务用 JDBC 管理，数据源选 MyBatis 内置连接池，类型别名沿用类名大小写。\n\n一、walk-config.xml\n```xml\n<configuration>\n    <properties resource=\"______1______\"/>\n    <typeAliases>\n        <package name=\"______2______\"/>\n    </typeAliases>\n    <environments default=\"______3______\">\n        <environment id=\"hike\">\n            <transactionManager type=\"______4______\"/>\n            <dataSource type=\"______5______\">\n                <property name=\"driver\" value=\"${walk.driver}\"/>\n                <property name=\"url\" value=\"${walk.url}\"/>\n                <property name=\"username\" value=\"${walk.user}\"/>\n                <property name=\"password\" value=\"______6______\"/>\n            </dataSource>\n        </environment>\n    </environments>\n    <mappers>\n        <mapper resource=\"______7______\"/>\n    </mappers>\n</configuration>\n```\n二、WalkQuery.xml。按测试中的完整语句名填写局部 id。遍历时用专指 List 的内置名称，循环体填完整的预编译参数占位符。\n```xml\n<mapper namespace=\"cn.walk.dao.WalkQuery\">\n    <select id=\"______8______\" resultType=\"______9______\">\n        SELECT stop_id AS stopId, stop_name AS spot, line_code AS lineCode\n        FROM trail_stop WHERE stop_id IN\n        <foreach collection=\"______10______\" item=\"sid\"\n                 open=\"(\" separator=\",\" close=\")\">\n            ______11______\n        </foreach>\n        ORDER BY stop_id\n    </select>\n</mapper>\n```\n三、补全测试，使用字符流读取配置，在 finally 中释放会话。\n```java\n@Test\npublic void routePreview() throws IOException {\n    Integer[] chosen = {19, 4, 12};\n    List<Integer> keys = Arrays.asList(chosen);\n    try (Reader in = Resources.______12______(\"walk-config.xml\")) {\n        SqlSessionFactory f = new ______13______().build(in);\n        SqlSession session = f.openSession();\n        try {\n            List<TrailStop> rows = session.______14______(\n                \"cn.walk.dao.WalkQuery.matchStops\", keys);\n            for (TrailStop row : rows) System.out.println(row);\n        } finally {\n            session.______15______();\n        }\n    }\n}\n```",
       "tags": [
         "AI补充",
         "分录变体",
         "foreach",
-        "Map传参",
+        "List传参",
         "新加"
       ],
-      "source": "分录变体模拟（AI生成，母题变体）",
-      "stem": "码头调度台核对泊位（15 空）\n值班员勾选三个泊位。系统将非空 Long[] 放进一个 Map，交给 MyBatis 3 执行一次批量查询，按编号升序输出。MySQL 表 port_berth 的 berth_id（BIGINT 主键）、pier_name（VARCHAR）、depth_cm（INT）依次对应 cn.port.entity.BerthInfo 的 berthId、pier、depthCm。实体已提供存取方法和 toString。\n数据库属性文件位于类路径 conf/port-db.properties，含 port.driver、port.url、port.login、port.secret 四个键。查询文件位于类路径 maps/BerthRead.xml。用别名 BerthRow 和显式结果映射，保留给出的大小写。省略 XML 声明、DTD 和测试导包。\n\n一、补全 port-config.xml。环境编号由 default 指定，用户名和密码均从属性文件取值。\n```xml\n<configuration>\n    <properties resource=\"______1______\"/>\n    <typeAliases>\n        <typeAlias alias=\"BerthRow\" type=\"______2______\"/>\n    </typeAliases>\n    <environments default=\"dispatch\">\n        <environment id=\"______3______\">\n            <transactionManager type=\"JDBC\"/>\n            <dataSource type=\"POOLED\">\n                <property name=\"driver\" value=\"${port.driver}\"/>\n                <property name=\"url\" value=\"${port.url}\"/>\n                <property name=\"username\" value=\"______4______\"/>\n                <property name=\"password\" value=\"${port.secret}\"/>\n            </dataSource>\n        </environment>\n    </environments>\n    <mappers><mapper resource=\"______5______\"/></mappers>\n</configuration>\n```\n二、BerthRead.xml。根据测试里的语句名补齐命名空间。使用本文件的结果映射，IN 的括号已写在标签外，循环体必须使用参数绑定。\n```xml\n<mapper namespace=\"______6______\">\n    <resultMap id=\"berthView\" type=\"______7______\">\n        <id column=\"berth_id\" property=\"______8______\"/>\n        <result column=\"pier_name\" property=\"pier\"/>\n        <result column=\"depth_cm\" property=\"depthCm\"/>\n    </resultMap>\n    <select id=\"fetchBerths\" parameterType=\"map\" resultMap=\"______9______\">\n        SELECT berth_id, pier_name, depth_cm FROM port_berth\n        WHERE berth_id IN (\n            <foreach collection=\"______10______\" item=\"bid\" ______11______=\",\">\n                ______12______\n            </foreach>\n        ) ORDER BY berth_id\n    </select>\n</mapper>\n```\n三、测试方法。使用字节流和 try-with-resources。\n```java\n@Test\npublic void inspectBerths() throws IOException {\n    Long[] selected = {92L, 17L, 53L};\n    Map<String, Object> args = new HashMap<>();\n    args.put(\"berthKeys\", selected);\n    try (InputStream in = Resources.______13______(\"port-config.xml\")) {\n        SqlSessionFactory f = new SqlSessionFactoryBuilder().build(in);\n        try (SqlSession sql = f.______14______()) {\n            List<BerthInfo> rows = sql.selectList(\n                \"cn.port.dao.BerthRead.fetchBerths\", ______15______);\n            rows.forEach(System.out::println);\n        }\n    }\n}\n```",
+      "topic": "MyBatis",
+      "type": "fenlu"
+    },
+    {
+      "answerFormats": {
+        "brief": "Map 的键 berthKeys 指向 Long[]，循环变量 bid 绑定单个主键。berthView 定义结果映射，BerthRow 指向实体类。",
+        "detail": "（1）`conf/port-db.properties`　属性文件位于类路径的 conf 目录，resource 中应包含目录前缀。\n（2）`cn.port.entity.BerthInfo`　显式注册别名时，alias 是自定义简称，type 填实体的全限定类名。\n（3）`dispatch`　上层 default 指向 dispatch，所以具体环境的 id 也填 dispatch。\n（4）`${port.login}`　username 是数据源的属性名，其值用 ${port.login} 从文件读取。port.secret 对应密码。\n（5）`maps/BerthRead.xml`　mapper 的 resource 指向 XML 在类路径中的位置，保留 maps 目录和 .xml 后缀。\n（6）`cn.port.dao.BerthRead`　完整语句名末段是 fetchBerths，前面的 cn.port.dao.BerthRead 即为命名空间。\n（7）`BerthRow`　resultMap 的 type 指定一行映射到哪种对象。题设已将 BerthInfo 注册为 BerthRow。\n（8）`berthId`　column 使用表列 berth_id，property 填接收主键的 Java 属性 berthId。\n（9）`berthView`　select 的 resultMap 引用映射定义的 id，因此填 berthView。该映射负责把 pier_name 写入 pier。\n（10）`berthKeys`　传入的是整个 Map。从 args.put 的第一个参数可知，取出编号数组要用键 berthKeys。\n（11）`separator`　separator 只在相邻两次输出之间插入逗号。外层 SQL 已有括号，标签内无须再加一对。\n（12）`#{bid}`　item=\"bid\" 给当前 Long 值命名，#{bid} 每轮绑定一个值。用整个数组作为单个占位符无法展开多个编号。\n（13）`getResourceAsStream`　getResourceAsStream 返回 InputStream，与 try 中声明的字节流类型一致。\n（14）`openSession`　工厂的 openSession() 打开 SqlSession，内层 try 结束时自动关闭会话。\n（15）`args`　查询参数要保留外层 Map，才能按 berthKeys 取值。若直接传 selected，XML 将找不到这个键。\n\n按顺序绑定 92、17、53 后，SQL 条件为 `berth_id IN (?, ?, ?)`。若三行都存在，首行对象的 berthId 为 17，pier 来自这行的 pier_name。",
+        "points": [
+          "属性与别名（第 1–5 空）`conf/port-db.properties`、`cn.port.entity.BerthInfo`、`dispatch`、`${port.login}`、`maps/BerthRead.xml`。",
+          "命名空间与结果映射（第 6–9 空）`cn.port.dao.BerthRead`、`BerthRow`、`berthId`、`berthView`。",
+          "遍历数组（第 10–12 空）`berthKeys`、`separator`、`#{bid}`。",
+          "测试调用（第 13–15 空）`getResourceAsStream`、`openSession`、`args`。"
+        ]
+      },
       "correctAnswer": [
         "conf/port-db.properties",
         "cn.port.entity.BerthInfo",
@@ -14224,31 +14219,32 @@
         "openSession",
         "args"
       ],
-      "answerFormats": {
-        "brief": "Map 的键 berthKeys 指向 Long[]，循环变量 bid 绑定单个主键。berthView 定义结果映射，BerthRow 指向实体类。",
-        "detail": "（1）`conf/port-db.properties`　属性文件位于类路径的 conf 目录，resource 中应包含目录前缀。\n（2）`cn.port.entity.BerthInfo`　显式注册别名时，alias 是自定义简称，type 填实体的全限定类名。\n（3）`dispatch`　上层 default 指向 dispatch，所以具体环境的 id 也填 dispatch。\n（4）`${port.login}`　username 是数据源的属性名，其值用 ${port.login} 从文件读取。port.secret 对应密码。\n（5）`maps/BerthRead.xml`　mapper 的 resource 指向 XML 在类路径中的位置，保留 maps 目录和 .xml 后缀。\n（6）`cn.port.dao.BerthRead`　完整语句名末段是 fetchBerths，前面的 cn.port.dao.BerthRead 即为命名空间。\n（7）`BerthRow`　resultMap 的 type 指定一行映射到哪种对象。题设已将 BerthInfo 注册为 BerthRow。\n（8）`berthId`　column 使用表列 berth_id，property 填接收主键的 Java 属性 berthId。\n（9）`berthView`　select 的 resultMap 引用映射定义的 id，因此填 berthView。该映射负责把 pier_name 写入 pier。\n（10）`berthKeys`　传入的是整个 Map。从 args.put 的第一个参数可知，取出编号数组要用键 berthKeys。\n（11）`separator`　separator 只在相邻两次输出之间插入逗号。外层 SQL 已有括号，标签内无须再加一对。\n（12）`#{bid}`　item=\"bid\" 给当前 Long 值命名，#{bid} 每轮绑定一个值。用整个数组作为单个占位符无法展开多个编号。\n（13）`getResourceAsStream`　getResourceAsStream 返回 InputStream，与 try 中声明的字节流类型一致。\n（14）`openSession`　工厂的 openSession() 打开 SqlSession，内层 try 结束时自动关闭会话。\n（15）`args`　查询参数要保留外层 Map，才能按 berthKeys 取值。若直接传 selected，XML 将找不到这个键。\n\n按顺序绑定 92、17、53 后，SQL 条件为 `berth_id IN (?, ?, ?)`。若三行都存在，首行对象的 berthId 为 17，pier 来自这行的 pier_name。",
-        "points": [
-          "属性与别名（第 1–5 空）`conf/port-db.properties`、`cn.port.entity.BerthInfo`、`dispatch`、`${port.login}`、`maps/BerthRead.xml`。",
-          "命名空间与结果映射（第 6–9 空）`cn.port.dao.BerthRead`、`BerthRow`、`berthId`、`berthView`。",
-          "遍历数组（第 10–12 空）`berthKeys`、`separator`、`#{bid}`。",
-          "测试调用（第 13–15 空）`getResourceAsStream`、`openSession`、`args`。"
-        ]
-      }
-    },
-    {
-      "id": "javaee-variant-2-3",
-      "type": "fenlu",
-      "topic": "MyBatis",
       "examTag": "变体模拟",
+      "id": "javaee-variant-2-2",
+      "source": "分录变体模拟（AI生成，母题变体）",
+      "stem": "码头调度台核对泊位（15 空）\n值班员勾选三个泊位。系统将非空 Long[] 放进一个 Map，交给 MyBatis 3 执行一次批量查询，按编号升序输出。MySQL 表 port_berth 的 berth_id（BIGINT 主键）、pier_name（VARCHAR）、depth_cm（INT）依次对应 cn.port.entity.BerthInfo 的 berthId、pier、depthCm。实体已提供存取方法和 toString。\n数据库属性文件位于类路径 conf/port-db.properties，含 port.driver、port.url、port.login、port.secret 四个键。查询文件位于类路径 maps/BerthRead.xml。用别名 BerthRow 和显式结果映射，保留给出的大小写。省略 XML 声明、DTD 和测试导包。\n\n一、补全 port-config.xml。环境编号由 default 指定，用户名和密码均从属性文件取值。\n```xml\n<configuration>\n    <properties resource=\"______1______\"/>\n    <typeAliases>\n        <typeAlias alias=\"BerthRow\" type=\"______2______\"/>\n    </typeAliases>\n    <environments default=\"dispatch\">\n        <environment id=\"______3______\">\n            <transactionManager type=\"JDBC\"/>\n            <dataSource type=\"POOLED\">\n                <property name=\"driver\" value=\"${port.driver}\"/>\n                <property name=\"url\" value=\"${port.url}\"/>\n                <property name=\"username\" value=\"______4______\"/>\n                <property name=\"password\" value=\"${port.secret}\"/>\n            </dataSource>\n        </environment>\n    </environments>\n    <mappers><mapper resource=\"______5______\"/></mappers>\n</configuration>\n```\n二、BerthRead.xml。根据测试里的语句名补齐命名空间。使用本文件的结果映射，IN 的括号已写在标签外，循环体必须使用参数绑定。\n```xml\n<mapper namespace=\"______6______\">\n    <resultMap id=\"berthView\" type=\"______7______\">\n        <id column=\"berth_id\" property=\"______8______\"/>\n        <result column=\"pier_name\" property=\"pier\"/>\n        <result column=\"depth_cm\" property=\"depthCm\"/>\n    </resultMap>\n    <select id=\"fetchBerths\" parameterType=\"map\" resultMap=\"______9______\">\n        SELECT berth_id, pier_name, depth_cm FROM port_berth\n        WHERE berth_id IN (\n            <foreach collection=\"______10______\" item=\"bid\" ______11______=\",\">\n                ______12______\n            </foreach>\n        ) ORDER BY berth_id\n    </select>\n</mapper>\n```\n三、测试方法。使用字节流和 try-with-resources。\n```java\n@Test\npublic void inspectBerths() throws IOException {\n    Long[] selected = {92L, 17L, 53L};\n    Map<String, Object> args = new HashMap<>();\n    args.put(\"berthKeys\", selected);\n    try (InputStream in = Resources.______13______(\"port-config.xml\")) {\n        SqlSessionFactory f = new SqlSessionFactoryBuilder().build(in);\n        try (SqlSession sql = f.______14______()) {\n            List<BerthInfo> rows = sql.selectList(\n                \"cn.port.dao.BerthRead.fetchBerths\", ______15______);\n            rows.forEach(System.out::println);\n        }\n    }\n}\n```",
       "tags": [
         "AI补充",
         "分录变体",
         "foreach",
-        "注解Mapper",
+        "Map传参",
         "新加"
       ],
-      "source": "分录变体模拟（AI生成，母题变体）",
-      "stem": "天文馆批量查询放映场次（15 空）\n售票员输入场次号 34、8、21。要求通过带 @Mapper 标记的接口传入单个非空 int[]，由 MyBatis 3.5 的 XML 生成一条 IN 查询，按场次号升序打印结果。接口参数没有 @Param，采用数组的内置集合名，不依赖编译器保留形参名。\nMySQL 表 dome_show 含 show_id（INT 主键）、film_title（VARCHAR）、hall_no（INT），对应 cn.dome.model.SkyShow 的 showId、title、hallNo。实体有存取方法和 toString。类路径根目录的 dome.properties 含 dome.driver、dome.url、dome.user、dome.pwd。映射文件 ShowMapper.xml 与接口同包。省略 XML 声明、DTD 和 Java 导包。\n\n一、补全接口返回的列表元素类型。SQL 写在 XML 中。\n```java\npackage cn.dome.mapper;\n\n@Mapper\npublic interface ShowMapper {\n    List<______1______> querySchedule(int[] numbers);\n}\n```\n二、dome-config.xml。使用 JDBC 事务管理和 MyBatis 内置非池化数据源。用类路径资源加载 XML。\n```xml\n<configuration>\n    <properties resource=\"______2______\"/>\n    <typeAliases><package name=\"______3______\"/></typeAliases>\n    <environments default=\"screen\">\n        <environment id=\"screen\">\n            <transactionManager type=\"JDBC\"/>\n            <dataSource type=\"______4______\">\n                <property name=\"driver\" value=\"${dome.driver}\"/>\n                <property name=\"url\" value=\"${dome.url}\"/>\n                <property name=\"username\" value=\"${dome.user}\"/>\n                <property name=\"password\" value=\"______5______\"/>\n            </dataSource>\n        </environment>\n    </environments>\n    <mappers><mapper resource=\"______6______\"/></mappers>\n</configuration>\n```\n三、ShowMapper.xml。将语句绑定到接口方法，使用与类名同形的实体别名。foreach 负责生成左右括号，用逗号分隔，在循环体中绑定当前元素。\n```xml\n<mapper namespace=\"______7______\">\n    <select id=\"______8______\" resultType=\"______9______\">\n        SELECT show_id AS showId, film_title AS title, hall_no AS hallNo\n        FROM dome_show WHERE show_id IN\n        <foreach collection=\"______10______\" item=\"num\"\n                 open=\"______11______\" separator=\",\" close=\")\">\n            ______12______\n        </foreach>\n        ORDER BY show_id\n    </select>\n</mapper>\n```\n四、测试中经会话取得接口代理，并把已创建的数组传给它。\n```java\n@Test\npublic void printShows() throws IOException {\n    int[] requested = {34, 8, 21};\n    try (Reader reader = Resources.getResourceAsReader(\"dome-config.xml\")) {\n        SqlSessionFactory factory =\n            new SqlSessionFactoryBuilder().______13______(reader);\n        try (SqlSession session = factory.openSession()) {\n            ShowMapper schedules = session.______14______(ShowMapper.class);\n            List<SkyShow> hits = schedules.querySchedule(______15______);\n            for (SkyShow show : hits) System.out.println(show);\n        }\n    }\n}\n```",
+      "topic": "MyBatis",
+      "type": "fenlu"
+    },
+    {
+      "answerFormats": {
+        "brief": "Mapper 接收一个未命名的 int[]，XML 通过 array 遍历它。namespace 和 select 的 id 共同定位 querySchedule 方法。",
+        "detail": "（1）`SkyShow`　一行场次对应一个 SkyShow，多行结果由 List<SkyShow> 接收。\n（2）`dome.properties`　dome.properties 直接放在类路径根目录，resource 无须加目录。\n（3）`cn.dome.model`　要扫描实体包 cn.dome.model，才能在 resultType 中按类名使用别名。\n（4）`UNPOOLED`　UNPOOLED 代表 MyBatis 内置非池化数据源，它在每次请求连接时新建连接。\n（5）`${dome.pwd}`　属性文件的密码键写作 dome.pwd，所以使用 ${dome.pwd} 读取。\n（6）`cn/dome/mapper/ShowMapper.xml`　把包名 cn.dome.mapper 中的点换成斜杠，再接文件名 ShowMapper.xml，就是映射资源的路径。\n（7）`cn.dome.mapper.ShowMapper`　接口代理按 Java 全限定接口名查找映射，namespace 使用点号分隔，无文件扩展名。@Mapper 是接口标记，本题由核心配置加载 XML。\n（8）`querySchedule`　映射语句的 id 与方法名 querySchedule 完全一致，这样接口调用才能命中这条查询。\n（9）`SkyShow`　resultType 指定单行实体 SkyShow。SQL 已将 film_title 别名设为 title，与 Java 属性匹配。\n（10）`array`　唯一形参是未加 @Param 的 int[]，可通过内置键 array 访问。numbers 和 requested 分属接口与测试代码。\n（11）`(`　open 在第一项前生成左圆括号，与 close 的右圆括号配对，形成 IN 所需的值列表。\n（12）`#{num}`　item 是 num，#{num} 绑定当前场次号，三次迭代依次产生三个问号。\n（13）`build`　构建器调用 build(reader) 读取配置，返回 SqlSessionFactory。\n（14）`getMapper`　会话的 getMapper(ShowMapper.class) 返回与当前会话关联的代理对象。\n（15）`requested`　querySchedule 要求 int[] 参数，直接传 requested 可以保留接口声明和 XML 约定的参数形态。\n\n实际定位的语句为 `cn.dome.mapper.ShowMapper.querySchedule`。SQL 中的 `show_id IN (?, ?, ?)` 依次绑定 34、8、21。若三场都存在，按 8、21、34 输出。",
+        "points": [
+          "接口与资源（第 1–3 空）`SkyShow`、`dome.properties`、`cn.dome.model`。",
+          "数据源与映射文件（第 4–6 空）`UNPOOLED`、`${dome.pwd}`、`cn/dome/mapper/ShowMapper.xml`。",
+          "接口绑定（第 7–9 空）`cn.dome.mapper.ShowMapper`、`querySchedule`、`SkyShow`。",
+          "IN 条件（第 10–12 空）`array`、`(`、`#{num}`。",
+          "建立会话与调用（第 13–15 空）`build`、`getMapper`、`requested`。"
+        ]
+      },
       "correctAnswer": [
         "SkyShow",
         "dome.properties",
@@ -14266,20 +14262,264 @@
         "getMapper",
         "requested"
       ],
+      "examTag": "变体模拟",
+      "id": "javaee-variant-2-3",
+      "source": "分录变体模拟（AI生成，母题变体）",
+      "stem": "天文馆批量查询放映场次（15 空）\n售票员输入场次号 34、8、21。要求通过带 @Mapper 标记的接口传入单个非空 int[]，由 MyBatis 3.5 的 XML 生成一条 IN 查询，按场次号升序打印结果。接口参数没有 @Param，采用数组的内置集合名，不依赖编译器保留形参名。\nMySQL 表 dome_show 含 show_id（INT 主键）、film_title（VARCHAR）、hall_no（INT），对应 cn.dome.model.SkyShow 的 showId、title、hallNo。实体有存取方法和 toString。类路径根目录的 dome.properties 含 dome.driver、dome.url、dome.user、dome.pwd。映射文件 ShowMapper.xml 与接口同包。省略 XML 声明、DTD 和 Java 导包。\n\n一、补全接口返回的列表元素类型。SQL 写在 XML 中。\n```java\npackage cn.dome.mapper;\n\n@Mapper\npublic interface ShowMapper {\n    List<______1______> querySchedule(int[] numbers);\n}\n```\n二、dome-config.xml。使用 JDBC 事务管理和 MyBatis 内置非池化数据源。用类路径资源加载 XML。\n```xml\n<configuration>\n    <properties resource=\"______2______\"/>\n    <typeAliases><package name=\"______3______\"/></typeAliases>\n    <environments default=\"screen\">\n        <environment id=\"screen\">\n            <transactionManager type=\"JDBC\"/>\n            <dataSource type=\"______4______\">\n                <property name=\"driver\" value=\"${dome.driver}\"/>\n                <property name=\"url\" value=\"${dome.url}\"/>\n                <property name=\"username\" value=\"${dome.user}\"/>\n                <property name=\"password\" value=\"______5______\"/>\n            </dataSource>\n        </environment>\n    </environments>\n    <mappers><mapper resource=\"______6______\"/></mappers>\n</configuration>\n```\n三、ShowMapper.xml。将语句绑定到接口方法，使用与类名同形的实体别名。foreach 负责生成左右括号，用逗号分隔，在循环体中绑定当前元素。\n```xml\n<mapper namespace=\"______7______\">\n    <select id=\"______8______\" resultType=\"______9______\">\n        SELECT show_id AS showId, film_title AS title, hall_no AS hallNo\n        FROM dome_show WHERE show_id IN\n        <foreach collection=\"______10______\" item=\"num\"\n                 open=\"______11______\" separator=\",\" close=\")\">\n            ______12______\n        </foreach>\n        ORDER BY show_id\n    </select>\n</mapper>\n```\n四、测试中经会话取得接口代理，并把已创建的数组传给它。\n```java\n@Test\npublic void printShows() throws IOException {\n    int[] requested = {34, 8, 21};\n    try (Reader reader = Resources.getResourceAsReader(\"dome-config.xml\")) {\n        SqlSessionFactory factory =\n            new SqlSessionFactoryBuilder().______13______(reader);\n        try (SqlSession session = factory.openSession()) {\n            ShowMapper schedules = session.______14______(ShowMapper.class);\n            List<SkyShow> hits = schedules.querySchedule(______15______);\n            for (SkyShow show : hits) System.out.println(show);\n        }\n    }\n}\n```",
+      "tags": [
+        "AI补充",
+        "分录变体",
+        "foreach",
+        "注解Mapper",
+        "新加"
+      ],
+      "topic": "MyBatis",
+      "type": "fenlu"
+    },
+    {
       "answerFormats": {
-        "brief": "Mapper 接收一个未命名的 int[]，XML 通过 array 遍历它。namespace 和 select 的 id 共同定位 querySchedule 方法。",
-        "detail": "（1）`SkyShow`　一行场次对应一个 SkyShow，多行结果由 List<SkyShow> 接收。\n（2）`dome.properties`　dome.properties 直接放在类路径根目录，resource 无须加目录。\n（3）`cn.dome.model`　要扫描实体包 cn.dome.model，才能在 resultType 中按类名使用别名。\n（4）`UNPOOLED`　UNPOOLED 代表 MyBatis 内置非池化数据源，它在每次请求连接时新建连接。\n（5）`${dome.pwd}`　属性文件的密码键写作 dome.pwd，所以使用 ${dome.pwd} 读取。\n（6）`cn/dome/mapper/ShowMapper.xml`　把包名 cn.dome.mapper 中的点换成斜杠，再接文件名 ShowMapper.xml，就是映射资源的路径。\n（7）`cn.dome.mapper.ShowMapper`　接口代理按 Java 全限定接口名查找映射，namespace 使用点号分隔，无文件扩展名。@Mapper 是接口标记，本题由核心配置加载 XML。\n（8）`querySchedule`　映射语句的 id 与方法名 querySchedule 完全一致，这样接口调用才能命中这条查询。\n（9）`SkyShow`　resultType 指定单行实体 SkyShow。SQL 已将 film_title 别名设为 title，与 Java 属性匹配。\n（10）`array`　唯一形参是未加 @Param 的 int[]，可通过内置键 array 访问。numbers 和 requested 分属接口与测试代码。\n（11）`(`　open 在第一项前生成左圆括号，与 close 的右圆括号配对，形成 IN 所需的值列表。\n（12）`#{num}`　item 是 num，#{num} 绑定当前场次号，三次迭代依次产生三个问号。\n（13）`build`　构建器调用 build(reader) 读取配置，返回 SqlSessionFactory。\n（14）`getMapper`　会话的 getMapper(ShowMapper.class) 返回与当前会话关联的代理对象。\n（15）`requested`　querySchedule 要求 int[] 参数，直接传 requested 可以保留接口声明和 XML 约定的参数形态。\n\n实际定位的语句为 `cn.dome.mapper.ShowMapper.querySchedule`。SQL 中的 `show_id IN (?, ?, ?)` 依次绑定 34、8、21。若三场都存在，按 8、21、34 输出。",
+        "brief": "Spring MVC 在 Web 请求处理中实现模型、视图和控制器分工。",
+        "detail": "DispatcherServlet 将请求分派给控制器。控制器调用业务方法，把待展示的数据放入模型，再交给视图渲染。题目问的是这种 Web MVC 分工，工厂和单例描述的主要是对象创建与复用。",
         "points": [
-          "接口与资源（第 1–3 空）`SkyShow`、`dome.properties`、`cn.dome.model`。",
-          "数据源与映射文件（第 4–6 空）`UNPOOLED`、`${dome.pwd}`、`cn/dome/mapper/ShowMapper.xml`。",
-          "接口绑定（第 7–9 空）`cn.dome.mapper.ShowMapper`、`querySchedule`、`SkyShow`。",
-          "IN 条件（第 10–12 空）`array`、`(`、`#{num}`。",
-          "建立会话与调用（第 13–15 空）`build`、`getMapper`、`requested`。"
+          "Spring MVC 在 Web 请求处理中实现模型、视图和控制器分工。"
         ]
-      }
+      },
+      "correctAnswer": "A",
+      "examTag": "模拟考试",
+      "id": "javaee-mock-11",
+      "options": [
+        {
+          "key": "A",
+          "text": "Web MVC"
+        },
+        {
+          "key": "B",
+          "text": "工厂"
+        },
+        {
+          "key": "C",
+          "text": "单例"
+        },
+        {
+          "key": "D",
+          "text": "Web"
+        }
+      ],
+      "source": "学习通模拟考试（PDF标准答案核对 2026-12-29）",
+      "stem": "Spring MVC是Spring提供的一个实现了()设计模式的轻量级Web框架。",
+      "tags": [
+        "模拟卷",
+        "Web MVC"
+      ],
+      "topic": "Spring MVC",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "Pointcut 指切入点，用匹配规则选出需要应用通知的连接点。",
+        "detail": "在 Spring AOP 中，方法执行可以是连接点（Joinpoint）。若只给服务层的保存方法加日志，筛选这些方法的规则就是 Pointcut，实际执行的日志逻辑是 Advice。把规则和通知组织起来便形成切面（Aspect）。",
+        "points": [
+          "Pointcut 指切入点，用匹配规则选出需要应用通知的连接点。"
+        ]
+      },
+      "correctAnswer": "B",
+      "examTag": "模拟考试",
+      "id": "javaee-mock-15",
+      "options": [
+        {
+          "key": "A",
+          "text": "Aspect"
+        },
+        {
+          "key": "B",
+          "text": "Pointcut"
+        },
+        {
+          "key": "C",
+          "text": "Advice"
+        },
+        {
+          "key": "D",
+          "text": "Joinpoint"
+        }
+      ],
+      "source": "学习通模拟考试（PDF标准答案核对 2026-12-29）",
+      "stem": "下列有关AOP专业术语中,用于表示切面与程序流程的交叉点的是()。",
+      "tags": [
+        "模拟卷",
+        "切入点"
+      ],
+      "topic": "Spring AOP",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "AOP 补充了 OOP，两者可以在同一个应用中配合使用。",
+        "detail": "例如账户类封装转账业务，切面负责在多个业务方法前后统一记录日志。对象仍然承担各自的业务职责，切面集中处理跨对象的公共逻辑，因此“升级替代品”的说法有误。",
+        "points": [
+          "AOP 补充了 OOP，两者可以在同一个应用中配合使用。"
+        ]
+      },
+      "correctAnswer": "C",
+      "examTag": "模拟考试",
+      "id": "javaee-mock-4",
+      "options": [
+        {
+          "key": "A",
+          "text": "AOP的全称是Aspect-Oriented Programming,即面向切面编程(也称面向方面编程)"
+        },
+        {
+          "key": "B",
+          "text": "目前最流行的AOP框架有两个,分别为Spring AOP和AspectJ"
+        },
+        {
+          "key": "C",
+          "text": "虽然AOP是一种新的编程思想,采取横向抽取机制,是OOP的升级替代品"
+        },
+        {
+          "key": "D",
+          "text": "AOP采取横向抽取机制,将分散在各个方法中的重复代码提取出来,这种采用横向抽取机制的方式,采用OOP思想是无法办到的"
+        }
+      ],
+      "source": "学习通模拟考试（PDF标准答案核对 2026-12-29）",
+      "stem": "以下关于Spring AOP 的介绍错误的是()。",
+      "tags": [
+        "模拟卷",
+        "面向切面编程"
+      ],
+      "topic": "Spring AOP",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "限制为 POST 请求应写 method=RequestMethod.POST。",
+        "detail": "@RequestMapping 的 method 属性接收 RequestMethod 枚举值。例如 @RequestMapping(value=\"/save\", method=RequestMethod.POST) 只匹配对应路径的 POST 请求。HttpMethod 属于另一种类型，不能直接赋给该属性。",
+        "points": [
+          "限制为 POST 请求应写 method=RequestMethod.POST。"
+        ]
+      },
+      "correctAnswer": "C",
+      "examTag": "模拟考试",
+      "id": "javaee-mock-17",
+      "options": [
+        {
+          "key": "A",
+          "text": "method=HttpMethod.POST"
+        },
+        {
+          "key": "B",
+          "text": "method=POST"
+        },
+        {
+          "key": "C",
+          "text": "method=RequestMethod.POST"
+        },
+        {
+          "key": "D",
+          "text": "method=Method.POST"
+        }
+      ],
+      "source": "学习通模拟考试（PDF标准答案核对 2026-12-29）",
+      "stem": "使用@RequestMapping注解限定POST请求方法时,需要指定()。",
+      "tags": [
+        "模拟卷",
+        "请求映射"
+      ],
+      "topic": "Spring MVC",
+      "type": "single"
+    },
+    {
+      "answerFormats": {
+        "brief": "本题按教材的视图模板分类判错，XML 本身是标记语言。",
+        "detail": "题目沿用列举 JSP、Velocity、FreeMarker 的教材口径。单独写 XML 没有说明用什么机制渲染视图。Spring MVC 可以借助专门的视图实现输出 XML，也能通过消息转换器处理 XML 数据，不能由本题推断它不支持 XML。",
+        "points": [
+          "本题按教材的视图模板分类判错，XML 本身是标记语言。"
+        ]
+      },
+      "correctAnswer": "F",
+      "examTag": "模拟考试",
+      "id": "javaee-mock-32",
+      "options": [
+        {
+          "key": "T",
+          "text": "正确"
+        },
+        {
+          "key": "F",
+          "text": "错误"
+        }
+      ],
+      "source": "学习通模拟考试（PDF标准答案核对 2026-12-29）",
+      "stem": "Spring MVC支持JSP、Velocity、XML和FreeMarker等视图技术。( )",
+      "tags": [
+        "模拟卷",
+        "视图技术"
+      ],
+      "topic": "Spring MVC",
+      "type": "judge"
+    },
+    {
+      "answerFormats": {
+        "brief": "MappingJackson2HttpMessageConverter 支持 Java 对象与 JSON 的双向转换。",
+        "detail": "接收请求时，转换器可以把 JSON 请求体读成 @RequestBody 标注的 Java 对象。返回响应时，它又可把对象写成 JSON。处理 XML 通常使用专门的 XML 消息转换器，例如 MappingJackson2XmlHttpMessageConverter。",
+        "points": [
+          "MappingJackson2HttpMessageConverter 支持 Java 对象与 JSON 的双向转换。"
+        ]
+      },
+      "correctAnswer": "F",
+      "examTag": "模拟考试",
+      "id": "javaee-mock-40",
+      "options": [
+        {
+          "key": "T",
+          "text": "正确"
+        },
+        {
+          "key": "F",
+          "text": "错误"
+        }
+      ],
+      "source": "学习通模拟考试（PDF标准答案核对 2026-12-29）",
+      "stem": "MappingJackson2HttpMessageConverter类只能将Java对象转换为JSON对象和XML文档,不能将JSON对象和XML文档转换为Java对象。( )",
+      "tags": [
+        "模拟卷",
+        "消息转换"
+      ],
+      "topic": "Spring MVC",
+      "type": "judge"
+    },
+    {
+      "answerFormats": {
+        "brief": "题中的 GLIB 按 CGLIB 理解，它可以代理未实现接口的类。",
+        "detail": "题干的 GLIB 疑为 CGLIB 漏写首字母。Spring 的 JDK 动态代理通过接口提供代理行为，CGLIB 则通过生成目标类的子类来增强可重写方法。因此 CGLIB 无需目标类实现接口，但无法继承 final 类。",
+        "points": [
+          "题中的 GLIB 按 CGLIB 理解，它可以代理未实现接口的类。"
+        ]
+      },
+      "correctAnswer": "F",
+      "examTag": "模拟考试",
+      "id": "javaee-mock-27",
+      "options": [
+        {
+          "key": "T",
+          "text": "正确"
+        },
+        {
+          "key": "F",
+          "text": "错误"
+        }
+      ],
+      "source": "学习通模拟考试（PDF标准答案核对 2026-12-29）",
+      "stem": "GLIB代理的使用非常简单,但它还有一定的局限性--使用动态代理的对象必须实现一个或多个接口()。",
+      "tags": [
+        "模拟卷",
+        "动态代理"
+      ],
+      "topic": "Spring AOP",
+      "type": "judge"
     }
   ],
   "subjectId": "javaee",
-  "title": "JavaEE · zip权威单选判断+填空+分录（475题）",
-  "version": 5
+  "title": "JavaWeb · zip权威单选判断+模拟卷PDF+填空+分录（482题）",
+  "version": 6
 }
