@@ -5,7 +5,8 @@ import { HTTPException } from 'hono/http-exception';
 import deviceTokenSchema from '../../../drizzle/migrations/0018_device_tokens.sql';
 import { tableInitializer } from '../db/ensure-tables';
 import { deviceTokens, sessions, users } from '../db/schema';
-import type { AuthUser, PublicUser, WorkerAppEnv } from '../types';
+import type { AuthUser, PublicUser, WorkerAppEnv, WorkerBindings } from '../types';
+import { getAdminFallbackSession } from './admin-fallback-session';
 import { randomHex } from './crypto';
 import { sha256 } from './key-store';
 import { sanitizeNickname } from '../../shared/nickname';
@@ -109,7 +110,7 @@ export function toPublicUser(user: PublicUser): PublicUser {
 }
 
 // 后台 resolveAdminPrincipal 也调用这里。必须只认 cookie，不能让管理员的设备令牌进入后台。
-export async function getAuthUser(request: Request, env: Env, { readOnly = false } = {}): Promise<AuthUser | null> {
+export async function getAuthUser(request: Request, env: WorkerBindings, { readOnly = false } = {}): Promise<AuthUser | null> {
   if (!env?.DB) return null;
   const token = parseCookie(request, SESSION_COOKIE);
   if (!token) return null;
@@ -134,14 +135,25 @@ export async function getAuthUser(request: Request, env: Env, { readOnly = false
   const legacy = !row;
   if (legacy) row = await findByStoredToken(token);
 
-  if (!row) return null;
+  if (!row) {
+    // D1 写额度用完时管理员登录的会话落在备用 DO（见 admin-fallback-session）。
+    // 只认管理员本人，普通用户即使猜中摘要格式也进不来。
+    if (/^[a-f0-9]{64}$/.test(token)) {
+      const fallback = await getAdminFallbackSession(env, tokenHash);
+      if (fallback && isAdminUser(fallback.user)) {
+        return { ...toPublicUser(fallback.user), token, authMethod: 'cookie' };
+      }
+    }
+    return null;
+  }
 
   if (Number(row.expiresAt) <= Date.now()) {
-    if (!readOnly) await db.delete(sessions).where(eq(sessions.token, legacy ? token : tokenHash));
+    // 过期清理写失败（额度用完）不能把鉴权打成 500，反正已判定未登录。
+    if (!readOnly) await db.delete(sessions).where(eq(sessions.token, legacy ? token : tokenHash)).catch(() => {});
     return null;
   }
   if (legacy && !readOnly) {
-    await db.update(sessions).set({ token: tokenHash }).where(eq(sessions.token, token));
+    await db.update(sessions).set({ token: tokenHash }).where(eq(sessions.token, token)).catch(() => {});
   }
 
   return { ...toPublicUser(row), token, authMethod: 'cookie' };
@@ -184,7 +196,7 @@ export function readBearerToken(request: Request): string | null {
   return match ? match[1] ?? '' : null;
 }
 
-export async function resolveAuthUser(request: Request, env: Env, { readOnly = false } = {}): Promise<AuthUser | null> {
+export async function resolveAuthUser(request: Request, env: WorkerBindings, { readOnly = false } = {}): Promise<AuthUser | null> {
   const token = readBearerToken(request);
   if (token === null) return getAuthUser(request, env, { readOnly });
   if (!env?.DB || !/^[a-f0-9]{64}$/.test(token)) throw new HTTPException(401, { message: '请先登录' });

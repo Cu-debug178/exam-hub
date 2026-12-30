@@ -9,6 +9,7 @@ import {
   createSessionCookie,
   deleteSession,
   ensureDeviceTokensTable,
+  isAdminUser,
   issueDeviceToken,
   prepareDeviceToken,
   prepareSession,
@@ -17,7 +18,9 @@ import {
   revokeDeviceToken,
   toPublicUser,
 } from '../lib/auth';
+import { createAdminFallbackSession, deleteAdminFallbackSession } from '../lib/admin-fallback-session';
 import { hashPassword, randomHex, verifyPassword } from '../lib/crypto';
+import { sha256 } from '../lib/key-store';
 import { changeDisplayName, readDisplayName } from '../lib/display-name';
 import {
   ensurePasswordResetTable,
@@ -205,7 +208,23 @@ export const authRoutes = new Hono<WorkerAppEnv>()
   .post('/login', limitAuthBody, validateLogin, async (c) => {
     const login = await verifyLogin(c, c.req.valid('json'));
     if (login instanceof Response) return login;
-    c.header('Set-Cookie', await createSessionCookie(login.db, login.user.id, c.req.raw));
+    try {
+      c.header('Set-Cookie', await createSessionCookie(login.db, login.user.id, c.req.raw));
+    } catch {
+      // D1 写额度用完时 sessions 写不进去：管理员改走备用 DO 会话（Cu 定版只给管理员），
+      // 普通用户明确报繁忙而不是 500，本地刷题不受影响、额度恢复后可登录。
+      if (isAdminUser(login.user)) {
+        const session = await prepareSession(login.user.id, c.req.raw);
+        const stored = await createAdminFallbackSession(c.env, session.values.token, {
+          user: login.user, expiresAt: session.values.expiresAt,
+        });
+        if (stored) {
+          c.header('Set-Cookie', session.cookie);
+          return c.json({ user: login.user }, 200);
+        }
+      }
+      return c.json({ error: '登录服务繁忙，请稍后再试' }, 503, { 'Retry-After': '300' });
+    }
     return c.json({ user: login.user }, 200);
   })
   .post('/device-login', limitAuthBody, validateLogin, async (c) => {
@@ -419,7 +438,11 @@ export const authRoutes = new Hono<WorkerAppEnv>()
     if (user?.authMethod === 'bearer') {
       await revokeDeviceToken(c.env.DB, user.id, user.deviceTokenId);
     } else {
-      if (user) await deleteSession(c.env.DB, user.token);
+      if (user) {
+        // D1 与备用 DO 两处都清；额度用完时 D1 删除失败也不能卡住退出。
+        await deleteSession(c.env.DB, user.token).catch(() => {});
+        await deleteAdminFallbackSession(c.env, await sha256(user.token));
+      }
       c.header('Set-Cookie', buildSessionCookieHeader('', 0, c.req.raw));
     }
     return c.json({ ok: true }, 200);
