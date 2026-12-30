@@ -16,7 +16,7 @@
     "directory": "./dist/client",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*", "/banks/dip-exam.json"]
+    "run_worker_first": ["/api/*", "/banks/dip-exam.json", "/banks/javaee-ai-exam.json", "/banks/javaee-exam.json"]
   },
   "vars": {
     "DEEPSEEK_BASE_URL": "https://api2.futureppo.top/v1",

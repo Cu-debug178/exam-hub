@@ -29,7 +29,7 @@ type FenluCandidate = Pick<Question, 'type' | 'stem' | 'correctAnswer'> & { tags
 
 // 兼容已下载的旧题库和历史回滚版本。
 export function fenluAnswersFor(subjectId: string | undefined, question: FenluCandidate): string[] | null {
-  if (subjectId !== 'javaee' || !['application', 'fenlu'].includes(question.type) || typeof question.stem !== 'string') return null;
+  if (!['javaee', 'javaee-ai'].includes(subjectId ?? '') || !['application', 'fenlu'].includes(question.type) || typeof question.stem !== 'string') return null;
   const numbers = fenluBlankNumbers(question.stem);
   if (numbers.length < 2 || numbers.some((n, i) => n !== i + 1)) return null;
   const answers = parseFenluAnswers(question.correctAnswer);
@@ -59,5 +59,9 @@ function normalizeCode(value: string): string {
 
 export function isFenluAnswerCorrect(actual: string, expected: string): boolean {
   const code = normalizeCode(actual);
-  return code.length > 0 && code === normalizeCode(expected);
+  if (!code) return false;
+  // 官方多答案用分号分隔（如 Data;@Data、JDBC;jdbc;MANAGED），填任一等价答案判对；
+  // 照抄整串多答案也算对。分录答案是代码片段，不含作为内容的分号/「或」。
+  if (code === normalizeCode(expected)) return true;
+  return expected.split(/[;；]|或/).some((alt) => alt.trim() && code === normalizeCode(alt));
 }

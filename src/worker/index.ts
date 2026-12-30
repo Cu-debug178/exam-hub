@@ -212,6 +212,17 @@ for (const path of PRIVATE_STATIC_PATHS) {
   app.all(path, (c) => c.json({ error: '题库不存在或已隐藏' }, 404, { 'Cache-Control': 'no-store' }));
 }
 
+// javaee 公开库曾含现已密钥隐藏的 5 题，裸直链的 immutable 边缘缓存还留着旧版 480。
+// 经 Worker 从已部署资产下发绕开旧缓存；带 ?v=contentVersion 的请求仍可长缓存。
+app.get('/banks/javaee-exam.json', async (c) => {
+  const res = await c.env.ASSETS.fetch(c.req.raw);
+  const headers = new Headers(res.headers);
+  headers.set('Cache-Control', c.req.query('v')
+    ? 'public, max-age=31536000, immutable'
+    : 'no-cache');
+  return new Response(res.body, { status: res.status, headers });
+});
+
 // Fallback non-API requests to static assets when invoked directly on the Worker.
 app.all('*', (c) => c.env.ASSETS.fetch(c.req.raw));
 

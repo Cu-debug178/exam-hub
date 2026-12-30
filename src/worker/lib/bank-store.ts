@@ -42,6 +42,7 @@ import {
   PRIVATE_SUBJECT_IDS,
 } from './private-banks';
 import { normalizeOptionKey } from '../../shared/option-mapping';
+import { resolveAdminPrincipal } from './admin-auth';
 
 export const AUTHORITATIVE_MOCK_ID = 'llm-mock-01';
 export const GLOBAL_CONFIG_KEY = 'global';
@@ -1732,9 +1733,11 @@ export async function resolvePublicCatalog(
     // 密钥隐藏：设了密钥且本机未激活（凭证校验不过）的科目，目录里直接不下发。
     const keyLockedSubjects = new Set(subjectKeyRecs.map((r) => r.subjectId));
     const { unlocked: unlockedSubjects, renewed, activationIds } = await resolveSubjectActivations(request, env, subjectKeyRecs, !manifest);
+    // 管理员免密钥直接可见全部密钥隐藏科目（Cu 2026-12-30）；普通用户仍需激活凭证。
+    const isAdmin = !!(await resolveAdminPrincipal(request, env).catch(() => null));
     // 私有科目恒需激活：管理员删掉密钥也不会自动公开，必须把题库移回 public 才算发布。
     const isKeyHidden = (id: string) =>
-      (keyLockedSubjects.has(id) || PRIVATE_SUBJECT_IDS.has(id)) && !unlockedSubjects.has(id);
+      !isAdmin && (keyLockedSubjects.has(id) || PRIVATE_SUBJECT_IDS.has(id)) && !unlockedSubjects.has(id);
 
     const subjectMap = new Map<string, CatalogSubject>();
     const subjectOrder: string[] = [];
@@ -1923,7 +1926,9 @@ export async function resolvePublicBank(
     if (PRIVATE_SUBJECT_IDS.has(bank.subjectId) ||
         subjectKeyRecs.some((r) => r.subjectId === bank.subjectId)) {
       const unlocked = await resolveUnlockedSubjects(request, env, subjectKeyRecs);
-      if (!unlocked.has(bank.subjectId)) return null;
+      // 管理员免密钥直接下发（与目录口径一致）。
+      if (!unlocked.has(bank.subjectId) &&
+          !(await resolveAdminPrincipal(request, env).catch(() => null))) return null;
     }
 
     const hiddenTopics = getHiddenTopicSetForBank(config, bankId);

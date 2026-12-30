@@ -24,7 +24,7 @@
 {#snippet blank(index: number)}
   {@const expected = answers?.[index] ?? ''}
   {#if view === 'reference' || view === 'recite' || peek}
-    <span class="fenlu-blank is-reference">{view === 'reference' || reveal ? expected : '___' + (index + 1) + '___'}</span>
+    <span class="fenlu-blank is-reference">{view === 'reference' || reveal ? expected.replace(/[;；]/g, '或') : '___' + (index + 1) + '___'}</span>
   {:else if view === 'review'}
     {@const value = review?.blankInputs[index] ?? ''}
     {@const correct = isFenluAnswerCorrect(value, expected)}

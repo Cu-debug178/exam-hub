@@ -21,6 +21,25 @@
       "insertAfter": "maogai",
       "name": "云计算",
       "shortName": "云计算"
+    },
+    {
+      "banks": [
+        {
+          "file": "/api/banks/javaee-ai-exam",
+          "hasExamBlueprint": false,
+          "id": "javaee-ai-exam",
+          "questionCount": 5,
+          "title": "AI补充 · 自测分录真题（5题）",
+          "typeCounts": {
+            "fenlu": 5
+          }
+        }
+      ],
+      "description": "自测分录真题 5 道，密钥激活后可见",
+      "id": "javaee-ai",
+      "insertAfter": "javaee",
+      "name": "AI补充",
+      "shortName": "AI补充"
     }
   ]
 }

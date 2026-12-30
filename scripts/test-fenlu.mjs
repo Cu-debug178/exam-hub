@@ -11,22 +11,29 @@ const question = {
   correctAnswer: '（1）herb_sheet\n(2) getName()',
 };
 
-test('JavaEE 482 题：分录题书 3 道（模拟2+自测1），AI补充书 6 道变体，均可内联填空', () => {
+test('JavaEE 公开475题分录2道 + 私有AI补充5道自测分录真题，均可内联填空', () => {
   const bank = JSON.parse(readFileSync(new URL('../public/banks/javaee-exam.json', import.meta.url), 'utf8'));
-  assert.equal(bank.questions.length, 482);
-  const fenlu = bank.questions.filter(q => isFenluQuestion(bank.subjectId, q));
-  assert.equal(fenlu.length, 9);
-  const ai = fenlu.filter(q => q.tags?.includes('AI补充'));
+  assert.equal(bank.questions.length, 475);
+  assert.equal(bank.questions.filter(q => q.tags?.includes('AI补充')).length, 0, '公开库不得含AI补充5题');
+  const priv = JSON.parse(readFileSync(new URL('../src/worker/private-banks/javaee-ai-exam.json', import.meta.url), 'utf8'));
+  assert.equal(priv.subjectId, 'javaee-ai');
+  const fenlu = [
+    ...bank.questions.filter(q => isFenluQuestion(bank.subjectId, q)),
+    ...priv.questions.filter(q => isFenluQuestion(priv.subjectId, q)),
+  ];
+  assert.equal(fenlu.length, 7);
+  const ai = priv.questions;
   assert.deepEqual(ai.map(q => q.id).sort(), [
-    'javaee-variant-1-1', 'javaee-variant-1-2', 'javaee-variant-1-3',
-    'javaee-variant-2-1', 'javaee-variant-2-2', 'javaee-variant-2-3',
+    'javaee-selftest-fenlu-addsignon', 'javaee-selftest-fenlu-book-if',
+    'javaee-selftest-fenlu-deletebyids', 'javaee-selftest-fenlu-findbyname',
+    'javaee-selftest-fenlu-updatebyid',
   ]);
   const book = fenlu.filter(q => !q.tags?.includes('AI补充'));
-  assert.deepEqual(book.map(q => q.id).sort(), ['javaee-mock-41', 'javaee-mock-42', 'javaee-selftest-471']);
+  assert.deepEqual(book.map(q => q.id).sort(), ['javaee-mock-41', 'javaee-mock-42']);
   for (const q of fenlu) {
-    assert.ok(validFenluPayload(bank.subjectId, q), q.id);
+    assert.ok(validFenluPayload(q.tags?.includes('AI补充') ? 'javaee-ai' : bank.subjectId, q), q.id);
     const answers = parseFenluAnswers(q.correctAnswer);
-    assert.equal(answers.length, q.id === 'javaee-selftest-471' ? 14 : 15, q.id);
+    assert.equal(answers.length, 15, q.id);
     assert.ok(answers.every(a => isFenluAnswerCorrect(a, a)), q.id);
   }
 });
@@ -98,4 +105,23 @@ test('回归防忘：fenlu 不得被 normalize 成简答，内联判定必须认
   assert.match(admin, /raw === 'fenlu'/);
   const agents = readFileSync(new URL('../AGENTS.md', import.meta.url), 'utf8');
   assert.match(agents, /分录题是独立题型，永不降级简答/);
+});
+
+test('官方多答案任一判对：模拟卷分录41/42与填空23，无无官方答案标记', () => {
+  const bank = JSON.parse(readFileSync(new URL('../public/banks/javaee-exam.json', import.meta.url), 'utf8'));
+  const byId = Object.fromEntries(bank.questions.map(q => [q.id, q]));
+  for (const id of ['javaee-mock-23', 'javaee-mock-24', 'javaee-mock-25', 'javaee-mock-41', 'javaee-mock-42']) {
+    assert.ok(!JSON.stringify(byId[id]).includes('无官方答案'), id);
+    assert.ok(!byId[id].tags.includes('答案存疑'), id);
+  }
+  // 每空每个官方等价答案都判对，错答案判错
+  for (const id of ['javaee-mock-41', 'javaee-mock-42']) {
+    for (const expected of byId[id].correctAnswer) {
+      for (const alt of expected.split(';')) assert.ok(isFenluAnswerCorrect(alt, expected), `${id} ${alt}`);
+      assert.equal(isFenluAnswerCorrect('__wrong__', expected), false);
+    }
+  }
+  assert.ok(isFenluAnswerCorrect('@Data', 'Data;@Data'));
+  assert.ok(isFenluAnswerCorrect('MANAGED', 'JDBC;jdbc;MANAGED'));
+  assert.ok(isFenluAnswerCorrect('com/haust/mapper/UserMapper.xml', byId['javaee-mock-42'].correctAnswer[6]));
 });

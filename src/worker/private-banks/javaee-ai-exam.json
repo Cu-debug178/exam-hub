@@ -1,0 +1,208 @@
+{
+  "id": "javaee-ai-exam",
+  "subjectId": "javaee-ai",
+  "title": "AI补充 · 自测分录真题（5题）",
+  "version": 6,
+  "questions": [
+    {
+      "id": "javaee-selftest-fenlu-deletebyids",
+      "type": "fenlu",
+      "topic": "MyBatis",
+      "tags": [
+        "AI补充",
+        "自测分录",
+        "foreach",
+        "批量删除"
+      ],
+      "examTag": "自测分录",
+      "source": "学习通自测分录题截图（2026-12-30 Cu提供，官方多答案）",
+      "stem": "MySQL中有test数据库，test数据库中有customer表，表结构含id（int，主键自增）、username（varchar(50)）、jobs（varchar(50)）、phone（varchar(16)），对应数据库表在实体包中的实体类名为Customer。\n根据三层架构包名有：com.haust.pojo、com.haust.dao、com.haust.service、com.haust.controller。已知类路径下数据库属性文件mysql.properties中4个key分别为：db.driver、db.url、db.username、db.password。映射文件CustomerMapper.xml和接口CustomerMapper都在com.haust.dao包中。请补全MyBatis核心配置文件与映射文件，完成“批量删除用户（参数为id数组）”的功能，并编写单元测试传入ids数组(1,3,5)实现删除。\n一．核心配置文件 mybatis-config.xml\n```xml\n<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE configuration PUBLIC \"-//mybatis.org//DTD Config 3.0//EN\"\n    \"http://mybatis.org/dtd/mybatis-3-config.dtd\">\n<configuration>\n    <!-- 加载mysql.properties属性文件 -->\n    <properties resource=\"______1______\"/> <!--1处请填写属性文件名-->\n    <typeAliases>\n        <package name=\"______2______\"/> <!--2处请填写实体类所在包名-->\n    </typeAliases>\n    <environments default=\"______3______\"> <!--3处请填写环境id-->\n        <environment id=\"development\">\n            <transactionManager type=\"______4______\"/> <!--4处请填写事务管理器类型-->\n            <!-- 配置数据源 -->\n            <dataSource type=\"______5______\"> <!--5处请填写数据源类型-->\n                <property name=\"driver\" value=\"${db.driver}\"/>\n                <property name=\"username\" value=\"${______6______}\"/> <!--6处请填写用户名取值表达式-->\n            </dataSource>\n        </environment>\n    </environments>\n    <!-- 加载映射文件 -->\n    <mappers>\n        <mapper package=\"______7______\"/> <!--7处请填写包名加载映射文件名-->\n    </mappers>\n</configuration>\n```\n二．映射文件 CustomerMapper.xml（namespace=\"com.haust.dao.CustomerMapper\"）\n```xml\n<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE mapper PUBLIC \"-//mybatis.org//DTD Mapper 3.0//EN\"\n    \"http://mybatis.org/dtd/mybatis-3-mapper.dtd\">\n<mapper namespace=\"com.haust.dao.CustomerMapper\">\n    <!-- 批量删除用户，传递的参数是一个id数组 -->\n    <delete id=\"deleteByIds\">\n        delete from ______8______ where id ______9______ <!--8处填表名；9处填关键字-->\n        <foreach collection=\"______10______\" item=\"id\" open=\"(\" separator=\"______11______\" close=\")\"> <!--10处填collection属性值；11处填分隔符-->\n            ______12______ <!--12处填占位符表达式-->\n        </foreach>\n    </delete>\n</mapper>\n```\n三．单元测试代码\n```java\n@Test\npublic void testDeleteByIds() {\n    SqlSessionFactoryBuilder ssfb = new SqlSessionFactoryBuilder();\n    Reader reader = Resources.getResourceAsReader(\"mybatis-config.xml\");\n    SqlSessionFactory ssf = ssfb.build(reader);\n    SqlSession session = ssf.______13______(); //13处填获取SqlSession的方法名\n    CustomerMapper mapper = session.getMapper(CustomerMapper.class);\n    List<Integer> ids = new ArrayList<Integer>();\n    ids.add(1); ids.add(3); ids.add(5);\n    mapper.______14______(ids); //14处填删除方法名\n    session.commit();\n    session.______15______(); //15处填关闭资源的方法名\n}\n```",
+      "correctAnswer": [
+        "mysql.properties;MYSQL.properties",
+        "com.haust.pojo",
+        "development",
+        "JDBC;jdbc;JDBC();MANAGED",
+        "POOLED;pooled;POOLED();UNPOOLED;JNDI",
+        "db.username",
+        "com.haust.dao",
+        "customer;Customer;CUSTOMER",
+        "in;IN",
+        "array;list",
+        ",",
+        "#{id};#{id };${id}",
+        "openSession;openSession()",
+        "deleteByIds",
+        "close;close()"
+      ],
+      "answerFormats": {
+        "brief": "foreach遍历id数组生成IN条件，批量删除customer表中id为1、3、5的用户，提交事务后关闭会话。",
+        "detail": "【官方答案】按学习通自测题标准答案录入；一空多个等价答案时填任一均判对。\nforeach遍历id数组生成IN条件，批量删除customer表中id为1、3、5的用户，提交事务后关闭会话。",
+        "points": [
+          "第1–7空：mysql.properties、com.haust.pojo、development、JDBC、POOLED、db.username、com.haust.dao。",
+          "第8–12空：customer、in、array、逗号、#{id}。",
+          "第13–15空：openSession、deleteByIds、close。"
+        ]
+      }
+    },
+    {
+      "id": "javaee-selftest-fenlu-updatebyid",
+      "type": "fenlu",
+      "topic": "MyBatis",
+      "tags": [
+        "AI补充",
+        "自测分录",
+        "动态SQL",
+        "set标签"
+      ],
+      "examTag": "自测分录",
+      "source": "学习通自测分录题截图（2026-12-30 Cu提供，官方多答案）",
+      "stem": "MySQL中有test数据库，test数据库中有t_user表，表结构含id（int，主键自增）、username（varchar(50)）、jobs（varchar(50)）、phone（varchar(16)），对应数据库表在实体包中的实体类名为User。\n根据三层架构包名有：com.haust.entity、com.haust.mapper、com.haust.service、com.haust.controller。已知类路径下数据库属性文件mysql.properties中4个key分别为：db.driver、db.url、db.username、db.password。映射文件UserMapper.xml和接口UserMapper都在com.haust.mapper包中。请补全MyBatis核心配置文件与映射文件，使用动态SQL完成“修改用户信息（可只修改部分列）”的功能，并编写单元测试修改id为6的用户信息。\n一．核心配置文件 mybatis-config.xml\n```xml\n<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE configuration PUBLIC \"-//mybatis.org//DTD Config 3.0//EN\"\n    \"http://mybatis.org/dtd/mybatis-3-config.dtd\">\n<configuration>\n    <!-- 加载mysql.properties属性文件 -->\n    <properties resource=\"______1______\"/> <!--1处请填写属性文件名-->\n    <typeAliases>\n        <package name=\"______2______\"/> <!--2处请填写实体类所在包名-->\n    </typeAliases>\n    <environments default=\"______3______\"> <!--3处请填写环境id-->\n        <environment id=\"environment\">\n            <transactionManager type=\"______4______\"/> <!--4处请填写事务管理器类型-->\n            <!-- 配置数据源 -->\n            <dataSource type=\"______5______\"> <!--5处请填写数据源类型-->\n                <property name=\"driver\" value=\"${______6______}\"/> <!--6处请填写JDBC驱动类取值表达式-->\n                <property name=\"username\" value=\"${db.username}\"/>\n            </dataSource>\n        </environment>\n    </environments>\n    <!-- 加载映射文件 -->\n    <mappers>\n        <mapper package=\"______7______\"/> <!--7处请填写包名加载映射文件名-->\n    </mappers>\n</configuration>\n```\n二．映射文件 UserMapper.xml（namespace=\"com.haust.mapper.UserMapper\"）\n```xml\n<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE mapper PUBLIC \"-//mybatis.org//DTD Mapper 3.0//EN\"\n    \"http://mybatis.org/dtd/mybatis-3-mapper.dtd\">\n<mapper namespace=\"com.haust.mapper.UserMapper\">\n    <!-- 修改用户信息，可以部分修改 -->\n    <update id=\"updateById\" parameterType=\"______8______\"> <!--8处填参数类型-->\n        update t_user\n        <______9______> <!--9处填动态SQL标签名-->\n            <if test=\"______10______\">username=#{username},</if> <!--10处填用户名非空判断-->\n            <if test=\"jobs!=null and jobs!=''\">jobs=#{jobs},</if>\n            <if test=\"phone!=null and phone!=''\">phone=#{phone},</if>\n        </set>\n        where id=______11______ <!--11处填id占位符表达式-->\n    </update>\n</mapper>\n```\n三．单元测试代码\n```java\n@Test\npublic void testUpdateById() {\n    SqlSessionFactoryBuilder ssfb = new SqlSessionFactoryBuilder();\n    Reader reader = Resources.getResourceAsReader(\"mybatis-config.xml\");\n    SqlSessionFactory ssf = ssfb.build(reader);\n    ______12______ session = ssf.openSession(); //12处填会话类型\n    UserMapper mapper = session.______13______(UserMapper.class); //13处填获取代理对象的方法名\n    User user = new User();\n    user.setUsername(\"张三\");\n    user.setJobs(\"工人\");\n    user.setPhone(\"22222\");\n    user.setId(6);\n    mapper.______14______(user); //14处填更新方法名\n    session.______15______(); //15处填提交事务的方法名\n    session.close();\n}\n```",
+      "correctAnswer": [
+        "mysql.properties;MYSQL.properties",
+        "com.haust.entity;entity",
+        "environment",
+        "JDBC;jdbc;MANAGED",
+        "POOLED;pooled;POOLED();UNPOOLED;JNDI",
+        "db.driver;DB.DRIVER",
+        "com.haust.mapper",
+        "User;user;com.haust.entity.User;com.haust.pojo.User",
+        "set;Set;SET",
+        "username!=null and username!='';username!=null and username!=\"\";username != null and username != '';username!= null and username.trim()!=''",
+        "#{id};${id}",
+        "SqlSession;Sqlsession",
+        "getMapper;getMapper();getMappe;getMapping",
+        "updateById",
+        "commit;commit()"
+      ],
+      "answerFormats": {
+        "brief": "<set>配合<if>只更新非空字段，修改id为6的用户后提交事务。",
+        "detail": "【官方答案】按学习通自测题标准答案录入；一空多个等价答案时填任一均判对。\n<set>配合<if>只更新非空字段，修改id为6的用户后提交事务。",
+        "points": [
+          "第1–7空：mysql.properties、com.haust.entity、environment、JDBC、POOLED、db.driver、com.haust.mapper。",
+          "第8–11空：User、set、username非空判断、#{id}。",
+          "第12–15空：SqlSession、getMapper、updateById、commit。"
+        ]
+      }
+    },
+    {
+      "id": "javaee-selftest-fenlu-addsignon",
+      "type": "fenlu",
+      "topic": "MyBatis",
+      "tags": [
+        "AI补充",
+        "自测分录",
+        "自增主键",
+        "useGeneratedKeys"
+      ],
+      "examTag": "自测分录",
+      "source": "学习通自测分录题截图（2026-12-30 Cu提供，官方多答案）",
+      "stem": "MySQL中有名为ssm的数据库，ssm数据库中有signon表，表结构含id（int，主键自增）、username（varchar(50)）、jobs（varchar(50)）、phone（varchar(16)），对应数据库表在实体包中的实体类名为Signon。\n根据三层架构包名有：com.haust.entity、com.haust.mapper、com.haust.service、com.haust.controller。已知类路径下数据库属性文件db.properties中4个key分别为：mysql.driver、mysql.url、mysql.username、mysql.password。映射文件SignonMapper.xml和接口SignonMapper都在com.haust.mapper包中。请补全MyBatis核心配置文件与映射文件，完成“添加用户并获取自增长id值”的功能，并编写单元测试添加一条数据且输出新增用户的id。\n一．核心配置文件 mybatis-config.xml\n```xml\n<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE configuration PUBLIC \"-//mybatis.org//DTD Config 3.0//EN\"\n    \"http://mybatis.org/dtd/mybatis-3-config.dtd\">\n<configuration>\n    <!-- 加载db.properties属性文件 -->\n    <properties resource=\"______1______\"/> <!--1处请填写属性文件名-->\n    <typeAliases>\n        <package name=\"______2______\"/> <!--2处请填写实体类所在包名-->\n    </typeAliases>\n    <environments default=\"______3______\"> <!--3处请填写环境id-->\n        <environment id=\"develop\">\n            <transactionManager type=\"______4______\"/> <!--4处请填写事务管理器类型-->\n            <!-- 配置数据源 -->\n            <dataSource type=\"______5______\"> <!--5处请填写数据源类型-->\n                <property name=\"driver\" value=\"${mysql.driver}\"/>\n                <property name=\"username\" value=\"${mysql.username}\"/>\n                <property name=\"password\" value=\"${______6______}\"/> <!--6处请填写密码取值表达式-->\n            </dataSource>\n        </environment>\n    </environments>\n    <!-- 加载映射文件 -->\n    <mappers>\n        <mapper package=\"______7______\"/> <!--7处请填写包名加载映射文件名-->\n    </mappers>\n</configuration>\n```\n二．映射文件 SignonMapper.xml（namespace=\"com.haust.mapper.SignonMapper\"）\n```xml\n<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE mapper PUBLIC \"-//mybatis.org//DTD Mapper 3.0//EN\"\n    \"http://mybatis.org/dtd/mybatis-3-mapper.dtd\">\n<mapper namespace=\"com.haust.mapper.SignonMapper\">\n    <!-- 添加用户，需要获取自增长id值 -->\n    <______8______ id=\"addSignon\" parameterType=\"______9______\"\n        useGeneratedKeys=\"______10______\" keyProperty=\"______11______\">\n        <!--8处填标签名；9处填参数类型；10处填是否启用自增主键；11处填主键属性名-->\n        insert into ______12______(username,phone) values(#{username},#{phone}) <!--12处填表名-->\n    </insert>\n</mapper>\n```\n三．单元测试代码\n```java\n@Test\npublic void testAddSignon() {\n    SqlSessionFactoryBuilder ssfb = new SqlSessionFactoryBuilder();\n    Reader reader = Resources.______13______(\"mybatis-config.xml\"); //13处填读取资源的方法名\n    SqlSessionFactory ssf = ssfb.build(reader);\n    SqlSession session = ssf.openSession();\n    SignonMapper mapper = session.getMapper(SignonMapper.class);\n    Signon signon = new Signon();\n    signon.setUsername(\"tom\"); signon.setPhone(\"123456\");\n    mapper.______14______(signon); //14处填添加方法名\n    session.commit();\n    System.out.println(\"新增用户id=\" + signon.______15______()); //15处填获取id的getter方法名\n    session.close();\n}\n```",
+      "correctAnswer": [
+        "db.properties;DB.properties",
+        "com.haust.entity",
+        "develop",
+        "JDBC;jdbc;JDBC();MANAGED",
+        "POOLED;pooled;POOLED();UNPOOLED;JNDI",
+        "mysql.password",
+        "com.haust.mapper",
+        "insert;INSERT",
+        "Signon;signon;com.haust.entity.Signon",
+        "true;TRUE",
+        "id;id;ID",
+        "signon;Signon;SIGNON",
+        "getResourceAsReader;getResourceAsStream;getResource;getResourceAsReader()",
+        "addSignon",
+        "getId;getID;getid"
+      ],
+      "answerFormats": {
+        "brief": "useGeneratedKeys=true、keyProperty=id把自增主键回填到Signon对象，添加后用getId()输出。",
+        "detail": "【官方答案】按学习通自测题标准答案录入；一空多个等价答案时填任一均判对。\nuseGeneratedKeys=true、keyProperty=id把自增主键回填到Signon对象，添加后用getId()输出。",
+        "points": [
+          "第1–7空：db.properties、com.haust.entity、develop、JDBC、POOLED、mysql.password、com.haust.mapper。",
+          "第8–12空：insert、Signon、true、id、signon。",
+          "第13–15空：getResourceAsReader、addSignon、getId。"
+        ]
+      }
+    },
+    {
+      "id": "javaee-selftest-fenlu-findbyname",
+      "type": "fenlu",
+      "topic": "MyBatis",
+      "tags": [
+        "AI补充",
+        "自测分录",
+        "模糊查询",
+        "like"
+      ],
+      "examTag": "自测分录",
+      "source": "学习通自测分录题截图（2026-12-30 Cu提供，官方多答案）",
+      "stem": "MySQL中有mybatis数据库，mybatis数据库中有t_user表，表结构含id（int，主键自增）、username（varchar(50)）、jobs（varchar(50)）、phone（varchar(16)），对应数据库表在实体包中的实体类名为User。\n根据三层架构包名有：com.haust.entity、com.haust.mapper、com.haust.service、com.haust.controller。已知类路径下数据库属性文件mysql.properties中4个key分别为：mysql.driver、mysql.url、mysql.username、mysql.password。请补全MyBatis核心配置文件与映射文件，完成“按用户名模糊查询且防止SQL注入”的功能，并编写单元测试查询用户名中包含字符串“an”的用户信息且输出。\n一．核心配置文件 mybatis-config.xml\n```xml\n<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE configuration PUBLIC \"-//mybatis.org//DTD Config 3.0//EN\"\n    \"http://mybatis.org/dtd/mybatis-3-config.dtd\">\n<configuration>\n    <!-- 加载mysql.properties属性文件 -->\n    <properties resource=\"______1______\"/> <!--1处请填写属性文件名-->\n    <typeAliases>\n        <package name=\"______2______\"/> <!--2处请填写实体类所在包名-->\n    </typeAliases>\n    <environments default=\"______3______\"> <!--3处请填写环境id-->\n        <environment id=\"development\">\n            <transactionManager type=\"______4______\"/> <!--4处请填写事务管理器类型-->\n            <!-- 配置数据源 -->\n            <dataSource type=\"______5______\"> <!--5处请填写数据源类型-->\n                <property name=\"driver\" value=\"${mysql.driver}\"/>\n                <property name=\"url\" value=\"${______6______}\"/> <!--6处请填写url取值表达式-->\n                <property name=\"username\" value=\"${mysql.username}\"/>\n            </dataSource>\n        </environment>\n    </environments>\n    <!-- 加载映射文件 -->\n    <mappers>\n        <mapper resource=\"______7______\"/> <!--7处请填写映射文件名-->\n    </mappers>\n</configuration>\n```\n二．映射文件 UserMapper.xml（namespace=\"com.haust.mapper.UserMapper\"）\n```xml\n<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE mapper PUBLIC \"-//mybatis.org//DTD Mapper 3.0//EN\"\n    \"http://mybatis.org/dtd/mybatis-3-mapper.dtd\">\n<mapper namespace=\"com.haust.mapper.UserMapper\">\n    <!-- 通过名字查找用户信息，可以模糊查询（要求防止SQL注入） -->\n    <select id=\"______8______\" parameterType=\"______9______\"\n        resultType=\"______10______\"> <!--8处填查询方法名；9处填参数类型；10处填返回值类型-->\n        select * from ______11______ where username ______12______ #{name} <!--11处填表名；12处填模糊查询关键字-->\n    </select>\n</mapper>\n```\n三．单元测试代码\n```java\n@Test\npublic void testFindByName() {\n    ______13______ ssfb = new SqlSessionFactoryBuilder(); //13处填类名\n    Reader reader = Resources.getResourceAsReader(\"mybatis-config.xml\");\n    SqlSessionFactory ssf = ssfb.build(reader);\n    SqlSession session = ssf.openSession();\n    // 查询用户名中包含 an 的用户（模糊查询）\n    List<User> list = session.selectList(\"findByName\", \"______14______\"); //14处填模糊查询参数\n    for (User u : list) System.out.println(u);\n    session.______15______(); //15处填关闭资源的方法名\n}\n```",
+      "correctAnswer": [
+        "mysql.properties;MYSQL.properties",
+        "com.haust.entity",
+        "development",
+        "JDBC;jdbc;MANAGED",
+        "POOLED;pooled;POOLED();UNPOOLED;JNDI",
+        "mysql.url",
+        "UserMapper.xml;userMapper.xml;usermapper.xml;UserMapper;mapper/UserMapper.xml",
+        "findByName",
+        "String;string",
+        "User;user;com.haust.entity.User",
+        "t_user",
+        "like;LIKE",
+        "SqlSessionFactoryBuilder",
+        "%an%",
+        "close;close()"
+      ],
+      "answerFormats": {
+        "brief": "username like #{name}用预编译占位符防注入，参数传%an%实现包含an的模糊查询。",
+        "detail": "【官方答案】按学习通自测题标准答案录入；一空多个等价答案时填任一均判对。\nusername like #{name}用预编译占位符防注入，参数传%an%实现包含an的模糊查询。",
+        "points": [
+          "第1–7空：mysql.properties、com.haust.entity、development、JDBC、POOLED、mysql.url、UserMapper.xml。",
+          "第8–12空：findByName、String、User、t_user、like。",
+          "第13–15空：SqlSessionFactoryBuilder、%an%、close。"
+        ]
+      }
+    },
+    {
+      "id": "javaee-selftest-fenlu-book-if",
+      "type": "fenlu",
+      "topic": "MyBatis",
+      "tags": [
+        "AI补充",
+        "自测分录",
+        "动态SQL",
+        "if标签"
+      ],
+      "examTag": "自测分录",
+      "source": "学习通自测分录题截图（2026-12-30 Cu提供，官方多答案）",
+      "stem": "MySQL中有mybatis数据库，book表含id、name、price列，实体类名为Book。包名为com.haust.pojo、com.haust.mapper等，属性文件db.properties的key为db.driver、db.url、db.username、db.password。\n请补全核心配置与映射文件，用<if>标签完成“按id和name多条件动态查询图书”功能，并编写单元测试传入条件后输出结果条数。\n一．核心配置文件 mybatis-config.xml\n```xml\n<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE configuration PUBLIC \"-//mybatis.org//DTD Config 3.0//EN\"\n    \"http://mybatis.org/dtd/mybatis-3-config.dtd\">\n<configuration>\n    <!-- 加载db.properties属性文件 -->\n    <properties resource=\"______1______\"/> <!--1处请填写属性文件名-->\n    <typeAliases>\n        <package name=\"______2______\"/> <!--2处请填写实体类所在包名-->\n    </typeAliases>\n    <environments default=\"______3______\"> <!--3处请填写环境id-->\n        <environment id=\"develop\">\n            <transactionManager type=\"______4______\"/> <!--4处请填写事务管理器类型-->\n            <!-- 配置数据源 -->\n            <dataSource type=\"______5______\"> <!--5处请填写数据源类型-->\n                <property name=\"driver\" value=\"______6______\"/> <!--6处请填写driver取值表达式-->\n                <property name=\"url\" value=\"${db.url}\"/>\n                <property name=\"password\" value=\"${db.password}\"/>\n            </dataSource>\n        </environment>\n    </environments>\n    <!-- 加载映射文件 -->\n    <mappers>\n        <mapper resource=\"______7______\"/> <!--7处请填写映射文件名-->\n    </mappers>\n</configuration>\n```\n二．映射文件BookMapper.xml（namespace=\"com.haust.mapper.BookMapper\"）\n```xml\n<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE mapper PUBLIC \"-//mybatis.org//DTD Mapper 3.0//EN\"\n    \"http://mybatis.org/dtd/mybatis-3-mapper.dtd\">\n<mapper namespace=\"com.haust.mapper.BookMapper\">\n    <!-- 按id、name动态查询图书 -->\n    <______8______ id=\"findByIdAndName\" parameterType=\"Book\"\n        resultType=\"______9______\">\n        <!--8处填标签名称；9处填返回值类型-->\n        SELECT id, name, price FROM book WHERE 1 = 1\n        <if test=\"______10______\"> AND id = #{id} </if>\n        <if test=\"______11______\"> AND name = #{name} </if>\n        <!--10处填id非空判断；11处填name非空判断-->\n    </insert>\n</mapper>\n```\n三．单元测试代码\n```java\n@Test public void testIf() {\n    SqlSessionFactoryBuilder ssfb = new SqlSessionFactoryBuilder();\n    Reader reader = Resources.getResourceAsReader(\"mybatis-config.xml\");\n    SqlSessionFactory ssf = ssfb.build(reader);\n    SqlSession session = ssf.openSession();\n    BookMapper mapper = session.______12______(BookMapper.class); //12处填获取代理对象的方法名\n    Book book = new Book(); book.setId(1); book.setName(\"Java\");\n    List<Book> list = mapper.______13______(book); //13处填动态查询方法名\n    System.out.println(list.size());\n    book.______14______(2); //14处填设置id的setter方法名\n    session.______15______(); //15处填关闭会话的方法名\n}\n```",
+      "correctAnswer": [
+        "db.properties;DB.PROPERTIES",
+        "com.haust.pojo;pojo",
+        "develop",
+        "JDBC;jdbc;JDBC();MANAGED",
+        "POOLED;pooled;POOLED();UNPOOLED;JNDI",
+        "db.driver;{db.driver};${db.driver}",
+        "BookMapper.xml;bookmapper.xml;BookMapper;mapper/BookMapper.xml",
+        "select;SELECT",
+        "Book;book;com.haust.pojo.Book",
+        "id != null;id!=null;id!=null and id!=0;id != null and id != 0",
+        "name != null and name != '';name!=null and name!='';name != null;name!=null",
+        "getMapper;getMapper()",
+        "findByIdAndName",
+        "setId;setid",
+        "close;close()"
+      ],
+      "answerFormats": {
+        "brief": "WHERE 1=1配合两个<if>，id、name哪个非空就拼哪个条件。",
+        "detail": "【官方答案】按学习通自测题标准答案录入；一空多个等价答案时填任一均判对。\nWHERE 1=1配合两个<if>，id、name哪个非空就拼哪个条件。",
+        "points": [
+          "第1–7空：db.properties、com.haust.pojo、develop、JDBC、POOLED、${db.driver}、BookMapper.xml。",
+          "第8–11空：select、Book、id!=null、name!=null。",
+          "第12–15空：getMapper、findByIdAndName、setId、close。"
+        ]
+      }
+    }
+  ]
+}
