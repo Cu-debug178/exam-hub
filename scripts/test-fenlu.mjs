@@ -99,3 +99,22 @@ test('回归防忘：fenlu 不得被 normalize 成简答，内联判定必须认
   const agents = readFileSync(new URL('../AGENTS.md', import.meta.url), 'utf8');
   assert.match(agents, /分录题是独立题型，永不降级简答/);
 });
+
+test('官方多答案任一判对：模拟卷分录41/42与填空23，无无官方答案标记', () => {
+  const bank = JSON.parse(readFileSync(new URL('../public/banks/javaee-exam.json', import.meta.url), 'utf8'));
+  const byId = Object.fromEntries(bank.questions.map(q => [q.id, q]));
+  for (const id of ['javaee-mock-23', 'javaee-mock-24', 'javaee-mock-25', 'javaee-mock-41', 'javaee-mock-42']) {
+    assert.ok(!JSON.stringify(byId[id]).includes('无官方答案'), id);
+    assert.ok(!byId[id].tags.includes('答案存疑'), id);
+  }
+  // 每空每个官方等价答案都判对，错答案判错
+  for (const id of ['javaee-mock-41', 'javaee-mock-42']) {
+    for (const expected of byId[id].correctAnswer) {
+      for (const alt of expected.split(';')) assert.ok(isFenluAnswerCorrect(alt, expected), `${id} ${alt}`);
+      assert.equal(isFenluAnswerCorrect('__wrong__', expected), false);
+    }
+  }
+  assert.ok(isFenluAnswerCorrect('@Data', 'Data;@Data'));
+  assert.ok(isFenluAnswerCorrect('MANAGED', 'JDBC;jdbc;MANAGED'));
+  assert.ok(isFenluAnswerCorrect('com/haust/mapper/UserMapper.xml', byId['javaee-mock-42'].correctAnswer[6]));
+});

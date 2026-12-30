@@ -13884,22 +13884,21 @@
     {
       "answerFormats": {
         "brief": "客户模糊查询可能匹配多条记录，通常用 selectList() 返回列表。",
-        "detail": "【答案存疑】本次模拟考试无官方答案，以下为参考解答。\nSQL 中的 LIKE 决定哪些客户符合条件。一次查询可能得到零条、一条或多条记录，SqlSession.selectList() 可将这些记录映射为 List<Customer>。selectOne() 要求结果至多一条，返回多条时会抛出异常。",
+        "detail": "【官方答案】已按模拟卷PDF标准答案核对；一空多个等价答案时填任一均判对。\nSQL 中的 LIKE 决定哪些客户符合条件。一次查询可能得到零条、一条或多条记录，SqlSession.selectList() 可将这些记录映射为 List<Customer>。selectOne() 要求结果至多一条，返回多条时会抛出异常。",
         "points": [
           "客户模糊查询可能匹配多条记录，通常用 selectList() 返回列表。"
         ]
       },
       "correctAnswer": [
-        "selectList()或selectList"
+        "selectList();selectList"
       ],
       "examTag": "模拟考试",
       "id": "javaee-mock-23",
-      "source": "学习通模拟考试",
+      "source": "学习通模拟考试；模拟卷PDF官方答案",
       "stem": "入门程序中可以使用SqlSession的____方法模糊查询客户信息。",
       "tags": [
         "模拟卷",
-        "SqlSession",
-        "答案存疑"
+        "SqlSession"
       ],
       "topic": "MyBatis",
       "type": "blank"
@@ -13907,7 +13906,7 @@
     {
       "answerFormats": {
         "brief": "ofType 指定集合中单个元素的类型。",
-        "detail": "【答案存疑】本次模拟考试无官方答案，以下为参考解答。\n如果班级的 students 属性声明为 List<Student>，javaType 描述集合本身的类型，ofType 描述每个成员的类型 Student。MyBatis 根据该类型将查询结果中的学生信息装配成对象，再放入集合。",
+        "detail": "【官方答案】已按模拟卷PDF标准答案核对；一空多个等价答案时填任一均判对。\n如果班级的 students 属性声明为 List<Student>，javaType 描述集合本身的类型，ofType 描述每个成员的类型 Student。MyBatis 根据该类型将查询结果中的学生信息装配成对象，再放入集合。",
         "points": [
           "ofType 指定集合中单个元素的类型。"
         ]
@@ -13917,12 +13916,11 @@
       ],
       "examTag": "模拟考试",
       "id": "javaee-mock-24",
-      "source": "学习通模拟考试",
+      "source": "学习通模拟考试；模拟卷PDF官方答案",
       "stem": "<collection>子元素的ofType属性与javaType属性对应,它用于指定实体对象中集合类属性所包含的____。",
       "tags": [
         "模拟卷",
-        "集合映射",
-        "答案存疑"
+        "集合映射"
       ],
       "topic": "MyBatis",
       "type": "blank"
@@ -13930,7 +13928,7 @@
     {
       "answerFormats": {
         "brief": "与 setter 注入并列的是构造方法注入，也称构造器注入。",
-        "detail": "【答案存疑】本次模拟考试无官方答案，以下为参考解答。\n构造方法注入在创建对象时传入依赖，例如创建 UserService 时把 UserDao 作为构造参数传入。setter 注入则先创建对象，再调用 setUserDao()。题干在空后已写出“注入”，只需填写“构造方法”。",
+        "detail": "【官方答案】已按模拟卷PDF标准答案核对；一空多个等价答案时填任一均判对。\n构造方法注入在创建对象时传入依赖，例如创建 UserService 时把 UserDao 作为构造参数传入。setter 注入则先创建对象，再调用 setUserDao()。题干在空后已写出“注入”，只需填写“构造方法”。",
         "points": [
           "与 setter 注入并列的是构造方法注入，也称构造器注入。"
         ]
@@ -13940,12 +13938,11 @@
       ],
       "examTag": "模拟考试",
       "id": "javaee-mock-25",
-      "source": "学习通模拟考试",
+      "source": "学习通模拟考试；模拟卷PDF官方答案",
       "stem": "依赖注入的实现方式通常有两种,一种是属性setter方法注入,另一种是____注入。",
       "tags": [
         "模拟卷",
-        "依赖注入",
-        "答案存疑"
+        "依赖注入"
       ],
       "topic": "Spring",
       "type": "blank"
@@ -13953,7 +13950,7 @@
     {
       "answerFormats": {
         "brief": "实体映射到 student 表，控制器接收 id，经业务层调用 Mapper 的 selectById，再把学生对象写入响应。",
-        "detail": "【答案存疑】本次模拟考试无官方答案，以下为参考解答。\n第 1–4 空由导入的注解和表结构决定。Lombok 的 @Data 生成存取方法，@TableName 绑定 student 表，@TableId 标记主键，@TableField 将 className 映射到 class_name 列。\n第 5–8 空区分接口和实现。StudentMapper 继承 BaseMapper<Student>，StudentService 继承 IService<Student>。业务实现类已继承 ServiceImpl，用 @Service 注册。第 8 空紧跟在 studentMapper. 后面，需要填方法名。\n```java\nreturn studentMapper.selectById(id);\n```\n第 9–13 空依次完成控制器注册、路径映射、业务对象注入、响应体输出和请求参数绑定。访问 /student/findStudentById?id=2 时，@RequestParam 将 2 绑定到 id。配置 JSON 消息转换器后，@ResponseBody 将查询结果写入响应体。\n```java\n@ResponseBody\n@RequestMapping(\"/findStudentById\")\npublic Student findStudentById(@RequestParam(\"id\") Integer id) {\n    return studentService.findStudentById(id);\n}\n```\n第 14、15 空已有包名前缀，只需填类名。DruidDataSource 提供数据库连接，MybatisSqlSessionFactoryBean 使用该数据源构建支持 MyBatis-Plus 的会话工厂。",
+        "detail": "【官方答案】已按模拟卷PDF标准答案核对；一空多个等价答案时填任一均判对。\n第 1–4 空由导入的注解和表结构决定。Lombok 的 @Data 生成存取方法，@TableName 绑定 student 表，@TableId 标记主键，@TableField 将 className 映射到 class_name 列。\n第 5–8 空区分接口和实现。StudentMapper 继承 BaseMapper<Student>，StudentService 继承 IService<Student>。业务实现类已继承 ServiceImpl，用 @Service 注册。第 8 空紧跟在 studentMapper. 后面，需要填方法名。\n```java\nreturn studentMapper.selectById(id);\n```\n第 9–13 空依次完成控制器注册、路径映射、业务对象注入、响应体输出和请求参数绑定。访问 /student/findStudentById?id=2 时，@RequestParam 将 2 绑定到 id。配置 JSON 消息转换器后，@ResponseBody 将查询结果写入响应体。\n```java\n@ResponseBody\n@RequestMapping(\"/findStudentById\")\npublic Student findStudentById(@RequestParam(\"id\") Integer id) {\n    return studentService.findStudentById(id);\n}\n```\n第 14、15 空已有包名前缀，只需填类名。DruidDataSource 提供数据库连接，MybatisSqlSessionFactoryBean 使用该数据源构建支持 MyBatis-Plus 的会话工厂。",
         "points": [
           "第 1–4 空依次填 `Data`、`student`、`TableId`、`class_name`。",
           "第 5–8 空依次填 `BaseMapper`、`IService`、`Service`、`selectById`。",
@@ -13962,7 +13959,7 @@
         ]
       },
       "correctAnswer": [
-        "Data",
+        "Data;@Data",
         "student",
         "TableId",
         "class_name",
@@ -13980,7 +13977,7 @@
       ],
       "examTag": "模拟考试",
       "id": "javaee-mock-41",
-      "source": "学习通模拟考试（PDF标准答案核对 2026-12-29）",
+      "source": "学习通模拟考试（PDF标准答案核对 2026-12-29）；模拟卷PDF官方答案",
       "stem": "某学生管理系统中需要按编号查询学生。student表结构：id（INT，主键）、name（VARCHAR，姓名）、gender（VARCHAR，性别）、class_name（VARCHAR，班级）。\n（1）下面是实现“根据 id 查询学生”的三层代码，请在空白处【1】～【8】填写正确内容。\nStudent.java\n```java\npackage com.itheima.entity;\nimport com.baomidou.mybatisplus.annotation.TableField;\nimport com.baomidou.mybatisplus.annotation.TableId;\nimport com.baomidou.mybatisplus.annotation.TableName;\nimport lombok.Data;\n@______1______  //1处请填写实体类上用于自动生成getter/setter等方法的注解\n@TableName(\"______2______\")  //2处请填写实体类对应的数据表名\npublic class Student {\n    @______3______(\"id\")  //3处请填写标识主键字段的注解\n    private Integer id;\n    @TableField(\"name\")\n    private String name;\n    @TableField(\"gender\")\n    private String gender;\n    @TableField(\"______4______\")  //4处请填写该字段对应的数据库列名\n    private String className;\n}\n```\nStudentMapper.java\n```java\npackage com.itheima.mapper;\nimport com.itheima.entity.Student;\nimport com.baomidou.mybatisplus.core.mapper.BaseMapper;\npublic interface StudentMapper extends ______5______<Student> {  //5处请填写Mapper接口需要继承的父接口\n}\n```\nStudentService.java\n```java\npackage com.itheima.service;\nimport com.itheima.entity.Student;\nimport com.baomidou.mybatisplus.extension.service.IService;\npublic interface StudentService extends ______6______<Student> {  //6处请填写Service接口需要继承的父接口\n    Student findStudentById(Integer id);\n}\n```\nStudentServiceImpl.java\n```java\npackage com.itheima.service.impl;\nimport com.itheima.entity.Student;\nimport com.itheima.mapper.StudentMapper;\nimport com.itheima.service.StudentService;\nimport com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;\nimport org.springframework.beans.factory.annotation.Autowired;\nimport org.springframework.stereotype.Service;\n@______7______  //7处请填写标识业务层实现类的注解\npublic class StudentServiceImpl extends ServiceImpl<StudentMapper, Student>\n        implements StudentService {\n    @Autowired\n    private StudentMapper studentMapper;\n    @Override\n    public Student findStudentById(Integer id) {\n        return studentMapper.______8______(id);  //8处请填写按主键id查询记录的Mapper方法\n    }\n}\n```\n（2）下面是控制器代码和配置文件（application-dao.xml），请在空白处【9】～【15】填写正确内容。\nStudentController.java\n```java\npackage com.itheima.controller;\nimport com.itheima.entity.Student;\nimport com.itheima.service.StudentService;\nimport org.springframework.beans.factory.annotation.Autowired;\nimport org.springframework.stereotype.Controller;\nimport org.springframework.web.bind.annotation.RequestMapping;\nimport org.springframework.web.bind.annotation.RequestParam;\nimport org.springframework.web.bind.annotation.ResponseBody;\n@______9______  //9处请填写标识控制层类的注解\n@______10______(\"/student\") //10处请填写控制器类的请求映射路径的注解标签\npublic class StudentController {\n    @______11______  //11处请填写自动注入Service对象的注解\n    private StudentService studentService;\n    @______12______  //12处请填写将方法返回值转为JSON数据的注解\n    @RequestMapping(\"/findStudentById\")\n    public Student findStudentById(@______13______(\"id\") Integer id) {  //13处请填写接收请求参数的注解\n        return studentService.findStudentById(id);\n    }\n}\n```\napplication-dao.xml\n```xml\n<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<beans xmlns=\"http://www.springframework.org/schema/beans\"\n       xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"\n       xmlns:context=\"http://www.springframework.org/schema/context\"\n       xsi:schemaLocation=\"\n       http://www.springframework.org/schema/beans\n       http://www.springframework.org/schema/beans/spring-beans.xsd\n       http://www.springframework.org/schema/context\n       http://www.springframework.org/schema/context/spring-context.xsd\">\n    <!-- 引入属性文件 -->\n    <context:property-placeholder location=\"classpath:db.properties\"/>\n    <!-- 数据源 -->\n    <bean id=\"dataSource\" class=\"com.alibaba.druid.pool.______14______\">  <!-- 14处请填写数据源连接池的实现类名 -->\n        <property name=\"driverClassName\"  value=\"${jdbc.driverClassName}\"/>\n        <property name=\"url\" value=\"${jdbc.url}\"/>\n        <property name=\"username\" value=\"${jdbc.username}\"/>\n        <property name=\"password\" value=\"${jdbc.password}\"/>\n    </bean>\n    <bean id=\"sessionFactory\" class=\"com.baomidou.mybatisplus.extension.spring.______15______\">  <!-- 15处请填写用于创建SqlSession的工厂Bean类名 -->\n        <property name=\"dataSource\" ref=\"dataSource\"/>\n    </bean>\n    <!-- 扫描 Mapper 包 -->\n    <bean class=\"org.mybatis.spring.mapper.MapperScannerConfigurer\">\n        <property name=\"basePackage\" value=\"com.itheima.mapper\"/>\n    </bean>\n</beans>\n```",
       "tags": [
         "模拟卷",
@@ -13992,7 +13989,7 @@
     {
       "answerFormats": {
         "brief": "把 int 数组交给 foreach 生成 IN 条件，用 selectList 查询编号为 2、6、7 的用户。",
-        "detail": "【答案存疑】本次模拟考试无官方答案，以下为参考解答。\n第 1–3 空先加载类路径下的 db.properties，再扫描题设实体包 com.haust.pojo 注册别名。environments 的 default 必须与 environment 的 id 完全一致。\n第 4–7 空采用独立单元测试常用的 JDBC 事务管理器和 POOLED 数据源。密码通过 ${mysql.password} 读取。按映射文件与接口同目录的约定，资源路径为 com/haust/mapper/UserMapper.xml，包名中的点换成斜杠。\n第 8–11 空中，语句 id 与测试调用的 findByIds 一致，resultType 写每行对应的 User 别名。直接传入单个 int[] 时可按 array 访问，item=\"id\" 指定循环变量，因此用 #{id} 绑定当前编号。\n```xml\n<select id=\"findByIds\" resultType=\"User\">\n    SELECT * FROM t_user WHERE id IN\n    <foreach collection=\"array\" item=\"id\" open=\"(\" separator=\",\" close=\")\">\n        #{id}\n    </foreach>\n</select>\n```\n第 12–15 空先通过 Resources.getResourceAsReader 读取配置，再由 SqlSessionFactoryBuilder 创建工厂。selectList 将查询结果装入列表，遍历输出后调用 close 释放会话。实际写测试时可用 try 语句自动关闭资源，并用完整语句名避免重名。\n```java\ntry (Reader reader = Resources.getResourceAsReader(\"mybatis-config.xml\")) {\n    SqlSessionFactory factory = new SqlSessionFactoryBuilder().build(reader);\n    try (SqlSession session = factory.openSession()) {\n        List<User> users = session.selectList(\n            \"com.haust.mapper.UserMapper.findByIds\", new int[]{2, 6, 7});\n        for (User user : users) System.out.println(user);\n    }\n}\n```",
+        "detail": "【官方答案】已按模拟卷PDF标准答案核对；一空多个等价答案时填任一均判对。\n第 1–3 空先加载类路径下的 db.properties，再扫描题设实体包 com.haust.pojo 注册别名。environments 的 default 必须与 environment 的 id 完全一致。\n第 4–7 空采用独立单元测试常用的 JDBC 事务管理器和 POOLED 数据源。密码通过 ${mysql.password} 读取。官方首选资源路径为 UserMapper.xml，com/haust/mapper/UserMapper.xml 等写法官方亦接受，核对时任一判对。\n第 8–11 空中，语句 id 与测试调用的 findByIds 一致，resultType 写每行对应的 User 别名。直接传入单个 int[] 时可按 array 访问，item=\"id\" 指定循环变量，因此用 #{id} 绑定当前编号。\n```xml\n<select id=\"findByIds\" resultType=\"User\">\n    SELECT * FROM t_user WHERE id IN\n    <foreach collection=\"array\" item=\"id\" open=\"(\" separator=\",\" close=\")\">\n        #{id}\n    </foreach>\n</select>\n```\n第 12–15 空先通过 Resources.getResourceAsReader 读取配置，再由 SqlSessionFactoryBuilder 创建工厂。selectList 将查询结果装入列表，遍历输出后调用 close 释放会话。实际写测试时可用 try 语句自动关闭资源，并用完整语句名避免重名。\n```java\ntry (Reader reader = Resources.getResourceAsReader(\"mybatis-config.xml\")) {\n    SqlSessionFactory factory = new SqlSessionFactoryBuilder().build(reader);\n    try (SqlSession session = factory.openSession()) {\n        List<User> users = session.selectList(\n            \"com.haust.mapper.UserMapper.findByIds\", new int[]{2, 6, 7});\n        for (User user : users) System.out.println(user);\n    }\n}\n```",
         "points": [
           "第 1–3 空依次填 `db.properties`、`com.haust.pojo`、`environment`。",
           "第 4–7 空依次填 `JDBC`、`POOLED`、`${mysql.password}`、`com/haust/mapper/UserMapper.xml`。",
@@ -14001,25 +13998,25 @@
         ]
       },
       "correctAnswer": [
-        "db.properties",
+        "db.properties;DB.properties",
         "com.haust.pojo",
         "environment",
-        "JDBC",
-        "POOLED",
+        "JDBC;jdbc;MANAGED",
+        "POOLED;pooled;POOLED();UNPOOLED;JNDI",
         "${mysql.password}",
-        "UserMapper.xml",
-        "findByIds",
-        "User",
-        "array",
-        "#{id}",
-        "SqlSessionFactoryBuilder",
-        "getResourceAsReader",
-        "selectList",
-        "close"
+        "UserMapper.xml;userMapper.xml;usermapper.xml;UserMapper;mapper/UserMapper.xml;com/haust/mapper/UserMapper.xml",
+        "findByIds;findById",
+        "User;user;com.haust.en.User;com.haust.pojo.User",
+        "array;list;ids;int[];collection",
+        "#{id};#{id };${id};#{value}",
+        "SqlSessionFactoryBuilder;SqlSessionFactoryBulider;sqlSessionFactoryBuilder",
+        "getResourceAsReader;getResourceAsStream;getResource;getResourceAsReader()",
+        "selectList;selectMap;selectList()",
+        "close;close()"
       ],
       "examTag": "模拟考试",
       "id": "javaee-mock-42",
-      "source": "学习通模拟考试（PDF标准答案核对 2026-12-29）",
+      "source": "学习通模拟考试（PDF标准答案核对 2026-12-29）；模拟卷PDF官方答案",
       "stem": "MySQL 的 test 数据库中有 t_user 表，查询列为 id，对应的实体类名为 User。\n根据三层架构包名有：com.haust.pojo,com.haust.mapper,com.haust.service,com.haust.controller. 已知类路径下数据库属性文件db.properties中4个key分别为：mysql.driver,mysql.url,mysql.username,mysql.password。 请补全MyBatis核心配置文件与映射文件，完成“通过id数组查找多个用户信息”功能，并编写单元测试查询id为2、6、7的用户信息且输出。\n一．核心配置文件 mybatis-config.xml\n```xml\n<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE configuration PUBLIC \"-//mybatis.org//DTD Config 3.0//EN\"\n    \"http://mybatis.org/dtd/mybatis-3-config.dtd\">\n<configuration>\n    <!-- 加载db.properties属性文件 -->\n    <properties resource=\"______1______\"/> <!--1处请填写属性文件名-->\n    <typeAliases>\n        <package name=\"______2______\"/> <!--2处请填写实体类所在包名-->\n    </typeAliases>\n    <environments default=\"______3______\"> <!--3处请填写环境id-->\n        <environment id=\"environment\">\n            <transactionManager type=\"______4______\"/> <!--4处请填写事务管理器类型-->\n            <!-- 配置数据源 -->\n            <dataSource type=\"______5______\"> <!--5处请填写数据源类型-->\n                <property name=\"driver\" value=\"${mysql.driver}\"/>\n                <property name=\"url\" value=\"${mysql.url}\"/>\n                <property name=\"username\" value=\"${mysql.username}\"/>\n                <property name=\"password\" value=\"______6______\"/> <!--6处请填写密码取值表达式-->\n            </dataSource>\n        </environment>\n    </environments>\n    <!-- 加载映射文件 -->\n    <mappers>\n        <mapper resource=\"______7______\"/> <!--7处请填写映射文件名-->\n    </mappers>\n</configuration>\n```\n二．映射文件 UserMapper.xml（namespace=\"com.haust.mapper.UserMapper\"）\n```xml\n<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE mapper PUBLIC \"-//mybatis.org//DTD Mapper 3.0//EN\"\n    \"http://mybatis.org/dtd/mybatis-3-mapper.dtd\">\n<mapper namespace=\"com.haust.mapper.UserMapper\">\n    <!-- 通过id数组查找多个用户信息 -->\n    <select id=\"______8______\"  resultType=\"______9______\">   <!--8处填查询方法名；9处填返回值类型-->\n        select * from t_user where id in\n        <foreach collection=\"______10______\" item=\"id\" open=\"(\" separator=\",\" close=\")\"> <!--10处填collection属性值-->\n            ______11______ <!--11处填占位符表达式-->\n        </foreach>\n    </select>\n</mapper>\n```\n三．单元测试代码\n```java\n@Test\npublic void testFindByIds() throws java.io.IOException {\n    ______12______ ssfb = new SqlSessionFactoryBuilder(); //12处填类名\n    Reader reader = Resources.______13______(\"mybatis-config.xml\"); //13处填读取资源的方法名\n    SqlSessionFactory ssf = ssfb.build(reader);\n    SqlSession session = ssf.openSession();\n    List<User> list = session.______14______(\"findByIds\", new int[]{2,6,7}); //14处填查询多个结果的方法名\n    for (User u : list) System.out.println(u);\n    session.______15______(); //15关闭会话对象方法名\n}\n```",
       "tags": [
         "模拟卷",

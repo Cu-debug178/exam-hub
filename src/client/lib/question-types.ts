@@ -98,6 +98,11 @@ export function isBlankAnswerCorrect(actual: string, expected: string): boolean 
 }
 
 function splitBlankAlternatives(expected: string): string[] | null {
+  // 官方多答案分号分隔（selectList();selectList），填任一判对。
+  if (/[;；]/.test(expected)) {
+    const parts = expected.split(/[;；]/).map((part) => part.trim()).filter(Boolean);
+    return parts.length >= 2 ? parts : null;
+  }
   if (!expected.includes('或')) return null;
   if (/与或|或非|异或|逻辑或|或门/.test(expected)) return null;
   const parts = expected.split('或').map((part) => part.trim());
