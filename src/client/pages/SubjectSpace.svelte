@@ -316,6 +316,8 @@
     }> = [];
 
     for (const qType of QUESTION_TYPE_BOOK_ORDER) {
+      // AI补充书直接隐藏（Cu 2026-12-30）：不进书架，题目仍在全量题库里正常刷。
+      if (qType === 'ai-supplement') continue;
       const live = perTypeStats?.[qType];
       const count = live ? live.total : (entry.typeCounts?.[qType] ?? 0);
       if (count <= 0) continue;
