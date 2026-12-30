@@ -86,3 +86,16 @@ test('NFKC、引号、末尾分号、连续空白双向容错，仅剥一层引�
   }
   assert.equal(isFenluAnswerCorrect('"\'x\'"', 'x'), false);
 });
+
+test('回归防忘：fenlu 不得被 normalize 成简答，内联判定必须认 fenlu', () => {
+  const types = readFileSync(new URL('../src/shared/types.ts', import.meta.url), 'utf8');
+  assert.match(types, /STANDARD_QUESTION_TYPES = \[[^\]]*'fenlu'/);
+  const quiz = readFileSync(new URL('../src/client/stores/quiz.svelte.ts', import.meta.url), 'utf8');
+  assert.match(quiz, /q\.type !== 'application' && q\.type !== 'fenlu'/);
+  const worker = readFileSync(new URL('../src/worker/lib/bank-store.ts', import.meta.url), 'utf8');
+  assert.match(worker, /'fenlu',/);
+  const admin = readFileSync(new URL('../src/client/components/admin/admin-utils.ts', import.meta.url), 'utf8');
+  assert.match(admin, /raw === 'fenlu'/);
+  const agents = readFileSync(new URL('../AGENTS.md', import.meta.url), 'utf8');
+  assert.match(agents, /分录题是独立题型，永不降级简答/);
+});

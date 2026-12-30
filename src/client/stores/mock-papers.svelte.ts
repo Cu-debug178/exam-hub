@@ -75,7 +75,7 @@ const STORAGE_KEY = 'exam_hub_v2_mock_papers';
 const STORAGE_VERSION = 1;
 const MAX_SAVED_PAPERS = 40;
 
-const VALID_TYPES = new Set<string>(['single', 'multi', 'judge', 'blank', 'short', 'application']);
+const VALID_TYPES = new Set<string>(['single', 'multi', 'judge', 'blank', 'fenlu', 'short', 'application']);
 
 function getDefaultStorage(): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null {
   if (typeof window === 'undefined') return null;

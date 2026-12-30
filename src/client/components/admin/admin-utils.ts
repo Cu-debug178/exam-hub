@@ -1,7 +1,7 @@
 import type { ExamBank, ExamBlueprint, ExamBlueprintSection, FilterQuestionType, Question, QuestionType } from '../../../shared/types';
 
 function normalizeType(raw: string): QuestionType {
-  if (raw === 'single' || raw === 'multi' || raw === 'judge' || raw === 'blank' || raw === 'short' || raw === 'application') {
+  if (raw === 'single' || raw === 'multi' || raw === 'judge' || raw === 'blank' || raw === 'fenlu' || raw === 'short' || raw === 'application') {
     return raw;
   }
   return 'short';

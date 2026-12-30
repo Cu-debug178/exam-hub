@@ -80,7 +80,7 @@ export const QUESTION_TYPE_BOOK_COLORS: Record<FilterQuestionType, string> = {
 
 export const QUESTION_TYPE_BOOK_ORDER: readonly FilterQuestionType[] = FILTER_QUESTION_TYPES;
 
-/** 原始题型顺序（导出分组、后台统计、模拟卷蓝图）：连线归 blank，分录归 application。 */
+/** 原始题型顺序（导出分组、后台统计、模拟卷蓝图）：连线归 blank，分录题就是 fenlu。 */
 export { STANDARD_QUESTION_TYPES as QUESTION_TYPE_RAW_ORDER } from '../../shared/types';
 
 export function pickBookColor(index: number, explicit?: string): string {
