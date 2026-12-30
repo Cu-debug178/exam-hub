@@ -93,6 +93,7 @@
 <dialog
   bind:this={modalDialogEl}
   class="eh-dialog eh-ann-dialog"
+  data-admin-allow-shift-edit="true"
   closedby="any"
   aria-labelledby="ehAnnModalTitle"
   onclose={() => {
@@ -122,10 +123,12 @@
         </button>
       </div>
 
-      <h2 id="ehAnnModalTitle" class="eh-ann-modal-title">{item.title}</h2>
+      <div data-admin-edit="announcement" data-admin-ann-id={item.id}>
+        <h2 id="ehAnnModalTitle" class="eh-ann-modal-title">{item.title}</h2>
 
-      <div class="eh-ann-modal-body">
-        <RichText text={item.content} />
+        <div class="eh-ann-modal-body">
+          <RichText text={item.content} />
+        </div>
       </div>
 
       <div class="eh-modal-foot">
@@ -157,6 +160,7 @@
 <dialog
   bind:this={centerDialogEl}
   class="eh-dialog eh-ann-center-dialog"
+  data-admin-allow-shift-edit="true"
   closedby="any"
   aria-labelledby="ehAnnCenterTitle"
   onclose={() => {
@@ -201,6 +205,8 @@
             class="eh-ann-item"
             class:is-focused={focusAnnouncementId === item.id}
             class:is-unread={unread}
+            data-admin-edit="announcement"
+            data-admin-ann-id={item.id}
           >
             <div class="eh-ann-item-head">
               <div class="eh-ann-modal-meta">

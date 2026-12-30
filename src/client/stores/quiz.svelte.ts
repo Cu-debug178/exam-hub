@@ -1162,6 +1162,113 @@ export class QuizStore {
     return this.#questionMap.get(qid);
   }
 
+  /**
+   * Patches a single edited question in place inside the active bank (or merged mock extra banks)
+   * without resetting the current drill/recite/mock position, mode, or session drafts.
+   * Preserves `fenlu` untouched and reconciles cached option orders & blank input lengths if changed.
+   */
+  patchQuestionInPlace(bankId: string, updated: Question): boolean {
+    if (!bankId || !updated?.id) return false;
+    const normalized = normalizeObjectiveQuestions({ questions: [updated] }).questions[0];
+    let patched = false;
+
+    const patchBank = (b: ExamBank): ExamBank => {
+      if (b.id !== bankId) return b;
+      const idx = b.questions.findIndex((q) => q.id === normalized.id);
+      if (idx < 0) return b;
+      patched = true;
+      const nextQuestions = [...b.questions];
+      nextQuestions[idx] = normalized;
+      return { ...b, questions: nextQuestions };
+    };
+
+    if (this.bank && this.bank.id === bankId) {
+      const nextBank = patchBank(this.bank);
+      if (nextBank !== this.bank) {
+        this.bank = nextBank;
+      }
+    }
+
+    if (this.#mockExtraBanks.length > 0) {
+      let extraChanged = false;
+      const nextExtras = this.#mockExtraBanks.map((b) => {
+        const next = patchBank(b);
+        if (next !== b) extraChanged = true;
+        return next;
+      });
+      if (extraChanged) {
+        this.#mockExtraBanks = nextExtras;
+      }
+    }
+
+    if (!patched) return false;
+
+    if (this.#lastMockSourceBanks.length > 0) {
+      this.#lastMockSourceBanks = this.#lastMockSourceBanks.map((b) => {
+        if (b.id !== bankId) return b;
+        const idx = b.questions.findIndex((q) => q.id === normalized.id);
+        if (idx < 0) return b;
+        const nextQuestions = [...b.questions];
+        nextQuestions[idx] = normalized;
+        return { ...b, questions: nextQuestions };
+      });
+    }
+
+    // Reconcile cached option shuffle order if options changed (added/removed/renamed keys).
+    const existingOrder = this.#optionOrders[normalized.id];
+    if (existingOrder && !isValidOptionOrder(normalized, existingOrder)) {
+      const nextOrders = { ...this.#optionOrders };
+      if (this.mode !== 'recite' && this.shuffleOptions && canShuffleOptions(normalized)) {
+        nextOrders[normalized.id] = this.#rng
+          ? shuffleOptionKeys(normalized.options!.map((o) => o.key), this.#rng)
+          : this.#seededOptions(normalized);
+      } else {
+        delete nextOrders[normalized.id];
+      }
+      this.#optionOrders = nextOrders;
+    }
+
+    // Reconcile blank inputs array length & selected option keys if structure changed,
+    // preserving existing typed entries and active position.
+    const reconcileDraft = (d: QuestionDraft): QuestionDraft => {
+      const expectedBlanks = this.#blankCount(normalized);
+      const selectedOptions = restoreSelectedOptions(normalized, d.selectedOptions);
+      if (expectedBlanks === d.blankInputs.length && selectedOptions.length === d.selectedOptions.length) {
+        return d;
+      }
+      return {
+        ...d,
+        selectedOptions,
+        blankInputs:
+          expectedBlanks > 0
+            ? Array.from({ length: expectedBlanks }, (_, i) => d.blankInputs[i] ?? '')
+            : [],
+        wrongBlankIndices:
+          expectedBlanks > 0
+            ? d.wrongBlankIndices.filter((i) => Number.isInteger(i) && i >= 0 && i < expectedBlanks)
+            : [],
+        isNextLocked: expectedBlanks > 0 ? d.isNextLocked : false,
+        blankFailedOnce: expectedBlanks > 0 ? d.blankFailedOnce : false,
+      };
+    };
+
+    const attempts = new Set<QuizAttempt>([this.#regular]);
+    if (this.#regular.assisted?.attempt) attempts.add(this.#regular.assisted.attempt);
+    for (const attempt of attempts) {
+      if (attempt.drafts[normalized.id]) {
+        attempt.drafts = {
+          ...attempt.drafts,
+          [normalized.id]: reconcileDraft(attempt.drafts[normalized.id]),
+        };
+      }
+      if (this.currentSet[attempt.index]?.id === normalized.id) {
+        attempt.current = reconcileDraft(attempt.current);
+      }
+    }
+
+    return true;
+  }
+
   getOwnerBankId(qid: string): string {
     const mockItem = this.#mockItemMap.get(qid);
     if (mockItem?.sourceBankId) return mockItem.sourceBankId;

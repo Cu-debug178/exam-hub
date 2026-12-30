@@ -25,6 +25,7 @@
     showPeekToggle?: boolean;
     widgets?: Record<string, unknown>;
     displayOptions?: readonly DisplayOption[];
+    adminBankId?: string;
   }
 
   let {
@@ -36,7 +37,10 @@
     showPeekToggle = true,
     widgets,
     displayOptions,
+    adminBankId,
   }: Props = $props();
+
+  let resolvedBankId = $derived(adminBankId || quizStore.getOwnerBankId(question.id));
 
   const FORMAT_TABS: Array<{ value: AnswerFormat; label: string }> = [
     { value: 'points', label: '分点' },
@@ -206,13 +210,26 @@
 
 {#if visible && fenlu}
   {#if mode !== 'recite' && (hasAnswered || mode === 'mock')}
-    <details class="fenlu-reference">
+    <details
+      class="fenlu-reference"
+      data-admin-edit={resolvedBankId ? 'question' : undefined}
+      data-admin-bank={resolvedBankId || undefined}
+      data-admin-qid={question.id}
+      data-admin-field="answer"
+    >
       <summary>参考代码</summary>
       <QuestionStem {question} view="reference" />
     </details>
   {/if}
   {#if showAnalysis && rawDetail}
-    <section class="ans-section ans-section-analysis" aria-label="解析">
+    <section
+      class="ans-section ans-section-analysis"
+      aria-label="解析"
+      data-admin-edit={resolvedBankId ? 'question' : undefined}
+      data-admin-bank={resolvedBankId || undefined}
+      data-admin-qid={question.id}
+      data-admin-field="analysis"
+    >
       <RichText text={rawDetail} widgets={effectiveWidgets} class="ans-detail-text" />
     </section>
   {/if}
@@ -253,7 +270,13 @@
     {#if !isSubjective}
       <!-- 客观题（单选 / 多选 / 判断 / 填空）：统一展示标准答案 + 解析 -->
       {#if refKey}
-        <div class="ans-section">
+        <div
+          class="ans-section"
+          data-admin-edit={resolvedBankId ? 'question' : undefined}
+          data-admin-bank={resolvedBankId || undefined}
+          data-admin-qid={question.id}
+          data-admin-field="answer"
+        >
           {#if mode !== 'recite' && lastSubmissionCorrect !== null}
             <div class="ans-section-label">标准答案</div>
           {/if}
@@ -267,14 +290,26 @@
       {/if}
 
       {#if objectiveAnalysis}
-        <div class="ans-section ans-section-analysis">
+        <div
+          class="ans-section ans-section-analysis"
+          data-admin-edit={resolvedBankId ? 'question' : undefined}
+          data-admin-bank={resolvedBankId || undefined}
+          data-admin-qid={question.id}
+          data-admin-field="analysis"
+        >
           <div class="ans-section-label">解析</div>
           <RichText text={objectiveAnalysis} widgets={effectiveWidgets} class="ans-detail-text" />
         </div>
       {/if}
     {:else if activeFormat === 'points'}
       <!-- 简答 / 应用题 · 分点模式：只渲染提炼后的得分要点，避免下方重复堆砌整段原文 -->
-      <div class="ans-section">
+      <div
+        class="ans-section"
+        data-admin-edit={resolvedBankId ? 'question' : undefined}
+        data-admin-bank={resolvedBankId || undefined}
+        data-admin-qid={question.id}
+        data-admin-field="answer"
+      >
         <div class="ans-section-label">分点要点</div>
         {#if pointsList.length > 0}
           <ul class="eh-points-list">
@@ -293,7 +328,13 @@
       </div>
 
       {#if detailWidgets.length > 0 && !pointsAlreadyHasWidget}
-        <div class="ans-section ans-section-analysis">
+        <div
+          class="ans-section ans-section-analysis"
+          data-admin-edit={resolvedBankId ? 'question' : undefined}
+          data-admin-bank={resolvedBankId || undefined}
+          data-admin-qid={question.id}
+          data-admin-field="analysis"
+        >
           <div class="ans-section-label">交互图解</div>
           {#each detailWidgets as widgetSpec, idx (idx)}
             <WidgetRenderer spec={widgetSpec} />
@@ -302,7 +343,13 @@
       {/if}
     {:else if activeFormat === 'brief'}
       <!-- 简答 / 应用题 · 速记模式：仅保留高密度核心速记；含交互图解时支持按需展开 -->
-      <div class="ans-section">
+      <div
+        class="ans-section"
+        data-admin-edit={resolvedBankId ? 'question' : undefined}
+        data-admin-bank={resolvedBankId || undefined}
+        data-admin-qid={question.id}
+        data-admin-field="answer"
+      >
         <div class="ans-section-label">核心速记</div>
         <RichText text={briefText} widgets={effectiveWidgets} class="ans-brief-text" />
       </div>
@@ -319,7 +366,13 @@
           </button>
         </div>
         {#if briefWidgetOpen}
-          <div class="ans-section ans-section-analysis">
+          <div
+            class="ans-section ans-section-analysis"
+            data-admin-edit={resolvedBankId ? 'question' : undefined}
+            data-admin-bank={resolvedBankId || undefined}
+            data-admin-qid={question.id}
+            data-admin-field="analysis"
+          >
             {#each detailWidgets as widgetSpec, idx (idx)}
               <WidgetRenderer spec={widgetSpec} />
             {/each}
@@ -328,13 +381,25 @@
       {/if}
     {:else}
       <!-- 简答 / 应用题 · 完整模式：展示原题完整作答，并去重避免与标准答案重复堆砌 -->
-      <div class="ans-section">
+      <div
+        class="ans-section"
+        data-admin-edit={resolvedBankId ? 'question' : undefined}
+        data-admin-bank={resolvedBankId || undefined}
+        data-admin-qid={question.id}
+        data-admin-field="answer"
+      >
         <div class="ans-section-label">完整答案</div>
         <RichText text={subjectiveContent.primary} widgets={effectiveWidgets} class="ans-detail-text" />
       </div>
 
       {#if subjectiveContent.analysis}
-        <div class="ans-section ans-section-analysis">
+        <div
+          class="ans-section ans-section-analysis"
+          data-admin-edit={resolvedBankId ? 'question' : undefined}
+          data-admin-bank={resolvedBankId || undefined}
+          data-admin-qid={question.id}
+          data-admin-field="analysis"
+        >
           <div class="ans-section-label">补充解析</div>
           <RichText text={subjectiveContent.analysis} widgets={effectiveWidgets} class="ans-detail-text" />
         </div>
@@ -342,7 +407,13 @@
     {/if}
 
     {#if showAnalysis && (questionTags.length > 0 || questionSource)}
-      <div class="ans-meta-footer">
+      <div
+        class="ans-meta-footer"
+        data-admin-edit={resolvedBankId ? 'question' : undefined}
+        data-admin-bank={resolvedBankId || undefined}
+        data-admin-qid={question.id}
+        data-admin-field="meta"
+      >
         {#if questionTags.length > 0}
           <div class="ans-tags-row" aria-label="知识点标签">
             {#each questionTags as tag (tag)}

@@ -527,7 +527,12 @@
   <!-- 科目顶部精炼信息头（零嵌套卡片，纯粹排版层级与留白） -->
   <header class="subject-hero">
     <div class="subject-hero-top">
-      <h1 class="subject-hero-title">{subject.name}</h1>
+      <h1
+        class="subject-hero-title"
+        data-admin-edit="subject"
+        data-admin-subject={subject.id}
+        data-admin-name={subject.name}
+      >{subject.name}</h1>
 
       <div class="subject-hero-actions">
         {#if subjectResumeAnchor && subjectResumeAnchor.mode !== 'mock'}
@@ -591,12 +596,18 @@
             class="bank-switch-pill"
             class:is-active={isSelected}
             aria-selected={isSelected}
+            data-admin-edit="bank"
+            data-admin-bank={b.id}
+            data-admin-title={b.title}
             onpointerenter={(e) => {
               if (e.pointerType === 'mouse') prefetchBankOnIntent(b.id, 'hover');
             }}
             onpointerleave={() => cancelBankIntentPrefetch(b.id)}
             onpointerdown={() => prefetchBankOnIntent(b.id, 'press')}
-            onclick={() => (selectedBankId = b.id)}
+            onclick={(e) => {
+              if (e.shiftKey && syncStore.isAdmin) return;
+              selectedBankId = b.id;
+            }}
           >
             <span class="truncate">{b.title}</span>
             <span class="bank-switch-count">{b.questionCount} 题</span>
@@ -616,12 +627,18 @@
           <button
             type="button"
             class="book-cover"
+            data-admin-edit="bank"
+            data-admin-bank={authoritativeMockBank.id}
+            data-admin-title={authoritativeMockBank.title}
             onpointerenter={(e) => {
               if (e.pointerType === 'mouse') prefetchBankOnIntent(authoritativeMockBank.id, 'hover');
             }}
             onpointerleave={() => cancelBankIntentPrefetch(authoritativeMockBank.id)}
             onpointerdown={() => prefetchBankOnIntent(authoritativeMockBank.id, 'press')}
-            onclick={() => onOpenFullBank(authoritativeMockBank.id, 'practice')}
+            onclick={(e) => {
+              if (e.shiftKey && syncStore.isAdmin) return;
+              onOpenFullBank(authoritativeMockBank.id, 'practice');
+            }}
             oncontextmenu={(e) =>
               openBookContextMenu(
                 e,
@@ -657,12 +674,18 @@
           <button
             type="button"
             class="book-cover"
+            data-admin-edit="bank"
+            data-admin-bank={activeBankEntry.id}
+            data-admin-title={activeBankEntry.title}
             onpointerenter={(e) => {
               if (e.pointerType === 'mouse') prefetchBankOnIntent(activeBankEntry.id, 'hover');
             }}
             onpointerleave={() => cancelBankIntentPrefetch(activeBankEntry.id)}
             onpointerdown={() => prefetchBankOnIntent(activeBankEntry.id, 'press')}
-            onclick={() => onOpenFullBank(activeBankEntry.id, 'practice')}
+            onclick={(e) => {
+              if (e.shiftKey && syncStore.isAdmin) return;
+              onOpenFullBank(activeBankEntry.id, 'practice');
+            }}
             oncontextmenu={(e) =>
               openBookContextMenu(
                 e,
@@ -1045,12 +1068,18 @@
             <button
               type="button"
               class="book-cover"
+              data-admin-edit="bank"
+              data-admin-bank={b.id}
+              data-admin-title={b.title}
               onpointerenter={(e) => {
                 if (e.pointerType === 'mouse') prefetchBankOnIntent(b.id, 'hover');
               }}
               onpointerleave={() => cancelBankIntentPrefetch(b.id)}
               onpointerdown={() => prefetchBankOnIntent(b.id, 'press')}
-              onclick={() => onOpenFullBank(b.id, 'practice')}
+              onclick={(e) => {
+                if (e.shiftKey && syncStore.isAdmin) return;
+                onOpenFullBank(b.id, 'practice');
+              }}
               oncontextmenu={(e) =>
                 openBookContextMenu(
                   e,

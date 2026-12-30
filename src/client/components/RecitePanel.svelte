@@ -20,6 +20,7 @@
   import QuestionStem from './QuestionStem.svelte';
 
   interface Props {
+    adminBankId?: string;
     topbarHeight: number;
     aiActions: Snippet<[Question]>;
     onLabels: (qid: string) => void;
@@ -29,7 +30,7 @@
     onGradeNotice: (outcome: { notifyAutoClearedMistake?: boolean }) => void;
     isOverlayOpen: () => boolean;
   }
-  let { topbarHeight, aiActions, onLabels, onMistake, onMastered, onMarkShortcut, onGradeNotice, isOverlayOpen }: Props = $props();
+  let { adminBankId = '', topbarHeight, aiActions, onLabels, onMistake, onMastered, onMarkShortcut, onGradeNotice, isOverlayOpen }: Props = $props();
 
   // 6 同时是两列和三列的完整行。向前补页时旧卡片不会左右换列。
   const PAGE_SIZE = 18;
@@ -441,7 +442,7 @@
     <div class="recite-list" bind:this={items}>
       {#each questions.slice(start, limit) as q, idx (q.id)}
         {@const visible = quizStore.isReciteAnswerVisible(q.id)}
-        {@const owner = quizStore.getOwnerBankId(q.id)}
+        {@const owner = quizStore.getOwnerBankId(q.id) || adminBankId}
         {@const mistake = syncStore.isMistake(owner, q.id)}
         {@const mastered = syncStore.isMastered(owner, q.id)}
         {@const topic = q.topic?.trim() || q.examTag?.trim()}
@@ -450,7 +451,13 @@
         {@const correct = visible ? correctOptionKeys(q) : []}
         <article id={'q-' + q.id} class="q-item" data-qid={q.id} aria-current={qid === q.id ? 'step' : undefined}>
           <div class="q-head">
-            <div class="q-meta">
+            <div
+              class="q-meta"
+              data-admin-edit="question"
+              data-admin-bank={owner}
+              data-admin-qid={q.id}
+              data-admin-field="meta"
+            >
               <span class="q-num">{start + idx + 1}.</span>
               <span class="q-type-pill">{QUESTION_TYPE_FULL_LABELS[type]}</span>
               {#if topic && topic !== QUESTION_TYPE_LABELS[type] && topic !== QUESTION_TYPE_FULL_LABELS[type]}
@@ -474,19 +481,35 @@
             </div>
           </div>
           <div class="quiz-question-content" data-ai-qid={q.id}>
-            <QuestionStem question={q} view="recite" reveal={visible} />
+            <div
+              data-admin-edit="question"
+              data-admin-bank={owner}
+              data-admin-qid={q.id}
+              data-admin-field="stem"
+            >
+              <QuestionStem question={q} view="recite" reveal={visible} />
+            </div>
             {#if q.options?.length}
               <div class="opt-list" class:is-multi={q.type === 'multi'} class:tf-grid={q.type === 'judge'}>
                 {#each q.options as opt (opt.key)}
                   {@const hit = correct.includes(normalizeOptionKey(opt.key))}
-                  <div class="opt-item is-readonly" class:opt-correct={visible && hit} class:opt-dim={visible && !hit}>
+                  <div
+                    class="opt-item is-readonly"
+                    class:opt-correct={visible && hit}
+                    class:opt-dim={visible && !hit}
+                    data-admin-edit="question"
+                    data-admin-bank={owner}
+                    data-admin-qid={q.id}
+                    data-admin-field="option"
+                    data-admin-opt-key={opt.key}
+                  >
                     <span class="opt-key">{opt.key}</span>
                     <span class="opt-text"><AiMathText text={opt.text} /></span>
                   </div>
                 {/each}
               </div>
             {/if}
-            <AnswerBox question={q} mode="recite" {visible} showPeekToggle={false} {widgets} />
+            <AnswerBox question={q} mode="recite" {visible} showPeekToggle={false} {widgets} adminBankId={owner} />
           </div>
         </article>
       {/each}

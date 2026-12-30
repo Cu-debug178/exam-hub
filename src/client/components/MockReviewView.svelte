@@ -20,12 +20,13 @@
   import QuestionStem from './QuestionStem.svelte';
 
   interface Props {
+    adminBankId?: string;
     onRedraw: () => void;
     flashQid?: string | null;
     onRequireLogin?: () => void;
   }
 
-  let { onRedraw, flashQid = null, onRequireLogin }: Props = $props();
+  let { adminBankId = '', onRedraw, flashQid = null, onRequireLogin }: Props = $props();
 
   type ReviewFilter = 'all' | 'subjective' | 'wrong';
   let reviewFilter = $state<ReviewFilter>('all');
@@ -359,7 +360,7 @@
         {@const earned = Math.round(item.score * (quizStore.mockObjectiveFractions[q.id] ?? 0) * 10) / 10}
         {@const isObjOk = !subj ? Boolean(quizStore.mockObjectiveResults[q.id]) : null}
         {@const selfScore = subj ? quizStore.getMockSelfScore(q.id) : null}
-        {@const ownerBankId = item.sourceBankId || quizStore.getOwnerBankId(q.id) || quizStore.bank?.id || ''}
+        {@const ownerBankId = item.sourceBankId || quizStore.getOwnerBankId(q.id) || adminBankId || quizStore.bank?.id || ''}
         {@const userAnswer = draft?.shortDraft?.trim() ?? ''}
         {@const aiState = subj ? aiGrades[q.id] : undefined}
         {@const isMistake = ownerBankId ? syncStore.isMistake(ownerBankId, q.id) : false}
@@ -379,7 +380,13 @@
           class:jump-flash={flashQid === q.id}
         >
           <div class="q-head">
-            <div class="q-meta">
+            <div
+              class="q-meta"
+              data-admin-edit="question"
+              data-admin-bank={ownerBankId}
+              data-admin-qid={q.id}
+              data-admin-field="meta"
+            >
               <span class="q-num">{item.globalIndex + 1}.</span>
               <span class="q-type-pill">{QUESTION_TYPE_FULL_LABELS[qType]}</span>
               <span class="mock-score-pill">{item.score} 分</span>
@@ -419,7 +426,14 @@
             </div>
           </div>
 
-          <QuestionStem question={q} view="review" />
+          <div
+            data-admin-edit="question"
+            data-admin-bank={ownerBankId}
+            data-admin-qid={q.id}
+            data-admin-field="stem"
+          >
+            <QuestionStem question={q} view="review" />
+          </div>
 
           {#if displayedOptions.length > 0}
             <div
@@ -429,7 +443,14 @@
             >
               {#each displayedOptions as opt (opt.originKey)}
                 {@const status = optionReviewStatus(q, opt.originKey, draft?.selectedOptions ?? [])}
-                <div class={optionReviewClass(q, opt.originKey, draft?.selectedOptions ?? [])}>
+                <div
+                  class={optionReviewClass(q, opt.originKey, draft?.selectedOptions ?? [])}
+                  data-admin-edit="question"
+                  data-admin-bank={ownerBankId}
+                  data-admin-qid={q.id}
+                  data-admin-field="option"
+                  data-admin-opt-key={opt.originKey}
+                >
                   <span class="opt-key">{opt.displayKey}</span>
                   <span class="opt-text">{opt.text}</span>
                   {#if status}
@@ -463,6 +484,7 @@
             showPeekToggle={false}
             widgets={quizStore.getWidgetsForQuestion(q.id)}
             displayOptions={displayedOptions}
+            adminBankId={ownerBankId}
           />
 
           {#if subj}

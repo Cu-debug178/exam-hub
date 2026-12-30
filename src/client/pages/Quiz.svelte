@@ -841,7 +841,8 @@
     return '';
   }
 
-  function handleOptionClick(optKey: string) {
+  function handleOptionClick(optKey: string, e?: MouseEvent) {
+    if (e?.shiftKey && syncStore.isAdmin) return;
     const q = quizStore.currentQuestion;
     if (!q) return;
     const wasAnswered = quizStore.hasAnswered;
@@ -2150,7 +2151,7 @@
         onpointerup={handleSwipePointerEnd} onpointercancel={handleSwipePointerEnd}
         onclickcapture={handleSwipeClickCapture}>
         {#key quizStore.bank.id + ':' + (quizStore.studyLabelId ?? '')}
-          <RecitePanel bind:this={recitePanel} onLabels={openLabels} {topbarHeight} {aiActions} isOverlayOpen={isAnyOverlayOpen}
+          <RecitePanel bind:this={recitePanel} adminBankId={quizStore.bank?.id ?? ''} onLabels={openLabels} {topbarHeight} {aiActions} isOverlayOpen={isAnyOverlayOpen}
             onMistake={handleToggleMistake} onMastered={handleToggleMastered}
             onMarkShortcut={handleMarkShortcut} onGradeNotice={notifyGradeOutcome} />
         {/key}
@@ -2158,6 +2159,7 @@
     {:else if quizStore.mode === 'mock' && quizStore.mockSubmitted}
       <!-- ==================== 期末模拟卷：交卷估分与全卷核对自评 ==================== -->
       <MockReviewView
+        adminBankId={quizStore.bank?.id ?? ''}
         onRedraw={handleRedrawMock}
         {flashQid}
         onRequireLogin={handleRequireLogin}
@@ -2243,6 +2245,7 @@
             </section>
           {:else}
             {@const q = quizStore.currentQuestion}
+            {@const ownerBankId = quizStore.getOwnerBankId(q.id)}
             {@const qType = quizStore.getFenluReferenceAnswers(q) ? 'fenlu' : normalizeQuestionType(q.type)}
             {@const topicLabel = getQuestionTopicLabel(q, qType)}
             {@const mockItem = quizStore.currentMockItem}
@@ -2258,7 +2261,13 @@
             {/if}
 
             <div class="drill-subbar">
-              <div class="drill-meta-left">
+              <div
+                class="drill-meta-left"
+                data-admin-edit="question"
+                data-admin-bank={ownerBankId}
+                data-admin-qid={q.id}
+                data-admin-field="meta"
+              >
                 <span class="q-type-pill">{QUESTION_TYPE_FULL_LABELS[qType]}</span>
                 {#if quizStore.mode === 'mock' && mockItem}
                   <span class="mock-score-pill">{mockItem.score} 分</span>
@@ -2292,7 +2301,14 @@
             </div>
 
             <div class="quiz-question-content" data-ai-qid={q.id}>
-              <QuestionStem question={q} view="drill" reveal={answerDisplayVisible} onkeydown={handleBlankKeydown} />
+              <div
+                data-admin-edit="question"
+                data-admin-bank={ownerBankId}
+                data-admin-qid={q.id}
+                data-admin-field="stem"
+              >
+                <QuestionStem question={q} view="drill" reveal={answerDisplayVisible} onkeydown={handleBlankKeydown} />
+              </div>
 
               <!-- 答题交互区：按题型分支 -->
             {#if qType === 'single' || qType === 'judge'}
@@ -2306,7 +2322,12 @@
                     type="button"
                     class={optionCssClass(q, opt.originKey)}
                     class:is-readonly={quizStore.mode !== 'mock' && quizStore.hasAnswered}
-                    onclick={() => handleOptionClick(opt.originKey)}
+                    data-admin-edit="question"
+                    data-admin-bank={ownerBankId}
+                    data-admin-qid={q.id}
+                    data-admin-field="option"
+                    data-admin-opt-key={opt.originKey}
+                    onclick={(e) => handleOptionClick(opt.originKey, e)}
                   >
                     <span class="opt-key">{opt.displayKey}</span>
                     <span class="opt-text"><AiMathText text={opt.text} /></span>
@@ -2324,7 +2345,12 @@
                     type="button"
                     class={optionCssClass(q, opt.originKey)}
                     class:is-readonly={quizStore.mode !== 'mock' && quizStore.hasAnswered}
-                    onclick={() => handleOptionClick(opt.originKey)}
+                    data-admin-edit="question"
+                    data-admin-bank={ownerBankId}
+                    data-admin-qid={q.id}
+                    data-admin-field="option"
+                    data-admin-opt-key={opt.originKey}
+                    onclick={(e) => handleOptionClick(opt.originKey, e)}
                   >
                     <span class="opt-key">{opt.displayKey}</span>
                     <span class="opt-text"><AiMathText text={opt.text} /></span>
@@ -2454,6 +2480,7 @@
                 showPeekToggle={false}
                 widgets={quizStore.getWidgetsForQuestion(q.id)}
                 displayOptions={displayedOptions}
+                adminBankId={ownerBankId}
               />
             {/if}
             </div>
