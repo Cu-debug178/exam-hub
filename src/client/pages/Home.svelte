@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  // 记住本次会话最后浏览/打开的科目，从科目页「← 书架」返回时 3D 书架继续停在该书。
+  // 记住本次会话最后浏览/打开的科目，从科目页「← 书架」返回时书架继续停在该书。
   let lastFocusedSubjectId: string | null = null;
   function getLastFocusedSubjectId(): string | null {
     return lastFocusedSubjectId;
@@ -7,18 +7,17 @@
 </script>
 
 <script lang="ts">
-  import HomeBookStage from '../components/HomeBookStage.svelte';
+  import HomeBookshelf from '../components/HomeBookshelf.svelte';
   import LocalShelf from '../components/LocalShelf.svelte';
   import VersionConflictDialog from '../components/admin/VersionConflictDialog.svelte';
   import {
-    cancelSubjectIntentPrefetch,
     computeSubjectStats,
+    findSubjectForBank,
     getSubjectPrimaryBankId,
-    pickBookColor,
-    prefetchSubjectOnIntent,
     type BankCatalog,
     type CatalogSubject,
   } from '../lib/banks';
+  import type { SubjectResumeAnchor } from '../lib/book-editions';
   import { detectEinkDevice } from '../lib/eink';
   import {
     getModKeyLabel,
@@ -27,15 +26,27 @@
   } from '../lib/export/discoverability';
   import { syncStore } from '../stores/sync.svelte';
   import {
-    dropShelfSubject,
     moveShelfSubject,
+    readSubjectVisits,
+    recordSubjectVisit,
     resolveShelfViewMode,
     sortShelfSubjects,
     toggleShelfPinned,
   } from '../lib/shelf-order';
-  import type { ShelfSortMode } from '../../shared/types';
+  import type {
+    FilterQuestionType,
+    ShelfSortMode,
+    ShelfViewMode,
+    StudyMode,
+  } from '../../shared/types';
   import { refreshSegmentedControls, showToast } from '../lib/modern-ui';
   import { fetchAdminCatalog, saveAdminConfig } from '../lib/admin-api';
+
+  const SHELF_VIEW_OPTIONS: ReadonlyArray<{ value: ShelfViewMode; label: string }> = [
+    { value: 'carousel', label: '3D 展台' },
+    { value: 'spines', label: '书脊书架' },
+    { value: 'stack', label: '桌案叠放' },
+  ];
 
   // 管理员 Shift+点击科目名 inline 改显示名；普通用户无此入口，接口另有管理员校验。
   let editingSubjectId = $state<string | null>(null);
@@ -77,6 +88,8 @@
     catalogError: string | null;
     onRetryCatalog: () => void;
     onOpenSubject: (subjectId: string) => void;
+    onStartPractice: (bankId: string, mode?: StudyMode, startQid?: string | null) => void;
+    onStartTypePractice: (bankId: string, type: FilterQuestionType) => void;
     onOpenContextMenu?: (req: ExportContextMenuRequest) => void;
   }
 
@@ -86,6 +99,8 @@
     catalogError,
     onRetryCatalog,
     onOpenSubject,
+    onStartPractice,
+    onStartTypePractice,
     onOpenContextMenu,
   }: Props = $props();
 
@@ -100,13 +115,13 @@
     resolveShelfViewMode(syncStore.settings.filter.shelfViewMode, isEink)
   );
 
-  // 书架动态排序：默认最近刷题在前；自定义/置顶随 filter_json 同步（登录跨设备）。
+  // 书架动态排序：默认按科目加入时间与最近访问双权重排序；自定义/置顶随 filter_json 同步（登录跨设备）。
   const shelfMode = $derived<ShelfSortMode>(syncStore.settings.filter.shelfSortMode ?? 'recent');
   const shelfPinned = $derived(syncStore.settings.filter.shelfPinned ?? []);
   let editingOrder = $state(false);
   const isEditingOrder = $derived(shelfMode === 'custom' && editingOrder);
-  let dragSubjectId = $state<string | null>(null);
   let shelfHeadEl = $state<HTMLElement | null>(null);
+  let visitMap = $state(new Map(Object.entries(readSubjectVisits())));
 
   $effect(() => {
     const el = shelfHeadEl;
@@ -120,10 +135,42 @@
     });
   });
 
-  function handleOpenSubject(subjectId: string) {
+  function trackSubjectVisit(subjectId: string | null | undefined) {
+    if (!subjectId) return;
     lastFocusedSubjectId = subjectId;
+    visitMap = new Map(Object.entries(recordSubjectVisit(subjectId)));
+  }
+
+  function handleOpenSubject(subjectId: string) {
+    trackSubjectVisit(subjectId);
     onOpenSubject(subjectId);
   }
+
+  function handleStartPractice(
+    bankId: string,
+    mode: StudyMode = 'practice',
+    startQid: string | null = null
+  ) {
+    trackSubjectVisit(findSubjectForBank(bankId, catalog)?.id);
+    onStartPractice(bankId, mode, startQid);
+  }
+
+  function handleStartTypePractice(bankId: string, type: FilterQuestionType) {
+    trackSubjectVisit(findSubjectForBank(bankId, catalog)?.id);
+    onStartTypePractice(bankId, type);
+  }
+
+  function getResumeAnchor(subject: CatalogSubject): SubjectResumeAnchor | null {
+    const { lastExamId, lastMode, lastQid } = syncStore.settings;
+    if (!lastExamId) return null;
+    if (!subject.banks.some((b) => b.id === lastExamId)) return null;
+    return {
+      examId: lastExamId,
+      mode: lastMode ?? 'practice',
+      qid: lastQid,
+    };
+  }
+
   // 管理员改名提示只在首次以管理员身份看到时出现一次，之后不再常驻。
   let showAdminHint = $state(
     typeof localStorage !== 'undefined' &&
@@ -156,6 +203,7 @@
           customOrder: syncStore.settings.filter.shelfOrder ?? [],
           pinned: shelfPinned,
           lastActivityAt,
+          lastVisitedAt: visitMap,
         })
       : []
   );
@@ -170,14 +218,6 @@
   }
   function togglePin(subjectId: string) {
     syncStore.updateFilter({ shelfPinned: toggleShelfPinned(shelfPinned, subjectId) });
-  }
-  function onDropSubject(e: DragEvent, targetId: string) {
-    e.preventDefault();
-    if (!dragSubjectId || dragSubjectId === targetId) return;
-    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    const after = e.clientX > rect.left + rect.width / 2;
-    applyCustomOrder(dropShelfSubject(visibleOrder, dragSubjectId, targetId, after));
-    dragSubjectId = null;
   }
 
   function handleSubjectContextMenu(
@@ -203,7 +243,7 @@
 
 <VersionConflictDialog bind:this={conflictDialog} />
 
-<!-- 极简首页书架：仅展示考试科目实体书本及其下方进度条，剔除一切冗余浮条与模式胶囊 -->
+<!-- 首页书架：三视图精装书架与展开学习概览，保持简洁无冗余浮条 -->
 <main class="page-container page-home" id="main-content">
   <h1 class="visually-hidden">个人学习图书馆书架</h1>
 
@@ -248,140 +288,49 @@
           {/if}
         </div>
         <div class="eh-seg-pill home-view-switch" role="group" aria-label="书架视图">
-          <button
-            type="button"
-            class="eh-seg-opt"
-            aria-pressed={shelfViewMode === 'carousel'}
-            onclick={() => syncStore.updateFilter({ shelfViewMode: 'carousel' })}
-          >
-            3D 书架
-          </button>
-          <button
-            type="button"
-            class="eh-seg-opt"
-            aria-pressed={shelfViewMode === 'spines'}
-            onclick={() => syncStore.updateFilter({ shelfViewMode: 'spines' })}
-          >
-            网格
-          </button>
+          {#each SHELF_VIEW_OPTIONS as opt (opt.value)}
+            <button
+              type="button"
+              class="eh-seg-opt"
+              aria-pressed={shelfViewMode === opt.value}
+              onclick={() => syncStore.updateFilter({ shelfViewMode: opt.value })}
+            >
+              {opt.label}
+            </button>
+          {/each}
         </div>
       </div>
 
-      {#if shelfViewMode === 'carousel'}
-        <HomeBookStage
-          subjects={orderedSubjects}
-          getStats={(subject) => computeSubjectStats(subject, (id) => syncStore.getExamStats(id))}
-          pinnedIds={shelfMode === 'default' ? [] : shelfPinned}
-          editingOrder={isEditingOrder}
-          isAdmin={syncStore.isAdmin}
-          {editingSubjectId}
-          {editingName}
-          {renameSaving}
-          {renameError}
-          initialFocusedId={getLastFocusedSubjectId()}
-          onFocusedIdChange={(id) => {
-            if (id) lastFocusedSubjectId = id;
-          }}
-          onOpenSubject={handleOpenSubject}
-          onStartRename={(subject) => void startRename(subject)}
-          onEditingNameChange={(name) => (editingName = name)}
-          onCommitRename={(subject) => void commitRename(subject)}
-          onCancelRename={() => {
-            editingSubjectId = null;
-            renameError = '';
-          }}
-          onContextMenu={handleSubjectContextMenu}
-          onMoveSubject={moveSubject}
-          onTogglePin={togglePin}
-        />
-      {:else}
-        <div class="bookshelf-grid home-shelf-grid">
-          {#each orderedSubjects as subject, idx (subject.id)}
-            {@const stats = computeSubjectStats(subject, (id) => syncStore.getExamStats(id))}
-            {@const colorName = pickBookColor(idx)}
-            <div
-              class={`book-slot book-stagger book-c-${colorName}`}
-              role="listitem"
-              class:is-dragging={dragSubjectId === subject.id}
-              style={`--stagger-i: ${idx};`}
-              draggable={isEditingOrder}
-              ondragstart={() => (dragSubjectId = subject.id)}
-              ondragend={() => (dragSubjectId = null)}
-              ondragover={(e) => { if (isEditingOrder) e.preventDefault(); }}
-              ondrop={(e) => onDropSubject(e, subject.id)}
-            >
-              <button
-                type="button"
-                class="book-cover book-cover-subject"
-                onpointerenter={(e) => {
-                  if (e.pointerType === 'mouse') prefetchSubjectOnIntent(subject, 'hover');
-                }}
-                onpointerleave={() => cancelSubjectIntentPrefetch(subject)}
-                onpointerdown={() => prefetchSubjectOnIntent(subject, 'press')}
-                onfocus={() => prefetchSubjectOnIntent(subject, 'hover')}
-                onblur={() => cancelSubjectIntentPrefetch(subject)}
-                onclick={(e) => {
-                  if (e.shiftKey && syncStore.isAdmin) {
-                    e.preventDefault();
-                    void startRename(subject);
-                    return;
-                  }
-                  handleOpenSubject(subject.id);
-                }}
-                oncontextmenu={(e) => handleSubjectContextMenu(e, subject, stats.mistakes)}
-              >
-                <span class="book-cover-rule" aria-hidden="true"></span>
-                {#if editingSubjectId === subject.id}
-                  <!-- svelte-ignore a11y_autofocus -->
-                  <input
-                    class="book-cover-rename"
-                    bind:value={editingName}
-                    maxlength="60"
-                    autofocus
-                    disabled={renameSaving}
-                    onclick={(e) => e.stopPropagation()}
-                    onkeydown={(e) => {
-                      e.stopPropagation();
-                      if (e.key === 'Enter') commitRename(subject);
-                      if (e.key === 'Escape') editingSubjectId = null;
-                    }}
-                    onblur={() => commitRename(subject)}
-                    aria-label="科目显示名"
-                  />
-                  {#if renameError}<span class="book-cover-meta">{renameError}</span>{/if}
-                {:else}
-                  <span class="book-cover-title">{subject.name}</span>
-                {/if}
-                <span class="book-cover-meta">
-                  {stats.total} 题
-                </span>
-                <span class="visually-hidden">，学习进度 {stats.pct}%</span>
-              </button>
-
-              <div class="book-prog" title={`已做 ${stats.answered}/${stats.total}（${stats.pct}%）`}>
-                <progress
-                  class="eh-progress"
-                  max="100"
-                  value={stats.pct}
-                  aria-label={`${subject.name} 学习进度 ${stats.pct}%`}
-                ></progress>
-                <span class="book-prog-pct">{stats.pct}%</span>
-              </div>
-              {#if isEditingOrder}
-                <div class="shelf-edit-row">
-                  <button type="button" aria-label={`${subject.name} 前移`} disabled={idx === 0} onclick={() => moveSubject(subject.id, -1)}>←</button>
-                  <button type="button" aria-label={`${subject.name} ${shelfPinned.includes(subject.id) ? '取消置顶' : '置顶'}`} aria-pressed={shelfPinned.includes(subject.id)} onclick={() => togglePin(subject.id)}>
-                    {shelfPinned.includes(subject.id) ? '已置顶' : '置顶'}
-                  </button>
-                  <button type="button" aria-label={`${subject.name} 后移`} disabled={idx === orderedSubjects.length - 1} onclick={() => moveSubject(subject.id, 1)}>→</button>
-                </div>
-              {:else if shelfPinned.includes(subject.id) && shelfMode !== 'default'}
-                <span class="shelf-pinned-badge" aria-label="已置顶">置顶</span>
-              {/if}
-            </div>
-          {/each}
-        </div>
-      {/if}
+      <HomeBookshelf
+        viewMode={shelfViewMode}
+        subjects={orderedSubjects}
+        getStats={(subject) => computeSubjectStats(subject, (id) => syncStore.getExamStats(id))}
+        {getResumeAnchor}
+        pinnedIds={shelfMode === 'default' ? [] : shelfPinned}
+        editingOrder={isEditingOrder}
+        isAdmin={syncStore.isAdmin}
+        {editingSubjectId}
+        {editingName}
+        {renameSaving}
+        {renameError}
+        initialFocusedId={getLastFocusedSubjectId()}
+        onFocusedIdChange={(id) => {
+          if (id) lastFocusedSubjectId = id;
+        }}
+        onOpenSubject={handleOpenSubject}
+        onStartPractice={handleStartPractice}
+        onStartTypePractice={handleStartTypePractice}
+        onStartRename={(subject) => void startRename(subject)}
+        onEditingNameChange={(name) => (editingName = name)}
+        onCommitRename={(subject) => void commitRename(subject)}
+        onCancelRename={() => {
+          editingSubjectId = null;
+          renameError = '';
+        }}
+        onContextMenu={handleSubjectContextMenu}
+        onMoveSubject={moveSubject}
+        onTogglePin={togglePin}
+      />
     </section>
   {/if}
 

@@ -11268,7 +11268,7 @@
     min-inline-size: 0;
   }
 
-  /* ==================== Home Dual-View Header & 3D Bookshelf Stage ==================== */
+  /* ==================== Home Bookshelf Header & View Switch ==================== */
   .home-shelf-head {
     display: flex;
     align-items: center;
@@ -11288,476 +11288,9 @@
     margin-inline-start: auto;
   }
 
-  .book-stage {
-    --stage-book-w: clamp(168px, 23vw, 222px);
-    --stage-book-depth: 22px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    padding-block-end: 10px;
-  }
-
-  .book-stage-viewport {
-    position: relative;
-    inline-size: 100%;
-    block-size: clamp(284px, 44svh, 368px);
-    overflow: clip;
-    touch-action: pan-y;
-    user-select: none;
-    -webkit-user-select: none;
-    cursor: grab;
-    outline: none;
-  }
-
-  .book-stage.is-single .book-stage-viewport {
-    cursor: default;
-  }
-
-  .book-stage-viewport.is-dragging {
-    cursor: grabbing;
-  }
-
-  .book-stage-viewport:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 4px;
-    border-radius: var(--radius);
-  }
-
-  .book-stage-slot {
-    position: absolute;
-    inset-block-start: 50%;
-    inset-inline-start: 50%;
-    inline-size: var(--stage-book-w);
-    aspect-ratio: 3 / 3.95;
-    /* Perspective lives on .book-stage-slot (immediate parent of .book-stage-hardback) because
-       opacity / will-change: opacity are CSS Transforms Level 2 grouping properties that flatten
-       any ancestor perspective before it reaches the rotated hardback. */
-    perspective: 1100px;
-    transform:
-      translate3d(-50%, -50%, 0)
-      translate3d(calc(var(--slot-x, 0) * 1%), calc(var(--slot-y, 0) * 1%), 0)
-      scale(var(--slot-scale, 1));
-    opacity: var(--slot-opacity, 1);
-    z-index: var(--slot-z, 1);
-    transition:
-      transform 440ms var(--spring-gentle),
-      opacity 300ms var(--ease-out);
-    will-change: transform, opacity;
-  }
-
-  @starting-style {
-    .book-stage-slot {
-      opacity: 0;
-    }
-  }
-
-  .book-stage-viewport.is-dragging .book-stage-slot,
-  .book-stage-viewport.is-dragging .book-stage-hardback,
-  .book-stage-viewport.is-dragging .book-stage-shadow {
-    transition: none;
-  }
-
-  .book-stage-shadow {
-    position: absolute;
-    z-index: 0;
-    inset-inline: 8%;
-    inset-block-end: -14px;
-    block-size: 20px;
-    border-radius: 50%;
-    background: radial-gradient(
-      closest-side,
-      rgb(0 0 0 / 0.22),
-      rgb(0 0 0 / 0.08) 54%,
-      transparent 100%
-    );
-    filter: blur(7px);
-    opacity: 0.56;
-    pointer-events: none;
-    transition: opacity 320ms var(--ease-out);
-  }
-
-  .book-stage-slot.is-center .book-stage-shadow {
-    opacity: 0.92;
-  }
-
-  [data-theme="dark"] .book-stage-shadow {
-    background: radial-gradient(
-      closest-side,
-      rgb(0 0 0 / 0.56),
-      rgb(0 0 0 / 0.22) 56%,
-      transparent 100%
-    );
-  }
-
-  .book-stage-hardback {
-    position: relative;
-    z-index: 1;
-    inline-size: 100%;
-    block-size: 100%;
-    transform-style: preserve-3d;
-    transform: rotateY(calc(var(--slot-yaw, -5) * 1deg));
-    transition: transform 440ms var(--spring-gentle);
-  }
-
-  .book-stage-spine {
-    position: absolute;
-    inset-block: 1px;
-    inset-inline-start: calc(var(--stage-book-depth) * -1);
-    inline-size: var(--stage-book-depth);
-    transform-origin: right center;
-    transform: rotateY(-90deg);
-    background-color: var(--b-spine, var(--book-ochre-spine));
-    background-image: linear-gradient(
-      90deg,
-      rgb(0 0 0 / 0.24),
-      rgb(255 255 255 / 0.14) 30%,
-      rgb(0 0 0 / 0.06) 72%,
-      rgb(0 0 0 / 0.22)
-    );
-    border-radius: 2px 0 0 2px;
-    pointer-events: none;
-  }
-
-  .book-stage-pages {
-    position: absolute;
-    inset-block: 6px;
-    inset-inline-start: calc(100% - 2px);
-    inline-size: calc(var(--stage-book-depth) - 2px);
-    transform-origin: left center;
-    transform: rotateY(90deg);
-    background-color: var(--page-edge);
-    background-image: repeating-linear-gradient(
-      90deg,
-      var(--page-edge) 0 2px,
-      var(--page-edge-line) 2px 3px
-    );
-    box-shadow:
-      inset 0 1px 0 rgb(0 0 0 / 0.1),
-      inset 0 -1px 0 rgb(0 0 0 / 0.1);
-    pointer-events: none;
-  }
-
-  .book-stage-face {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    inline-size: 100%;
-    block-size: 100%;
-    padding: 20px 18px 18px 28px;
-    text-align: start;
-    border-radius: 4px 15px 15px 4px;
-    background-color: var(--b-cover, var(--book-ochre-cover));
-    background-image: linear-gradient(
-      152deg var(--in-oklab),
-      rgb(255 255 255 / 0.36),
-      rgb(255 255 255 / 0) 46%,
-      rgb(0 0 0 / 0.055) 100%
-    );
-    color: var(--b-ink, var(--book-ochre-ink));
-    border: 1px solid rgb(20 20 24 / 0.09);
-    border-inline-end: 3px solid var(--page-edge);
-    box-shadow:
-      inset 13px 0 0 var(--b-spine, var(--book-ochre-spine)),
-      inset 15px 0 0 rgb(0 0 0 / 0.14),
-      inset 16.5px 0 0 rgb(255 255 255 / 0.3),
-      inset 0 1px 0 rgb(255 255 255 / 0.42),
-      inset -1px 0 0 var(--page-edge-line),
-      var(--shadow-book);
-    cursor: pointer;
-    transition:
-      transform var(--dur-tap) var(--ease-out),
-      box-shadow 220ms var(--ease-out);
-  }
-
-  [data-theme="dark"] .book-stage-face {
-    background-image: linear-gradient(
-      152deg var(--in-oklab),
-      rgb(255 255 255 / 0.09),
-      rgb(255 255 255 / 0) 46%,
-      rgb(0 0 0 / 0.24) 100%
-    );
-    border-color: rgb(255 255 255 / 0.11);
-    box-shadow:
-      inset 13px 0 0 var(--b-spine, var(--book-ochre-spine)),
-      inset 15px 0 0 rgb(0 0 0 / 0.34),
-      inset 16.5px 0 0 rgb(255 255 255 / 0.12),
-      inset 0 1px 0 rgb(255 255 255 / 0.12),
-      inset -1px 0 0 var(--page-edge-line),
-      var(--shadow-book);
-  }
-
-  .book-stage-face:active {
-    transform: scale(0.982);
-  }
-
-  .book-stage-viewport.is-dragging .book-stage-face:active {
-    transform: none;
-  }
-
-  .book-stage-face .book-cover-rule {
-    margin-block-end: 10px;
-    flex-shrink: 0;
-  }
-
-  .book-stage-title {
-    position: relative;
-    z-index: 1;
-    font-family: var(--font-serif);
-    font-size: clamp(1.0625rem, 1.8vw, 1.25rem);
-    font-weight: 800;
-    line-height: 1.36;
-    letter-spacing: -0.014em;
-    color: inherit;
-    text-wrap: balance;
-    word-break: normal;
-    overflow-wrap: break-word;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 3;
-    line-clamp: 3;
-    overflow: clip;
-    max-inline-size: 100%;
-    flex-shrink: 0;
-  }
-
-  .book-stage-title.is-medium {
-    font-size: clamp(0.96875rem, 1.55vw, 1.125rem);
-    line-height: 1.36;
-  }
-
-  .book-stage-title.is-long {
-    font-size: clamp(0.8125rem, 1.25vw, 0.9375rem);
-    line-height: 1.38;
-    -webkit-line-clamp: 4;
-    line-clamp: 4;
-  }
-
-  .book-stage-art {
-    position: relative;
-    z-index: 1;
-    flex: 1 1 auto;
-    min-block-size: 0;
-    inline-size: 100%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding-block: 8px;
-    color: inherit;
-    opacity: 0.78;
-    pointer-events: none;
-  }
-
-  .book-stage-art .subject-book-art {
-    max-block-size: 100%;
-    max-inline-size: 100%;
-  }
-
-  .book-stage-meta {
-    position: relative;
-    z-index: 1;
-    flex-shrink: 0;
-    font-size: 0.75rem;
-    font-weight: 650;
-    opacity: 0.78;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .book-stage-bar {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 14px;
-    inline-size: 100%;
-    max-inline-size: 560px;
-    margin-block-start: 6px;
-  }
-
-  .book-stage-controls {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 14px;
-    inline-size: 100%;
-    max-inline-size: 400px;
-  }
-
-  .book-stage-nav-btn {
-    flex-shrink: 0;
-    inline-size: 38px;
-    block-size: 38px;
-    border-radius: 50%;
-    border: 1px solid var(--border);
-    background: var(--surface);
-    color: var(--text);
-    box-shadow: var(--shadow-sm);
-    display: grid;
-    place-items: center;
-    padding: 0;
-    cursor: pointer;
-    transition:
-      transform var(--dur-tap) var(--ease-out),
-      background-color var(--dur-fast) var(--ease-out),
-      border-color var(--dur-fast) var(--ease-out),
-      opacity var(--dur-fast) var(--ease-out);
-  }
-
-  .book-stage-nav-btn:disabled {
-    opacity: 0.34;
-    cursor: default;
-  }
-
-  .book-stage-nav-btn:active:not(:disabled) {
-    transform: scale(0.94);
-  }
-
-  .book-stage-prog {
-    flex: 1 1 auto;
-    min-inline-size: 0;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 6px;
-  }
-
-  .book-stage-prog progress.eh-progress {
-    inline-size: 100%;
-    --prog-fill: var(--b-spine, var(--primary));
-  }
-
-  .book-stage-prog-meta {
-    font-size: 0.78125rem;
-    font-weight: 640;
-    color: var(--text-2);
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-  }
-
-  .book-stage-edit-row {
-    margin-block-start: 0;
-  }
-
-  .book-stage-index {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-wrap: wrap;
-    gap: 6px;
-    max-inline-size: 100%;
-  }
-
-  .book-stage-pill {
-    border: 1px solid transparent;
-    background: transparent;
-    color: var(--text-2);
-    border-radius: var(--radius-pill);
-    padding: 5px 12px;
-    min-block-size: 32px;
-    font-size: 0.8125rem;
-    font-weight: 560;
-    cursor: pointer;
-    transition:
-      background-color var(--dur-fast) var(--ease-out),
-      border-color var(--dur-fast) var(--ease-out),
-      color var(--dur-fast) var(--ease-out),
-      transform var(--dur-tap) var(--ease-out);
-  }
-
-  .book-stage-pill.is-active {
-    background: var(--surface);
-    color: var(--text);
-    border-color: var(--border);
-    box-shadow: var(--shadow-sm);
-    font-weight: 680;
-  }
-
-  .book-stage-pill:active {
-    transform: scale(0.96);
-  }
-
-  @media (hover: hover) and (pointer: fine) {
-    .book-stage-slot.is-center:hover .book-stage-hardback {
-      transform: translateY(-5px) rotateY(-2deg);
-    }
-
-    .book-stage-slot:not(.is-center):hover .book-stage-hardback {
-      transform: translateY(-3px) rotateY(calc(var(--slot-yaw, 0) * 0.75deg));
-    }
-
-    .book-stage-slot.is-center:hover .book-stage-face {
-      box-shadow:
-        inset 13px 0 0 var(--b-spine, var(--book-ochre-spine)),
-        inset 15px 0 0 rgb(0 0 0 / 0.14),
-        inset 16.5px 0 0 rgb(255 255 255 / 0.34),
-        inset 0 1px 0 rgb(255 255 255 / 0.48),
-        inset -1px 0 0 var(--page-edge-line),
-        var(--shadow-book-hover);
-    }
-
-    [data-theme="dark"] .book-stage-slot.is-center:hover .book-stage-face {
-      box-shadow:
-        inset 13px 0 0 var(--b-spine, var(--book-ochre-spine)),
-        inset 15px 0 0 rgb(0 0 0 / 0.34),
-        inset 16.5px 0 0 rgb(255 255 255 / 0.16),
-        inset 0 1px 0 rgb(255 255 255 / 0.16),
-        inset -1px 0 0 var(--page-edge-line),
-        var(--shadow-book-hover);
-    }
-
-    .book-stage-nav-btn:hover:not(:disabled) {
-      background: var(--surface-2);
-      border-color: var(--border-strong);
-    }
-
-    .book-stage-pill:hover:not(.is-active) {
-      background: var(--surface-hover);
-      color: var(--text);
-    }
-  }
-
-  @media (max-width: 620px) {
-    .book-stage {
-      --stage-book-w: clamp(154px, 46vw, 188px);
-      --stage-book-depth: 16px;
-    }
-
-    .book-stage-viewport {
-      block-size: clamp(256px, 42svh, 304px);
-    }
-
-    .book-stage-face {
-      padding: 15px 13px 14px 22px;
-    }
-
-    .book-stage-controls {
-      gap: 10px;
-    }
-  }
-
-  @media (max-height: 700px) and (min-width: 621px) {
-    .book-stage {
-      --stage-book-w: clamp(160px, 26vh, 198px);
-    }
-
-    .book-stage-viewport {
-      block-size: clamp(254px, 44svh, 312px);
-    }
-  }
-
   @media (pointer: coarse) {
-    .book-stage-nav-btn {
-      inline-size: 44px;
-      block-size: 44px;
-    }
-
-    .book-stage-pill {
-      min-block-size: 44px;
-      padding-inline: 14px;
-    }
-
     .home-view-switch .eh-seg-opt,
-    .home-shelf-head .shelf-edit-btn,
-    .book-stage-edit-row button {
+    .home-shelf-head .shelf-edit-btn {
       min-block-size: 44px;
     }
   }
@@ -11782,7 +11315,7 @@
     :where(
       .nav-sync-dot, .remote-resume-dot, .eh-ann-bell-dot, .eh-ann-unread-dot,
       .pk-conn-dot, .pk-online-dot, .pk-hall-avatar,
-      .book-create-plus, .book-delete-btn, .book-stage-nav-btn, .opt-key, .eh-point-bullet,
+      .book-create-plus, .book-delete-btn, .opt-key, .eh-point-bullet,
       .eh-icon-close, .settings-avatar, .drill-more-dot,
       .quiz-back-btn, .quiz-tool-iconable, .drill-prev-btn,
       .ai-quote-clear, .ai-thinking-dot, .ai-chip-spinner,
@@ -11811,9 +11344,6 @@
     .book-cover,
     .book-cover-create,
     .book-delete-btn,
-    .book-stage-face,
-    .book-stage-nav-btn,
-    .book-stage-pill,
     .btn,
     .opt-item,
     .blank-letter-btn,
@@ -11893,22 +11423,6 @@
     }
     .eh-seg-thumb {
       display: none;
-    }
-    .book-stage-shadow,
-    .book-stage-spine,
-    .book-stage-pages {
-      display: none;
-    }
-    .book-stage-slot.is-center .book-stage-face {
-      outline: 2px solid Highlight;
-      outline-offset: 2px;
-    }
-    .book-stage-pill.is-active {
-      forced-color-adjust: none;
-      background: Highlight;
-      color: HighlightText;
-      border-color: Highlight;
-      box-shadow: none;
     }
     .drill-more-dot {
       border: 1px solid CanvasText;
@@ -11994,9 +11508,6 @@
     .book-cover:hover,
     .book-cover:active,
     .book-cover-create:hover,
-    .book-stage-face:active,
-    .book-stage-nav-btn:active,
-    .book-stage-pill:active,
     .btn:active,
     .opt-item:active,
     .sheet-num:active,
@@ -12027,12 +11538,6 @@
     }
     .eh-fold-body,
     .eh-seg-thumb,
-    .book-stage-slot,
-    .book-stage-hardback,
-    .book-stage-shadow,
-    .book-stage-face,
-    .book-stage-nav-btn,
-    .book-stage-pill,
     .ai-drawer,
     .ai-edge-tab,
     .ai-drawer-scrim,
@@ -12042,9 +11547,6 @@
     progress.eh-progress::-webkit-progress-value,
     progress.eh-progress::-moz-progress-bar {
       transition: none;
-    }
-    .book-stage-slot:hover .book-stage-hardback {
-      transform: rotateY(calc(var(--slot-yaw, -5) * 1deg));
     }
     .q-item.jump-flash,
     .ai-skel-bar,
@@ -12439,71 +11941,6 @@
     border: 2px solid #000;
     border-radius: 4px;
     box-shadow: inset 14px 0 0 #000, inset -1px 0 0 #000;
-  }
-
-  html[data-eink="on"] .book-stage-slot {
-    opacity: 1;
-    perspective: none;
-    transition: none;
-  }
-
-  html[data-eink="on"] .book-stage-hardback {
-    transform: none;
-    transition: none;
-  }
-
-  html[data-eink="on"] .book-stage-shadow,
-  html[data-eink="on"] .book-stage-spine,
-  html[data-eink="on"] .book-stage-pages {
-    display: none;
-  }
-
-  html[data-eink="on"] .book-stage-face {
-    background: #fff;
-    background-image: none;
-    color: #000;
-    border: 2px solid #000;
-    border-radius: 4px;
-    box-shadow: inset 12px 0 0 #000;
-  }
-
-  html[data-eink="on"] .book-stage-slot.is-center .book-stage-face {
-    border-width: 3px;
-  }
-
-  html[data-eink="on"] .book-stage-art {
-    opacity: 1;
-  }
-
-  html[data-eink="on"] .book-stage-nav-btn,
-  html[data-eink="on"] .book-stage-pill {
-    background: #fff;
-    color: #000;
-    border: 1.5px solid #000;
-    border-radius: 4px;
-    min-block-size: 44px;
-    box-shadow: none;
-  }
-
-  html[data-eink="on"] .book-stage-nav-btn {
-    inline-size: 44px;
-    block-size: 44px;
-  }
-
-  html[data-eink="on"] .book-stage-pill.is-active {
-    background: #000;
-    color: #fff;
-    border-color: #000;
-  }
-
-  html[data-eink="on"] :is(.book-stage-nav-btn, .book-stage-pill):is(:hover, :active) {
-    transform: none;
-    box-shadow: none;
-  }
-
-  html[data-eink="on"] .book-stage-face:is(:hover, :active) {
-    transform: none;
-    box-shadow: inset 12px 0 0 #000;
   }
 
   html[data-eink="on"] .book-cover-create {
@@ -13327,8 +12764,7 @@
   .shelf-pinned-badge{position:absolute;inset-block-start:8px;inset-inline-end:10px;font-size:11px;font-weight:700;opacity:.75;pointer-events:none}
   .book-slot.is-dragging{opacity:.45}
   html[data-eink="on"] .shelf-edit-row button,html[data-eink="on"] .shelf-edit-btn{background:#fff;color:#000;border-color:#000}
-  .book-stage-edit-row{margin-block-start:0}
-  @media (pointer: coarse){.home-shelf-head .shelf-edit-btn,.book-stage-edit-row button{min-block-size:44px}}
+  @media (pointer: coarse){.home-shelf-head .shelf-edit-btn{min-block-size:44px}}
 
 
 /* ==========================================================================

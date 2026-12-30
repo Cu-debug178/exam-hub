@@ -1045,7 +1045,7 @@
                   aria-pressed={shelfViewMode === 'carousel'}
                   onclick={() => syncStore.updateFilter({ shelfViewMode: 'carousel' })}
                 >
-                  3D 书架
+                  3D 展台
                 </button>
                 <button
                   type="button"
@@ -1053,14 +1053,22 @@
                   aria-pressed={shelfViewMode === 'spines'}
                   onclick={() => syncStore.updateFilter({ shelfViewMode: 'spines' })}
                 >
-                  网格
+                  书脊书架
+                </button>
+                <button
+                  type="button"
+                  class="eh-seg-opt"
+                  aria-pressed={shelfViewMode === 'stack'}
+                  onclick={() => syncStore.updateFilter({ shelfViewMode: 'stack' })}
+                >
+                  桌案叠放
                 </button>
               </div>
             </div>
             <div class="settings-row settings-row-wrap">
               <span class="settings-label" id="ehShelfSortLabel">书架排序</span>
               <div class="eh-seg-pill" role="group" aria-labelledby="ehShelfSortLabel">
-                <button type="button" class="eh-seg-opt" aria-pressed={shelfMode === 'recent'} onclick={() => syncStore.updateFilter({ shelfSortMode: 'recent' })}>最近刷题</button>
+                <button type="button" class="eh-seg-opt" title="按科目加入时间与最近访问双权重动态排序" aria-pressed={shelfMode === 'recent'} onclick={() => syncStore.updateFilter({ shelfSortMode: 'recent' })}>动态权重</button>
                 <button type="button" class="eh-seg-opt" aria-pressed={shelfMode === 'custom'} onclick={() => syncStore.updateFilter({ shelfSortMode: 'custom' })}>自定义</button>
                 <button type="button" class="eh-seg-opt" aria-pressed={shelfMode === 'default'} onclick={() => syncStore.updateFilter({ shelfSortMode: 'default' })}>默认</button>
               </div>

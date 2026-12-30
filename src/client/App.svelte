@@ -52,6 +52,7 @@
   import { featureStore, loadFeatureFlags } from './lib/features.svelte';
   import { shouldAutoShowGuide } from './lib/guide-preference';
   import { normalizeKeyEvent } from './lib/shortcuts';
+  import { recordSubjectVisit } from './lib/shelf-order';
   import { reportBankLoadMetric, reportVisitHeartbeat } from './lib/telemetry';
   import { applyCursorGlowToDom, applyThemeToDom, detectEinkDevice } from './lib/eink';
   import {
@@ -301,6 +302,7 @@
   }
 
   async function openSubject(subjectId: string, options: { pushHistory?: boolean; animate?: boolean } = {}) {
+    recordSubjectVisit(subjectId);
     const { pushHistory = true, animate = true } = options;
     const direction = view === 'quiz' ? 'backward' : 'forward';
     const commit = async () => {
@@ -609,7 +611,7 @@
         examTags: [],
         topics: [],
       },
-      subjectId: activeSubjectId,
+      subjectId: activeSubjectId ?? findSubjectForBank(bankId, catalog)?.id ?? null,
       typeParam: type,
     });
   }
@@ -1522,6 +1524,12 @@
     {catalogError}
     onRetryCatalog={() => void fetchCatalog(true)}
     onOpenSubject={(subjectId) => void openSubject(subjectId)}
+    onStartPractice={(bankId, mode = 'practice', startQid = null) =>
+      void openBank(bankId, mode, {
+        startQid,
+        subjectId: findSubjectForBank(bankId, catalog)?.id ?? null,
+      })}
+    onStartTypePractice={(bankId, type) => handleOpenTypeBook(bankId, type)}
     onOpenContextMenu={openExportMenu}
   />
 {:else if view === 'guide'}

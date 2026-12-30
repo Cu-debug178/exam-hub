@@ -182,7 +182,6 @@ function assertNoForbiddenCopy(text, label) {
 let server;
 let stage;
 let editions;
-let SubjectBookArt;
 let BookPlate;
 let BookCover;
 let BookSpread;
@@ -202,7 +201,6 @@ before(async () => {
   });
   stage = await server.ssrLoadModule('/src/client/lib/book-stage.ts');
   editions = await server.ssrLoadModule('/src/client/lib/book-editions.ts');
-  SubjectBookArt = (await server.ssrLoadModule('/src/client/components/SubjectBookArt.svelte')).default;
   BookPlate = (await server.ssrLoadModule('/src/client/components/BookPlate.svelte')).default;
   BookCover = (await server.ssrLoadModule('/src/client/components/BookCover.svelte')).default;
   BookSpread = (await server.ssrLoadModule('/src/client/components/BookSpread.svelte')).default;
@@ -869,75 +867,5 @@ describe('bookshelf.css & CRLF craft invariants', () => {
       const bareLf = raw.replace(/\r\n/g, '').includes('\n');
       assert.equal(bareLf, false, `${rel} must use CRLF line endings (bareLF=0)`);
     }
-  });
-});
-
-describe('SubjectBookArt.svelte clean-room contract', () => {
-  test('implements Svelte 5 Runes clean-room hairline SVG for all 8 variants with zero forbidden strings', () => {
-    const artPath = resolve(ROOT, 'src/client/components/SubjectBookArt.svelte');
-    const source = readFileSync(artPath, 'utf8');
-
-    assertSvelte5RunesOnly(source, 'SubjectBookArt.svelte');
-    assert.match(source, /\$derived\s*\(/);
-
-    assert.ok(source.includes('viewBox="0 0 180 112"'));
-    assert.ok(source.includes('fill="none"'));
-    assert.ok(source.includes('stroke="currentColor"'));
-    assert.ok(source.includes('aria-hidden="true"'));
-
-    for (const variant of [
-      'sqt',
-      'coa',
-      'javaee',
-      'maogai',
-      'cloud',
-      'geo-rings',
-      'geo-lattice',
-      'geo-prism',
-    ]) {
-      assert.ok(source.includes(`'${variant}'`), `SubjectBookArt.svelte must handle variant '${variant}'`);
-    }
-
-    assert.doesNotMatch(source, /<text\b/i);
-    assert.doesNotMatch(source, /#[0-9a-fA-F]{3,8}\b/);
-    assert.doesNotMatch(source, /\brgba?\s*\(/i);
-    assert.doesNotMatch(source, /\bhsla?\s*\(/i);
-    assertNoForbiddenCopy(source, 'SubjectBookArt.svelte');
-  });
-
-  test('renders distinct clean-room SVG geometry for all 8 emblem variants', () => {
-    const sampleIds = [
-      'sqt',
-      'coa',
-      'javaee',
-      'maogai',
-      'cloud',
-      'dip',
-      'custom-1',
-      'custom-2',
-      'os',
-      'net',
-      'algo',
-      'db',
-      'ml',
-      '',
-    ];
-    const renderedByVariant = new Map();
-
-    for (const subjectId of sampleIds) {
-      const variant = stage.pickSubjectEmblemVariant(subjectId);
-      const { body } = renderSvelte(SubjectBookArt, { props: { subjectId } });
-      assert.ok(body.includes('viewBox="0 0 180 112"'));
-      assert.ok(body.includes('fill="none"'));
-      assert.ok(body.includes('stroke="currentColor"'));
-      assert.ok(body.includes('aria-hidden="true"'));
-      assert.ok(body.includes(`data-emblem="${variant}"`));
-      assert.match(body, /<(?:path|circle|rect|polygon)\b/);
-      assert.doesNotMatch(body, /<text\b/i);
-      renderedByVariant.set(variant, body);
-    }
-
-    assert.equal(renderedByVariant.size, 8, 'all 8 emblem variants must render');
-    assert.equal(new Set(renderedByVariant.values()).size, 8, 'each emblem variant must have distinct SVG markup');
   });
 });
