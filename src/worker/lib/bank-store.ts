@@ -37,6 +37,18 @@ import {
 } from './private-banks';
 import { normalizeOptionKey } from '../../shared/option-mapping';
 import { resolveAdminPrincipal } from './admin-auth';
+import { isAdminUser, resolveAuthUser } from './auth';
+
+/**
+ * 管理员请求判定：后台密钥 cookie / 管理员网页会话 / 管理员 App 设备令牌
+ * 任一成立。降级目录与私有题库下发共用，D1 额度用完时靠备用 DO 会话/
+ * 设备令牌仍成立（2026-12-31 凌晨：管理员登进去却看不到 AI补充）。
+ */
+async function isAdminRequest(request: Request, env: WorkerBindings): Promise<boolean> {
+  if (await resolveAdminPrincipal(request, env).catch(() => null)) return true;
+  const user = await resolveAuthUser(request, env, { readOnly: true }).catch(() => null);
+  return isAdminUser(user);
+}
 
 export const AUTHORITATIVE_MOCK_ID = 'llm-mock-01';
 export const GLOBAL_CONFIG_KEY = 'global';
@@ -1228,14 +1240,18 @@ export async function buildDegradedPublicCatalog(
   degradedLevel?: D1BudgetLevel
 ): Promise<BankCatalog & { degraded: true; degradedLevel?: D1BudgetLevel }> {
   const staticCatalog = preloadedStatic ?? (await fetchStaticCatalog(request, env));
+  // 降级只挡普通用户：管理员（免密钥口径）仍能看到私有科目，
+  // 否则 D1 额度用完期间管理员登录了也刷不到 AI补充。
+  const isAdmin = await isAdminRequest(request, env);
   const subjects: CatalogSubject[] = staticCatalog.subjects
-    .filter((s) => DEGRADED_PUBLIC_SUBJECT_IDS.has(s.id))
+    .filter((s) => DEGRADED_PUBLIC_SUBJECT_IDS.has(s.id) ||
+      (isAdmin && PRIVATE_SUBJECT_IDS.has(s.id)))
     .map((s) => ({
       ...s,
       banks: sortCatalogBanks(
         s.banks.map((b) => ({
           ...b,
-          loadMode: 'static' as const,
+          loadMode: (PRIVATE_BANK_IDS.has(b.id) ? 'api' : 'static') as BankLoadMode,
           contentVersion: STATIC_BANK_HASHES[b.id] ?? '',
         }))
       ),
@@ -1255,9 +1271,14 @@ async function buildDegradedPublicBank(
   bankId: string
 ): Promise<ExamBank | null> {
   const staticBank = await fetchStaticBank(request, env, bankId);
-  if (!staticBank || PRIVATE_BANK_IDS.has(bankId) || !DEGRADED_PUBLIC_SUBJECT_IDS.has(staticBank.subjectId)) {
-    return null;
+  if (!staticBank) return null;
+  if (PRIVATE_BANK_IDS.has(bankId)) {
+    // 私有题库降级时只对管理员下发，普通用户仍 404。
+    return await isAdminRequest(request, env)
+      ? normalizeObjectiveQuestions(staticBank)
+      : null;
   }
+  if (!DEGRADED_PUBLIC_SUBJECT_IDS.has(staticBank.subjectId)) return null;
   return normalizeObjectiveQuestions(staticBank);
 }
 
@@ -1715,7 +1736,7 @@ export async function resolvePublicCatalog(
     const keyLockedSubjects = new Set(subjectKeyRecs.map((r) => r.subjectId));
     const { unlocked: unlockedSubjects, renewed, activationIds } = await resolveSubjectActivations(request, env, subjectKeyRecs, !manifest);
     // 管理员免密钥直接可见全部密钥隐藏科目（Cu 2026-12-30）；普通用户仍需激活凭证。
-    const isAdmin = !!(await resolveAdminPrincipal(request, env).catch(() => null));
+    const isAdmin = await isAdminRequest(request, env);
     // 私有科目恒需激活：管理员删掉密钥也不会自动公开，必须把题库移回 public 才算发布。
     const isKeyHidden = (id: string) =>
       !isAdmin && (keyLockedSubjects.has(id) || PRIVATE_SUBJECT_IDS.has(id)) && !unlockedSubjects.has(id);
@@ -1897,7 +1918,7 @@ export async function resolvePublicBank(
       const unlocked = await resolveUnlockedSubjects(request, env, subjectKeyRecs);
       // 管理员免密钥直接下发（与目录口径一致）。
       if (!unlocked.has(bank.subjectId) &&
-          !(await resolveAdminPrincipal(request, env).catch(() => null))) return null;
+          !(await isAdminRequest(request, env))) return null;
     }
 
     const hiddenTopics = getHiddenTopicSetForBank(config, bankId);
