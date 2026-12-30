@@ -342,6 +342,27 @@ describe('createWheelStepper', () => {
     stepper.reset();
     assert.equal(stepper.feed(-55, 4, 0, 0), -1);
   });
+
+  test('steps continuously on rapid constant mouse-wheel notches without locking up', () => {
+    // Pixel-mode desktop notched wheel at 100ms intervals
+    const pxStepper = stage.createWheelStepper();
+    const pxResults = [0, 100, 200, 300].map((t) => pxStepper.feed(0, 100, 0, t));
+    assert.deepEqual(pxResults, [1, 1, 1, 1]);
+
+    const revResults = [0, 95, 190, 285].map((t) => pxStepper.feed(0, -100, 0, 500 + t));
+    assert.deepEqual(revResults, [-1, -1, -1, -1]);
+
+    // Line-mode mouse wheel (deltaMode = 1, dy = 3 -> 48px) at 100ms intervals
+    const lineStepper = stage.createWheelStepper();
+    const lineResults = [0, 100, 200, 300].map((t) => lineStepper.feed(0, 3, 1, t));
+    assert.deepEqual(lineResults, [1, 1, 1, 1]);
+
+    // Heavy decaying trackpad inertia tail (> threshold after 80ms) must still fire only once
+    const heavyInertia = stage.createWheelStepper();
+    const heavyDeltas = [120, 90, 70, 55, 48, 36, 24];
+    const heavyResults = heavyDeltas.map((dy, i) => heavyInertia.feed(0, dy, 0, i * 16));
+    assert.deepEqual(heavyResults, [1, 0, 0, 0, 0, 0, 0]);
+  });
 });
 
 describe('pickSubjectEmblemVariant', () => {

@@ -67,6 +67,7 @@ const WHEEL_PAGE_PX = 240;
 const WHEEL_STEP_THRESHOLD_PX = 44;
 const WHEEL_SILENCE_RESET_MS = 160;
 const WHEEL_CREST_WINDOW_MS = 80;
+const WHEEL_DISCRETE_GAP_MS = 70;
 const WHEEL_REARM_SPIKE_RATIO = 1.35;
 const WHEEL_MIN_REARM_DELTA_PX = 24;
 
@@ -307,9 +308,14 @@ export function createWheelStepper(): WheelStepper {
       const sinceStep = nowMs - lastStepMs;
       const isStrongImpulse =
         absDelta > peakDecay * WHEEL_REARM_SPIKE_RATIO && absDelta >= WHEEL_MIN_REARM_DELTA_PX;
+      const isDiscreteNotch =
+        sinceStep > WHEEL_CREST_WINDOW_MS &&
+        absDelta >= WHEEL_STEP_THRESHOLD_PX &&
+        ((!hasDecayed && absDelta >= peakDecay) ||
+          (dt >= WHEEL_DISCRETE_GAP_MS && absDelta >= peakDecay * 0.9));
 
-      if (hasDecayed && isStrongImpulse) {
-        // User initiated a distinct second swipe before inertia fully reached zero.
+      if ((hasDecayed && isStrongImpulse) || isDiscreteNotch) {
+        // Fresh second swipe after decay or discrete notched mouse-wheel click after the crest window.
         suppressingTail = false;
         accum = 0;
       } else if (!hasDecayed && sinceStep <= WHEEL_CREST_WINDOW_MS && absDelta >= peakDecay) {
