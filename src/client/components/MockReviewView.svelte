@@ -161,22 +161,43 @@
     });
   });
 
-  function optionReviewClass(question: Question, optKey: string, selected: string[]): string {
+  type ReviewOptionStatus = 'correct' | 'wrong' | 'missed' | null;
+
+  function optionReviewStatus(
+    question: Question,
+    optKey: string,
+    selected: string[]
+  ): ReviewOptionStatus {
     const qType = normalizeQuestionType(question.type);
     const normKey = normalizeOptionKey(optKey);
     const isCorrectOpt = correctOptionKeys(question).includes(normKey);
-    const isSelected = selected.includes(normKey);
+    const isSelected = selected.some((k) => normalizeOptionKey(k) === normKey);
 
     if (qType === 'multi') {
-      if (isCorrectOpt && isSelected) return 'opt-item is-readonly opt-correct';
-      if (isCorrectOpt && !isSelected) return 'opt-item is-readonly opt-missed';
-      if (!isCorrectOpt && isSelected) return 'opt-item is-readonly opt-wrong';
-      return 'opt-item is-readonly opt-dim';
+      if (isCorrectOpt && isSelected) return 'correct';
+      if (isCorrectOpt && !isSelected) return 'missed';
+      if (!isCorrectOpt && isSelected) return 'wrong';
+      return null;
     }
 
-    if (isCorrectOpt) return 'opt-item is-readonly opt-correct';
-    if (isSelected && !isCorrectOpt) return 'opt-item is-readonly opt-wrong';
+    if (isCorrectOpt) return 'correct';
+    if (isSelected && !isCorrectOpt) return 'wrong';
+    return null;
+  }
+
+  function optionReviewClass(question: Question, optKey: string, selected: string[]): string {
+    const status = optionReviewStatus(question, optKey, selected);
+    if (status === 'correct') return 'opt-item is-readonly opt-correct';
+    if (status === 'missed') return 'opt-item is-readonly opt-missed';
+    if (status === 'wrong') return 'opt-item is-readonly opt-wrong';
     return 'opt-item is-readonly opt-dim';
+  }
+
+  function optionStatusLabel(status: ReviewOptionStatus): string {
+    if (status === 'correct') return '✓ 正确';
+    if (status === 'wrong') return '× 错选';
+    if (status === 'missed') return '漏选';
+    return '';
   }
 
   function handleToggleMistake(qid: string) {
@@ -407,9 +428,13 @@
               class:tf-grid={qType === 'judge'}
             >
               {#each displayedOptions as opt (opt.originKey)}
+                {@const status = optionReviewStatus(q, opt.originKey, draft?.selectedOptions ?? [])}
                 <div class={optionReviewClass(q, opt.originKey, draft?.selectedOptions ?? [])}>
                   <span class="opt-key">{opt.displayKey}</span>
                   <span class="opt-text">{opt.text}</span>
+                  {#if status}
+                    <span class="opt-status-mark">{optionStatusLabel(status)}</span>
+                  {/if}
                 </div>
               {/each}
             </div>

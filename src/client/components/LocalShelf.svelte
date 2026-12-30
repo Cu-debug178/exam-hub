@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
+  import { correctOptionKeys } from '../../shared/judge';
+  import { normalizeOptionKey } from '../../shared/option-mapping';
   import type { Question } from '../../shared/types';
   import { pickBookColor, QUESTION_TYPE_FULL_LABELS } from '../lib/banks';
   import { closeDialog, openDialog } from '../lib/modern-ui';
@@ -73,9 +75,50 @@
     });
   }
 
+  type LocalOptionStatus = 'correct' | 'wrong' | 'missed' | null;
+
   function choose(key: string) {
-    if (q.type !== 'multi') values = [key];
-    else values = values.includes(key) ? values.filter(v => v !== key) : [...values, key];
+    const normKey = normalizeOptionKey(key);
+    if (q.type !== 'multi') values = [normKey];
+    else values = values.includes(normKey) ? values.filter(v => v !== normKey) : [...values, normKey];
+  }
+
+  function optionStatus(question: Question, optKey: string): LocalOptionStatus {
+    if (!revealed) return null;
+    const normKey = normalizeOptionKey(optKey);
+    const isCorrectOpt = correctOptionKeys(question).includes(normKey);
+    const isSelected = values.some((v) => normalizeOptionKey(v) === normKey);
+
+    if (question.type === 'multi') {
+      if (isCorrectOpt && isSelected) return 'correct';
+      if (isCorrectOpt && !isSelected) return 'missed';
+      if (!isCorrectOpt && isSelected) return 'wrong';
+      return null;
+    }
+
+    if (isCorrectOpt) return 'correct';
+    if (isSelected && !isCorrectOpt) return 'wrong';
+    return null;
+  }
+
+  function optionCssClass(question: Question, optKey: string): string {
+    const normKey = normalizeOptionKey(optKey);
+    const isSelected = values.some((v) => normalizeOptionKey(v) === normKey);
+    if (!revealed) {
+      return isSelected ? 'opt-item selected' : 'opt-item';
+    }
+    const status = optionStatus(question, optKey);
+    if (status === 'correct') return 'opt-item is-readonly opt-correct';
+    if (status === 'missed') return 'opt-item is-readonly opt-missed';
+    if (status === 'wrong') return 'opt-item is-readonly opt-wrong';
+    return 'opt-item is-readonly opt-dim';
+  }
+
+  function optionStatusLabel(status: LocalOptionStatus): string {
+    if (status === 'correct') return '✓ 正确';
+    if (status === 'wrong') return '× 错选';
+    if (status === 'missed') return '漏选';
+    return '';
   }
 
   function record(correct: boolean | null) {
@@ -132,11 +175,26 @@
       <!-- 导入文本不交给富文本、公式、图片或小组件解析器。 -->
       <h3 class="whitespace-pre-wrap">{q.stem}</h3>
       {#if q.options}
-        <div class="opt-list" class:is-multi={q.type === 'multi'}>
+        <div
+          class="opt-list"
+          class:is-multi={q.type === 'multi'}
+          class:tf-grid={q.type === 'judge' && q.options.length === 2}
+        >
           {#each q.options as opt (opt.key)}
-            <button class="opt-item" class:selected={values.includes(opt.key)} aria-pressed={values.includes(opt.key)}
-              disabled={busy || revealed} onclick={() => choose(opt.key)}>
-              <span class="opt-key">{opt.key}</span><span class="opt-text">{opt.text}</span>
+            {@const status = optionStatus(q, opt.key)}
+            {@const isSelected = values.some((v) => normalizeOptionKey(v) === normalizeOptionKey(opt.key))}
+            <button
+              type="button"
+              class={optionCssClass(q, opt.key)}
+              aria-pressed={isSelected}
+              disabled={busy || revealed}
+              onclick={() => choose(opt.key)}
+            >
+              <span class="opt-key">{opt.key}</span>
+              <span class="opt-text">{opt.text}</span>
+              {#if status}
+                <span class="opt-status-mark">{optionStatusLabel(status)}</span>
+              {/if}
             </button>
           {/each}
         </div>

@@ -786,12 +786,40 @@
     maybeShowExportDiscoveryToast('mock-submit', 3400);
   }
 
-  function optionCssClass(question: Question, optKey: string): string {
+  type OptionFeedbackStatus = 'correct' | 'wrong' | 'missed' | null;
+
+  function optionStatus(question: Question, optKey: string): OptionFeedbackStatus {
+    const revealColors =
+      quizStore.mode !== 'mock' && (quizStore.hasAnswered || quizStore.isAnswerVisible);
+    if (!revealColors) return null;
+
     const qType = normalizeQuestionType(question.type);
     const normKey = normalizeOptionKey(optKey);
     const isCorrectOpt = correctOptionKeys(question).includes(normKey);
+    const selectedKeys = quizStore.selectedOptions.map(normalizeOptionKey);
+    const isSelected = selectedKeys.includes(normKey);
 
-    const isSelected = quizStore.selectedOptions.includes(normKey);
+    if (qType === 'multi') {
+      // When peeking the answer before selecting anything, mark correct options green
+      // rather than labeling every answer "漏选" before an attempt was submitted.
+      if (!quizStore.hasAnswered && selectedKeys.length === 0) {
+        return isCorrectOpt ? 'correct' : null;
+      }
+      if (isCorrectOpt && isSelected) return 'correct';
+      if (isCorrectOpt && !isSelected) return 'missed';
+      if (!isCorrectOpt && isSelected) return 'wrong';
+      return null;
+    }
+
+    if (isCorrectOpt) return 'correct';
+    if (isSelected && !isCorrectOpt) return 'wrong';
+    return null;
+  }
+
+  function optionCssClass(question: Question, optKey: string): string {
+    const normKey = normalizeOptionKey(optKey);
+    const isCorrectOpt = correctOptionKeys(question).includes(normKey);
+    const isSelected = quizStore.selectedOptions.some((k) => normalizeOptionKey(k) === normKey);
     const revealColors =
       quizStore.mode !== 'mock' && (quizStore.hasAnswered || quizStore.isAnswerVisible);
     if (!revealColors) {
@@ -799,16 +827,18 @@
       return isSelected ? 'opt-item selected' : 'opt-item';
     }
 
-    if (qType === 'multi') {
-      if (isCorrectOpt && isSelected) return 'opt-item opt-correct';
-      if (isCorrectOpt && !isSelected) return 'opt-item opt-missed';
-      if (!isCorrectOpt && isSelected) return 'opt-item opt-wrong';
-      return 'opt-item';
-    }
+    const status = optionStatus(question, optKey);
+    if (status === 'correct') return 'opt-item opt-correct';
+    if (status === 'missed') return 'opt-item opt-missed';
+    if (status === 'wrong') return 'opt-item opt-wrong';
+    return 'opt-item opt-dim';
+  }
 
-    if (isCorrectOpt) return 'opt-item opt-correct';
-    if (isSelected && !isCorrectOpt) return 'opt-item opt-wrong';
-    return 'opt-item';
+  function optionStatusLabel(status: OptionFeedbackStatus): string {
+    if (status === 'correct') return '✓ 正确';
+    if (status === 'wrong') return '× 错选';
+    if (status === 'missed') return '漏选';
+    return '';
   }
 
   function handleOptionClick(optKey: string) {
@@ -2271,6 +2301,7 @@
                 class:tf-grid={qType === 'judge' && displayedOptions.length === 2}
               >
                 {#each displayedOptions as opt (opt.originKey)}
+                  {@const status = optionStatus(q, opt.originKey)}
                   <button
                     type="button"
                     class={optionCssClass(q, opt.originKey)}
@@ -2279,12 +2310,16 @@
                   >
                     <span class="opt-key">{opt.displayKey}</span>
                     <span class="opt-text"><AiMathText text={opt.text} /></span>
+                    {#if status}
+                      <span class="opt-status-mark">{optionStatusLabel(status)}</span>
+                    {/if}
                   </button>
                 {/each}
               </div>
             {:else if qType === 'multi'}
               <div class="opt-list is-multi">
                 {#each displayedOptions as opt (opt.originKey)}
+                  {@const status = optionStatus(q, opt.originKey)}
                   <button
                     type="button"
                     class={optionCssClass(q, opt.originKey)}
@@ -2293,6 +2328,9 @@
                   >
                     <span class="opt-key">{opt.displayKey}</span>
                     <span class="opt-text"><AiMathText text={opt.text} /></span>
+                    {#if status}
+                      <span class="opt-status-mark">{optionStatusLabel(status)}</span>
+                    {/if}
                   </button>
                 {/each}
               </div>

@@ -2686,6 +2686,8 @@
   .tf-grid .opt-item {
     align-items: center;
     justify-content: center;
+    flex-wrap: wrap;
+    row-gap: 4px;
     min-block-size: 56px;
     font-weight: 700;
     font-size: 15.5px;
@@ -2696,7 +2698,7 @@
     flex: 0 1 auto;
   }
 
-  button.opt-item:active:not(:disabled) {
+  button.opt-item:active:not(:disabled, .is-readonly) {
     transform: scale(0.985);
   }
 
@@ -2708,17 +2710,20 @@
   .opt-item.opt-correct {
     border-color: var(--green);
     background: var(--green-soft);
+    box-shadow: inset 0 0 0 0.5px var(--green);
   }
 
   .opt-item.opt-missed {
-    border-color: var(--green);
+    border-color: var(--amber);
     border-style: dashed;
-    background: var(--green-soft);
+    background: var(--amber-soft);
+    box-shadow: none;
   }
 
   .opt-item.opt-wrong {
     border-color: var(--red);
     background: var(--red-soft);
+    box-shadow: inset 0 0 0 0.5px var(--red);
   }
 
   .opt-item.opt-dim {
@@ -2756,10 +2761,15 @@
     color: var(--on-primary);
   }
 
-  .opt-item.opt-correct .opt-key,
-  .opt-item.opt-missed .opt-key {
+  .opt-item.opt-correct .opt-key {
     background: var(--green);
     border-color: var(--green);
+    color: #ffffff;
+  }
+
+  .opt-item.opt-missed .opt-key {
+    background: var(--amber);
+    border-color: var(--amber);
     color: #ffffff;
   }
 
@@ -2774,6 +2784,82 @@
     min-inline-size: 0;
     overflow-wrap: anywhere;
     line-height: 1.6;
+  }
+
+  /* Tint graded option copy with WCAG AAA contrast on its soft surface so
+     correct (green), wrong (red), and missed (amber) stand apart at a glance. */
+  .opt-item.opt-correct .opt-text {
+    color: #124d22;
+  }
+
+  .opt-item.opt-wrong .opt-text {
+    color: #8f1a1a;
+  }
+
+  .opt-item.opt-missed .opt-text {
+    color: #7a3600;
+  }
+
+  .opt-status-mark {
+    flex-shrink: 0;
+    margin-inline-start: auto;
+    min-block-size: 24px;
+    padding: 2px 8px;
+    border-radius: var(--radius-pill);
+    background: rgb(255 255 255 / 0.76);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.75rem;
+    font-weight: 700;
+    line-height: 1.25;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+  }
+
+  .tf-grid .opt-status-mark {
+    margin-inline-start: 0;
+  }
+
+  .opt-item.opt-correct .opt-status-mark {
+    color: var(--green);
+  }
+
+  .opt-item.opt-wrong .opt-status-mark {
+    color: var(--red);
+  }
+
+  .opt-item.opt-missed .opt-status-mark {
+    color: var(--amber);
+  }
+
+  /* Dark-mode key badges need dark ink on bright semantic fills (>= 6:1 contrast). */
+  [data-theme="dark"] .opt-item.opt-correct .opt-key {
+    color: #071d0d;
+  }
+
+  [data-theme="dark"] .opt-item.opt-missed .opt-key {
+    color: #241300;
+  }
+
+  [data-theme="dark"] .opt-item.opt-wrong .opt-key {
+    color: #240707;
+  }
+
+  [data-theme="dark"] .opt-item.opt-correct .opt-text {
+    color: #d8f8e0;
+  }
+
+  [data-theme="dark"] .opt-item.opt-wrong .opt-text {
+    color: #ffd8d6;
+  }
+
+  [data-theme="dark"] .opt-item.opt-missed .opt-text {
+    color: #ffe5bd;
+  }
+
+  [data-theme="dark"] .opt-status-mark {
+    background: rgb(0 0 0 / 0.28);
   }
 
   /* 原位填写只占一行，长标识符可在输入框里水平滚动，不限制实际输入长度。 */
@@ -2874,11 +2960,15 @@
   .blank-letter-btn.is-correct {
     border-color: var(--green);
     background: var(--green-soft);
+    color: var(--green);
+    box-shadow: inset 0 0 0 0.5px var(--green);
   }
 
   .blank-letter-btn.is-wrong {
     border-color: var(--red);
     background: var(--red-soft);
+    color: var(--red);
+    box-shadow: inset 0 0 0 0.5px var(--red);
   }
 
   /* 答前提示保留多选的选中态，答后仍由原有红绿判分样式接管。 */
@@ -5939,10 +6029,16 @@
       border-color: var(--border-strong);
       color: var(--text);
     }
-    button.opt-item:hover:not(:disabled) {
+    /* Gate hover off graded/selected/readonly states so a pointer resting on a just-clicked
+       option never replaces red/green/amber correctness colors with neutral hover gray. */
+    button.opt-item:hover:not(:disabled, .is-readonly, .opt-correct, .opt-wrong, .opt-missed, .selected) {
       border-color: var(--border-strong);
       background: var(--surface-2);
       box-shadow: var(--shadow-book);
+    }
+    .blank-letter-btn:hover:not(:disabled, .is-correct, .is-wrong, .selected) {
+      border-color: var(--border-strong);
+      background: var(--surface-2);
     }
     .search-hit:hover {
       background: var(--surface-2);
@@ -11720,6 +11816,7 @@
     .book-stage-pill,
     .btn,
     .opt-item,
+    .blank-letter-btn,
     .settings-group,
     .sheet-num,
     .type-tri-btn,
@@ -11766,6 +11863,29 @@
     .sheet-num[data-outcome="other"],
     .type-tri-btn[data-state="exclude"] {
       border-style: dashed;
+    }
+    .opt-item.opt-correct {
+      border: 2px solid Highlight;
+    }
+    .opt-item.opt-missed {
+      border: 2px dashed CanvasText;
+    }
+    .opt-item.opt-wrong {
+      border: 2px solid CanvasText;
+    }
+    .opt-item.opt-dim {
+      opacity: 0.65;
+    }
+    .opt-status-mark {
+      border: 1px solid CanvasText;
+      background: Canvas;
+      color: CanvasText;
+    }
+    .opt-item.opt-correct .opt-status-mark {
+      forced-color-adjust: none;
+      background: Highlight;
+      color: HighlightText;
+      border-color: Highlight;
     }
     .sheet-num[data-current="true"] {
       outline: 3px solid Highlight;
@@ -12475,16 +12595,34 @@
     box-shadow: none;
   }
 
+  html[data-eink="on"] .opt-item .opt-text {
+    color: inherit;
+  }
+
+  html[data-eink="on"] .opt-item.opt-dim {
+    opacity: 1;
+    border: 1.5px solid #000;
+  }
+
   html[data-eink="on"] .opt-item:is(.selected, .opt-wrong) {
     background: #000;
     color: #fff;
-    border-color: #000;
+    border: 2px solid #000;
+    box-shadow: none;
   }
 
-  html[data-eink="on"] .opt-item:is(.opt-correct, .opt-missed) {
+  html[data-eink="on"] .opt-item.opt-correct {
     background: #fff;
     color: #000;
     border: 3px solid #000;
+    box-shadow: none;
+  }
+
+  html[data-eink="on"] .opt-item.opt-missed {
+    background: #fff;
+    color: #000;
+    border: 3px dashed #000;
+    box-shadow: none;
   }
 
   html[data-eink="on"] .opt-item:is(.selected, .opt-wrong) .opt-key {
@@ -12497,6 +12635,31 @@
     background: #000;
     color: #fff;
     border-color: #000;
+  }
+
+  html[data-eink="on"] .opt-status-mark {
+    border-radius: 3px;
+    background: #fff;
+    color: #000;
+    border: 1.5px solid #000;
+  }
+
+  html[data-eink="on"] .opt-item.opt-correct .opt-status-mark {
+    background: #000;
+    color: #fff;
+    border-color: #000;
+  }
+
+  html[data-eink="on"] .opt-item.opt-wrong .opt-status-mark {
+    background: #fff;
+    color: #000;
+    border-color: #fff;
+  }
+
+  html[data-eink="on"] .opt-item.opt-missed .opt-status-mark {
+    background: #fff;
+    color: #000;
+    border: 1.5px dashed #000;
   }
 
   html[data-eink="on"] .ans-box {
