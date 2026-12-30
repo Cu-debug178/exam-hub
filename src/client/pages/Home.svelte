@@ -1,4 +1,13 @@
+<script lang="ts" module>
+  // 记住本次会话最后浏览/打开的科目，从科目页「← 书架」返回时 3D 书架继续停在该书。
+  let lastFocusedSubjectId: string | null = null;
+  function getLastFocusedSubjectId(): string | null {
+    return lastFocusedSubjectId;
+  }
+</script>
+
 <script lang="ts">
+  import HomeBookStage from '../components/HomeBookStage.svelte';
   import LocalShelf from '../components/LocalShelf.svelte';
   import VersionConflictDialog from '../components/admin/VersionConflictDialog.svelte';
   import {
@@ -10,6 +19,7 @@
     type BankCatalog,
     type CatalogSubject,
   } from '../lib/banks';
+  import { detectEinkDevice } from '../lib/eink';
   import {
     getModKeyLabel,
     shouldIgnoreCustomContextMenu,
@@ -19,11 +29,12 @@
   import {
     dropShelfSubject,
     moveShelfSubject,
+    resolveShelfViewMode,
     sortShelfSubjects,
     toggleShelfPinned,
   } from '../lib/shelf-order';
   import type { ShelfSortMode } from '../../shared/types';
-  import { showToast } from '../lib/modern-ui';
+  import { refreshSegmentedControls, showToast } from '../lib/modern-ui';
   import { fetchAdminCatalog, saveAdminConfig } from '../lib/admin-api';
 
   // 管理员 Shift+点击科目名 inline 改显示名；普通用户无此入口，接口另有管理员校验。
@@ -79,12 +90,40 @@
   }: Props = $props();
 
   const modKey = getModKeyLabel();
+  const initialDeviceEink = detectEinkDevice();
+
+  const isEink = $derived(
+    syncStore.theme === 'eink' ||
+      (syncStore.settings.updatedAt === 0 && initialDeviceEink && syncStore.theme === 'light')
+  );
+  const shelfViewMode = $derived(
+    resolveShelfViewMode(syncStore.settings.filter.shelfViewMode, isEink)
+  );
 
   // 书架动态排序：默认最近刷题在前；自定义/置顶随 filter_json 同步（登录跨设备）。
   const shelfMode = $derived<ShelfSortMode>(syncStore.settings.filter.shelfSortMode ?? 'recent');
   const shelfPinned = $derived(syncStore.settings.filter.shelfPinned ?? []);
   let editingOrder = $state(false);
+  const isEditingOrder = $derived(shelfMode === 'custom' && editingOrder);
   let dragSubjectId = $state<string | null>(null);
+  let shelfHeadEl = $state<HTMLElement | null>(null);
+
+  $effect(() => {
+    const el = shelfHeadEl;
+    const _view = shelfViewMode;
+    const _eink = isEink;
+    void _view;
+    void _eink;
+    if (!el) return;
+    requestAnimationFrame(() => {
+      if (el.isConnected) refreshSegmentedControls(el);
+    });
+  });
+
+  function handleOpenSubject(subjectId: string) {
+    lastFocusedSubjectId = subjectId;
+    onOpenSubject(subjectId);
+  }
   // 管理员改名提示只在首次以管理员身份看到时出现一次，之后不再常驻。
   let showAdminHint = $state(
     typeof localStorage !== 'undefined' &&
@@ -200,99 +239,149 @@
           <button type="button" class="shelf-hint-close" onclick={dismissAdminHint}>知道了</button>
         </p>
       {/if}
-      {#if shelfMode === 'custom'}
-        <div class="shelf-sort-bar">
-          <button type="button" class="shelf-edit-btn" aria-pressed={editingOrder} onclick={() => (editingOrder = !editingOrder)}>
-            {editingOrder ? '完成' : '编辑顺序'}
+      <div class="home-shelf-head" bind:this={shelfHeadEl}>
+        <div class="home-shelf-head-left">
+          {#if shelfMode === 'custom'}
+            <button type="button" class="shelf-edit-btn" aria-pressed={editingOrder} onclick={() => (editingOrder = !editingOrder)}>
+              {editingOrder ? '完成' : '编辑顺序'}
+            </button>
+          {/if}
+        </div>
+        <div class="eh-seg-pill home-view-switch" role="group" aria-label="书架视图">
+          <button
+            type="button"
+            class="eh-seg-opt"
+            aria-pressed={shelfViewMode === 'carousel'}
+            onclick={() => syncStore.updateFilter({ shelfViewMode: 'carousel' })}
+          >
+            3D 书架
+          </button>
+          <button
+            type="button"
+            class="eh-seg-opt"
+            aria-pressed={shelfViewMode === 'grid'}
+            onclick={() => syncStore.updateFilter({ shelfViewMode: 'grid' })}
+          >
+            网格
           </button>
         </div>
-      {/if}
-      <div class="bookshelf-grid home-shelf-grid">
-        {#each orderedSubjects as subject, idx (subject.id)}
-          {@const stats = computeSubjectStats(subject, (id) => syncStore.getExamStats(id))}
-          {@const colorName = pickBookColor(idx)}
-          <div
-            class={`book-slot book-stagger book-c-${colorName}`}
-            role="listitem"
-            class:is-dragging={dragSubjectId === subject.id}
-            style={`--stagger-i: ${idx};`}
-            draggable={editingOrder}
-            ondragstart={() => (dragSubjectId = subject.id)}
-            ondragend={() => (dragSubjectId = null)}
-            ondragover={(e) => { if (editingOrder) e.preventDefault(); }}
-            ondrop={(e) => onDropSubject(e, subject.id)}
-          >
-            <button
-              type="button"
-              class="book-cover book-cover-subject"
-              onpointerenter={(e) => {
-                if (e.pointerType === 'mouse') prefetchSubjectOnIntent(subject, 'hover');
-              }}
-              onpointerleave={() => cancelSubjectIntentPrefetch(subject)}
-              onpointerdown={() => prefetchSubjectOnIntent(subject, 'press')}
-              onfocus={() => prefetchSubjectOnIntent(subject, 'hover')}
-              onblur={() => cancelSubjectIntentPrefetch(subject)}
-              onclick={(e) => {
-                if (e.shiftKey && syncStore.isAdmin) {
-                  e.preventDefault();
-                  void startRename(subject);
-                  return;
-                }
-                onOpenSubject(subject.id);
-              }}
-              oncontextmenu={(e) => handleSubjectContextMenu(e, subject, stats.mistakes)}
-            >
-              <span class="book-cover-rule" aria-hidden="true"></span>
-              {#if editingSubjectId === subject.id}
-                <!-- svelte-ignore a11y_autofocus -->
-                <input
-                  class="book-cover-rename"
-                  bind:value={editingName}
-                  maxlength="60"
-                  autofocus
-                  disabled={renameSaving}
-                  onclick={(e) => e.stopPropagation()}
-                  onkeydown={(e) => {
-                    e.stopPropagation();
-                    if (e.key === 'Enter') commitRename(subject);
-                    if (e.key === 'Escape') editingSubjectId = null;
-                  }}
-                  onblur={() => commitRename(subject)}
-                  aria-label="科目显示名"
-                />
-                {#if renameError}<span class="book-cover-meta">{renameError}</span>{/if}
-              {:else}
-                <span class="book-cover-title">{subject.name}</span>
-              {/if}
-              <span class="book-cover-meta">
-                {stats.total} 题
-              </span>
-              <span class="visually-hidden">，学习进度 {stats.pct}%</span>
-            </button>
-
-            <div class="book-prog" title={`已做 ${stats.answered}/${stats.total}（${stats.pct}%）`}>
-              <progress
-                class="eh-progress"
-                max="100"
-                value={stats.pct}
-                aria-label={`${subject.name} 学习进度 ${stats.pct}%`}
-              ></progress>
-              <span class="book-prog-pct">{stats.pct}%</span>
-            </div>
-            {#if editingOrder}
-              <div class="shelf-edit-row">
-                <button type="button" aria-label={`${subject.name} 前移`} disabled={idx === 0} onclick={() => moveSubject(subject.id, -1)}>←</button>
-                <button type="button" aria-label={`${subject.name} ${shelfPinned.includes(subject.id) ? '取消置顶' : '置顶'}`} aria-pressed={shelfPinned.includes(subject.id)} onclick={() => togglePin(subject.id)}>
-                  {shelfPinned.includes(subject.id) ? '已置顶' : '置顶'}
-                </button>
-                <button type="button" aria-label={`${subject.name} 后移`} disabled={idx === orderedSubjects.length - 1} onclick={() => moveSubject(subject.id, 1)}>→</button>
-              </div>
-            {:else if shelfPinned.includes(subject.id) && shelfMode !== 'default'}
-              <span class="shelf-pinned-badge" aria-label="已置顶">置顶</span>
-            {/if}
-          </div>
-        {/each}
       </div>
+
+      {#if shelfViewMode === 'carousel'}
+        <HomeBookStage
+          subjects={orderedSubjects}
+          getStats={(subject) => computeSubjectStats(subject, (id) => syncStore.getExamStats(id))}
+          pinnedIds={shelfMode === 'default' ? [] : shelfPinned}
+          editingOrder={isEditingOrder}
+          isAdmin={syncStore.isAdmin}
+          {editingSubjectId}
+          {editingName}
+          {renameSaving}
+          {renameError}
+          initialFocusedId={getLastFocusedSubjectId()}
+          onFocusedIdChange={(id) => {
+            if (id) lastFocusedSubjectId = id;
+          }}
+          onOpenSubject={handleOpenSubject}
+          onStartRename={(subject) => void startRename(subject)}
+          onEditingNameChange={(name) => (editingName = name)}
+          onCommitRename={(subject) => void commitRename(subject)}
+          onCancelRename={() => {
+            editingSubjectId = null;
+            renameError = '';
+          }}
+          onContextMenu={handleSubjectContextMenu}
+          onMoveSubject={moveSubject}
+          onTogglePin={togglePin}
+        />
+      {:else}
+        <div class="bookshelf-grid home-shelf-grid">
+          {#each orderedSubjects as subject, idx (subject.id)}
+            {@const stats = computeSubjectStats(subject, (id) => syncStore.getExamStats(id))}
+            {@const colorName = pickBookColor(idx)}
+            <div
+              class={`book-slot book-stagger book-c-${colorName}`}
+              role="listitem"
+              class:is-dragging={dragSubjectId === subject.id}
+              style={`--stagger-i: ${idx};`}
+              draggable={isEditingOrder}
+              ondragstart={() => (dragSubjectId = subject.id)}
+              ondragend={() => (dragSubjectId = null)}
+              ondragover={(e) => { if (isEditingOrder) e.preventDefault(); }}
+              ondrop={(e) => onDropSubject(e, subject.id)}
+            >
+              <button
+                type="button"
+                class="book-cover book-cover-subject"
+                onpointerenter={(e) => {
+                  if (e.pointerType === 'mouse') prefetchSubjectOnIntent(subject, 'hover');
+                }}
+                onpointerleave={() => cancelSubjectIntentPrefetch(subject)}
+                onpointerdown={() => prefetchSubjectOnIntent(subject, 'press')}
+                onfocus={() => prefetchSubjectOnIntent(subject, 'hover')}
+                onblur={() => cancelSubjectIntentPrefetch(subject)}
+                onclick={(e) => {
+                  if (e.shiftKey && syncStore.isAdmin) {
+                    e.preventDefault();
+                    void startRename(subject);
+                    return;
+                  }
+                  handleOpenSubject(subject.id);
+                }}
+                oncontextmenu={(e) => handleSubjectContextMenu(e, subject, stats.mistakes)}
+              >
+                <span class="book-cover-rule" aria-hidden="true"></span>
+                {#if editingSubjectId === subject.id}
+                  <!-- svelte-ignore a11y_autofocus -->
+                  <input
+                    class="book-cover-rename"
+                    bind:value={editingName}
+                    maxlength="60"
+                    autofocus
+                    disabled={renameSaving}
+                    onclick={(e) => e.stopPropagation()}
+                    onkeydown={(e) => {
+                      e.stopPropagation();
+                      if (e.key === 'Enter') commitRename(subject);
+                      if (e.key === 'Escape') editingSubjectId = null;
+                    }}
+                    onblur={() => commitRename(subject)}
+                    aria-label="科目显示名"
+                  />
+                  {#if renameError}<span class="book-cover-meta">{renameError}</span>{/if}
+                {:else}
+                  <span class="book-cover-title">{subject.name}</span>
+                {/if}
+                <span class="book-cover-meta">
+                  {stats.total} 题
+                </span>
+                <span class="visually-hidden">，学习进度 {stats.pct}%</span>
+              </button>
+
+              <div class="book-prog" title={`已做 ${stats.answered}/${stats.total}（${stats.pct}%）`}>
+                <progress
+                  class="eh-progress"
+                  max="100"
+                  value={stats.pct}
+                  aria-label={`${subject.name} 学习进度 ${stats.pct}%`}
+                ></progress>
+                <span class="book-prog-pct">{stats.pct}%</span>
+              </div>
+              {#if isEditingOrder}
+                <div class="shelf-edit-row">
+                  <button type="button" aria-label={`${subject.name} 前移`} disabled={idx === 0} onclick={() => moveSubject(subject.id, -1)}>←</button>
+                  <button type="button" aria-label={`${subject.name} ${shelfPinned.includes(subject.id) ? '取消置顶' : '置顶'}`} aria-pressed={shelfPinned.includes(subject.id)} onclick={() => togglePin(subject.id)}>
+                    {shelfPinned.includes(subject.id) ? '已置顶' : '置顶'}
+                  </button>
+                  <button type="button" aria-label={`${subject.name} 后移`} disabled={idx === orderedSubjects.length - 1} onclick={() => moveSubject(subject.id, 1)}>→</button>
+                </div>
+              {:else if shelfPinned.includes(subject.id) && shelfMode !== 'default'}
+                <span class="shelf-pinned-badge" aria-label="已置顶">置顶</span>
+              {/if}
+            </div>
+          {/each}
+        </div>
+      {/if}
     </section>
   {/if}
 

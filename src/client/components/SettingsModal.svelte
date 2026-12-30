@@ -38,6 +38,8 @@
     clearSubjectActivations,
   } from '../lib/subject-activation';
   import { invalidateBankCache } from '../lib/banks';
+  import { detectEinkDevice } from '../lib/eink';
+  import { resolveShelfViewMode } from '../lib/shelf-order';
   import { featureStore } from '../lib/features.svelte';
   import { requestJson } from '../lib/request-json';
   import { quizStore, readReciteViewPreference, writeReciteViewPreference, type ReciteView } from '../stores/quiz.svelte';
@@ -121,8 +123,16 @@
   let feedbackLatest = $state(0);
   let feedbackSeen = $state(0);
   let feedbackUnread = $derived(feedbackLatest > feedbackSeen);
-  // 书架设置：排序方式/自定义顺序/置顶统一在此管理，首页只按结果展示。
+  // 书架设置：排序方式/视图/自定义顺序/置顶统一在此管理，首页只按结果展示。
+  const initialDeviceEink = detectEinkDevice();
+  let isEink = $derived(
+    syncStore.theme === 'eink' ||
+      (syncStore.settings.updatedAt === 0 && initialDeviceEink && syncStore.theme === 'light')
+  );
   const shelfMode = $derived(syncStore.settings.filter.shelfSortMode ?? 'recent');
+  const shelfViewMode = $derived(
+    resolveShelfViewMode(syncStore.settings.filter.shelfViewMode, isEink)
+  );
   const shelfPinned = $derived(syncStore.settings.filter.shelfPinned ?? []);
   const shelfOrderIds = $derived.by(() => {
     const ids = subjects.map((x) => x.id);
@@ -250,6 +260,8 @@
     const _auth = authMode;
     const _authed = syncStore.isAuthenticated;
     const _theme = syncStore.settings.theme;
+    const _shelfMode = shelfMode;
+    const _shelfView = shelfViewMode;
     if (dialogEl?.open) {
       requestAnimationFrame(() => {
         if (dialogEl) {
@@ -261,6 +273,8 @@
     void _auth;
     void _authed;
     void _theme;
+    void _shelfMode;
+    void _shelfView;
   });
 
   function handleDialogClose() {
@@ -525,7 +539,6 @@
     showToast(hadDrafts ? '已清空本组临时草稿' : '当前无临时草稿');
   }
 
-  let isEink = $derived(syncStore.theme === 'eink');
   let activeAnswerFormat = $derived<AnswerFormat>(syncStore.answerFormat);
   let usingDefaultShortcuts = $derived(isUsingDefaultShortcuts(syncStore.settings.filter.shortcuts));
 
@@ -1024,6 +1037,27 @@
         {:else if activeSection === 'shelf'}
           <div class="settings-group">
             <div class="settings-row settings-row-wrap">
+              <span class="settings-label" id="ehShelfViewLabel">书架视图</span>
+              <div class="eh-seg-pill" role="group" aria-labelledby="ehShelfViewLabel">
+                <button
+                  type="button"
+                  class="eh-seg-opt"
+                  aria-pressed={shelfViewMode === 'carousel'}
+                  onclick={() => syncStore.updateFilter({ shelfViewMode: 'carousel' })}
+                >
+                  3D 书架
+                </button>
+                <button
+                  type="button"
+                  class="eh-seg-opt"
+                  aria-pressed={shelfViewMode === 'grid'}
+                  onclick={() => syncStore.updateFilter({ shelfViewMode: 'grid' })}
+                >
+                  网格
+                </button>
+              </div>
+            </div>
+            <div class="settings-row settings-row-wrap">
               <span class="settings-label" id="ehShelfSortLabel">书架排序</span>
               <div class="eh-seg-pill" role="group" aria-labelledby="ehShelfSortLabel">
                 <button type="button" class="eh-seg-opt" aria-pressed={shelfMode === 'recent'} onclick={() => syncStore.updateFilter({ shelfSortMode: 'recent' })}>最近刷题</button>
@@ -1033,7 +1067,19 @@
             </div>
             <div class="settings-row">
               <span class="settings-label">恢复默认书架</span>
-              <button type="button" class="btn btn-sm" onclick={() => syncStore.updateFilter({ shelfSortMode: 'recent', shelfOrder: [], shelfPinned: [] })}>重置</button>
+              <button
+                type="button"
+                class="btn btn-sm"
+                onclick={() =>
+                  syncStore.updateFilter({
+                    shelfSortMode: 'recent',
+                    shelfOrder: [],
+                    shelfPinned: [],
+                    shelfViewMode: undefined,
+                  })}
+              >
+                重置
+              </button>
             </div>
           </div>
           <div class="settings-group">
