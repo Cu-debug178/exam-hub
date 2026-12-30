@@ -1,5 +1,8 @@
 import { DurableObject } from 'cloudflare:workers';
-import type { BackupProvider, BackupProviderResult, FullBackupFile, FullBackupStatus } from '../shared/types';
+import type {
+  BackupProvider, BackupProviderResult, FullBackupFile, FullBackupStatus,
+  QuestionStateRecord, UserSettingsRecord,
+} from '../shared/types';
 import type { WorkerBindings } from './types';
 import { loadBackupConfig, postBackup, validateBackupConfig } from './lib/backup-stash';
 import { backupTables } from './lib/backup-tables';
@@ -45,6 +48,63 @@ export function coordinator(env: WorkerBindings) {
   return ns?.get(ns.idFromName('full-v1'));
 }
 
+/**
+ * 管理员专用备用同步库（Cu 2026-12-30 定版：备用只让管理员使用）。
+ * D1 写额度用完时，管理员的题态/设置先落这个 DO 实例并正常回执，
+ * 普通用户仍走既有暂存+退避；额度恢复后由同步路由把这里的内容搬回 D1 并清空。
+ * 与全量备份共用 BackupCoordinator 类、独立实例名，不需要新增 DO 迁移。
+ */
+export interface AdminFallbackState {
+  changes: QuestionStateRecord[];
+  settings: Partial<UserSettingsRecord> | null;
+  resetGeneration: number;
+}
+
+const EMPTY_FALLBACK: AdminFallbackState = { changes: [], settings: null, resetGeneration: 0 };
+
+function adminFallbackStub(env: WorkerBindings) {
+  const ns = env.BACKUP_COORDINATOR;
+  return ns?.get(ns.idFromName('admin-fallback-v1'));
+}
+
+export async function adminFallbackMerge(
+  env: WorkerBindings, userId: number,
+  body: { changes: QuestionStateRecord[]; settings?: Partial<UserSettingsRecord>; resetGeneration: number },
+): Promise<AdminFallbackState | null> {
+  const stub = adminFallbackStub(env);
+  if (!stub) return null;
+  try {
+    const res = await stub.fetch('https://backup/admin-sync', {
+      method: 'POST', body: JSON.stringify({ userId, ...body }),
+    });
+    return res.ok ? await res.json() as AdminFallbackState : null;
+  } catch (err) {
+    logWorkerError('backup-stash', err);
+    return null;
+  }
+}
+
+export async function adminFallbackPull(env: WorkerBindings, userId: number): Promise<AdminFallbackState> {
+  const stub = adminFallbackStub(env);
+  if (!stub) return EMPTY_FALLBACK;
+  try {
+    const res = await stub.fetch(`https://backup/admin-sync?userId=${userId}`);
+    return res.ok ? await res.json() as AdminFallbackState : EMPTY_FALLBACK;
+  } catch {
+    return EMPTY_FALLBACK;
+  }
+}
+
+export async function adminFallbackClear(env: WorkerBindings, userId: number): Promise<void> {
+  const stub = adminFallbackStub(env);
+  if (!stub) return;
+  try {
+    await stub.fetch(`https://backup/admin-sync?userId=${userId}`, { method: 'DELETE' });
+  } catch (err) {
+    logWorkerError('backup-stash', err);
+  }
+}
+
 export async function scheduled(event: { scheduledTime: number }, env: WorkerBindings) {
   if (!env.OPS_KV || !(await loadBackupConfig(env.OPS_KV)).full?.intervalHours) return;
   // 关闭时每小时只读一次配置，不增加任何用户请求或 D1 读写。
@@ -60,7 +120,9 @@ export class BackupCoordinator extends DurableObject<WorkerBindings> {
   }
 
   async fetch(request: Request): Promise<Response> {
-    const path = new URL(request.url).pathname;
+    const url = new URL(request.url);
+    const path = url.pathname;
+    if (path === '/admin-sync') return this.adminSync(request, url);
     if (request.method === 'GET') {
       const state = await this.state();
       if (path === '/') return Response.json(status(state));
@@ -92,6 +154,49 @@ export class BackupCoordinator extends DurableObject<WorkerBindings> {
       await this.save(state);
       return Response.json(status(state), { status: 202 });
     });
+  }
+
+  // 管理员备用同步：单键存合并后的题态（LWW）与设置，DO 串行执行天然防并发覆盖。
+  // 入口只在同步路由确认管理员身份后调用，DO 本身不对外暴露。
+  private async adminSync(request: Request, url: URL): Promise<Response> {
+    if (request.method === 'POST') {
+      const body = await request.json() as {
+        userId: number; changes: QuestionStateRecord[];
+        settings?: Partial<UserSettingsRecord>; resetGeneration: number;
+      };
+      const key = `admin_fallback:${body.userId}`;
+      const stored = await this.ctx.storage.get<AdminFallbackState>(key) ?? { ...EMPTY_FALLBACK };
+      // 代次变了（清空进度）旧备用内容作废，从新代次重新积累。
+      const base = stored.resetGeneration === body.resetGeneration ? stored : { ...EMPTY_FALLBACK };
+      const latest = new Map(base.changes.map(c => [JSON.stringify([c.examId, c.qid]), c]));
+      for (const change of body.changes) {
+        const k = JSON.stringify([change.examId, change.qid]);
+        const previous = latest.get(k);
+        if (!previous || change.updatedAt >= previous.updatedAt) latest.set(k, change);
+      }
+      const settings = body.settings &&
+        (body.settings.updatedAt ?? 0) >= (base.settings?.updatedAt ?? 0)
+        ? { ...base.settings, ...body.settings }
+        : base.settings;
+      const next: AdminFallbackState = {
+        // 与 D1 每用户题态上限同口径，防异常客户端把 DO 撑爆；保留最近更新的。
+        changes: [...latest.values()].sort((a, b) => a.updatedAt - b.updatedAt).slice(-6000),
+        settings, resetGeneration: body.resetGeneration,
+      };
+      await this.ctx.storage.put(key, next);
+      return Response.json(next);
+    }
+    const userId = Number(url.searchParams.get('userId'));
+    if (!Number.isSafeInteger(userId) || userId <= 0) return fail('无效操作', 400);
+    const key = `admin_fallback:${userId}`;
+    if (request.method === 'DELETE') {
+      await this.ctx.storage.delete(key);
+      return Response.json(EMPTY_FALLBACK);
+    }
+    if (request.method === 'GET') {
+      return Response.json(await this.ctx.storage.get<AdminFallbackState>(key) ?? EMPTY_FALLBACK);
+    }
+    return fail('无效操作', 400);
   }
 
   // 同一事件内不插入其他 await，让 DO 同时持久化进度和下一次唤醒。

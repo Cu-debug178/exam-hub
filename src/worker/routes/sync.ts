@@ -1,12 +1,16 @@
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { Hono } from 'hono';
-import type { IncrementalSyncResponse } from '../../shared/types';
+import type { IncrementalSyncResponse, UserSettingsRecord } from '../../shared/types';
+import { defaultFilter } from '../../shared/sync-filter';
 import { userSettings, userSync } from '../db/schema';
 import { bodyLimit } from 'hono/body-limit';
 import { requireAuth } from '../lib/auth';
 import { ipRateLimit, rateLimitAll } from '../lib/rate-limit';
 import { stashFailedSync } from '../lib/backup-stash';
+import {
+  adminFallbackClear, adminFallbackMerge, adminFallbackPull, type AdminFallbackState,
+} from '../backup-coordinator';
 import { logWorkerError } from '../lib/error-log';
 import { encodePage, questionPage } from '../sync/questions';
 import { validateSyncRequest } from '../sync/request';
@@ -19,6 +23,41 @@ const limitSyncBody = bodyLimit({
   maxSize: 1024 * 1024,
   onError: (c) => c.json({ error: '同步请求过大' }, 413),
 });
+
+type Page = ReturnType<typeof encodePage>;
+
+/**
+ * 管理员备用库内容并入回包（Cu 2026-12-30：备用只让管理员使用）。
+ * 客户端校验要求 changes 的 version 严格递增且末条等于回包 version，
+ * 备用题态没有 D1 version，按游标之后顺序合成；额度恢复后同步路由会先
+ * 把备用内容搬回 D1（applySyncWrites 的游标快进保证合成版本不毒化后续增量）。
+ * D1 分页未读完（hasMore）时不并入，等最后一页再带，避免分页游标被合成版本带偏。
+ */
+function mergeFallbackPage(page: Page, fallback: AdminFallbackState, cursor?: number): Page {
+  if (!fallback.changes.length || page.hasMore) return page;
+  const byKey = new Map(page.changes.map(row => [JSON.stringify([row.examId, row.qid]), row]));
+  const extra = fallback.changes.filter(change => {
+    const existing = byKey.get(JSON.stringify([change.examId, change.qid]));
+    return !existing || change.updatedAt > existing.updatedAt;
+  });
+  if (!extra.length) return page;
+  const extraKeys = new Set(extra.map(c => JSON.stringify([c.examId, c.qid])));
+  const kept = page.changes.filter(row => !extraKeys.has(JSON.stringify([row.examId, row.qid])));
+  if (cursor === undefined) return { changes: [...kept, ...extra] };
+  let version = Math.max(cursor, kept.at(-1)?.version ?? 0);
+  const changes = [...kept, ...extra.map(change => ({ ...change, version: ++version }))];
+  return { changes, version, hasMore: false };
+}
+
+function mergeFallbackSettings(
+  current: UserSettingsRecord | null, fallback: AdminFallbackState,
+): UserSettingsRecord | null {
+  if (!fallback.settings || (fallback.settings.updatedAt ?? 0) < (current?.updatedAt ?? 0)) return current;
+  return {
+    answerFormat: 'points', theme: 'light', lastExamId: null, lastMode: null, lastQid: null,
+    filter: defaultFilter(), updatedAt: 0, ...current, ...fallback.settings,
+  };
+}
 
 export const syncRoutes = new Hono<WorkerAppEnv>().post(
   '/',
@@ -37,7 +76,9 @@ export const syncRoutes = new Hono<WorkerAppEnv>().post(
   limitSyncBody,
   validateSyncRequest,
   async (c) => {
-    const userId = c.get('authUser').id;
+    const authUser = c.get('authUser');
+    const userId = authUser.id;
+    const isAdmin = authUser.role === 'admin';
     const body = c.req.valid('json');
     // 白名单/行数上限会过滤 changes，回执按发送条数确认（客户端校验此口径）。
     const sentChanges = body.changes.length;
@@ -51,30 +92,78 @@ export const syncRoutes = new Hono<WorkerAppEnv>().post(
     const db = drizzle(c.env.DB);
     const generation = body.resetGeneration ?? 0;
     let settingsApplied: boolean;
+    let fallback: AdminFallbackState | null = null;
     try {
       settingsApplied = await applySyncWrites(db, userId, body);
     } catch (err) {
       logWorkerError('sync-write', err, '/api/sync', 503);
       await stashFailedSync(c.env, userId, body).catch(error => logWorkerError('backup-stash', error));
-      // 只有 D1 提交和回读才能确认本地队列。云端副本无论成败都不发回执。
-      return c.json({ error: '云端写入失败，请稍后重试' }, 503, { 'Retry-After': '30' });
+      // 管理员备用（Cu 2026-12-30 定版：只让管理员使用）：D1 写不进去时先落
+      // DO 备用库并正常回执，管理员刷题同步不中断；普通用户保持暂存+503 退避。
+      // 暂存照旧写入，额度恢复后搬回 D1 与备用库内容 LWW 收敛，不重复丢数据。
+      if (isAdmin) {
+        fallback = await adminFallbackMerge(c.env, userId, {
+          changes: body.changes, settings: body.settings, resetGeneration: generation,
+        });
+      }
+      if (!fallback) {
+        // 只有 D1 提交或管理员备用库确认才能清本地队列，云端副本不发回执。
+        return c.json({ error: '云端写入失败，请稍后重试' }, 503, { 'Retry-After': '30' });
+      }
+      settingsApplied = !!body.settings;
+    }
+
+    if (isAdmin && !fallback) {
+      // D1 已恢复：先把备用库内容搬回 D1 并清空，再按正常路径回读下发。
+      // 本次请求无写入时 applySyncWrites 也会成功，搬回尝试失败（额度未恢复）
+      // 就保留备用内容并入回包，管理员另一台设备照样能拉到。
+      const stored = await adminFallbackPull(c.env, userId);
+      if ((stored.changes.length || stored.settings) && stored.resetGeneration === generation) {
+        try {
+          await applySyncWrites(db, userId, {
+            since: 0, resetGeneration: generation,
+            changes: stored.changes.map(change => ({ ...change })),
+            ...(stored.settings ? { settings: stored.settings } : {}),
+          });
+          await adminFallbackClear(c.env, userId);
+        } catch (err) {
+          logWorkerError('sync-write', err, '/api/sync', 503);
+          fallback = stored;
+        }
+      } else if (stored.changes.length || stored.settings) {
+        fallback = stored;
+      }
     }
 
     // 三次读取共享快照。若清空发生在写批与读批之间，返回新代次的第一页及新锚点。
-    const [[meta], [settings], rows] = await db.batch([
-      db.select().from(userSync).where(eq(userSync.userId, userId)),
-      db.select().from(userSettings).where(eq(userSettings.userId, userId)),
-      questionPage(db, userId, body),
-    ]);
-    if (!meta) return c.json({ error: '登录状态已失效，请重新登录' }, 401);
-    const { resetGeneration, resetAt } = meta;
+    let meta: typeof userSync.$inferSelect | undefined;
+    let settingsRow: typeof userSettings.$inferSelect | undefined;
+    let rows: (typeof import('../db/schema').questionStates.$inferSelect)[] = [];
+    try {
+      const [[metaRow], [settings], pageRows] = await db.batch([
+        db.select().from(userSync).where(eq(userSync.userId, userId)),
+        db.select().from(userSettings).where(eq(userSettings.userId, userId)),
+        questionPage(db, userId, body),
+      ]);
+      meta = metaRow; settingsRow = settings; rows = pageRows;
+    } catch (err) {
+      // 管理员备用已确认写入时，D1 连读也失败就只回备用内容，不让同步报错。
+      if (!fallback) throw err;
+      logWorkerError('sync-write', err, '/api/sync', 503);
+    }
+    if (!meta && !fallback) return c.json({ error: '登录状态已失效，请重新登录' }, 401);
+    const resetGeneration = meta?.resetGeneration ?? generation;
+    const resetAt = meta?.resetAt ?? 0;
     const cursor = body.sinceVersion !== undefined && generation !== resetGeneration ? 0 : body.sinceVersion;
+    const page = encodePage(rows, cursor);
     const response: IncrementalSyncResponse = {
       serverTime: Date.now(), userId, resetGeneration, resetAt,
       ...(body.sinceVersion !== undefined ? { processedChanges: generation === resetGeneration ? sentChanges : 0 } : {}),
       ...(body.settingsBase !== undefined ? { settingsApplied: settingsApplied && generation === resetGeneration } : {}),
-      settings: settings ? toSettings(settings) : null,
-      ...encodePage(rows, cursor),
+      settings: fallback
+        ? mergeFallbackSettings(settingsRow ? toSettings(settingsRow) : null, fallback)
+        : settingsRow ? toSettings(settingsRow) : null,
+      ...(fallback && generation === resetGeneration ? mergeFallbackPage(page, fallback, cursor) : page),
     };
     return c.json(response, 200);
   }
