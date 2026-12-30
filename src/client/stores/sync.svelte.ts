@@ -21,7 +21,7 @@ import { MODES as VALID_STUDY_MODES, validSyncPage, validateChangeRecord } from 
 import {
   ACTIVE_USER_KEY, IndexedSyncStorage, InjectedSyncStorage, LEGACY_SYNC_KEY, PREVIEW_PREFIX,
   SyncStorageCorruptError,
-  afterAck, applyPatch, mergePatches, preferencePatch, sameQuestion, type SettingsPatch,
+  afterAck, applyPatch, mergePatches, preferencePatch, sameQuestion, type FilterPatch, type SettingsPatch,
   type LocalMeta, type LocalQuestion, type LocalSnapshot, type LocalWrite, type StorageOperation,
 } from '../lib/sync-storage';
 import type { AppType } from '../../worker/index';
@@ -233,14 +233,14 @@ function cloneSettings(settings: UserSettingsRecord): UserSettingsRecord {
   };
 }
 
-function changedFilter(before: FilterConfig, after: FilterConfig): Partial<FilterConfig> {
+function changedFilter(before: FilterConfig, after: FilterConfig): FilterPatch {
   const previous = cloneFilter(before);
   const values = cloneFilter(after);
-  const patch: Partial<FilterConfig> = Object.fromEntries(Object.entries(values).filter(([key, value]) =>
+  const patch: FilterPatch = Object.fromEntries(Object.entries(values).filter(([key, value]) =>
     key !== 'shortcuts' && JSON.stringify(previous[key as keyof FilterConfig]) !== JSON.stringify(value)));
-  // shelfViewMode 为 undefined 时键被省略，需显式比对以捕获“重置回自动默认”的清除变更。
+  // shelfViewMode 为 undefined 时键被省略，用空串墓碑表示重置回自动默认（与 shortcuts 约定一致，可经 JSON 持久化与并发 ack 保留）。
   if (previous.shelfViewMode !== values.shelfViewMode) {
-    patch.shelfViewMode = values.shelfViewMode;
+    patch.shelfViewMode = values.shelfViewMode ?? '';
   }
   for (const action of Object.keys(DEFAULT_SHORTCUTS) as ShortcutAction[]) {
     if (previous.shortcuts?.[action] !== values.shortcuts?.[action]) {

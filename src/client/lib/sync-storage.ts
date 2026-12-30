@@ -1,12 +1,15 @@
-import type { FilterConfig, QuestionStateRecord, ShortcutAction, UserSettingsRecord } from '../../shared/types';
+import type { FilterConfig, QuestionStateRecord, ShelfViewMode, ShortcutAction, UserSettingsRecord } from '../../shared/types';
 
 export type SyncStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 export const LEGACY_SYNC_KEY = 'exam_hub_v2_sync_store';
 export const ACTIVE_USER_KEY = 'exam_hub_v3_active';
 export const PREVIEW_PREFIX = 'exam_hub_v3_preview_';
 
-// 本地补丁按动作合并快捷键。空字符串表示撤销该动作的覆盖，发往服务端的是合并后的完整 filter。
-export type SettingsPatch = Partial<Omit<UserSettingsRecord, 'filter'>> & { filter?: Partial<FilterConfig> };
+// 本地补丁按动作合并快捷键与可选字段。空字符串表示撤销覆盖，发往服务端的是合并后的完整 filter。
+export type FilterPatch = Partial<Omit<FilterConfig, 'shelfViewMode'>> & {
+  shelfViewMode?: ShelfViewMode | '';
+};
+export type SettingsPatch = Partial<Omit<UserSettingsRecord, 'filter'>> & { filter?: FilterPatch };
 
 export function preferencePatch(pending: SettingsPatch | null): SettingsPatch | null {
   if (!pending) return null;
@@ -27,13 +30,22 @@ export function mergePatches(first: SettingsPatch | null, last: SettingsPatch): 
 }
 
 export function applyPatch(settings: UserSettingsRecord, patch: SettingsPatch, base = 0): UserSettingsRecord {
-  const filter = patch.filter ? { ...settings.filter, ...patch.filter } : settings.filter;
-  if (patch.filter?.shortcuts) {
-    const shortcuts = { ...settings.filter.shortcuts, ...patch.filter.shortcuts };
-    for (const action of Object.keys(shortcuts) as ShortcutAction[]) {
-      if (!shortcuts[action]) delete shortcuts[action];
+  let filter = settings.filter;
+  if (patch.filter) {
+    const { shelfViewMode, ...restFilter } = patch.filter;
+    filter = { ...settings.filter, ...restFilter };
+    if (shelfViewMode === '') {
+      delete filter.shelfViewMode;
+    } else if (shelfViewMode !== undefined) {
+      filter.shelfViewMode = shelfViewMode;
     }
-    filter.shortcuts = shortcuts;
+    if (patch.filter.shortcuts) {
+      const shortcuts = { ...settings.filter.shortcuts, ...patch.filter.shortcuts };
+      for (const action of Object.keys(shortcuts) as ShortcutAction[]) {
+        if (!shortcuts[action]) delete shortcuts[action];
+      }
+      filter.shortcuts = shortcuts;
+    }
   }
   return {
     ...settings, ...patch,
@@ -61,8 +73,11 @@ export function afterAck(pending: SettingsPatch | null, sent?: SettingsPatch): S
       if (Object.keys(shortcuts).length) rest.filter.shortcuts = shortcuts;
       else delete rest.filter.shortcuts;
     }
-    for (const key of Object.keys(rest.filter) as (keyof FilterConfig)[]) {
-      if (JSON.stringify(rest.filter[key]) === JSON.stringify(sent.filter[key])) delete rest.filter[key];
+    for (const key of Object.keys(rest.filter) as (keyof FilterPatch)[]) {
+      if (key === 'shortcuts') continue;
+      if (key in sent.filter && JSON.stringify(rest.filter[key]) === JSON.stringify(sent.filter[key])) {
+        delete rest.filter[key];
+      }
     }
     if (!Object.keys(rest.filter).length) delete rest.filter;
   }

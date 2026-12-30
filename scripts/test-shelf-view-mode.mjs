@@ -331,4 +331,188 @@ describe('SyncStore shelfViewMode persistence, sanitization & sync', () => {
 
     store.destroy();
   });
+
+  test('in-flight afterAck preserves concurrent shelfViewMode reset when unrelated filter edit is acked', async () => {
+    const storage = new MemoryStorage();
+    const syncPayloads = [];
+    let clock = 80_000;
+    let releaseFirstEdit = null;
+    let holdNextSync = false;
+    let remoteSettings = {
+      ...syncMod.createDefaultSettings(),
+      filter: { ...syncFilterMod.defaultFilter(), batchSize: 10, shelfViewMode: 'grid' },
+      updatedAt: 79_000,
+    };
+
+    const mockFetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.url;
+      const body = init?.body ? JSON.parse(String(init.body)) : null;
+
+      if (url.endsWith('/api/auth/login')) {
+        return jsonResponse({
+          user: { id: 21, username: 'inflight', displayName: 'Inflight', role: 'user' },
+        });
+      }
+      if (url.endsWith('/api/sync')) {
+        syncPayloads.push(body);
+        if (holdNextSync) {
+          holdNextSync = false;
+          await new Promise((resolve) => {
+            releaseFirstEdit = resolve;
+          });
+        }
+        if (body.settings) {
+          remoteSettings = {
+            ...remoteSettings,
+            ...body.settings,
+            filter: body.settings.filter ?? remoteSettings.filter,
+            updatedAt: body.settings.updatedAt ?? clock,
+          };
+        }
+        return jsonResponse(syncPage(body, remoteSettings));
+      }
+      return jsonResponse({ error: 'Not Found' }, 404);
+    };
+
+    const store = syncMod.createSyncStore({
+      storage,
+      documentTarget: null,
+      windowTarget: null,
+      debounceMs: 60_000,
+      autoAttachListeners: false,
+      now: () => (clock += 10),
+      fetch: mockFetch,
+    });
+
+    assert.equal((await store.login('inflight', 'secret')).ok, true);
+    assert.equal(store.settings.filter.shelfViewMode, 'grid');
+
+    // Start syncing an unrelated filter change (batchSize: 20) while shelfViewMode is still 'grid'
+    store.updateFilter({ batchSize: 20 });
+    holdNextSync = true;
+    const inFlight = store.syncNow('manual');
+    // Wait a tick so Request 1 is in flight with sent.filter = { batchSize: 20 }
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(typeof releaseFirstEdit, 'function');
+
+    // While Request 1 is in flight, reset shelfViewMode back to undefined
+    store.updateFilter({ shelfViewMode: undefined });
+    assert.equal(store.settings.filter.shelfViewMode, undefined);
+    assert.equal('shelfViewMode' in store.settings.filter, false);
+
+    // Release Request 1 (server replies with batchSize: 20 and stale shelfViewMode: 'grid')
+    releaseFirstEdit();
+    assert.equal(await inFlight, true);
+
+    // Local reset must NOT be dropped by afterAck or reverted to 'grid'
+    assert.equal(store.settings.filter.batchSize, 20);
+    assert.equal(store.settings.filter.shelfViewMode, undefined);
+    assert.equal('shelfViewMode' in store.settings.filter, false);
+    assert.equal(store.hasPendingSync, true);
+
+    // Subsequent sync pushes the cleared filter and settles cleanly
+    assert.equal(await store.syncNow('manual'), true);
+    assert.equal('shelfViewMode' in syncPayloads.at(-1).settings.filter, false);
+    assert.equal(store.settings.filter.shelfViewMode, undefined);
+    assert.equal('shelfViewMode' in store.settings.filter, false);
+    assert.equal(store.hasPendingSync, false);
+
+    store.destroy();
+  });
+
+  test('offline shelfViewMode reset survives JSON storage reload and remote conflict rebase', async () => {
+    const storage = new MemoryStorage();
+    const syncPayloads = [];
+    let clock = 90_000;
+    let remoteSettings = {
+      ...syncMod.createDefaultSettings(),
+      theme: 'light',
+      filter: { ...syncFilterMod.defaultFilter(), shelfViewMode: 'grid' },
+      updatedAt: 89_000,
+    };
+
+    const makeFetch = () => async (input, init) => {
+      const url = typeof input === 'string' ? input : input.url;
+      const body = init?.body ? JSON.parse(String(init.body)) : null;
+
+      if (url.endsWith('/api/auth/login')) {
+        return jsonResponse({
+          user: { id: 22, username: 'rebase', displayName: 'Rebase', role: 'user' },
+        });
+      }
+      if (url.endsWith('/api/sync')) {
+        syncPayloads.push(body);
+        if (body.settings) {
+          if (body.settingsBase !== remoteSettings.updatedAt) {
+            return jsonResponse({
+              ...syncPage(body, remoteSettings),
+              settingsApplied: false,
+            });
+          }
+          remoteSettings = {
+            ...remoteSettings,
+            ...body.settings,
+            filter: body.settings.filter ?? remoteSettings.filter,
+            updatedAt: body.settings.updatedAt ?? clock,
+          };
+        }
+        return jsonResponse(syncPage(body, remoteSettings));
+      }
+      return jsonResponse({ error: 'Not Found' }, 404);
+    };
+
+    const store1 = syncMod.createSyncStore({
+      storage,
+      documentTarget: null,
+      windowTarget: null,
+      debounceMs: 60_000,
+      autoAttachListeners: false,
+      now: () => (clock += 10),
+      fetch: makeFetch(),
+    });
+
+    assert.equal((await store1.login('rebase', 'secret')).ok, true);
+    assert.equal(store1.settings.filter.shelfViewMode, 'grid');
+
+    // Reset shelfViewMode offline (persisted to JSON-backed InjectedSyncStorage, not yet pushed)
+    store1.updateFilter({ shelfViewMode: undefined });
+    assert.equal(store1.settings.filter.shelfViewMode, undefined);
+    assert.equal(store1.hasPendingSync, true);
+    store1.destroy();
+
+    // Another device updates theme='dark' on the server while keeping shelfViewMode='grid'
+    remoteSettings = {
+      ...remoteSettings,
+      theme: 'dark',
+      filter: { ...remoteSettings.filter, shelfViewMode: 'grid' },
+      updatedAt: 95_000,
+    };
+
+    // Reload a fresh SyncStore from storage and sync (triggers settingsApplied: false conflict rebase)
+    const store2 = syncMod.createSyncStore({
+      storage,
+      documentTarget: null,
+      windowTarget: null,
+      debounceMs: 60_000,
+      autoAttachListeners: false,
+      now: () => (clock += 10),
+      fetch: makeFetch(),
+    });
+    await store2.ready;
+    assert.equal(store2.settings.filter.shelfViewMode, undefined);
+    assert.equal(store2.hasPendingSync, true);
+
+    store2.user = { id: 22, username: 'rebase', displayName: 'Rebase', role: 'user' };
+    assert.equal(await store2.syncNow('manual'), true);
+
+    // Must adopt remote theme='dark' while preserving the offline shelfViewMode reset
+    assert.equal(store2.settings.theme, 'dark');
+    assert.equal(store2.settings.filter.shelfViewMode, undefined);
+    assert.equal('shelfViewMode' in store2.settings.filter, false);
+    assert.equal('shelfViewMode' in syncPayloads.at(-1).settings.filter, false);
+    assert.equal('shelfViewMode' in remoteSettings.filter, false);
+    assert.equal(store2.hasPendingSync, false);
+
+    store2.destroy();
+  });
 });
