@@ -4,6 +4,7 @@
   import { isMember } from '../shared/validation';
   import { isStudyLabelId } from '../shared/study-labels';
   import type { AnnouncementRecord, FeedbackContext, FilterQuestionType, StudyMode, UserSettingsRecord } from '../shared/types';
+  import AdminQuickEditDialog from './components/admin/AdminQuickEditDialog.svelte';
   import AnnouncementModals from './components/AnnouncementModals.svelte';
   import CommandPaletteModal from './components/CommandPaletteModal.svelte';
   import ExportContextMenu from './components/export/ExportContextMenu.svelte';
@@ -11,6 +12,7 @@
   import LazyView from './components/LazyView.svelte';
   import SettingsModal, { type SettingsSection } from './components/SettingsModal.svelte';
   import type ExportModalType from './components/ExportModal.svelte';
+  import { attachAdminShiftClick, type AdminQuickEditTarget } from './lib/admin-quick-edit';
   import {
     ANNOUNCEMENT_LEVEL_LABELS,
     formatAnnouncementExcerpt,
@@ -141,6 +143,22 @@
   let noticeCenterOpen = $state(false);
   let noticeCenterFocusId = $state<number | null>(null);
   let lastAnnouncementsFetchAt = 0;
+
+  let adminQuickEditTarget = $state<AdminQuickEditTarget | null>(null);
+
+  // 仅管理员且非后台页时注册全局 Shift+Click 委托，普通用户零监听、零 DOM 开销。
+  $effect(() => {
+    if (!syncStore.isAdmin || view === 'admin') {
+      adminQuickEditTarget = null;
+      return;
+    }
+    return attachAdminShiftClick({
+      isAdmin: () => syncStore.isAdmin,
+      onSelect: (target) => {
+        adminQuickEditTarget = target;
+      },
+    });
+  });
 
   const THEME_CYCLE: UserSettingsRecord['theme'][] = ['light', 'dark', 'eink'];
   const THEME_LABEL_MAP: Record<UserSettingsRecord['theme'], string> = {
@@ -1247,6 +1265,7 @@
   {/if}
   {#if catalogDegraded && !degradedBannerDismissed}
     {@const isTightBudget = catalogBudgetLevel === 2}
+    {@const isBudgetCutoff = catalogBudgetLevel >= 3}
     <aside
       class={`eh-ann-banner ${isTightBudget ? 'is-level-warning' : 'is-level-urgent'}`}
       role={isTightBudget ? 'status' : 'alert'}
@@ -1261,11 +1280,13 @@
             class={`eh-ann-level-tag ${isTightBudget ? 'is-level-warning' : 'is-level-urgent'}`}
             style="flex-shrink: 0; margin-top: 2px;"
           >
-            {isTightBudget ? '额度紧张' : '紧急'}
+            {isTightBudget ? '额度紧张' : isBudgetCutoff ? '离线预案' : '紧急'}
           </span>
           <span style="white-space: normal; line-height: 1.55; word-break: break-word;">
             {#if isTightBudget}
               今日数据库额度紧张，已切换静态题库模式，进度保存在本机，恢复后自动同步。
+            {:else if isBudgetCutoff}
+              今日云端读写额度已达 90% 保护线，已启动本机离线预案：刷题照常，进度保存在本机，恢复后自动同步。
             {:else}
               云端服务暂时不可用，已切换本地模式：刷题照常，进度保存在本机，请勿清除浏览器缓存、不要重复注册账号；云端恢复后进度会自动同步。
             {/if}
@@ -1299,6 +1320,8 @@
           <button
             type="button"
             class="eh-ann-banner-trigger"
+            data-admin-edit="announcement"
+            data-admin-ann-id={ann.id}
             onclick={() => openNoticeCenter(ann.id)}
           >
             <strong class="eh-ann-banner-title">{ann.title}</strong>
@@ -1575,7 +1598,14 @@
           ← 书架
         </button>
         {#if activeSubject}
-          <span class="topbar-crumb">{activeSubject.name}</span>
+          <span
+            class="topbar-crumb"
+            data-admin-edit="subject"
+            data-admin-subject={activeSubject.id}
+            data-admin-name={activeSubject.name}
+          >
+            {activeSubject.name}
+          </span>
         {/if}
       </div>
       {@render topbarRightNav()}
@@ -1792,6 +1822,20 @@
   }}
   onTriggerAction={handleAnnouncementAction}
 />
+
+{#if syncStore.isAdmin}
+  <AdminQuickEditDialog
+    target={adminQuickEditTarget}
+    onClose={() => (adminQuickEditTarget = null)}
+    onSubjectUpdated={() => void fetchCatalog(true)}
+    onBankUpdated={() => void fetchCatalog(true)}
+    onQuestionUpdated={(bankId, updated) => {
+      quizStore.patchQuestionInPlace(bankId, updated);
+      void fetchCatalog(true);
+    }}
+    onAnnouncementUpdated={() => void fetchAnnouncements(true)}
+  />
+{/if}
 
 <div class="eh-toast-region" role="region" aria-label="状态提示">
   <div class="eh-toast" id="ehToast" popover="manual"></div>

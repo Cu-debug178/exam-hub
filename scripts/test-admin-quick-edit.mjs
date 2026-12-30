@@ -629,6 +629,40 @@ async function runTests() {
       assert.match(annModals, /data-admin-edit="announcement"/);
       assert.match(annModals, /data-admin-ann-id=\{item\.id\}/);
 
+      const appSrc = readWorkspaceFile('src/client/App.svelte');
+      assert.match(
+        appSrc,
+        /\{#if\s+syncStore\.isAdmin\}[\s\S]*?<AdminQuickEditDialog[\s\S]*?onSubjectUpdated=\{\(\)\s*=>\s*void\s+fetchCatalog\(true\)\}[\s\S]*?onBankUpdated=\{\(\)\s*=>\s*void\s+fetchCatalog\(true\)\}[\s\S]*?quizStore\.patchQuestionInPlace\(bankId,\s*updated\)[\s\S]*?onAnnouncementUpdated=\{\(\)\s*=>\s*void\s+fetchAnnouncements\(true\)\}[\s\S]*?\{\/if\}/
+      );
+      assert.match(appSrc, /attachAdminShiftClick\s*\(/);
+      assert.match(
+        appSrc,
+        /class="topbar-crumb"[\s\S]*?data-admin-edit="subject"[\s\S]*?data-admin-subject=\{activeSubject\.id\}/
+      );
+      assert.match(
+        appSrc,
+        /class="eh-ann-banner-trigger"[\s\S]*?data-admin-edit="announcement"[\s\S]*?data-admin-ann-id=\{ann\.id\}/
+      );
+      assert.ok(
+        appSrc.includes('今日云端读写额度已达 90% 保护线，已启动本机离线预案：刷题照常，进度保存在本机，恢复后自动同步。'),
+        'App.svelte must display 90% D1 cutoff copy when catalogBudgetLevel >= 3'
+      );
+
+      const homeShelfSrc = readWorkspaceFile('src/client/components/HomeBookshelf.svelte');
+      assert.match(homeShelfSrc, /class="bk-volume"[\s\S]*?data-admin-edit="subject"/);
+      assert.match(homeShelfSrc, /class="bk-spine-book[^"]*"[\s\S]*?data-admin-edit="subject"/);
+      assert.match(homeShelfSrc, /class="bk-stack-card[^"]*"[\s\S]*?data-admin-edit="subject"/);
+
+      const bookSpreadSrc = readWorkspaceFile('src/client/components/BookSpread.svelte');
+      assert.match(
+        bookSpreadSrc,
+        /class="bk-running-title"[\s\S]*?data-admin-edit="subject"[\s\S]*?data-admin-subject=\{subject\.id\}/
+      );
+      assert.match(
+        bookSpreadSrc,
+        /class="bk-frontispiece-title"[\s\S]*?data-admin-edit="subject"[\s\S]*?data-admin-subject=\{subject\.id\}/
+      );
+
       const dialogPath = new URL('../src/client/components/admin/AdminQuickEditDialog.svelte', import.meta.url);
       assert.equal(existsSync(dialogPath), true, 'AdminQuickEditDialog.svelte must exist');
       const dialogSrc = readFileSync(dialogPath, 'utf8');

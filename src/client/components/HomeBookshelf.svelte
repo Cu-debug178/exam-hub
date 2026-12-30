@@ -644,6 +644,9 @@
                     class="bk-volume"
                     data-slot={slot.offset}
                     data-book-id={subject.id}
+                    data-admin-edit="subject"
+                    data-admin-subject={subject.id}
+                    data-admin-name={subject.name}
                     style={editionStyleVars(edition)}
                     aria-label={isCenter
                       ? `${subject.name}，共 ${stats.total} 题，已做 ${stats.pct}%，打开概览`
@@ -805,6 +808,9 @@
                   class="bk-spine-book eh-glow-surface"
                   class:is-selected={editingOrder && isSelected}
                   data-book-id={subject.id}
+                  data-admin-edit="subject"
+                  data-admin-subject={subject.id}
+                  data-admin-name={subject.name}
                   style={`${editionStyleVars(edition)};--spine-w:${dims.widthPx}px;--spine-h:${dims.heightPx}px;--spine-pct:${stats.pct}%`}
                   aria-label={`${subject.name}，共 ${stats.total} 题，已做 ${stats.pct}%`}
                   aria-pressed={editingOrder ? isSelected : undefined}
@@ -871,7 +877,14 @@
           </div>
         {:else if spineReadoutSubject && spineReadoutStats}
           <div class="bk-spine-readout" aria-live="polite" aria-atomic="true">
-            <strong class="bk-spine-readout-name">{spineReadoutSubject.name}</strong>
+            <strong
+              class="bk-spine-readout-name"
+              data-admin-edit="subject"
+              data-admin-subject={spineReadoutSubject.id}
+              data-admin-name={spineReadoutSubject.name}
+            >
+              {spineReadoutSubject.name}
+            </strong>
             <span class="bk-spine-readout-sep" aria-hidden="true">·</span>
             <span>{spineReadoutStats.pct}%</span>
             <span class="bk-spine-readout-sep" aria-hidden="true">·</span>
@@ -975,6 +988,9 @@
                   type="button"
                   class="bk-stack-card eh-glow-surface"
                   data-book-id={subject.id}
+                  data-admin-edit="subject"
+                  data-admin-subject={subject.id}
+                  data-admin-name={subject.name}
                   style={editionStyleVars(edition)}
                   aria-label={`${subject.name}，共 ${stats.total} 题，已做 ${stats.pct}%`}
                   onpointerenter={(e) => {

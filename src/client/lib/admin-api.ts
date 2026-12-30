@@ -112,12 +112,48 @@ export interface AdminUserDetailResponse {
   exams: AdminUserExamBreakdown[];
 }
 
+export type D1BudgetLevel = 0 | 1 | 2 | 3;
+
+export interface D1BudgetSummary {
+  level: D1BudgetLevel;
+  rowsRead: number;
+  rowsWritten: number;
+  readLimit: number;
+  writeLimit: number;
+  readRatio: number;
+  writeRatio: number;
+  exhausted: boolean;
+  adminReserved: boolean;
+  exhaustedThreshold: number;
+  date: string;
+  updatedAt?: number;
+}
+
+export interface AdminD1BudgetResponse {
+  d1Budget: D1BudgetSummary;
+  kvBound: boolean;
+  thresholds: {
+    level1: number;
+    level2: number;
+    exhausted: number;
+  };
+}
+
+export interface AdminD1BudgetUpdatePayload {
+  level?: D1BudgetLevel | null;
+  rowsRead?: number;
+  rowsWritten?: number;
+  readLimit?: number;
+  writeLimit?: number;
+}
+
 export interface AdminOverviewResponse {
   authMode: 'secret' | 'user';
   stats: AdminOverviewStats;
   topMistakes: AdminTopMistakeItem[];
   activity?: AdminActivityDay[];
   users: AdminUserRow[];
+  d1Budget?: D1BudgetSummary;
 }
 
 export interface AdminCatalogBankItem {
@@ -217,6 +253,19 @@ export function logoutAdmin(): Promise<{ ok: boolean }> {
 
 export function fetchAdminOverview(): Promise<AdminOverviewResponse> {
   return requestJson<AdminOverviewResponse>('/api/admin/overview');
+}
+
+export function fetchAdminD1Budget(): Promise<AdminD1BudgetResponse> {
+  return requestJson<AdminD1BudgetResponse>('/api/admin/budget');
+}
+
+export function updateAdminD1Budget(
+  payload: AdminD1BudgetUpdatePayload
+): Promise<{ ok: boolean; d1Budget: D1BudgetSummary }> {
+  return requestJson<{ ok: boolean; d1Budget: D1BudgetSummary }>('/api/admin/budget', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
 }
 
 export function fetchAdminCatalog(): Promise<AdminCatalogResponse> {

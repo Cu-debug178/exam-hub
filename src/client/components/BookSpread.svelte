@@ -124,7 +124,14 @@
   <div class="bk-spread" role="region" aria-label={`${subject.name} 学习概览`}>
     <div class="bk-frontispiece" aria-hidden="true">
       <div class="bk-frontispiece-top">
-        <strong class="bk-frontispiece-title">{subject.name}</strong>
+        <strong
+          class="bk-frontispiece-title"
+          data-admin-edit="subject"
+          data-admin-subject={subject.id}
+          data-admin-name={subject.name}
+        >
+          {subject.name}
+        </strong>
         {#if subject.description}
           <p class="bk-frontispiece-desc">{subject.description}</p>
         {/if}
@@ -137,7 +144,16 @@
 
     <section class="bk-stats-page">
       <div class="bk-running-head">
-        <h2 class="bk-running-title" tabindex="-1" bind:this={headingEl}>{subject.name}</h2>
+        <h2
+          class="bk-running-title"
+          data-admin-edit="subject"
+          data-admin-subject={subject.id}
+          data-admin-name={subject.name}
+          tabindex="-1"
+          bind:this={headingEl}
+        >
+          {subject.name}
+        </h2>
         <button type="button" class="bk-close-btn" onclick={onClose}>
           合上书 <span aria-hidden="true">×</span>
         </button>
