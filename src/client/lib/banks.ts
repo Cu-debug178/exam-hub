@@ -599,7 +599,12 @@ export async function loadCatalog(
   }
 
   const version = raw?.version ?? 2;
-  const rawSubjects = degraded
+  // 降级目录若是直连源站带管理员 cookie / 激活头拿到的，服务端已按身份
+  // 放行私有科目（AI补充/dip），客户端不能再用公开白名单把它们滤掉，
+  // 否则管理员登录了也看不见隐藏题（2026-12-31 Cu 实测）。匿名/中继
+  // 目录与静态兜底仍走白名单，绝不暴露私有科目。
+  const trustedDegraded = degraded && Boolean(actHeaders || options.direct);
+  const rawSubjects = degraded && !trustedDegraded
     ? (raw?.subjects ?? []).filter((s) => DEGRADED_PUBLIC_SUBJECT_IDS.has(s.id))
     : (raw?.subjects ?? []);
   const subjects: CatalogSubject[] = rawSubjects.map((subj) => ({
@@ -607,7 +612,9 @@ export async function loadCatalog(
     banks: sortCatalogBanks(
       (subj.banks ?? []).map((b) => ({
         ...b,
-        loadMode: degraded ? 'static' : b.loadMode === 'api' ? 'api' : 'static',
+        // 私有题库降级时仍走 API（服务端只对管理员/已激活下发），
+        // 强制 static 会去拉不存在的静态文件。
+        loadMode: b.loadMode === 'api' ? 'api' : 'static',
         contentVersion: typeof b.contentVersion === 'string' ? b.contentVersion : '',
       }))
     ),

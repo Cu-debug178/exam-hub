@@ -948,7 +948,14 @@
 
   let adminCatalogFetched = false;
   $effect(() => {
-    if (!syncStore.authReady || !syncStore.isAdmin || adminCatalogFetched) return;
+    if (!syncStore.authReady) return;
+    // 退出/切到普通账号后重置：再次以管理员登录时必须直连重拉目录，
+    // 否则沿用匿名目录，隐藏科目（AI补充）看不见。
+    if (!syncStore.isAdmin) {
+      adminCatalogFetched = false;
+      return;
+    }
+    if (adminCatalogFetched) return;
     adminCatalogFetched = true;
     untrack(() => void fetchCatalog(true, true));
   });
