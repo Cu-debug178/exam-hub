@@ -6,7 +6,7 @@ import deviceTokenSchema from '../../../drizzle/migrations/0018_device_tokens.sq
 import { tableInitializer } from '../db/ensure-tables';
 import { deviceTokens, sessions, users } from '../db/schema';
 import type { AuthUser, PublicUser, WorkerAppEnv, WorkerBindings } from '../types';
-import { getAdminFallbackSession } from './admin-fallback-session';
+import { getAdminFallbackDevice, getAdminFallbackSession } from './admin-fallback-session';
 import { randomHex } from './crypto';
 import { sha256 } from './key-store';
 import { sanitizeNickname } from '../../shared/nickname';
@@ -131,9 +131,19 @@ export async function getAuthUser(request: Request, env: WorkerBindings, { readO
     .get();
   // 先按摘要查；查不到再认哈希化之前的明文行，命中后原地升级为摘要，
   // 存量登录不中断，明文行随使用逐步消失。
-  let row = await findByStoredToken(tokenHash);
-  const legacy = !row;
-  if (legacy) row = await findByStoredToken(token);
+  // D1 读额度用完时查询直接抛错（2026-12-31 凌晨实测：读额度也耗尽，
+  // 管理员备用会话明明在 DO 里却被这一步打成 500）——抛错与查无此行
+  // 同样落到下面的备用 DO 回查，普通会话此时只能等额度恢复。
+  let row: Awaited<ReturnType<typeof findByStoredToken>>;
+  let legacy = false;
+  try {
+    row = await findByStoredToken(tokenHash);
+    legacy = !row;
+    if (legacy) row = await findByStoredToken(token);
+  } catch {
+    row = undefined;
+    legacy = false;
+  }
 
   if (!row) {
     // D1 写额度用完时管理员登录的会话落在备用 DO（见 admin-fallback-session）。
@@ -201,23 +211,46 @@ export async function resolveAuthUser(request: Request, env: WorkerBindings, { r
   if (token === null) return getAuthUser(request, env, { readOnly });
   if (!env?.DB || !/^[a-f0-9]{64}$/.test(token)) throw new HTTPException(401, { message: '请先登录' });
 
-  await ensureDeviceTokensTable(env.DB);
   const db = drizzle(env.DB);
   const now = Date.now();
   const active = and(isNull(deviceTokens.revokedAt), gt(deviceTokens.expiresAt, now));
-  const row = await db.select({
-    id: users.id, username: users.username, displayName: users.displayName, role: users.role,
-    deviceTokenId: deviceTokens.id, lastSeenAt: deviceTokens.lastSeenAt,
-  }).from(deviceTokens).innerJoin(users, eq(users.id, deviceTokens.userId))
-    .where(and(eq(deviceTokens.tokenHash, await sha256(token)), active)).get();
-  if (!row) throw new HTTPException(401, { message: '请先登录' });
+  const tokenHash = await sha256(token);
+  let row: {
+    id: number; username: string; displayName: string; role: string;
+    deviceTokenId: number; lastSeenAt: number;
+  } | undefined;
+  try {
+    // 建表 DDL 是写操作，写额度用完时先抛错；表在生产早已存在，
+    // 建表失败不能挡住后面的只读校验，更不能挡备用设备令牌。
+    await ensureDeviceTokensTable(env.DB).catch(() => {});
+    row = await db.select({
+      id: users.id, username: users.username, displayName: users.displayName, role: users.role,
+      deviceTokenId: deviceTokens.id, lastSeenAt: deviceTokens.lastSeenAt,
+    }).from(deviceTokens).innerJoin(users, eq(users.id, deviceTokens.userId))
+      .where(and(eq(deviceTokens.tokenHash, tokenHash), active)).get();
+  } catch {
+    // D1 读额度用完（2026-12-31 凌晨）：落到备用 DO 设备令牌回查。
+    row = undefined;
+  }
+  if (!row) {
+    const fallback = await getAdminFallbackDevice(env, tokenHash);
+    if (fallback && isAdminUser(fallback.user)) {
+      return {
+        ...toPublicUser(fallback.user), authMethod: 'bearer',
+        deviceTokenId: fallback.device.id, token: '',
+      };
+    }
+    throw new HTTPException(401, { message: '请先登录' });
+  }
 
   // 12-26 写额度事故：同步等高频请求不能逐次写 D1。满 24 小时才续期，
   // 写入时再检查时间和吊销状态，避免并发重复写或给已吊销的设备续期。
+  // 续期写失败（额度用完）不能把已通过的鉴权打成 500。
   const cutoff = now - DAY_MS;
   if (!readOnly && row.lastSeenAt <= cutoff) {
     await db.update(deviceTokens).set({ lastSeenAt: now, expiresAt: now + DEVICE_TTL_MS })
-      .where(and(eq(deviceTokens.id, row.deviceTokenId), active, lte(deviceTokens.lastSeenAt, cutoff)));
+      .where(and(eq(deviceTokens.id, row.deviceTokenId), active, lte(deviceTokens.lastSeenAt, cutoff)))
+      .catch(() => {});
   }
   return { ...toPublicUser(row), authMethod: 'bearer', deviceTokenId: row.deviceTokenId, token: '' };
 }

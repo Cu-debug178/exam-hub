@@ -33,6 +33,12 @@ export interface WorkerBindings extends Env {
   FEEDBACK_NOTIFY_TOKEN?: string;
   /** Cloudflare Workers secret for `/admin` portal authentication (`wrangler secret put ADMIN_SECRET`). */
   ADMIN_SECRET?: string;
+  /**
+   * 管理员 users.id（wrangler vars）。D1 读额度用完时验不了管理员密码，
+   * 应急登录（用户名 + ADMIN_SECRET 作密码）靠它合成管理员身份，
+   * 备用同步仍按真实 id 归并、额度恢复后能搬回 D1。
+   */
+  ADMIN_USER_ID?: string;
   /** Workers secret，值为 base64url 编码的 PKCS8 DER Ed25519 私钥，永不入库。 */
   MANIFEST_SIGNING_KEY?: string;
   /** Cloudflare Workers secret: bearer key for Xingchi. Never commit the value. */

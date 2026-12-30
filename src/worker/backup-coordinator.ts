@@ -123,7 +123,8 @@ export class BackupCoordinator extends DurableObject<WorkerBindings> {
     const url = new URL(request.url);
     const path = url.pathname;
     if (path === '/admin-sync') return this.adminSync(request, url);
-    if (path === '/admin-session') return this.adminSession(request, url);
+    if (path === '/admin-session') return this.adminSession(request, url, 'admin_session:');
+    if (path === '/admin-device') return this.adminSession(request, url, 'admin_device:');
     if (request.method === 'GET') {
       const state = await this.state();
       if (path === '/') return Response.json(status(state));
@@ -202,12 +203,12 @@ export class BackupCoordinator extends DurableObject<WorkerBindings> {
 
   // 管理员备用登录会话：键为 token 摘要。入口只在登录路由验密且确认管理员、
   // 且 D1 会话写入失败后调用；鉴权回查与退出删除同理，DO 本身不对外暴露。
-  private async adminSession(request: Request, url: URL): Promise<Response> {
-    const prefix = 'admin_session:';
+  private async adminSession(request: Request, url: URL, prefix: string): Promise<Response> {
     if (request.method === 'POST') {
       const body = await request.json() as {
         tokenHash: string; user: { id: number; username: string; displayName: string; role: string };
         expiresAt: number;
+        device?: { id: number; label: string; expiresAt: number };
       };
       if (!/^[a-f0-9]{64}$/.test(body.tokenHash) || !body.user?.id || !(body.expiresAt > Date.now())) {
         return fail('无效操作', 400);
@@ -219,7 +220,9 @@ export class BackupCoordinator extends DurableObject<WorkerBindings> {
       const stale = [...existing.keys()].filter(k => !alive.some(([a]) => a === k));
       if (stale.length) await this.ctx.storage.delete(stale);
       if (alive.length >= 20 && !existing.has(prefix + body.tokenHash)) return fail('备用会话过多', 429);
-      await this.ctx.storage.put(prefix + body.tokenHash, { user: body.user, expiresAt: body.expiresAt });
+      await this.ctx.storage.put(prefix + body.tokenHash, {
+        user: body.user, expiresAt: body.expiresAt, ...(body.device ? { device: body.device } : {}),
+      });
       return Response.json({ ok: true });
     }
     const hash = url.searchParams.get('hash') ?? '';
@@ -229,7 +232,7 @@ export class BackupCoordinator extends DurableObject<WorkerBindings> {
       return Response.json({ ok: true });
     }
     if (request.method === 'GET') {
-      const session = await this.ctx.storage.get<{ user: unknown; expiresAt: number }>(prefix + hash);
+      const session = await this.ctx.storage.get<{ user: unknown; expiresAt: number; device?: unknown }>(prefix + hash);
       if (!session) return fail('会话不存在', 404);
       if (session.expiresAt <= Date.now()) {
         await this.ctx.storage.delete(prefix + hash);

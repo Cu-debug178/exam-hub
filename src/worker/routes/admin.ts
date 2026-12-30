@@ -71,7 +71,8 @@ import {
   resetSubjectAccess, revokeLimitedSubjectKey, setSubjectKey,
 } from '../lib/subject-key-admin';
 import { randomKeyPart } from '../../shared/key-format';
-import { claimSlot, withKeyStore } from '../lib/key-store';
+import { claimSlot, KeyRateLimitError, withKeyStore } from '../lib/key-store';
+import { clientIp, rateLimitAll } from '../lib/rate-limit';
 import type { WorkerAppEnv } from '../types';
 import { adminBackupRoutes } from './backup';
 import { adminFeedbackRoutes } from './feedback';
@@ -1375,7 +1376,19 @@ export const adminRoutes = new Hono<WorkerAppEnv>()
       warnedSecret = true;
       console.warn('建议将 ADMIN_SECRET 更新为至少 24 位的随机值');
     }
-    const refund = await withKeyStore(c.env, (db) => claimSlot(db, c.req.raw, 'admin'));
+    // 限流槽在 D1 里：读/写额度用完时它先抛错，会把管理员密钥登录
+    // 一起打死（2026-12-31 凌晨）。此时退到进程内限流（同维度同上限），
+    // 密钥校验本身不依赖 D1，后台应急入口必须独立可用。
+    let refund: () => Promise<void> = async () => {};
+    try {
+      refund = await withKeyStore(c.env, (db) => claimSlot(db, c.req.raw, 'admin'));
+    } catch (err) {
+      if (err instanceof KeyRateLimitError) throw err;
+      const retry = rateLimitAll([[`admin-login:${clientIp(c.req.raw)}`, 10, 15 * 60_000]]);
+      if (retry) {
+        return c.json({ error: '操作过于频繁，请稍后再试' }, 429, { 'Retry-After': String(retry) });
+      }
+    }
     const valid = await verifyAdminSecretInput(secret, c.env);
     if (!valid) {
       return c.json({ error: '管理员密钥错误' }, 401);
