@@ -11,12 +11,18 @@ const question = {
   correctAnswer: '（1）herb_sheet\n(2) getName()',
 };
 
-test('JavaEE 480 题：分录题书 2 道模拟题，AI补充书 5 道自测分录真题，均可内联填空', () => {
+test('JavaEE 公开475题分录2道 + 私有AI补充5道自测分录真题，均可内联填空', () => {
   const bank = JSON.parse(readFileSync(new URL('../public/banks/javaee-exam.json', import.meta.url), 'utf8'));
-  assert.equal(bank.questions.length, 480);
-  const fenlu = bank.questions.filter(q => isFenluQuestion(bank.subjectId, q));
+  assert.equal(bank.questions.length, 475);
+  assert.equal(bank.questions.filter(q => q.tags?.includes('AI补充')).length, 0, '公开库不得含AI补充5题');
+  const priv = JSON.parse(readFileSync(new URL('../src/worker/private-banks/javaee-ai-exam.json', import.meta.url), 'utf8'));
+  assert.equal(priv.subjectId, 'javaee-ai');
+  const fenlu = [
+    ...bank.questions.filter(q => isFenluQuestion(bank.subjectId, q)),
+    ...priv.questions.filter(q => isFenluQuestion(priv.subjectId, q)),
+  ];
   assert.equal(fenlu.length, 7);
-  const ai = fenlu.filter(q => q.tags?.includes('AI补充'));
+  const ai = priv.questions;
   assert.deepEqual(ai.map(q => q.id).sort(), [
     'javaee-selftest-fenlu-addsignon', 'javaee-selftest-fenlu-book-if',
     'javaee-selftest-fenlu-deletebyids', 'javaee-selftest-fenlu-findbyname',
@@ -25,7 +31,7 @@ test('JavaEE 480 题：分录题书 2 道模拟题，AI补充书 5 道自测分�
   const book = fenlu.filter(q => !q.tags?.includes('AI补充'));
   assert.deepEqual(book.map(q => q.id).sort(), ['javaee-mock-41', 'javaee-mock-42']);
   for (const q of fenlu) {
-    assert.ok(validFenluPayload(bank.subjectId, q), q.id);
+    assert.ok(validFenluPayload(q.tags?.includes('AI补充') ? 'javaee-ai' : bank.subjectId, q), q.id);
     const answers = parseFenluAnswers(q.correctAnswer);
     assert.equal(answers.length, 15, q.id);
     assert.ok(answers.every(a => isFenluAnswerCorrect(a, a)), q.id);

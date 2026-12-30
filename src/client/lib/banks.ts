@@ -546,7 +546,7 @@ async function fetchJsonRelayFirst<T>(path: string, signal?: AbortSignal): Promi
  */
 export async function loadCatalog(
   signal?: AbortSignal,
-  options: { forceRefresh?: boolean } = {}
+  options: { forceRefresh?: boolean; direct?: boolean } = {}
 ): Promise<BankCatalog> {
   if (cachedCatalog && !options.forceRefresh) {
     if (!catalogDegraded || Date.now() - catalogDegradedAt < DEGRADED_CATALOG_TTL_MS) {
@@ -564,7 +564,8 @@ export async function loadCatalog(
     degraded?: boolean;
     degradedLevel?: number;
   };
-  let raw = actHeaders
+  // 管理员目录含免密钥可见的隐藏科目，必须直连源站带登录 cookie，不能走中继匿名缓存。
+  let raw = actHeaders || options.direct
     ? await fetchJsonSafe<CatalogResponse>('/api/catalog', signal, actHeaders)
     : await fetchJsonRelayFirst<CatalogResponse>('/api/catalog', signal);
 

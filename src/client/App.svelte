@@ -163,11 +163,11 @@
 
   let activeSubject = $derived(findSubjectById(activeSubjectId, catalog));
 
-  async function fetchCatalog(forceRefresh = false): Promise<BankCatalog | null> {
+  async function fetchCatalog(forceRefresh = false, direct = false): Promise<BankCatalog | null> {
     catalogLoading = true;
     catalogError = null;
     try {
-      catalog = await loadCatalog(undefined, { forceRefresh });
+      catalog = await loadCatalog(undefined, { forceRefresh, direct: direct || syncStore.isAdmin });
       catalogDegraded = isCatalogDegraded();
       catalogBudgetLevel = getCatalogBudgetLevel();
       if (!catalogDegraded && degradedBannerDismissed) {
@@ -945,6 +945,13 @@
 
     await backToHome({ pushHistory: false, animate });
   }
+
+  let adminCatalogFetched = false;
+  $effect(() => {
+    if (!syncStore.authReady || !syncStore.isAdmin || adminCatalogFetched) return;
+    adminCatalogFetched = true;
+    untrack(() => void fetchCatalog(true, true));
+  });
 
   $effect(() => {
     if (!syncStore.authReady) return;

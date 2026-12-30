@@ -1,5 +1,6 @@
 import type { CatalogSubject, ExamBank } from '../../shared/types';
 import dipExamBank from '../private-banks/dip-exam.json' with { type: 'json' };
+import javaeeAiExamBank from '../private-banks/javaee-ai-exam.json' with { type: 'json' };
 import privateCatalog from '../private-banks/catalog.json' with { type: 'json' };
 
 /**
@@ -13,7 +14,7 @@ export interface PrivateCatalogSubject extends CatalogSubject {
   insertAfter?: string;
 }
 
-const PRIVATE_BANK_LIST = [dipExamBank] as unknown as ExamBank[];
+const PRIVATE_BANK_LIST = [dipExamBank, javaeeAiExamBank] as unknown as ExamBank[];
 
 export const PRIVATE_BANKS: ReadonlyMap<string, ExamBank> = new Map(
   PRIVATE_BANK_LIST.map((bank) => [bank.id, bank])

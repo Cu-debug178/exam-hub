@@ -316,9 +316,6 @@
     }> = [];
 
     for (const qType of QUESTION_TYPE_BOOK_ORDER) {
-      // AI补充书对普通用户直接隐藏（Cu 2026-12-30）：不进书架，题目仍在全量题库里正常刷；
-      // 管理员免密钥直接可见（isAdmin 为响应式判定，登录管理员后书架即时出现）。
-      if (qType === 'ai-supplement' && !syncStore.isAdmin) continue;
       const live = perTypeStats?.[qType];
       const count = live ? live.total : (entry.typeCounts?.[qType] ?? 0);
       if (count <= 0) continue;

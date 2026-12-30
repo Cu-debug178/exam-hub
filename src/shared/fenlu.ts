@@ -29,7 +29,7 @@ type FenluCandidate = Pick<Question, 'type' | 'stem' | 'correctAnswer'> & { tags
 
 // 兼容已下载的旧题库和历史回滚版本。
 export function fenluAnswersFor(subjectId: string | undefined, question: FenluCandidate): string[] | null {
-  if (subjectId !== 'javaee' || !['application', 'fenlu'].includes(question.type) || typeof question.stem !== 'string') return null;
+  if (!['javaee', 'javaee-ai'].includes(subjectId ?? '') || !['application', 'fenlu'].includes(question.type) || typeof question.stem !== 'string') return null;
   const numbers = fenluBlankNumbers(question.stem);
   if (numbers.length < 2 || numbers.some((n, i) => n !== i + 1)) return null;
   const answers = parseFenluAnswers(question.correctAnswer);
