@@ -4,14 +4,16 @@
 
 <script lang="ts">
   import { DISPLAY_NAME_MAX_LENGTH } from '../../shared/nickname';
-  import type {
-    AnswerFormat,
-    CatalogSubject,
-    FeedbackContext,
-    MasteryThreshold,
-    PracticeOrder,
-    ShortcutAction,
-    UserSettingsRecord,
+  import {
+    parseSecretScopeSubjectId,
+    secretScopeIdForSubject,
+    type AnswerFormat,
+    type CatalogSubject,
+    type FeedbackContext,
+    type MasteryThreshold,
+    type PracticeOrder,
+    type ShortcutAction,
+    type UserSettingsRecord,
   } from '../../shared/types';
   import {
     getModKeyLabel,
@@ -34,8 +36,8 @@
   } from '../lib/shortcuts';
   import {
     activateSubjectByKey,
-    activatedSubjectCount,
     clearSubjectActivations,
+    readSubjectActivations,
   } from '../lib/subject-activation';
   import { invalidateBankCache } from '../lib/banks';
   import { detectEinkDevice } from '../lib/eink';
@@ -93,8 +95,41 @@
   let subjectKeyBusy = $state(false);
   let subjectKeyError = $state('');
   let activatedCount = $state(0);
+  let activatedIds = $state<string[]>([]);
   let confirmingClear = $state(false);
   let nowTs = $state(Date.now());
+
+  let activatedDisplayRows = $derived.by(() => {
+    const byId = new Map(subjects.map((s) => [s.id, s]));
+    const rows: Array<{ key: string; label: string }> = [];
+    const rendered = new Set<string>();
+
+    for (const s of subjects) {
+      if (s.activationId) {
+        rows.push({ key: s.id, label: `${s.name} · 凭证 #${s.activationId}` });
+        rendered.add(s.id);
+      }
+      if (s.secretActivationId) {
+        const scopeId = secretScopeIdForSubject(s.id);
+        rows.push({ key: scopeId, label: `${s.name} · 隐藏内容 · 凭证 #${s.secretActivationId}` });
+        rendered.add(scopeId);
+      }
+    }
+
+    // 兜底展示：目录刷新前或对应科目暂无激活编号时，仍按本地激活表给出友好名称。
+    for (const id of activatedIds) {
+      if (rendered.has(id)) continue;
+      const baseSubjId = parseSecretScopeSubjectId(id);
+      if (baseSubjId) {
+        const subj = byId.get(baseSubjId);
+        rows.push({ key: id, label: `${subj?.name ?? baseSubjId} · 隐藏内容` });
+      } else {
+        const subj = byId.get(id);
+        if (subj) rows.push({ key: id, label: subj.name });
+      }
+    }
+    return rows;
+  });
 
   // Interactive shortcut recorder state
   let recordingAction = $state<ShortcutAction | null>(null);
@@ -228,8 +263,20 @@
       subjectKeyInput = '';
       subjectKeyError = '';
       confirmingClear = false;
-      activatedCount = activatedSubjectCount();
+      const ids = Object.keys(readSubjectActivations());
+      activatedIds = ids;
+      activatedCount = ids.length;
       nowTs = Date.now();
+    }
+  });
+
+  // 目录刷新后服务端可能裁剪已撤销凭证，及时同步本机激活展示。
+  $effect(() => {
+    void subjects;
+    if (open) {
+      const ids = Object.keys(readSubjectActivations());
+      activatedIds = ids;
+      activatedCount = ids.length;
     }
   });
 
@@ -508,12 +555,15 @@
         subjectKeyError = res.error;
         return;
       }
+      const isSecret = Boolean(parseSecretScopeSubjectId(res.subjectId));
       subjectKeyInput = '';
       confirmingClear = false;
-      activatedCount = activatedSubjectCount();
+      const ids = Object.keys(readSubjectActivations());
+      activatedIds = ids;
+      activatedCount = ids.length;
       invalidateBankCache();
       onCatalogChanged?.();
-      showToast('科目已激活，回到书架就能看见');
+      showToast(isSecret ? '隐藏内容已激活，题库与书架已刷新' : '科目已激活，回到书架就能看见');
     } finally {
       subjectKeyBusy = false;
     }
@@ -522,6 +572,7 @@
   function handleClearActivations() {
     confirmingClear = false;
     clearSubjectActivations();
+    activatedIds = [];
     activatedCount = 0;
     invalidateBankCache();
     onCatalogChanged?.();
@@ -1012,10 +1063,8 @@
                 {:else}
                   <div>
                     <span class="settings-label">本机已激活 {activatedCount} 个科目</span>
-                    {#each subjects as s (s.id)}
-                      {#if s.activationId}
-                        <p class="text-xs mt-1">{s.name} · 凭证 #{s.activationId}</p>
-                      {/if}
+                    {#each activatedDisplayRows as row (row.key)}
+                      <p class="text-xs mt-1">{row.label}</p>
                     {/each}
                   </div>
                   <button type="button" class="btn btn-sm" disabled={subjectKeyBusy} onclick={() => confirmingClear = true}>清除激活</button>

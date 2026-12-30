@@ -1,6 +1,12 @@
 <script lang="ts">
   import VersionConflictDialog from './VersionConflictDialog.svelte';
-  import type { AdminBankBaseVersion, AdminGlobalConfig, ExamBank, FilterQuestionType } from '../../../shared/types';
+  import {
+    secretScopeIdForSubject,
+    type AdminBankBaseVersion,
+    type AdminGlobalConfig,
+    type ExamBank,
+    type FilterQuestionType,
+  } from '../../../shared/types';
   import {
     fetchAdminBankDetail,
     restoreStaticAdminBank,
@@ -43,6 +49,9 @@
     hiddenTopics: {},
     defaultMockSources: {},
     preloadBankId: null,
+    keyHiddenBanks: [],
+    keyHiddenBooks: {},
+    keyHiddenQuestions: {},
   });
   // 草稿与基线一起冻结，其他操作刷新目录时不能顺带升级本地编辑的版本。
   let configVersion = $state(0);
@@ -93,6 +102,9 @@
       draftConfig = {
         ...snap,
         preloadBankId: snap.preloadBankId ?? null,
+        keyHiddenBanks: snap.keyHiddenBanks ?? [],
+        keyHiddenBooks: snap.keyHiddenBooks ?? {},
+        keyHiddenQuestions: snap.keyHiddenQuestions ?? {},
       };
     }
   });
@@ -131,9 +143,13 @@
 
       const banks = subj.banks.filter((b) => {
         const bankHidden = subjHidden || draftConfig.hiddenBanks.includes(b.id);
+        const bankSecretHidden =
+          (draftConfig.keyHiddenBanks ?? []).includes(b.id) ||
+          (draftConfig.keyHiddenBooks?.[b.id]?.length ?? 0) > 0 ||
+          (draftConfig.keyHiddenQuestions?.[b.id]?.length ?? 0) > 0;
         if (statusFilter === 'overridden' && !b.isOverridden) return false;
         if (statusFilter === 'blueprint' && !b.hasExamBlueprint) return false;
-        if (statusFilter === 'hidden' && !bankHidden) return false;
+        if (statusFilter === 'hidden' && !bankHidden && !bankSecretHidden) return false;
         if (kw && !subjMatchesKw) {
           return (
             b.title.toLowerCase().includes(kw) ||
@@ -153,7 +169,13 @@
   function discardConfigChanges() {
     if (!catalogData?.config) return;
     const snap = structuredClone($state.snapshot(catalogData.config));
-    draftConfig = { ...snap, preloadBankId: snap.preloadBankId ?? null };
+    draftConfig = {
+      ...snap,
+      preloadBankId: snap.preloadBankId ?? null,
+      keyHiddenBanks: snap.keyHiddenBanks ?? [],
+      keyHiddenBooks: snap.keyHiddenBooks ?? {},
+      keyHiddenQuestions: snap.keyHiddenQuestions ?? {},
+    };
     configDirty = false;
     showToast('已恢复未保存的开关修改');
   }
@@ -186,6 +208,37 @@
         : [...draftConfig.hiddenBanks, bankId],
     };
     configDirty = true;
+  }
+
+  function toggleKeyHiddenBank(bankId: string) {
+    const current = draftConfig.keyHiddenBanks ?? [];
+    const exists = current.includes(bankId);
+    draftConfig = {
+      ...draftConfig,
+      keyHiddenBanks: exists ? current.filter((id) => id !== bankId) : [...current, bankId],
+    };
+    configDirty = true;
+  }
+
+  function toggleKeyHiddenBook(bankId: string, type: FilterQuestionType) {
+    const current = draftConfig.keyHiddenBooks?.[bankId] ?? [];
+    const exists = current.includes(type);
+    const nextList = exists ? current.filter((t) => t !== type) : [...current, type];
+    const nextMap = { ...(draftConfig.keyHiddenBooks ?? {}) };
+    if (nextList.length > 0) nextMap[bankId] = nextList;
+    else delete nextMap[bankId];
+    draftConfig = { ...draftConfig, keyHiddenBooks: nextMap };
+    configDirty = true;
+  }
+
+  function countSubjectSecretItems(banks: AdminCatalogBankItem[]): number {
+    let count = 0;
+    for (const b of banks) {
+      if ((draftConfig.keyHiddenBanks ?? []).includes(b.id)) count += 1;
+      count += draftConfig.keyHiddenBooks?.[b.id]?.length ?? 0;
+      count += draftConfig.keyHiddenQuestions?.[b.id]?.length ?? 0;
+    }
+    return count;
   }
 
   function toggleHiddenTopic(bankId: string, topic: string) {
@@ -605,7 +658,7 @@
     <div class="adm-banner is-warn adm-dirty-bar" role="status">
       <div class="adm-inline-gap">
         <AdminIcon name="alert" size={16} />
-        <span>目录可见性或模拟卷默认勾选有未保存修改。</span>
+        <span>目录可见性、密钥隐藏或模拟卷默认勾选有未保存修改。</span>
       </div>
       <div class="adm-row-actions">
         <button type="button" class="adm-btn adm-btn-xs" onclick={discardConfigChanges}>
@@ -708,6 +761,7 @@
         {@const subj = entry.subject}
         {@const subjHidden = draftConfig.hiddenSubjects.includes(subj.id)}
         {@const defaultMockIds = getSubjectDefaultMockBanks(subj.id, subj.banks)}
+        {@const subjSecretCount = countSubjectSecretItems(subj.banks)}
 
         <div class="adm-section">
           <div class="adm-section-head">
@@ -751,6 +805,14 @@
             <button type="button" class="adm-btn adm-btn-sm" onclick={() => {
               if (!configDirty || confirm('离开此页将放弃未保存的全局开关，继续吗？')) onManageKeys(subj.id);
             }}>管理密钥</button>
+            {#if subjSecretCount > 0}
+              <span class="adm-pill is-amber">单独隐藏 {subjSecretCount} 项</span>
+              <button type="button" class="adm-btn adm-btn-sm" onclick={() => {
+                if (!configDirty || confirm('离开此页将放弃未保存的全局开关，继续吗？')) {
+                  onManageKeys(secretScopeIdForSubject(subj.id));
+                }
+              }}>管理隐藏密钥</button>
+            {/if}
           </div>
 
           <div class="adm-table-wrap">
@@ -761,6 +823,7 @@
                   <th>加载通道 / 版本</th>
                   <th>题数与题型分布</th>
                   <th>前台可见</th>
+                  <th>密钥隐藏</th>
                   <th>默认模拟卷</th>
                   <th class="adm-col-bank-ops is-end">操作</th>
                 </tr>
@@ -768,6 +831,9 @@
               <tbody>
                 {#each entry.banks as bank (bank.id)}
                   {@const bankHidden = draftConfig.hiddenBanks.includes(bank.id)}
+                  {@const isKeyHiddenBank = (draftConfig.keyHiddenBanks ?? []).includes(bank.id)}
+                  {@const hiddenBooksForBank = draftConfig.keyHiddenBooks?.[bank.id] ?? []}
+                  {@const hiddenQuestionsCount = draftConfig.keyHiddenQuestions?.[bank.id]?.length ?? 0}
                   {@const hiddenTopicsForBank = draftConfig.hiddenTopics[bank.id] ?? []}
                   {@const isMockDefault = defaultMockIds.includes(bank.id)}
                   {@const typeEntries = getOrderedTypeEntries(bank.typeCounts)}
@@ -779,6 +845,11 @@
                         {#if bank.hasExamBlueprint}
                           <span class="adm-pill is-ok">蓝图</span>
                         {/if}
+                        {#if isKeyHiddenBank}
+                          <span class="adm-pill is-amber">密钥隐藏整库</span>
+                        {:else if hiddenBooksForBank.length > 0 || hiddenQuestionsCount > 0}
+                          <span class="adm-pill is-amber">含单独隐藏</span>
+                        {/if}
                         {#if (bank.widgetKeys?.length ?? 0) > 0}
                           <span class="adm-pill">模板 ×{bank.widgetKeys?.length}</span>
                         {/if}
@@ -787,6 +858,12 @@
                         <span class="adm-mono">{bank.id}</span>
                         {#if hiddenTopicsForBank.length > 0}
                           · 隐藏 {hiddenTopicsForBank.length} / {bank.topics.length} 章
+                        {/if}
+                        {#if hiddenBooksForBank.length > 0}
+                          · 隐藏 {hiddenBooksForBank.length} 书
+                        {/if}
+                        {#if hiddenQuestionsCount > 0}
+                          · 单独隐藏 {hiddenQuestionsCount} 题
                         {/if}
                       </div>
                     </td>
@@ -839,6 +916,44 @@
                         />
                         <span>{bankHidden ? '隐藏' : '启用'}</span>
                       </label>
+                    </td>
+                    <td>
+                      <div class="adm-secret-cell">
+                        <label class="adm-switch-row">
+                          <input
+                            type="checkbox"
+                            class="adm-switch"
+                            checked={isKeyHiddenBank}
+                            onchange={() => toggleKeyHiddenBank(bank.id)}
+                          />
+                          <span>密钥隐藏整库</span>
+                        </label>
+                        {#if typeEntries.length > 0}
+                          <div class="adm-secret-books" role="group" aria-label="密钥隐藏题型书">
+                            <span class="adm-cell-sub">密钥隐藏题型书</span>
+                            <div class="adm-secret-pills">
+                              {#each typeEntries as te (te.type)}
+                                {@const bookHidden = hiddenBooksForBank.includes(te.type)}
+                                <button
+                                  type="button"
+                                  class="adm-pill adm-pill-btn adm-secret-book-pill"
+                                  class:is-amber={bookHidden}
+                                  aria-pressed={bookHidden}
+                                  disabled={isKeyHiddenBank}
+                                  title={isKeyHiddenBank
+                                    ? '整库已密钥隐藏'
+                                    : bookHidden
+                                      ? `取消密钥隐藏「${QUESTION_TYPE_LABELS[te.type]}」书`
+                                      : `密钥隐藏「${QUESTION_TYPE_LABELS[te.type]}」书`}
+                                  onclick={() => toggleKeyHiddenBook(bank.id, te.type)}
+                                >
+                                  {QUESTION_TYPE_LABELS[te.type]}
+                                </button>
+                              {/each}
+                            </div>
+                          </div>
+                        {/if}
+                      </div>
                     </td>
                     <td>
                       <label class="adm-switch-row">
@@ -937,7 +1052,7 @@
                         )
                       : bank.topics}
                     <tr class="adm-expand-row">
-                      <td colspan="6">
+                      <td colspan="7">
                         <div class="adm-expand-body">
                           <div class="adm-expand-head">
                             <div>
@@ -993,7 +1108,7 @@
 
                   {#if widgetsBankId === bank.id}
                     <tr class="adm-expand-row">
-                      <td colspan="6">
+                      <td colspan="7">
                         <div class="adm-expand-body">
                           <div class="adm-expand-head">
                             <div>
@@ -1072,7 +1187,7 @@
 
                   {#if historyBankId === bank.id}
                     <tr class="adm-expand-row">
-                      <td colspan="6">
+                      <td colspan="7">
                         <div class="adm-expand-body">
                           <div class="adm-expand-head">
                             <strong>{bank.title} · 历史覆盖版本（最多保留 3 个快照）</strong>
@@ -1177,3 +1292,35 @@
     </div>
   </div>
 </dialog>
+
+<style>
+  .adm-secret-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-inline-size: 168px;
+  }
+
+  .adm-secret-books {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .adm-secret-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .adm-secret-book-pill:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  :global(html[data-eink='on']) .adm-secret-book-pill.is-amber {
+    background: #000000;
+    color: #ffffff;
+    border-color: #000000;
+  }
+</style>

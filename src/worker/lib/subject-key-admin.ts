@@ -1,26 +1,66 @@
 import { randomKeyPart, parseLimitedKey } from '../../shared/key-format';
-import type { ActivationView, LimitedKeyView, SubjectKeyOverview } from '../../shared/types';
+import {
+  isSecretScopeId,
+  secretScopeIdForSubject,
+  type ActivationView,
+  type LimitedKeyView,
+  type SubjectKeyOverview,
+} from '../../shared/types';
 import type { WorkerBindings } from '../types';
 import { fetchStaticCatalog, loadAdminConfigFromD1 } from './bank-store';
 import { hashPassword, verifyPassword } from './crypto';
 import { withKeyStore } from './key-store';
 import { limitedStatus, listSubjectKeys } from './subject-keys';
 
-export async function keySubjects(request: Request, env: WorkerBindings) {
-  const [catalog, extra, config] = await Promise.all([
+const SAFE_SCOPE_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+
+async function loadBaseSubjectsAndBankMap(request: Request, env: WorkerBindings) {
+  const [catalog, extraBanks, config] = await Promise.all([
     fetchStaticCatalog(request, env),
-    env.DB.prepare('SELECT DISTINCT subject_id FROM admin_banks ORDER BY subject_id').all<{ subject_id: string }>(),
+    env.DB.prepare('SELECT bank_id, subject_id FROM admin_banks ORDER BY subject_id').all<{
+      bank_id: string;
+      subject_id: string;
+    }>(),
     loadAdminConfigFromD1(env),
   ]);
-  const names = new Map(catalog.subjects.map((s) => [s.id, config.subjectNames?.[s.id] || s.name]));
-  for (const { subject_id: id } of extra.results) {
-    if (!names.has(id)) names.set(id, config.subjectNames?.[id] || id.toUpperCase());
+  const baseNames = new Map<string, string>();
+  const bankToSubject = new Map<string, string>();
+  for (const s of catalog.subjects) {
+    baseNames.set(s.id, config.subjectNames?.[s.id] || s.name);
+    for (const b of s.banks) bankToSubject.set(b.id, s.id);
+  }
+  for (const { bank_id: bankId, subject_id: subjectId } of extraBanks.results) {
+    if (!baseNames.has(subjectId)) {
+      baseNames.set(subjectId, config.subjectNames?.[subjectId] || subjectId.toUpperCase());
+    }
+    if (!bankToSubject.has(bankId)) {
+      bankToSubject.set(bankId, subjectId);
+    }
+  }
+  return { baseNames, bankToSubject, config };
+}
+
+/** 所有允许设置/管理密钥的作用域：含每个有效科目及其对应的 `secret_<subjectId>`（支持提前设钥）。 */
+export async function keySubjects(request: Request, env: WorkerBindings) {
+  const { baseNames } = await loadBaseSubjectsAndBankMap(request, env);
+  const names = new Map<string, string>();
+  for (const [id, name] of baseNames) {
+    names.set(id, name);
+    if (!isSecretScopeId(id)) {
+      const secretScope = secretScopeIdForSubject(id);
+      if (SAFE_SCOPE_ID_RE.test(secretScope)) {
+        names.set(secretScope, `${name} · 单独隐藏内容`);
+      }
+    }
   }
   return names;
 }
 
 export async function getSubjectKeyAdminOverview(request: Request, env: WorkerBindings): Promise<SubjectKeyOverview[]> {
-  const [subjects, records] = await Promise.all([keySubjects(request, env), listSubjectKeys(env)]);
+  const [{ baseNames, bankToSubject, config }, records] = await Promise.all([
+    loadBaseSubjectsAndBankMap(request, env),
+    listSubjectKeys(env),
+  ]);
   const [issued, limited] = await env.DB.batch([
     env.DB.prepare(`SELECT id, subject_id, origin, created_at createdAt, limited_key_id limitedKeyId
       FROM subject_activations ORDER BY id DESC`),
@@ -29,7 +69,33 @@ export async function getSubjectKeyAdminOverview(request: Request, env: WorkerBi
   ]);
   const devices = issued.results as (ActivationView & { subject_id: string })[];
   const rows = limited.results as (Omit<LimitedKeyView, 'status'> & { subject_id: string })[];
-  return [...subjects].map(([subjectId, name]) => {
+
+  // (a) 已配置任意单独隐藏（整库/题型书/单题）的科目集合
+  const subjectsWithSecretRules = new Set<string>();
+  for (const bankId of config.keyHiddenBanks ?? []) {
+    const subjId = bankToSubject.get(bankId);
+    if (subjId) subjectsWithSecretRules.add(subjId);
+  }
+  for (const [bankId, books] of Object.entries(config.keyHiddenBooks ?? {})) {
+    if (books.length > 0) {
+      const subjId = bankToSubject.get(bankId);
+      if (subjId) subjectsWithSecretRules.add(subjId);
+    }
+  }
+  for (const [bankId, qids] of Object.entries(config.keyHiddenQuestions ?? {})) {
+    if (qids.length > 0) {
+      const subjId = bankToSubject.get(bankId);
+      if (subjId) subjectsWithSecretRules.add(subjId);
+    }
+  }
+
+  // (b) 已有固定密钥 / 有效激活 / 限次密钥记录的作用域集合
+  const scopesWithKeyState = new Set<string>();
+  for (const r of records) scopesWithKeyState.add(r.subjectId);
+  for (const d of devices) scopesWithKeyState.add(d.subject_id);
+  for (const l of rows) scopesWithKeyState.add(l.subject_id);
+
+  const buildOverview = (subjectId: string, name: string): SubjectKeyOverview => {
     const key = records.find((r) => r.subjectId === subjectId);
     const activations = devices.filter((r) => r.subject_id === subjectId).map(({ subject_id: _, ...r }) => r);
     return {
@@ -39,7 +105,22 @@ export async function getSubjectKeyAdminOverview(request: Request, env: WorkerBi
       limitedKeys: rows.filter((r) => r.subject_id === subjectId)
         .map(({ subject_id: _, ...r }) => ({ ...r, status: limitedStatus(r) })),
     };
-  });
+  };
+
+  const out: SubjectKeyOverview[] = [];
+  for (const [subjectId, name] of baseNames) {
+    out.push(buildOverview(subjectId, name));
+    if (!isSecretScopeId(subjectId)) {
+      const secretScope = secretScopeIdForSubject(subjectId);
+      if (
+        SAFE_SCOPE_ID_RE.test(secretScope) &&
+        (subjectsWithSecretRules.has(subjectId) || scopesWithKeyState.has(secretScope))
+      ) {
+        out.push(buildOverview(secretScope, `${name} · 单独隐藏内容`));
+      }
+    }
+  }
+  return out;
 }
 
 // 更换时用刚写入的新摘要作守卫；并发更新导致比较失败时，后续清理也不能执行。

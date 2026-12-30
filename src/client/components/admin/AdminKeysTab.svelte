@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import type { LimitedKeyView, SubjectKeyOverview } from '../../../shared/types';
+  import { isSecretScopeId, type LimitedKeyView, type SubjectKeyOverview } from '../../../shared/types';
   import { randomKeyPart } from '../../../shared/key-format';
   import {
     clearAdminSubjectKey, createLimitedKey, fetchAdminKeys, retireLegacyActivations,
@@ -127,31 +127,47 @@
   <div class="adm-page-head">
     <div>
       <h2 class="adm-page-title">科目密钥</h2>
-      <p class="adm-page-sub">密钥控制站内访问。公开仓库、静态文件和加速镜像中的题库仍可下载。</p>
+      <p class="adm-page-sub">密钥控制站内访问；管理员登录免密钥始终可见全部受保护与单独隐藏内容。公开仓库、静态文件和加速镜像中的题库仍可下载。</p>
     </div>
     <button class="adm-btn adm-btn-sm" onclick={refresh} disabled={loading}>刷新</button>
   </div>
   {#if loadError}
     <p role="alert" class="adm-field-err">{loadError}</p>
   {:else if current}
+    {@const currentIsSecret = isSecretScopeId(current.subjectId)}
     <div class="adm-keys-layout">
       <div class="adm-keys-list" role="group" aria-label="选择科目">
         {#each subjects as s (s.subjectId)}
+          {@const isSecret = isSecretScopeId(s.subjectId)}
           <button class="adm-btn" class:is-active={s.subjectId === target} aria-pressed={s.subjectId === target}
             onclick={() => target = s.subjectId}>
-            {s.name}
-            <span class="adm-pill" class:is-ok={s.hasKey}>{s.hasKey ? '已保护' : '公开'}</span>
+            <span>{s.name}</span>
+            <span class="adm-inline-gap">
+              {#if isSecret}
+                <span class="adm-pill is-amber">单独隐藏</span>
+              {/if}
+              <span class="adm-pill" class:is-ok={s.hasKey}>{s.hasKey ? '已保护' : isSecret ? '未设钥' : '公开'}</span>
+            </span>
           </button>
         {/each}
       </div>
       <div class="adm-page adm-keys-detail">
         <section class="adm-section">
           <div class="adm-section-head">
-            <h3 class="adm-section-title">{current.name}<span class="adm-pill">{current.activationCount} 份独立凭证</span></h3>
+            <h3 class="adm-section-title">
+              {current.name}
+              {#if currentIsSecret}
+                <span class="adm-pill is-amber">单独隐藏</span>
+              {/if}
+              <span class="adm-pill">{current.activationCount} 份独立凭证</span>
+            </h3>
             <button class="adm-btn adm-btn-primary" onclick={() => begin('fixed')}>
               {current.hasKey ? '更换固定密钥' : '设置固定密钥'}
             </button>
           </div>
+          {#if currentIsSecret}
+            <p class="adm-muted">用于解锁该科目下单独隐藏的整库、题型书与题目；管理员免密钥始终可见，普通用户未激活时完全不可见。</p>
+          {/if}
           {#if current.hasKey}
             <p class="adm-muted">固定密钥可重复激活 · 更新于 {formatDateTime(current.keyUpdatedAt)}</p>
             {#if current.keyWeak}<p class="adm-muted">旧版密钥尚未按新规则更新，建议更换并保留已激活的设备。</p>{/if}
@@ -281,7 +297,11 @@
     {:else if action === 'single'}
       <p class="adm-dialog-lead">作废 OTK-{selected?.id} 并撤销通过它激活的所有设备？此操作无法撤回。</p>
     {:else if action === 'clear'}
-      <p class="adm-dialog-lead">取消保护后，科目将不再要求密钥。所有已发放的密钥和激活凭证都会失效。</p>
+      {#if current && isSecretScopeId(current.subjectId)}
+        <p class="adm-dialog-lead">清除密钥后，所有已发放的密钥和激活凭证都会失效；单独隐藏的内容仍对普通用户隐藏（管理员免密钥可见），直到重新设置密钥或取消隐藏。</p>
+      {:else}
+        <p class="adm-dialog-lead">取消保护后，科目将不再要求密钥。所有已发放的密钥和激活凭证都会失效。</p>
+      {/if}
     {:else if action === 'retire'}
       <p class="adm-dialog-lead">尚未升级为独立凭证的旧设备需要重新激活。已升级的设备不受影响。</p>
     {:else}

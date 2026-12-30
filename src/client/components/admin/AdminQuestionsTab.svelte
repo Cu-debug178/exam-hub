@@ -6,6 +6,7 @@
     createAdminQuestion,
     deleteAdminQuestion,
     fetchAdminBankDetail,
+    saveAdminConfig,
     searchAdminQuestions,
     updateAdminQuestion,
     type AdminCatalogResponse,
@@ -75,6 +76,83 @@
   let bulkInputValue = $state('');
   let bulkBusy = $state(false);
   let bulkDeleteConfirmOpen = $state(false);
+  let secretBusyKey = $state<string | null>(null);
+
+  function isQuestionSecretHidden(bankId: string, qid: string): boolean {
+    return (catalogData?.config.keyHiddenQuestions?.[bankId] ?? []).includes(qid);
+  }
+
+  async function toggleQuestionSecretHidden(item: AdminQuestionSearchItem) {
+    if (!catalogData || secretBusyKey || bulkBusy) return;
+    const bankId = item.bankId;
+    const qid = item.question.id;
+    const key = rowKey(item);
+    const snap = structuredClone($state.snapshot(catalogData.config));
+    const nextMap: Record<string, string[]> = { ...(snap.keyHiddenQuestions ?? {}) };
+    const current = nextMap[bankId] ?? [];
+    const currentlyHidden = current.includes(qid);
+    const nextList = currentlyHidden ? current.filter((id) => id !== qid) : [...current, qid];
+    if (nextList.length > 0) nextMap[bankId] = nextList;
+    else delete nextMap[bankId];
+
+    secretBusyKey = key;
+    try {
+      await saveAdminConfig({ ...snap, keyHiddenQuestions: nextMap }, catalogData.configVersion);
+      showToast(currentlyHidden ? `已取消题目 ${qid} 的单独隐藏` : `已将题目 ${qid} 设为密钥单独隐藏`);
+      await onMutated();
+    } catch (err) {
+      if (conflictDialog.show(err)) return;
+      showToast(err instanceof Error ? err.message : '更新单独隐藏状态失败', 3200);
+    } finally {
+      secretBusyKey = null;
+    }
+  }
+
+  async function executeBulkSecretHide(hide: boolean) {
+    if (bulkBusy || secretBusyKey || !catalogData || selectedKeys.length === 0) return;
+    const grouped = groupSelectedByBank();
+    if (grouped.size === 0) return;
+
+    const snap = structuredClone($state.snapshot(catalogData.config));
+    const nextMap: Record<string, string[]> = { ...(snap.keyHiddenQuestions ?? {}) };
+    let affected = 0;
+    for (const [bId, qids] of grouped.entries()) {
+      const set = new Set(nextMap[bId] ?? []);
+      for (const qid of qids) {
+        if (hide) {
+          if (!set.has(qid)) {
+            set.add(qid);
+            affected += 1;
+          }
+        } else if (set.has(qid)) {
+          set.delete(qid);
+          affected += 1;
+        }
+      }
+      const nextList = Array.from(set);
+      if (nextList.length > 0) nextMap[bId] = nextList;
+      else delete nextMap[bId];
+    }
+
+    if (affected === 0) {
+      showToast(hide ? '所选题目均已处于单独隐藏状态' : '所选题目均未单独隐藏');
+      return;
+    }
+
+    bulkBusy = true;
+    try {
+      await saveAdminConfig({ ...snap, keyHiddenQuestions: nextMap }, catalogData.configVersion);
+      showToast(hide ? `已将 ${affected} 题设为密钥单独隐藏` : `已取消 ${affected} 题的单独隐藏`, 3200);
+      selectedKeys = [];
+      bulkPanel = 'none';
+      await onMutated();
+    } catch (err) {
+      if (conflictDialog.show(err)) return;
+      showToast(err instanceof Error ? err.message : '批量更新单独隐藏失败', 3400);
+    } finally {
+      bulkBusy = false;
+    }
+  }
 
   // Editor modal state
   let editorOpen = $state(false);
@@ -887,6 +965,24 @@
           </button>
           <button
             type="button"
+            class="adm-btn adm-btn-xs"
+            disabled={bulkBusy || !catalogData}
+            onclick={() => void executeBulkSecretHide(true)}
+          >
+            <AdminIcon name="eye-off" size={13} />
+            <span>设为单独隐藏</span>
+          </button>
+          <button
+            type="button"
+            class="adm-btn adm-btn-xs"
+            disabled={bulkBusy || !catalogData}
+            onclick={() => void executeBulkSecretHide(false)}
+          >
+            <AdminIcon name="eye" size={13} />
+            <span>取消单独隐藏</span>
+          </button>
+          <button
+            type="button"
             class="adm-btn adm-btn-xs adm-btn-danger"
             onclick={() => (bulkDeleteConfirmOpen = true)}
           >
@@ -988,6 +1084,7 @@
           <tbody>
             {#each results as item (`${item.bankId}:${item.question.id}`)}
               {@const checked = selectedKeySet.has(rowKey(item))}
+              {@const secretHidden = isQuestionSecretHidden(item.bankId, item.question.id)}
               <tr class:is-row-selected={checked}>
                 <td class="adm-col-check">
                   <input
@@ -998,7 +1095,12 @@
                   />
                 </td>
                 <td>
-                  <div class="adm-cell-main adm-mono">{item.question.id}</div>
+                  <div class="adm-cell-main adm-mono">
+                    <span>{item.question.id}</span>
+                    {#if secretHidden}
+                      <span class="adm-pill is-amber">单独隐藏</span>
+                    {/if}
+                  </div>
                   <div class="adm-cell-sub">{item.bankId}</div>
                 </td>
                 <td>
@@ -1022,6 +1124,15 @@
                 <td class="adm-cell-stem">{item.question.stem.slice(0, 150)}</td>
                 <td class="is-end">
                   <div class="adm-row-actions">
+                    <button
+                      type="button"
+                      class="adm-btn adm-btn-xs"
+                      class:is-active={secretHidden}
+                      disabled={secretBusyKey === rowKey(item) || bulkBusy || !catalogData}
+                      onclick={() => void toggleQuestionSecretHidden(item)}
+                    >
+                      {secretHidden ? '取消隐藏' : '隐藏(密钥)'}
+                    </button>
                     <button
                       type="button"
                       class="adm-btn adm-btn-xs"

@@ -162,6 +162,8 @@ export type BankCatalogItem = CatalogBankEntry;
 export interface CatalogSubject {
   /** 当前浏览器的激活编号，仅用于与管理员核对，不能用于访问。 */
   activationId?: number;
+  /** 单独隐藏内容作用域 (`secret_<subjectId>`) 的本机激活编号，仅用于展示核对。 */
+  secretActivationId?: number;
   id: string;
   name: string;
   shortName: string;
@@ -228,6 +230,21 @@ export interface MockSourceConfig {
 /** 管理端编辑基线。正整数为覆盖版本，字符串为静态内容哈希，0 仅用于新库。 */
 export type AdminBankBaseVersion = number | string;
 
+/** 单独隐藏内容（指定整库 / 题型书 / 单题）的密钥作用域前缀，复用既有 subject_keys 体系无需数据库迁移。 */
+export const SECRET_SCOPE_PREFIX = 'secret_';
+
+export function secretScopeIdForSubject(subjectId: string): string {
+  return SECRET_SCOPE_PREFIX + subjectId;
+}
+
+export function isSecretScopeId(scopeId: string): boolean {
+  return scopeId.startsWith(SECRET_SCOPE_PREFIX) && scopeId.length > SECRET_SCOPE_PREFIX.length;
+}
+
+export function parseSecretScopeSubjectId(scopeId: string): string | null {
+  return isSecretScopeId(scopeId) ? scopeId.slice(SECRET_SCOPE_PREFIX.length) : null;
+}
+
 export interface AdminGlobalConfig {
   hiddenSubjects: string[];
   hiddenBanks: string[];
@@ -239,6 +256,12 @@ export interface AdminGlobalConfig {
   preloadBankId?: string | null;
   /** 管理员改的科目显示名，key=subjectId；缺省用 catalog 原名。 */
   subjectNames?: Record<string, string>;
+  /** 单独密钥隐藏的整库 ID 列表（普通用户完全不可见，管理员免密钥、其他人凭密钥激活可见）。 */
+  keyHiddenBanks?: string[];
+  /** 单独密钥隐藏的题型书，按 bankId 映射至 FilterQuestionType 列表。 */
+  keyHiddenBooks?: Record<string, FilterQuestionType[]>;
+  /** 单独密钥隐藏的指定题目 ID，按 bankId 映射至 qid 列表。 */
+  keyHiddenQuestions?: Record<string, string[]>;
 }
 
 export interface ExamBlueprintSection {
