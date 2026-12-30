@@ -17,7 +17,7 @@ before(async () => {
     cacheDir: process.env.EXAM_HUB_VITE_CACHE ?? '.tmp-local/vite-book-stage',
     configFile: false,
     logLevel: 'error',
-    server: { middlewareMode: true, ws: false },
+    server: { middlewareMode: true, ws: false, watch: null },
     appType: 'custom',
     plugins: [svelte()],
     resolve: { conditions: ['browser', 'module', 'import', 'default'] },
