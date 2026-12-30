@@ -48,7 +48,7 @@ import {
   sortQuestionsByType,
 } from '../lib/question-types';
 
-import { correctOptionKeys, isCorrectChoice, normalizeObjectiveQuestions } from '../../shared/judge';
+import { correctOptionKeys, isCorrectChoice, isJudgeFalseAnswer, normalizeObjectiveQuestions } from '../../shared/judge';
 import {
   buildDisplayOptions,
   canShuffleOptions,
@@ -295,6 +295,7 @@ function buildNormalizedFilter(filter: FilterConfig): FilterConfig {
     examTags,
     topics,
     skipMastered: Boolean(filter.skipMastered),
+    judgeFalseOnly: filter.judgeFalseOnly === true,
   };
 }
 
@@ -552,7 +553,8 @@ export class QuizStore {
       this.filter.excludeTypes.length +
       (this.filter.examTags?.length ?? 0) +
       this.filter.topics.length +
-      (this.filter.skipMastered ? 1 : 0)
+      (this.filter.skipMastered ? 1 : 0) +
+      (this.filter.judgeFalseOnly ? 1 : 0)
   );
 
   /** Quick O(1) lookup map for questions in the loaded bank plus any merged mock source banks. */
@@ -705,9 +707,15 @@ export class QuizStore {
     )
   );
 
+  /** 当前模式题池中答案为「错」的判断题数量（筛选标签计数，筛选前口径）。 */
+  judgeFalseCount = $derived.by(
+    () => this.modeQuestions.filter((q) => isJudgeFalseAnswer(q)).length
+  );
+
   /** All questions passing current mode + Tier-1 type + examTag + topic + skipMastered filters. */
   eligibleQuestions = $derived.by(() => {
-    const { includeTypes, excludeTypes, examTags = [], topics, skipMastered } = this.filter;
+    const { includeTypes, excludeTypes, examTags = [], topics, skipMastered, judgeFalseOnly } =
+      this.filter;
     const includeSet = includeTypes.length > 0 ? new Set(includeTypes) : null;
     const excludeSet = excludeTypes.length > 0 ? new Set(excludeTypes) : null;
     const examTagSet = examTags.length > 0 ? new Set(examTags) : null;
@@ -729,6 +737,10 @@ export class QuizStore {
         return false;
       }
       if (skipMastered && this.#sync.isMastered(this.getOwnerBankId(q.id), q.id)) {
+        return false;
+      }
+      // 「判断·只看答案错」与题型筛选取交集：开启后只留答案为错的判断题。
+      if (judgeFalseOnly && !isJudgeFalseAnswer(q)) {
         return false;
       }
       return true;
@@ -2112,6 +2124,11 @@ export class QuizStore {
     return next;
   }
 
+  setJudgeFalseOnly(on: boolean): void {
+    if (Boolean(this.filter.judgeFalseOnly) === on) return;
+    this.#applyFilter({ ...this.filter, judgeFalseOnly: on });
+  }
+
   setFilter(patch: Partial<FilterConfig>): void {
     const merged: FilterConfig = {
       ...this.filter,
@@ -2121,6 +2138,7 @@ export class QuizStore {
       examTags: patch.examTags ?? this.filter.examTags ?? [],
       topics: patch.topics ?? this.filter.topics,
       skipMastered: patch.skipMastered ?? this.filter.skipMastered,
+      judgeFalseOnly: patch.judgeFalseOnly ?? this.filter.judgeFalseOnly ?? false,
     };
     this.#applyFilter(merged);
   }
@@ -2137,6 +2155,7 @@ export class QuizStore {
       examTags: [],
       topics: [],
       skipMastered: false,
+      judgeFalseOnly: false,
     });
   }
 
@@ -2178,6 +2197,7 @@ export class QuizStore {
       examTags: [...(f.examTags ?? [])].sort(),
       topics: [...f.topics].sort(),
       skipMastered: Boolean(f.skipMastered),
+      judgeFalseOnly: f.judgeFalseOnly === true,
     });
   }
 

@@ -27,6 +27,21 @@ function tokenTruth(token: string): boolean | null {
   return null;
 }
 
+/** 判断题标准答案是否为「错」：兼容 T/F、正确/错误、选项 key 等历史格式，与 normalizeJudgeQuestion 同口径。 */
+export function isJudgeFalseAnswer(q: Question): boolean {
+  if (q.type !== 'judge') return false;
+  const raw = Array.isArray(q.correctAnswer) ? q.correctAnswer[0] : q.correctAnswer;
+  if (raw == null) return false;
+  let truth = tokenTruth(String(raw));
+  if (truth === null && q.options?.length) {
+    const opt = q.options.find(
+      (o) => normalizeOptionKey(o.key) === normalizeOptionKey(String(raw))
+    );
+    if (opt) truth = tokenTruth(opt.text);
+  }
+  return truth === false;
+}
+
 export function normalizeJudgeQuestion(q: Question): Question {
   if (q.type !== 'judge') return q;
   const raw = Array.isArray(q.correctAnswer) ? q.correctAnswer[0] : q.correctAnswer;

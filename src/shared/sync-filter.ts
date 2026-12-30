@@ -30,6 +30,7 @@ const defaults = {
   crossDeviceResume: true,
   autoNextOnCorrect: true,
   shuffleOptions: true,
+  judgeFalseOnly: false,
   showAnalysis: true,
   showAiExplainButton: true,
   cursorGlow: true,
@@ -119,7 +120,7 @@ export function validateFilterConfig(value: unknown): ValidationResult<FilterCon
   };
   for (const key of [
     'crossDeviceResume', 'autoNextOnCorrect', 'shuffleOptions', 'showAnalysis',
-    'showAiExplainButton', 'cursorGlow', 'widgetsEnabled',
+    'showAiExplainButton', 'cursorGlow', 'widgetsEnabled', 'judgeFalseOnly',
   ] as const) {
     const flag = value[key];
     if (flag === undefined) continue;

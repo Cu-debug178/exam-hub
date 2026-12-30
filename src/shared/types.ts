@@ -312,6 +312,8 @@ export interface FilterConfig {
   topics: string[];
   /** 遍复习时跳过已掌握 */
   skipMastered: boolean;
+  /** 只看答案为「错」的判断题（题干埋假话的陷阱题）；随 filter_json 同步，默认关 */
+  judgeFalseOnly?: boolean;
   /** 自动掌握与自动移出错题阈值：0=仅手动，1=对1次，2=连对2次（默认），3=连对3次；随 user_settings.filter_json 同步 */
   masteryThreshold?: MasteryThreshold;
   /** 刷题每组题量（0=全部，正整数=预设或自定义，默认 10）；随 user_settings.filter_json 同步 */

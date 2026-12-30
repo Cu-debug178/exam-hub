@@ -81,6 +81,11 @@
     markDirtyIfDrill();
   }
 
+  function handleToggleJudgeFalseOnly() {
+    quizStore.setJudgeFalseOnly(!quizStore.filter.judgeFalseOnly);
+    markDirtyIfDrill();
+  }
+
   function handleSetSkipMastered(next: boolean) {
     quizStore.setSkipMastered(next);
     markDirtyIfDrill();
@@ -170,6 +175,20 @@
           </button>
         {/each}
       </div>
+      {#if quizStore.judgeFalseCount > 0 || quizStore.filter.judgeFalseOnly}
+        <div class="topic-chip-list" role="group" aria-label="判断题答案筛选" style="margin-top: 8px;">
+          <button
+            type="button"
+            class="topic-chip"
+            class:active={quizStore.filter.judgeFalseOnly}
+            aria-pressed={Boolean(quizStore.filter.judgeFalseOnly)}
+            title="只看标准答案为「错」的判断题"
+            onclick={handleToggleJudgeFalseOnly}
+          >
+            判断题·只看答案错 {quizStore.judgeFalseCount}
+          </button>
+        </div>
+      {/if}
     </div>
 
     <!-- ② 期末考点（examTag）独立筛选区 -->
