@@ -36,7 +36,7 @@ import {
 import { clearCachedAiQuota } from '../lib/ai-client';
 import { reportAuthLink } from '../lib/telemetry';
 import { savePkName } from '../lib/pk';
-import { sanitizeShelfIds, sanitizeShelfSortMode } from '../lib/shelf-order';
+import { sanitizeShelfIds, sanitizeShelfSortMode, sanitizeShelfViewMode } from '../lib/shelf-order';
 
 export interface AuthUser {
   id: number;
@@ -195,6 +195,7 @@ function sanitizePracticeOrder(raw: unknown): PracticeOrder {
 
 function cloneFilter(filter: FilterConfig): FilterConfig {
   const shortcuts = sanitizeShortcutOverrides(filter.shortcuts);
+  const shelfViewMode = sanitizeShelfViewMode(filter.shelfViewMode);
   return {
     includeTypes: [...filter.includeTypes],
     excludeTypes: [...filter.excludeTypes],
@@ -215,6 +216,7 @@ function cloneFilter(filter: FilterConfig): FilterConfig {
     shelfSortMode: sanitizeShelfSortMode(filter.shelfSortMode),
     shelfOrder: sanitizeShelfIds(filter.shelfOrder),
     shelfPinned: sanitizeShelfIds(filter.shelfPinned),
+    ...(shelfViewMode ? { shelfViewMode } : {}),
     ...(Object.keys(shortcuts).length > 0 ? { shortcuts } : {}),
   };
 }
@@ -236,6 +238,10 @@ function changedFilter(before: FilterConfig, after: FilterConfig): Partial<Filte
   const values = cloneFilter(after);
   const patch: Partial<FilterConfig> = Object.fromEntries(Object.entries(values).filter(([key, value]) =>
     key !== 'shortcuts' && JSON.stringify(previous[key as keyof FilterConfig]) !== JSON.stringify(value)));
+  // shelfViewMode 为 undefined 时键被省略，需显式比对以捕获“重置回自动默认”的清除变更。
+  if (previous.shelfViewMode !== values.shelfViewMode) {
+    patch.shelfViewMode = values.shelfViewMode;
+  }
   for (const action of Object.keys(DEFAULT_SHORTCUTS) as ShortcutAction[]) {
     if (previous.shortcuts?.[action] !== values.shortcuts?.[action]) {
       (patch.shortcuts ??= {})[action] = values.shortcuts?.[action] ?? '';
@@ -303,6 +309,7 @@ function sanitizeFilter(raw: unknown): FilterConfig {
   }
 
   const shortcuts = sanitizeShortcutOverrides(raw.shortcuts);
+  const shelfViewMode = sanitizeShelfViewMode(raw.shelfViewMode);
 
   return {
     includeTypes,
@@ -324,6 +331,7 @@ function sanitizeFilter(raw: unknown): FilterConfig {
     shelfSortMode: sanitizeShelfSortMode(raw.shelfSortMode),
     shelfOrder: sanitizeShelfIds(raw.shelfOrder),
     shelfPinned: sanitizeShelfIds(raw.shelfPinned),
+    ...(shelfViewMode ? { shelfViewMode } : {}),
     ...(Object.keys(shortcuts).length > 0 ? { shortcuts } : {}),
   };
 }
@@ -1367,7 +1375,7 @@ export class SyncStore {
           this.#mergeRemoteSettings(data.settings, reset || !!sentSettings || !!this.#pendingSettings);
         }
         if (this.#pendingSettings) {
-          this.settings = applyPatch(this.settings, this.#pendingSettings, this.#settingsBase);
+          this.settings = cloneSettings(applyPatch(this.settings, this.#pendingSettings, this.#settingsBase));
           this.#pendingSettings = { ...this.#pendingSettings, updatedAt: this.settings.updatedAt };
           if (this.settings.filter.crossDeviceResume === false) this.pendingRemoteResume = null;
         }
@@ -1530,7 +1538,7 @@ export class SyncStore {
     }
     this.pendingChangeCount = this.#pendingChanges.size;
     if (guest.meta.pendingSettings) {
-      this.settings = applyPatch(this.settings, guest.meta.pendingSettings, this.#settingsBase);
+      this.settings = cloneSettings(applyPatch(this.settings, guest.meta.pendingSettings, this.#settingsBase));
       this.#pendingSettings = mergePatches(this.#pendingSettings, {
         ...guest.meta.pendingSettings, updatedAt: this.settings.updatedAt,
       });

@@ -33,6 +33,8 @@ export type StudyMode = 'practice' | 'recite' | 'wrong' | 'undone' | 'mock';
 export type PracticeOrder = 'by-type' | 'by-type-topic' | 'random';
 /** 首页科目书架排序：recent=最近刷题在前（默认），custom=手动自定义顺序，default=目录默认顺序 */
 export type ShelfSortMode = 'recent' | 'custom' | 'default';
+/** 首页科目书架视图：carousel=3D 书架，grid=经典网格；省略时由端自动决定（墨水屏默认 grid，其余默认 carousel） */
+export type ShelfViewMode = 'carousel' | 'grid';
 export type QuestionResult = 'correct' | 'other';
 export type MasteryThreshold = 0 | 1 | 2 | 3;
 
@@ -342,6 +344,8 @@ export interface FilterConfig {
   shelfOrder?: string[];
   /** 置顶科目 id 列表（recent/custom 下排最前，按置顶先后）；随 filter_json 同步 */
   shelfPinned?: string[];
+  /** 首页书架视图（省略时由端自动决定：墨水屏默认 grid，其余默认 carousel）；随 filter_json 同步 */
+  shelfViewMode?: ShelfViewMode;
 }
 
 export type SetQuestionOutcome = 'unanswered' | 'correct' | 'other';

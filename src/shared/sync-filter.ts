@@ -5,6 +5,7 @@ import type {
   MasteryThreshold,
   PracticeOrder,
   ShelfSortMode,
+  ShelfViewMode,
   ShortcutAction,
   ShortcutMap,
 } from './types';
@@ -13,6 +14,7 @@ import { isMember, isPlainObject, MAX_ID_LENGTH, type ValidationResult } from '.
 const QUESTION_TYPES = new Set<FilterQuestionType>(FILTER_QUESTION_TYPES);
 const PRACTICE_ORDERS = new Set<PracticeOrder>(['by-type', 'by-type-topic', 'random']);
 const SHELF_SORT_MODES = new Set<ShelfSortMode>(['recent', 'custom', 'default']);
+const SHELF_VIEW_MODES = new Set<ShelfViewMode>(['carousel', 'grid']);
 const MAX_SHELF_IDS = 64;
 const MASTERY_THRESHOLDS = new Set<MasteryThreshold>([0, 1, 2, 3]);
 const SHORTCUT_ACTIONS = new Set<ShortcutAction>([
@@ -134,6 +136,12 @@ export function validateFilterConfig(value: unknown): ValidationResult<FilterCon
       return { ok: false, error: "settings.filter.shelfSortMode 必须为 'recent'、'custom' 或 'default'" };
     }
     filter.shelfSortMode = value.shelfSortMode;
+  }
+  if (value.shelfViewMode !== undefined) {
+    if (!isMember(SHELF_VIEW_MODES, value.shelfViewMode)) {
+      return { ok: false, error: "settings.filter.shelfViewMode 必须为 'carousel' 或 'grid'" };
+    }
+    filter.shelfViewMode = value.shelfViewMode;
   }
   for (const key of ['shelfOrder', 'shelfPinned'] as const) {
     if (value[key] === undefined) continue;

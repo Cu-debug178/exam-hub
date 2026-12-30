@@ -1,4 +1,4 @@
-import type { ShelfSortMode } from '../../shared/types';
+import type { ShelfSortMode, ShelfViewMode } from '../../shared/types';
 
 /**
  * 首页科目书架动态排序（纯函数，可单测）。
@@ -115,4 +115,16 @@ export function sanitizeShelfIds(raw: unknown, max = 64): string[] {
 
 export function sanitizeShelfSortMode(raw: unknown): ShelfSortMode {
   return raw === 'custom' || raw === 'default' || raw === 'recent' ? raw : 'recent';
+}
+
+export function sanitizeShelfViewMode(raw: unknown): ShelfViewMode | undefined {
+  return raw === 'carousel' || raw === 'grid' ? raw : undefined;
+}
+
+/** 显式选择始终优先生效；未指定时墨水屏回退经典网格，其余默认 3D 书架。 */
+export function resolveShelfViewMode(
+  mode: ShelfViewMode | undefined,
+  isEink: boolean
+): ShelfViewMode {
+  return mode ?? (isEink ? 'grid' : 'carousel');
 }
