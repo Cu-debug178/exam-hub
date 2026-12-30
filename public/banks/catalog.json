@@ -51,18 +51,19 @@
           "file": "/banks/javaee-exam.json",
           "hasExamBlueprint": false,
           "id": "javaee-exam",
-          "questionCount": 482,
-          "title": "JavaWeb · zip权威单选判断+模拟卷PDF+填空+分录（482题）",
+          "questionCount": 480,
+          "title": "JavaWeb · zip权威单选判断+模拟卷PDF+填空+分录（480题）",
           "typeCounts": {
-            "ai-supplement": 6,
+            "ai-supplement": 5,
             "blank": 94,
-            "fenlu": 3,
+            "fenlu": 2,
             "judge": 241,
             "single": 138
-          }
+          },
+          "contentVersion": "13228e9a"
         }
       ],
-      "description": "主库 482 题：zip权威单选/判断 + 模拟卷PDF补回7题（单选138、判断241），填空 94 题，分录题 3 题，AI补充 6 题。固定卷42题与模拟考试PDF原卷一致。",
+      "description": "主库 480 题：zip权威单选/判断 + 模拟卷PDF补回7题（单选138、判断241），填空 94 题，分录题 2 题（模拟卷），AI补充 5 题（自测分录真题）。固定卷42题与模拟考试PDF原卷一致。",
       "id": "javaee",
       "name": "JavaEE",
       "shortName": "JavaEE"

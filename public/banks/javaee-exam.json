@@ -13845,44 +13845,6 @@
     },
     {
       "answerFormats": {
-        "brief": "用 setter 注入两类雇员，并用 JUnit 4 初始化容器、取 Bean 验证工资。",
-        "points": [
-          "1–5：SalariedEmployee、2000、HourlyEmployee、hourSalary、20。",
-          "6–9：BeanFactory、Before、ClassPathXmlApplicationContext、Test。",
-          "10–14：getBean、getSalary、Test、he、toString。"
-        ],
-        "detail": "按 zip 补齐全部 14 空，数值示例采用 zip 首项的月薪 2000、工时 20。固定薪员工十月工资 2100 元；小时工十月工资为 20×100+100=2100 元。初始化使用 JUnit 4 的 @Before，测试方法使用 @Test，容器按 Bean id 取对象。\n\nzip 原始参考答案（分号分隔项为原文候选，不代表每项都可互换；例如 @Before 和 @Test 的职责不同，类名大小写须与代码一致）：\n(1)\nSalariedEmployee;SalariedEmploye;SalariedEmployee类;salariedEmployee\n\n\n(2)\n2000;2000元;3000;2100\n\n\n(3)\nHourlyEmployee;HourlyEmploye;hourlyEmployee;Hourly\n(4)\nhourSalary;hoursalary;hourSalarys;hourPay\n\n\n(5)\n20;160;100;10\n\n\n(6)\nBeanFactory;ApplicationContext;Factory;BeanFactroy\n\n\n(7)\nBefore;Test;BeforeClass;After\n\n\n(8)\nClassPathXmlApplicationContext;FileSystemXmlApplicationContext;ApplicationContext;XmlBeanFa\n\n\n(9)\nTest;Before;After;Ignore\n\n\n(10)\ngetBean;getBeans;getObject;createBean\n\n\n(11)\ngetSalary;getSalaries;getPay;getName\n\n\n(12)\nTest;Before;After;Ignore\n\n\n(13)\nhe;sm;he1;hourlyEmployee\n\n\n(14)\ntoString;toString();getName;print"
-      },
-      "correctAnswer": [
-        "SalariedEmployee",
-        "2000",
-        "HourlyEmployee",
-        "hourSalary",
-        "20",
-        "BeanFactory",
-        "Before",
-        "ClassPathXmlApplicationContext",
-        "Test",
-        "getBean",
-        "getSalary",
-        "Test",
-        "he",
-        "toString"
-      ],
-      "examTag": "自测",
-      "id": "javaee-selftest-471",
-      "source": "学习通自测（李长青）；权威zip 分录.txt:1",
-      "stem": "某公司的雇员分为以下几类：Employee（父类，属性为姓名 name、生日月份 month；方法 getSalary(int month) 根据月份确定工资，该月过生日额外奖励 100 元）；SalariedEmployee（拿固定工资，属性 monthsalary）；HourlyEmployee（按小时计薪，每月超出 160 小时部分按 1.5 倍发放，属性 hourSalary、monthHour）。请用 setter 方法注入完成对象的创建，并编写单元测试。程序代码如下，请填写程序中注释提示的代码。\n\n一．applicationContext.xml（bean 工厂配置）\n\n```xml\n<!-- 装配固定月薪员工 -->\n<bean id=\"sm\" class=\"com.hkd.employee.______1______\"><!-- 1处填写固定月薪员工类名 -->\n<property name=\"name\" value=\"tom\"/>\n<property name=\"month\" value=\"10\"/>\n<property name=\"monthsalary\" value=\"______2______\"/><!-- 2处填写月薪数值 --></bean>\n<!-- 装配小时工 -->\n<bean id=\"he\" class=\"com.hkd.employee.______3______\"><!-- 3处填写按小时计薪员工类名 -->\n<property name=\"name\" value=\"tom\"/>\n<property name=\"month\" value=\"10\"/>\n<property name=\"______4______\" value=\"100\"/><!-- 4处填写每小时工资属性名 -->\n<property name=\"monthHour\" value=\"______5______\"/><!-- 5处填写月工作小时数 -->\n</bean>\n```\n\n二．单元测试类 EmployeeTest\n\n```java\n______6______ factory = null;//6处填写Bean工厂接口名\n@______7______//7处填写初始化方法注解\npublic void init() {\nfactory = new ______8______(\"app*.xml\");//8处填写加载配置文件的上下文类名\n}\n@______9______//9处填写测试方法注解\npublic void testSalaried() {\nSalariedEmployee sm = (SalariedEmployee) factory.______10______(\"sm\");//10处填写从工厂获取Bean的方法\nSystem.out.println(sm.______11______(10));//11处填写计算工资的方法\n}\n@______12______\npublic void testHourly() {\nHourlyEmployee he=(HourlyEmployee)factory.getBean(\"______13______\");//13处填写小时工Bean的id\nSystem.out.println(he.______14______());//14处填写输出员工信息的方法（需完善toString）\nSystem.out.println(he.getSalary(10));\n}\n```",
-      "tags": [
-        "Spring",
-        "XML 装配",
-        "JUnit"
-      ],
-      "topic": "Spring",
-      "type": "fenlu"
-    },
-    {
-      "answerFormats": {
         "brief": "客户模糊查询可能匹配多条记录，通常用 selectList() 返回列表。",
         "detail": "【官方答案】已按模拟卷PDF标准答案核对；一空多个等价答案时填任一均判对。\nSQL 中的 LIKE 决定哪些客户符合条件。一次查询可能得到零条、一条或多条记录，SqlSession.selectList() 可将这些记录映射为 List<Customer>。selectOne() 要求结果至多一条，返回多条时会抛出异常。",
         "points": [
@@ -14021,258 +13983,6 @@
       "tags": [
         "模拟卷",
         "数组批量查询"
-      ],
-      "topic": "MyBatis",
-      "type": "fenlu"
-    },
-    {
-      "answerFormats": {
-        "brief": "路径里的 sheetNo 绑定给 number，业务方法 readSheet 调用 baseMapper.selectById，以 sheet_no 为查询条件。",
-        "detail": "（1）`Data`　Lombok 的 @Data 同时提供 getter、setter、equals、hashCode 和 toString 等方法。\n（2）`herb_sheet`　@TableName 取数据库中的表名，类名 HerbSheet 仍用于 Java 泛型。\n（3）`sheet_no`　@TableId 的参数写主键列名。Java 的 sheetNo 对应 BIGINT 列 sheet_no。\n（4）`site_label`　origin 保存采集地。字段名与列名语义相同、拼写不同，须显式指定 site_label。\n（5）`BaseMapper`　持久层继承 BaseMapper<HerbSheet> 后就有按主键查询的通用方法。\n（6）`IService`　业务接口继承 IService，泛型仍是单个实体类型。\n（7）`Service`　@Service 让组件扫描将实现类注册为业务 Bean。\n（8）`selectById`　调用者 baseMapper 是 SheetMapper，传入一个主键时调用 selectById，返回一条实体或 null。\n（9）`RestController`　@RestController 组合了 @Controller 和 @ResponseBody，返回对象由消息转换器写出。\n（10）`Autowired`　@Autowired 按 SheetService 类型注入已注册的实现对象。\n（11）`GetMapping`　@GetMapping 只处理 GET，拼上类级路径得到 /herb/sheets/{sheetNo}。\n（12）`PathVariable`　编号在 URL 的路径段中。显式写出模板名 sheetNo 后，形参可以叫 number。\n（13）`readSheet`　变量 sheets 的类型是 SheetService，题设接口声明的业务方法为 readSheet。\n（14）`DruidDataSource`　完整类名为 com.alibaba.druid.pool.DruidDataSource，它管理数据库连接。\n（15）`MybatisSqlSessionFactoryBean`　MybatisSqlSessionFactoryBean 使用 herbPool 构建支持 MyBatis-Plus 的 SqlSessionFactory。注意 Mybatis 的小写 b。\n\n代入请求后，number 的值是 3106L。查询条件为 `WHERE sheet_no = ?`，返回行的 site_label 会出现在 JSON 的 origin 属性中。",
-        "points": [
-          "实体映射（第 1–4 空）`Data`、`herb_sheet`、`sheet_no`、`site_label`。",
-          "持久层和业务层（第 5–8 空）`BaseMapper`、`IService`、`Service`、`selectById`。",
-          "请求处理（第 9–13 空）`RestController`、`Autowired`、`GetMapping`、`PathVariable`、`readSheet`。",
-          "数据访问配置（第 14–15 空）`DruidDataSource`、`MybatisSqlSessionFactoryBean`。"
-        ]
-      },
-      "correctAnswer": [
-        "Data",
-        "herb_sheet",
-        "sheet_no",
-        "site_label",
-        "BaseMapper",
-        "IService",
-        "Service",
-        "selectById",
-        "RestController",
-        "Autowired",
-        "GetMapping",
-        "PathVariable",
-        "readSheet",
-        "DruidDataSource",
-        "MybatisSqlSessionFactoryBean"
-      ],
-      "examTag": "变体模拟",
-      "id": "javaee-variant-1-1",
-      "source": "分录变体模拟（AI生成，母题变体）",
-      "stem": "标本馆扫码查档（15 空）\n扫描标本袋上的编号 3106，前端发送 GET /herb/sheets/3106，要求直接返回这一份标本的 JSON。herb_sheet 表中 sheet_no 为 BIGINT 主键，taxon、site_label、cabinet_code 均为 VARCHAR，依次记录分类名、采集地和柜号。Java 属性 origin 表示采集地。\n采用 SSM 和 MyBatis-Plus。各类分文件，省略导包。已启用组件扫描、MVC 注解驱动及 JSON 转换。按编号填空，只填缺少的部分。\n\n一、实体与业务层。用 Lombok 的组合注解生成存取方法、equals 和 toString。业务实现使用父类提供的 baseMapper。\n```java\n@______1______\n@TableName(\"______2______\")\npublic class HerbSheet {\n    @TableId(\"______3______\")\n    private Long sheetNo;\n    @TableField(\"taxon\")\n    private String taxon;\n    @TableField(\"______4______\")\n    private String origin;\n    @TableField(\"cabinet_code\")\n    private String cabinetCode;\n}\n\npublic interface SheetMapper extends ______5______<HerbSheet> {}\n\npublic interface SheetService extends ______6______<HerbSheet> {\n    HerbSheet readSheet(Long number);\n}\n\n@______7______ // Spring 业务层专用注解\npublic class SheetServiceImpl\n        extends ServiceImpl<SheetMapper, HerbSheet>\n        implements SheetService {\n    @Override\n    public HerbSheet readSheet(Long number) {\n        return baseMapper.______8______(number);\n    }\n}\n```\n二、控制层。用一个组合注解使全类方法默认写响应体，字段用 Spring 按类型自动装配。方法使用 GET 专用映射。\n```java\n@______9______\n@RequestMapping(\"/herb\")\npublic class SheetController {\n    @______10______\n    private SheetService sheets;\n\n    @______11______(\"/sheets/{sheetNo}\")\n    public HerbSheet show(@______12______(\"sheetNo\") Long number) {\n        return sheets.______13______(number);\n    }\n}\n```\n三、补全 Spring 配置中的两个类名。已加载连接属性，Mapper 位于 cn.herb.dao 包。\n```xml\n<bean id=\"herbPool\" class=\"com.alibaba.druid.pool.______14______\">\n    <property name=\"driverClassName\" value=\"${herb.driver}\"/>\n    <property name=\"url\" value=\"${herb.url}\"/>\n    <property name=\"username\" value=\"${herb.user}\"/>\n    <property name=\"password\" value=\"${herb.password}\"/>\n    <property name=\"validationQuery\" value=\"SELECT 1\"/>\n</bean>\n<bean id=\"herbFactory\"\n      class=\"com.baomidou.mybatisplus.extension.spring.______15______\">\n    <property name=\"dataSource\" ref=\"herbPool\"/>\n</bean>\n<bean class=\"org.mybatis.spring.mapper.MapperScannerConfigurer\">\n    <property name=\"basePackage\" value=\"cn.herb.dao\"/>\n</bean>\n```",
-      "tags": [
-        "AI补充",
-        "分录变体",
-        "按主键查询",
-        "RestController",
-        "新加"
-      ],
-      "topic": "MyBatis-Plus",
-      "type": "fenlu"
-    },
-    {
-      "answerFormats": {
-        "brief": "用 @RequestParam(\"bayId\") 接收 46，构造器注入 BayService，服务内部的 this.getById(slot) 按 bay_id 查询。",
-        "detail": "（1）`Controller`　普通 MVC 控制器用 @Controller。此题把响应体注解限定在 locate 方法上。\n（2）`Autowired`　@Autowired 标在构造器上，Spring 在创建控制器时传入 BayService，构造器再给 final 字段赋值。单构造器通常可省略该注解，本题要求写出。\n（3）`ResponseBody`　@ResponseBody 使方法返回的 ParcelBay 经 JSON 消息转换器写入响应体。\n（4）`RequestParam`　编号出现在问号后的参数表中，用 @RequestParam 做绑定。\n（5）`bayId`　浏览器发送的键名是 bayId。slot 只是形参名，bay_id 则是数据库列名。\n（6）`TableName`　@TableName 指定整张表与 ParcelBay 的对应关系。\n（7）`Integer`　INT 对应 Java 的 int，本题指定包装类型，所以填写 Integer。\n（8）`locker_code`　cabinet 保存柜机编码，@TableField 需要的实际列名是 locker_code。\n（9）`ParcelBay`　BaseMapper 的泛型决定单行记录的实体类型，因此用 ParcelBay。\n（10）`IService`　BayService 要继承 MyBatis-Plus 通用业务接口 IService<ParcelBay>。\n（11）`ServiceImpl`　ServiceImpl 是通用业务实现类，它封装对 Mapper 的调用。\n（12）`BayMapper`　两个泛型按 Mapper、实体排列。BayMapper 已经继承 BaseMapper<ParcelBay>，与第二个泛型匹配。\n（13）`getById`　此处的 this 是业务对象，按主键查询用 getById。若在这里再次调用 lookupBay，会递归调用自身。\n（14）`lockerPool`　ref 按 Bean 名引用连接池，name 中的 dataSource 是工厂的属性名。\n（15）`cn.campus.locker.persistence`　basePackage 需要 Mapper 接口的 Java 包名。保留点号，末尾无需加 BayMapper。\n\n带入样例可沿着 `locate(46) → lookupBay(46) → getById(46)` 核对。最终条件是 `WHERE bay_id = ?`，查询到的 locker_code 映射为 cabinet。",
-        "points": [
-          "控制器与参数（第 1–5 空）`Controller`、`Autowired`、`ResponseBody`、`RequestParam`、`bayId`。",
-          "实体与 Mapper（第 6–9 空）`TableName`、`Integer`、`locker_code`、`ParcelBay`。",
-          "业务接口与实现（第 10–13 空）`IService`、`ServiceImpl`、`BayMapper`、`getById`。",
-          "依赖装配（第 14–15 空）`lockerPool`、`cn.campus.locker.persistence`。"
-        ]
-      },
-      "correctAnswer": [
-        "Controller",
-        "Autowired",
-        "ResponseBody",
-        "RequestParam",
-        "bayId",
-        "TableName",
-        "Integer",
-        "locker_code",
-        "ParcelBay",
-        "IService",
-        "ServiceImpl",
-        "BayMapper",
-        "getById",
-        "lockerPool",
-        "cn.campus.locker.persistence"
-      ],
-      "examTag": "变体模拟",
-      "id": "javaee-variant-1-2",
-      "source": "分录变体模拟（AI生成，母题变体）",
-      "stem": "快递柜格口定位（15 空）\n维修员在页面输入格口编号 46。浏览器发出 GET /lockers/lookup?bayId=46，页面根据返回的 JSON 显示所属柜机和楼层。parcel_bay 表含 bay_id（INT 主键）、locker_code（VARCHAR，柜机编码）、floor_no（INT，楼层）、door_state（VARCHAR，门状态）。实体用包装类型表示整数。\n请补齐 SSM 与 MyBatis-Plus 代码。各类分文件，省略导包，Spring 已启用组件扫描和 MVC 的 JSON 转换。使用普通控制器，显式标注 Spring 的构造器自动装配注解。\n\n一、从请求进入控制层。形参 slot 接收问号后的编号。只让当前方法将对象写入响应体。\n```java\n@______1______\n@RequestMapping(\"/lockers\")\npublic class BayController {\n    private final BayService service;\n\n    @______2______\n    public BayController(BayService service) {\n        this.service = service;\n    }\n\n    @GetMapping(\"/lookup\")\n    @______3______\n    public ParcelBay locate(@______4______(\"______5______\") Integer slot) {\n        return service.lookupBay(slot);\n    }\n}\n```\n二、实体和 Mapper。cabinet 存柜机编码，Mapper 位于 cn.campus.locker.persistence 包。\n```java\n@Data\n@______6______(\"parcel_bay\")\npublic class ParcelBay {\n    @TableId(\"bay_id\")\n    private ______7______ bayId;\n    @TableField(\"______8______\")\n    private String cabinet;\n    @TableField(\"floor_no\")\n    private Integer floor;\n    @TableField(\"door_state\")\n    private String state;\n}\n\npublic interface BayMapper extends BaseMapper<______9______> {}\n```\n三、业务实现直接调用自身继承的通用业务层方法，按主键取一条记录。\n```java\npublic interface BayService extends ______10______<ParcelBay> {\n    ParcelBay lookupBay(Integer slot);\n}\n\n@Service\npublic class BayServiceImpl\n        extends ______11______<______12______, ParcelBay>\n        implements BayService {\n    @Override\n    public ParcelBay lookupBay(Integer slot) {\n        return this.______13______(slot);\n    }\n}\n```\n四、Spring 配置片段。连接池 Bean 的 id 为 lockerPool，按包扫描格口 Mapper。\n```xml\n<bean id=\"bayFactory\"\n      class=\"com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean\">\n    <property name=\"dataSource\" ref=\"______14______\"/>\n</bean>\n<bean class=\"org.mybatis.spring.mapper.MapperScannerConfigurer\">\n    <property name=\"basePackage\" value=\"______15______\"/>\n</bean>\n```",
-      "tags": [
-        "AI补充",
-        "分录变体",
-        "按主键查询",
-        "构造器注入",
-        "新加"
-      ],
-      "topic": "MyBatis-Plus",
-      "type": "fenlu"
-    },
-    {
-      "answerFormats": {
-        "brief": "kit_code 是外部给定的字符串主键，路径名 tag 绑定给 code，业务层用 getBaseMapper().selectById(barcode) 查询。",
-        "detail": "（1）`TableId`　@TableId 在实体上声明主键，通用的按 ID 查询方法从这里取得主键映射。\n（2）`kit_code`　value 填数据库主键列 kit_code，映射到 Java 属性 code。\n（3）`INPUT`　IdType.INPUT 表示插入时由调用方提供主键。它说明条码的来源，查询仍使用传入的完整主键值。\n（4）`String`　条码含字母、连字符和前导零，VARCHAR 对应的 Java 类型为 String。\n（5）`TableField`　焦距是普通列，使用 @TableField 指定映射。\n（6）`focal_mm`　focalLength 表示以毫米计的焦距，对应 focal_mm。直接按驼峰转换会得到另一列名。\n（7）`LensKit`　ServiceImpl 的第二个泛型是实体，与 LensMapper 处理的 LensKit 一致。\n（8）`LensCatalog`　implements 后填写控制器所依赖的业务接口 LensCatalog，loadKit 正是它声明的方法。\n（9）`getBaseMapper`　getBaseMapper() 返回 ServiceImpl 第一个泛型对应的 Mapper，此处可赋给 LensMapper。\n（10）`selectById`　dao 是持久层接口，调用 selectById，参数 barcode 已是主键值。\n（11）`RequestMapping`　类上的 @RequestMapping 提供公共前缀 /gear，方法上的路径接在它后面。\n（12）`GET`　RequestMethod.GET 使该映射仅响应 GET 请求。\n（13）`tag`　路径占位符为 {tag}，注解里写 tag，去掉花括号。形参名 code 可以不同。\n（14）`MapperScannerConfigurer`　MapperScannerConfigurer 将指定包中的 Mapper 接口注册到 Spring 容器。\n（15）`cn.studio.gear.mapper`　从全限定名去掉末尾的 .LensMapper，剩下的部分才是扫描包。\n\n请求到达 detail 时，code 完整保留 `LK-008`。最后绑定到 `WHERE kit_code = ?` 的也是这串字符。包签 bag_tag 只是普通字段。",
-        "points": [
-          "主键与字段（第 1–6 空）`TableId`、`kit_code`、`INPUT`、`String`、`TableField`、`focal_mm`。",
-          "业务层调用（第 7–10 空）`LensKit`、`LensCatalog`、`getBaseMapper`、`selectById`。",
-          "路由与绑定（第 11–13 空）`RequestMapping`、`GET`、`tag`。",
-          "扫描配置（第 14–15 空）`MapperScannerConfigurer`、`cn.studio.gear.mapper`。"
-        ]
-      },
-      "correctAnswer": [
-        "TableId",
-        "kit_code",
-        "INPUT",
-        "String",
-        "TableField",
-        "focal_mm",
-        "LensKit",
-        "LensCatalog",
-        "getBaseMapper",
-        "selectById",
-        "RequestMapping",
-        "GET",
-        "tag",
-        "MapperScannerConfigurer",
-        "cn.studio.gear.mapper"
-      ],
-      "examTag": "变体模拟",
-      "id": "javaee-variant-1-3",
-      "source": "分录变体模拟（AI生成，母题变体）",
-      "stem": "按器材条码查镜头套件（15 空）\n摄影实验室将条码 LK-008 贴在镜头包上。lab_lens_kit 表使用 kit_code（VARCHAR）作主键，业务人员在入库时填写条码。另有 maker_name（VARCHAR，厂商）、focal_mm（INT，焦距）、bag_tag（VARCHAR，包签）。输入 GET /gear/lens/LK-008 应当返回对应套件的 JSON。\n补齐采用 SSM、MyBatis-Plus 的代码。各类分文件并省略导包，已启用 MVC 注解驱动和 JSON 转换。保持条码原样，使用调用方输入主键的策略。\n\n一、补齐实体注解、主键类型和焦距列映射。\n```java\n@Data\n@TableName(\"lab_lens_kit\")\npublic class LensKit {\n    @______1______(value = \"______2______\", type = IdType.______3______)\n    private ______4______ code;\n    @TableField(\"maker_name\")\n    private String maker;\n    @______5______(\"______6______\")\n    private Integer focalLength;\n    @TableField(\"bag_tag\")\n    private String bagTag;\n}\n```\n二、Mapper 与业务层。实现类通过父类的公开 getter 取得本实体对应的 Mapper，再调用其主键查询方法。\n```java\npublic interface LensMapper extends BaseMapper<LensKit> {}\n\npublic interface LensCatalog extends IService<LensKit> {\n    LensKit loadKit(String barcode);\n}\n\n@Service\npublic class LensCatalogImpl\n        extends ServiceImpl<LensMapper, ______7______>\n        implements ______8______ {\n    @Override\n    public LensKit loadKit(String barcode) {\n        LensMapper dao = this.______9______();\n        return dao.______10______(barcode);\n    }\n}\n```\n三、控制层按 setter 方式自动装配。类和方法都用 Spring MVC 的通用请求映射注解，方法限定 GET。按路径模板显式指定绑定名。\n```java\n@Controller\n@______11______(\"/gear\")\npublic class LensController {\n    private LensCatalog catalog;\n\n    @Autowired\n    public void setCatalog(LensCatalog catalog) {\n        this.catalog = catalog;\n    }\n\n    @ResponseBody\n    @RequestMapping(value = \"/lens/{tag}\", method = RequestMethod.______12______)\n    public LensKit detail(@PathVariable(\"______13______\") String code) {\n        return catalog.loadKit(code);\n    }\n}\n```\n四、在 Spring 配置中补齐 Mapper 扫描器的类名和扫描包名。已定义数据源及唯一的 MyBatis-Plus 会话工厂。LensMapper 的全限定名是 cn.studio.gear.mapper.LensMapper。\n```xml\n<bean class=\"org.mybatis.spring.mapper.______14______\">\n    <property name=\"basePackage\" value=\"______15______\"/>\n</bean>\n```",
-      "tags": [
-        "AI补充",
-        "分录变体",
-        "按主键查询",
-        "TableId",
-        "新加"
-      ],
-      "topic": "MyBatis-Plus",
-      "type": "fenlu"
-    },
-    {
-      "answerFormats": {
-        "brief": "看传给 selectList 的第二个参数。chosen 已转换为 keys，foreach 遍历 list，每次绑定 #{sid}。",
-        "detail": "（1）`walk-db.properties`　属性文件在类路径根目录，resource 只写文件名 walk-db.properties。\n（2）`cn.walk.model`　包扫描使用实体所在的包名 cn.walk.model，扫描后可以直接用类名作为别名。\n（3）`hike`　default 要与下层 environment 的 id 完全相同，此处为 hike。\n（4）`JDBC`　JDBC 事务管理器使用 JDBC 连接的提交与回滚机制。\n（5）`POOLED`　POOLED 是 MyBatis 内置池化数据源的类型别名。\n（6）`${walk.password}`　属性文件中存放密码的键是 walk.password。在配置加载阶段，用 ${walk.password} 取出它的值。\n（7）`sql/WalkQuery.xml`　资源地址从类路径根开始，用斜杠连接目录 sql 和文件名 WalkQuery.xml。\n（8）`matchStops`　测试语句名去掉 namespace 和随后的点号，余下的 matchStops 是 select 的 id。\n（9）`TrailStop`　resultType 表示一行对应的实体。三个 SQL 列别名分别匹配 TrailStop 的三个属性。\n（10）`list`　第二个实参 keys 是 List<Integer>。MyBatis 为直接传入的 List 提供 list 键。这里要求 List 专用名，不能按原数组填 array。\n（11）`#{sid}`　item 将本轮站号命名为 sid。#{sid} 生成一个 JDBC 参数，三轮分别绑定 19、4、12。\n（12）`getResourceAsReader`　左侧声明为 Reader，Resources.getResourceAsReader 按字符流方式读取配置。\n（13）`SqlSessionFactoryBuilder`　先创建 SqlSessionFactoryBuilder，再用它的 build(in) 解析配置、生成工厂。\n（14）`selectList`　查询可能返回多行，selectList 把每一行映射为 TrailStop 并组成列表。\n（15）`close`　在 finally 内调用 close()，即使读取结果时发生异常也会释放已打开的会话。外层 try 自动关闭 Reader。\n\n三次迭代得到 `WHERE stop_id IN (?, ?, ?) ORDER BY stop_id`。若三个站号均存在，输出顺序是 4、12、19。排序来自 ORDER BY，IN 中的参数顺序不能保证结果顺序。",
-        "points": [
-          "核心配置（第 1–7 空）`walk-db.properties`、`cn.walk.model`、`hike`、`JDBC`、`POOLED`、`${walk.password}`、`sql/WalkQuery.xml`。",
-          "动态查询（第 8–11 空）`matchStops`、`TrailStop`、`list`、`#{sid}`。",
-          "测试与资源释放（第 12–15 空）`getResourceAsReader`、`SqlSessionFactoryBuilder`、`selectList`、`close`。"
-        ]
-      },
-      "correctAnswer": [
-        "walk-db.properties",
-        "cn.walk.model",
-        "hike",
-        "JDBC",
-        "POOLED",
-        "${walk.password}",
-        "sql/WalkQuery.xml",
-        "matchStops",
-        "TrailStop",
-        "list",
-        "#{sid}",
-        "getResourceAsReader",
-        "SqlSessionFactoryBuilder",
-        "selectList",
-        "close"
-      ],
-      "examTag": "变体模拟",
-      "id": "javaee-variant-2-1",
-      "source": "分录变体模拟（AI生成，母题变体）",
-      "stem": "步道驿站批量定位（15 空）\n路线编辑器给出编号数组 {19, 4, 12}。测试程序先用 Arrays.asList 将 Integer[] 转成 List<Integer>，再一次查出这些驿站，按站号升序逐条输出。编号数组非空。\nMySQL 表 trail_stop 含 stop_id（INT 主键）、stop_name、line_code。实体 cn.walk.model.TrailStop 已提供属性 stopId、spot、lineCode 及存取方法和 toString。连接参数在类路径根目录 walk-db.properties，键为 walk.driver、walk.url、walk.user、walk.password。映射文件放在类路径的 sql 目录，文件名为 WalkQuery.xml。\n补齐以下 MyBatis 3 片段。XML 声明和 DTD、测试类的导包已省略。事务用 JDBC 管理，数据源选 MyBatis 内置连接池，类型别名沿用类名大小写。\n\n一、walk-config.xml\n```xml\n<configuration>\n    <properties resource=\"______1______\"/>\n    <typeAliases>\n        <package name=\"______2______\"/>\n    </typeAliases>\n    <environments default=\"______3______\">\n        <environment id=\"hike\">\n            <transactionManager type=\"______4______\"/>\n            <dataSource type=\"______5______\">\n                <property name=\"driver\" value=\"${walk.driver}\"/>\n                <property name=\"url\" value=\"${walk.url}\"/>\n                <property name=\"username\" value=\"${walk.user}\"/>\n                <property name=\"password\" value=\"______6______\"/>\n            </dataSource>\n        </environment>\n    </environments>\n    <mappers>\n        <mapper resource=\"______7______\"/>\n    </mappers>\n</configuration>\n```\n二、WalkQuery.xml。按测试中的完整语句名填写局部 id。遍历时用专指 List 的内置名称，循环体填完整的预编译参数占位符。\n```xml\n<mapper namespace=\"cn.walk.dao.WalkQuery\">\n    <select id=\"______8______\" resultType=\"______9______\">\n        SELECT stop_id AS stopId, stop_name AS spot, line_code AS lineCode\n        FROM trail_stop WHERE stop_id IN\n        <foreach collection=\"______10______\" item=\"sid\"\n                 open=\"(\" separator=\",\" close=\")\">\n            ______11______\n        </foreach>\n        ORDER BY stop_id\n    </select>\n</mapper>\n```\n三、补全测试，使用字符流读取配置，在 finally 中释放会话。\n```java\n@Test\npublic void routePreview() throws IOException {\n    Integer[] chosen = {19, 4, 12};\n    List<Integer> keys = Arrays.asList(chosen);\n    try (Reader in = Resources.______12______(\"walk-config.xml\")) {\n        SqlSessionFactory f = new ______13______().build(in);\n        SqlSession session = f.openSession();\n        try {\n            List<TrailStop> rows = session.______14______(\n                \"cn.walk.dao.WalkQuery.matchStops\", keys);\n            for (TrailStop row : rows) System.out.println(row);\n        } finally {\n            session.______15______();\n        }\n    }\n}\n```",
-      "tags": [
-        "AI补充",
-        "分录变体",
-        "foreach",
-        "List传参",
-        "新加"
-      ],
-      "topic": "MyBatis",
-      "type": "fenlu"
-    },
-    {
-      "answerFormats": {
-        "brief": "Map 的键 berthKeys 指向 Long[]，循环变量 bid 绑定单个主键。berthView 定义结果映射，BerthRow 指向实体类。",
-        "detail": "（1）`conf/port-db.properties`　属性文件位于类路径的 conf 目录，resource 中应包含目录前缀。\n（2）`cn.port.entity.BerthInfo`　显式注册别名时，alias 是自定义简称，type 填实体的全限定类名。\n（3）`dispatch`　上层 default 指向 dispatch，所以具体环境的 id 也填 dispatch。\n（4）`${port.login}`　username 是数据源的属性名，其值用 ${port.login} 从文件读取。port.secret 对应密码。\n（5）`maps/BerthRead.xml`　mapper 的 resource 指向 XML 在类路径中的位置，保留 maps 目录和 .xml 后缀。\n（6）`cn.port.dao.BerthRead`　完整语句名末段是 fetchBerths，前面的 cn.port.dao.BerthRead 即为命名空间。\n（7）`BerthRow`　resultMap 的 type 指定一行映射到哪种对象。题设已将 BerthInfo 注册为 BerthRow。\n（8）`berthId`　column 使用表列 berth_id，property 填接收主键的 Java 属性 berthId。\n（9）`berthView`　select 的 resultMap 引用映射定义的 id，因此填 berthView。该映射负责把 pier_name 写入 pier。\n（10）`berthKeys`　传入的是整个 Map。从 args.put 的第一个参数可知，取出编号数组要用键 berthKeys。\n（11）`separator`　separator 只在相邻两次输出之间插入逗号。外层 SQL 已有括号，标签内无须再加一对。\n（12）`#{bid}`　item=\"bid\" 给当前 Long 值命名，#{bid} 每轮绑定一个值。用整个数组作为单个占位符无法展开多个编号。\n（13）`getResourceAsStream`　getResourceAsStream 返回 InputStream，与 try 中声明的字节流类型一致。\n（14）`openSession`　工厂的 openSession() 打开 SqlSession，内层 try 结束时自动关闭会话。\n（15）`args`　查询参数要保留外层 Map，才能按 berthKeys 取值。若直接传 selected，XML 将找不到这个键。\n\n按顺序绑定 92、17、53 后，SQL 条件为 `berth_id IN (?, ?, ?)`。若三行都存在，首行对象的 berthId 为 17，pier 来自这行的 pier_name。",
-        "points": [
-          "属性与别名（第 1–5 空）`conf/port-db.properties`、`cn.port.entity.BerthInfo`、`dispatch`、`${port.login}`、`maps/BerthRead.xml`。",
-          "命名空间与结果映射（第 6–9 空）`cn.port.dao.BerthRead`、`BerthRow`、`berthId`、`berthView`。",
-          "遍历数组（第 10–12 空）`berthKeys`、`separator`、`#{bid}`。",
-          "测试调用（第 13–15 空）`getResourceAsStream`、`openSession`、`args`。"
-        ]
-      },
-      "correctAnswer": [
-        "conf/port-db.properties",
-        "cn.port.entity.BerthInfo",
-        "dispatch",
-        "${port.login}",
-        "maps/BerthRead.xml",
-        "cn.port.dao.BerthRead",
-        "BerthRow",
-        "berthId",
-        "berthView",
-        "berthKeys",
-        "separator",
-        "#{bid}",
-        "getResourceAsStream",
-        "openSession",
-        "args"
-      ],
-      "examTag": "变体模拟",
-      "id": "javaee-variant-2-2",
-      "source": "分录变体模拟（AI生成，母题变体）",
-      "stem": "码头调度台核对泊位（15 空）\n值班员勾选三个泊位。系统将非空 Long[] 放进一个 Map，交给 MyBatis 3 执行一次批量查询，按编号升序输出。MySQL 表 port_berth 的 berth_id（BIGINT 主键）、pier_name（VARCHAR）、depth_cm（INT）依次对应 cn.port.entity.BerthInfo 的 berthId、pier、depthCm。实体已提供存取方法和 toString。\n数据库属性文件位于类路径 conf/port-db.properties，含 port.driver、port.url、port.login、port.secret 四个键。查询文件位于类路径 maps/BerthRead.xml。用别名 BerthRow 和显式结果映射，保留给出的大小写。省略 XML 声明、DTD 和测试导包。\n\n一、补全 port-config.xml。环境编号由 default 指定，用户名和密码均从属性文件取值。\n```xml\n<configuration>\n    <properties resource=\"______1______\"/>\n    <typeAliases>\n        <typeAlias alias=\"BerthRow\" type=\"______2______\"/>\n    </typeAliases>\n    <environments default=\"dispatch\">\n        <environment id=\"______3______\">\n            <transactionManager type=\"JDBC\"/>\n            <dataSource type=\"POOLED\">\n                <property name=\"driver\" value=\"${port.driver}\"/>\n                <property name=\"url\" value=\"${port.url}\"/>\n                <property name=\"username\" value=\"______4______\"/>\n                <property name=\"password\" value=\"${port.secret}\"/>\n            </dataSource>\n        </environment>\n    </environments>\n    <mappers><mapper resource=\"______5______\"/></mappers>\n</configuration>\n```\n二、BerthRead.xml。根据测试里的语句名补齐命名空间。使用本文件的结果映射，IN 的括号已写在标签外，循环体必须使用参数绑定。\n```xml\n<mapper namespace=\"______6______\">\n    <resultMap id=\"berthView\" type=\"______7______\">\n        <id column=\"berth_id\" property=\"______8______\"/>\n        <result column=\"pier_name\" property=\"pier\"/>\n        <result column=\"depth_cm\" property=\"depthCm\"/>\n    </resultMap>\n    <select id=\"fetchBerths\" parameterType=\"map\" resultMap=\"______9______\">\n        SELECT berth_id, pier_name, depth_cm FROM port_berth\n        WHERE berth_id IN (\n            <foreach collection=\"______10______\" item=\"bid\" ______11______=\",\">\n                ______12______\n            </foreach>\n        ) ORDER BY berth_id\n    </select>\n</mapper>\n```\n三、测试方法。使用字节流和 try-with-resources。\n```java\n@Test\npublic void inspectBerths() throws IOException {\n    Long[] selected = {92L, 17L, 53L};\n    Map<String, Object> args = new HashMap<>();\n    args.put(\"berthKeys\", selected);\n    try (InputStream in = Resources.______13______(\"port-config.xml\")) {\n        SqlSessionFactory f = new SqlSessionFactoryBuilder().build(in);\n        try (SqlSession sql = f.______14______()) {\n            List<BerthInfo> rows = sql.selectList(\n                \"cn.port.dao.BerthRead.fetchBerths\", ______15______);\n            rows.forEach(System.out::println);\n        }\n    }\n}\n```",
-      "tags": [
-        "AI补充",
-        "分录变体",
-        "foreach",
-        "Map传参",
-        "新加"
-      ],
-      "topic": "MyBatis",
-      "type": "fenlu"
-    },
-    {
-      "answerFormats": {
-        "brief": "Mapper 接收一个未命名的 int[]，XML 通过 array 遍历它。namespace 和 select 的 id 共同定位 querySchedule 方法。",
-        "detail": "（1）`SkyShow`　一行场次对应一个 SkyShow，多行结果由 List<SkyShow> 接收。\n（2）`dome.properties`　dome.properties 直接放在类路径根目录，resource 无须加目录。\n（3）`cn.dome.model`　要扫描实体包 cn.dome.model，才能在 resultType 中按类名使用别名。\n（4）`UNPOOLED`　UNPOOLED 代表 MyBatis 内置非池化数据源，它在每次请求连接时新建连接。\n（5）`${dome.pwd}`　属性文件的密码键写作 dome.pwd，所以使用 ${dome.pwd} 读取。\n（6）`cn/dome/mapper/ShowMapper.xml`　把包名 cn.dome.mapper 中的点换成斜杠，再接文件名 ShowMapper.xml，就是映射资源的路径。\n（7）`cn.dome.mapper.ShowMapper`　接口代理按 Java 全限定接口名查找映射，namespace 使用点号分隔，无文件扩展名。@Mapper 是接口标记，本题由核心配置加载 XML。\n（8）`querySchedule`　映射语句的 id 与方法名 querySchedule 完全一致，这样接口调用才能命中这条查询。\n（9）`SkyShow`　resultType 指定单行实体 SkyShow。SQL 已将 film_title 别名设为 title，与 Java 属性匹配。\n（10）`array`　唯一形参是未加 @Param 的 int[]，可通过内置键 array 访问。numbers 和 requested 分属接口与测试代码。\n（11）`(`　open 在第一项前生成左圆括号，与 close 的右圆括号配对，形成 IN 所需的值列表。\n（12）`#{num}`　item 是 num，#{num} 绑定当前场次号，三次迭代依次产生三个问号。\n（13）`build`　构建器调用 build(reader) 读取配置，返回 SqlSessionFactory。\n（14）`getMapper`　会话的 getMapper(ShowMapper.class) 返回与当前会话关联的代理对象。\n（15）`requested`　querySchedule 要求 int[] 参数，直接传 requested 可以保留接口声明和 XML 约定的参数形态。\n\n实际定位的语句为 `cn.dome.mapper.ShowMapper.querySchedule`。SQL 中的 `show_id IN (?, ?, ?)` 依次绑定 34、8、21。若三场都存在，按 8、21、34 输出。",
-        "points": [
-          "接口与资源（第 1–3 空）`SkyShow`、`dome.properties`、`cn.dome.model`。",
-          "数据源与映射文件（第 4–6 空）`UNPOOLED`、`${dome.pwd}`、`cn/dome/mapper/ShowMapper.xml`。",
-          "接口绑定（第 7–9 空）`cn.dome.mapper.ShowMapper`、`querySchedule`、`SkyShow`。",
-          "IN 条件（第 10–12 空）`array`、`(`、`#{num}`。",
-          "建立会话与调用（第 13–15 空）`build`、`getMapper`、`requested`。"
-        ]
-      },
-      "correctAnswer": [
-        "SkyShow",
-        "dome.properties",
-        "cn.dome.model",
-        "UNPOOLED",
-        "${dome.pwd}",
-        "cn/dome/mapper/ShowMapper.xml",
-        "cn.dome.mapper.ShowMapper",
-        "querySchedule",
-        "SkyShow",
-        "array",
-        "(",
-        "#{num}",
-        "build",
-        "getMapper",
-        "requested"
-      ],
-      "examTag": "变体模拟",
-      "id": "javaee-variant-2-3",
-      "source": "分录变体模拟（AI生成，母题变体）",
-      "stem": "天文馆批量查询放映场次（15 空）\n售票员输入场次号 34、8、21。要求通过带 @Mapper 标记的接口传入单个非空 int[]，由 MyBatis 3.5 的 XML 生成一条 IN 查询，按场次号升序打印结果。接口参数没有 @Param，采用数组的内置集合名，不依赖编译器保留形参名。\nMySQL 表 dome_show 含 show_id（INT 主键）、film_title（VARCHAR）、hall_no（INT），对应 cn.dome.model.SkyShow 的 showId、title、hallNo。实体有存取方法和 toString。类路径根目录的 dome.properties 含 dome.driver、dome.url、dome.user、dome.pwd。映射文件 ShowMapper.xml 与接口同包。省略 XML 声明、DTD 和 Java 导包。\n\n一、补全接口返回的列表元素类型。SQL 写在 XML 中。\n```java\npackage cn.dome.mapper;\n\n@Mapper\npublic interface ShowMapper {\n    List<______1______> querySchedule(int[] numbers);\n}\n```\n二、dome-config.xml。使用 JDBC 事务管理和 MyBatis 内置非池化数据源。用类路径资源加载 XML。\n```xml\n<configuration>\n    <properties resource=\"______2______\"/>\n    <typeAliases><package name=\"______3______\"/></typeAliases>\n    <environments default=\"screen\">\n        <environment id=\"screen\">\n            <transactionManager type=\"JDBC\"/>\n            <dataSource type=\"______4______\">\n                <property name=\"driver\" value=\"${dome.driver}\"/>\n                <property name=\"url\" value=\"${dome.url}\"/>\n                <property name=\"username\" value=\"${dome.user}\"/>\n                <property name=\"password\" value=\"______5______\"/>\n            </dataSource>\n        </environment>\n    </environments>\n    <mappers><mapper resource=\"______6______\"/></mappers>\n</configuration>\n```\n三、ShowMapper.xml。将语句绑定到接口方法，使用与类名同形的实体别名。foreach 负责生成左右括号，用逗号分隔，在循环体中绑定当前元素。\n```xml\n<mapper namespace=\"______7______\">\n    <select id=\"______8______\" resultType=\"______9______\">\n        SELECT show_id AS showId, film_title AS title, hall_no AS hallNo\n        FROM dome_show WHERE show_id IN\n        <foreach collection=\"______10______\" item=\"num\"\n                 open=\"______11______\" separator=\",\" close=\")\">\n            ______12______\n        </foreach>\n        ORDER BY show_id\n    </select>\n</mapper>\n```\n四、测试中经会话取得接口代理，并把已创建的数组传给它。\n```java\n@Test\npublic void printShows() throws IOException {\n    int[] requested = {34, 8, 21};\n    try (Reader reader = Resources.getResourceAsReader(\"dome-config.xml\")) {\n        SqlSessionFactory factory =\n            new SqlSessionFactoryBuilder().______13______(reader);\n        try (SqlSession session = factory.openSession()) {\n            ShowMapper schedules = session.______14______(ShowMapper.class);\n            List<SkyShow> hits = schedules.querySchedule(______15______);\n            for (SkyShow show : hits) System.out.println(show);\n        }\n    }\n}\n```",
-      "tags": [
-        "AI补充",
-        "分录变体",
-        "foreach",
-        "注解Mapper",
-        "新加"
       ],
       "topic": "MyBatis",
       "type": "fenlu"
@@ -14518,9 +14228,209 @@
       ],
       "topic": "Spring AOP",
       "type": "judge"
+    },
+    {
+      "id": "javaee-selftest-fenlu-deletebyids",
+      "type": "fenlu",
+      "topic": "MyBatis",
+      "tags": [
+        "AI补充",
+        "自测分录",
+        "foreach",
+        "批量删除"
+      ],
+      "examTag": "自测分录",
+      "source": "学习通自测分录题截图（2026-12-30 Cu提供，官方多答案）",
+      "stem": "MySQL中有test数据库，test数据库中有customer表，表结构含id（int，主键自增）、username（varchar(50)）、jobs（varchar(50)）、phone（varchar(16)），对应数据库表在实体包中的实体类名为Customer。\n根据三层架构包名有：com.haust.pojo、com.haust.dao、com.haust.service、com.haust.controller。已知类路径下数据库属性文件mysql.properties中4个key分别为：db.driver、db.url、db.username、db.password。映射文件CustomerMapper.xml和接口CustomerMapper都在com.haust.dao包中。请补全MyBatis核心配置文件与映射文件，完成“批量删除用户（参数为id数组）”的功能，并编写单元测试传入ids数组(1,3,5)实现删除。\n一．核心配置文件 mybatis-config.xml\n```xml\n<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE configuration PUBLIC \"-//mybatis.org//DTD Config 3.0//EN\"\n    \"http://mybatis.org/dtd/mybatis-3-config.dtd\">\n<configuration>\n    <!-- 加载mysql.properties属性文件 -->\n    <properties resource=\"______1______\"/> <!--1处请填写属性文件名-->\n    <typeAliases>\n        <package name=\"______2______\"/> <!--2处请填写实体类所在包名-->\n    </typeAliases>\n    <environments default=\"______3______\"> <!--3处请填写环境id-->\n        <environment id=\"development\">\n            <transactionManager type=\"______4______\"/> <!--4处请填写事务管理器类型-->\n            <!-- 配置数据源 -->\n            <dataSource type=\"______5______\"> <!--5处请填写数据源类型-->\n                <property name=\"driver\" value=\"${db.driver}\"/>\n                <property name=\"username\" value=\"${______6______}\"/> <!--6处请填写用户名取值表达式-->\n            </dataSource>\n        </environment>\n    </environments>\n    <!-- 加载映射文件 -->\n    <mappers>\n        <mapper package=\"______7______\"/> <!--7处请填写包名加载映射文件名-->\n    </mappers>\n</configuration>\n```\n二．映射文件 CustomerMapper.xml（namespace=\"com.haust.dao.CustomerMapper\"）\n```xml\n<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE mapper PUBLIC \"-//mybatis.org//DTD Mapper 3.0//EN\"\n    \"http://mybatis.org/dtd/mybatis-3-mapper.dtd\">\n<mapper namespace=\"com.haust.dao.CustomerMapper\">\n    <!-- 批量删除用户，传递的参数是一个id数组 -->\n    <delete id=\"deleteByIds\">\n        delete from ______8______ where id ______9______ <!--8处填表名；9处填关键字-->\n        <foreach collection=\"______10______\" item=\"id\" open=\"(\" separator=\"______11______\" close=\")\"> <!--10处填collection属性值；11处填分隔符-->\n            ______12______ <!--12处填占位符表达式-->\n        </foreach>\n    </delete>\n</mapper>\n```\n三．单元测试代码\n```java\n@Test\npublic void testDeleteByIds() {\n    SqlSessionFactoryBuilder ssfb = new SqlSessionFactoryBuilder();\n    Reader reader = Resources.getResourceAsReader(\"mybatis-config.xml\");\n    SqlSessionFactory ssf = ssfb.build(reader);\n    SqlSession session = ssf.______13______(); //13处填获取SqlSession的方法名\n    CustomerMapper mapper = session.getMapper(CustomerMapper.class);\n    List<Integer> ids = new ArrayList<Integer>();\n    ids.add(1); ids.add(3); ids.add(5);\n    mapper.______14______(ids); //14处填删除方法名\n    session.commit();\n    session.______15______(); //15处填关闭资源的方法名\n}\n```",
+      "correctAnswer": [
+        "mysql.properties;MYSQL.properties",
+        "com.haust.pojo",
+        "development",
+        "JDBC;jdbc;JDBC();MANAGED",
+        "POOLED;pooled;POOLED();UNPOOLED;JNDI",
+        "db.username",
+        "com.haust.dao",
+        "customer;Customer;CUSTOMER",
+        "in;IN",
+        "array;list",
+        ",",
+        "#{id};#{id };${id}",
+        "openSession;openSession()",
+        "deleteByIds",
+        "close;close()"
+      ],
+      "answerFormats": {
+        "brief": "foreach遍历id数组生成IN条件，批量删除customer表中id为1、3、5的用户，提交事务后关闭会话。",
+        "detail": "【官方答案】按学习通自测题标准答案录入；一空多个等价答案时填任一均判对。\nforeach遍历id数组生成IN条件，批量删除customer表中id为1、3、5的用户，提交事务后关闭会话。",
+        "points": [
+          "第1–7空：mysql.properties、com.haust.pojo、development、JDBC、POOLED、db.username、com.haust.dao。",
+          "第8–12空：customer、in、array、逗号、#{id}。",
+          "第13–15空：openSession、deleteByIds、close。"
+        ]
+      }
+    },
+    {
+      "id": "javaee-selftest-fenlu-updatebyid",
+      "type": "fenlu",
+      "topic": "MyBatis",
+      "tags": [
+        "AI补充",
+        "自测分录",
+        "动态SQL",
+        "set标签"
+      ],
+      "examTag": "自测分录",
+      "source": "学习通自测分录题截图（2026-12-30 Cu提供，官方多答案）",
+      "stem": "MySQL中有test数据库，test数据库中有t_user表，表结构含id（int，主键自增）、username（varchar(50)）、jobs（varchar(50)）、phone（varchar(16)），对应数据库表在实体包中的实体类名为User。\n根据三层架构包名有：com.haust.entity、com.haust.mapper、com.haust.service、com.haust.controller。已知类路径下数据库属性文件mysql.properties中4个key分别为：db.driver、db.url、db.username、db.password。映射文件UserMapper.xml和接口UserMapper都在com.haust.mapper包中。请补全MyBatis核心配置文件与映射文件，使用动态SQL完成“修改用户信息（可只修改部分列）”的功能，并编写单元测试修改id为6的用户信息。\n一．核心配置文件 mybatis-config.xml\n```xml\n<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE configuration PUBLIC \"-//mybatis.org//DTD Config 3.0//EN\"\n    \"http://mybatis.org/dtd/mybatis-3-config.dtd\">\n<configuration>\n    <!-- 加载mysql.properties属性文件 -->\n    <properties resource=\"______1______\"/> <!--1处请填写属性文件名-->\n    <typeAliases>\n        <package name=\"______2______\"/> <!--2处请填写实体类所在包名-->\n    </typeAliases>\n    <environments default=\"______3______\"> <!--3处请填写环境id-->\n        <environment id=\"environment\">\n            <transactionManager type=\"______4______\"/> <!--4处请填写事务管理器类型-->\n            <!-- 配置数据源 -->\n            <dataSource type=\"______5______\"> <!--5处请填写数据源类型-->\n                <property name=\"driver\" value=\"${______6______}\"/> <!--6处请填写JDBC驱动类取值表达式-->\n                <property name=\"username\" value=\"${db.username}\"/>\n            </dataSource>\n        </environment>\n    </environments>\n    <!-- 加载映射文件 -->\n    <mappers>\n        <mapper package=\"______7______\"/> <!--7处请填写包名加载映射文件名-->\n    </mappers>\n</configuration>\n```\n二．映射文件 UserMapper.xml（namespace=\"com.haust.mapper.UserMapper\"）\n```xml\n<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE mapper PUBLIC \"-//mybatis.org//DTD Mapper 3.0//EN\"\n    \"http://mybatis.org/dtd/mybatis-3-mapper.dtd\">\n<mapper namespace=\"com.haust.mapper.UserMapper\">\n    <!-- 修改用户信息，可以部分修改 -->\n    <update id=\"updateById\" parameterType=\"______8______\"> <!--8处填参数类型-->\n        update t_user\n        <______9______> <!--9处填动态SQL标签名-->\n            <if test=\"______10______\">username=#{username},</if> <!--10处填用户名非空判断-->\n            <if test=\"jobs!=null and jobs!=''\">jobs=#{jobs},</if>\n            <if test=\"phone!=null and phone!=''\">phone=#{phone},</if>\n        </set>\n        where id=______11______ <!--11处填id占位符表达式-->\n    </update>\n</mapper>\n```\n三．单元测试代码\n```java\n@Test\npublic void testUpdateById() {\n    SqlSessionFactoryBuilder ssfb = new SqlSessionFactoryBuilder();\n    Reader reader = Resources.getResourceAsReader(\"mybatis-config.xml\");\n    SqlSessionFactory ssf = ssfb.build(reader);\n    ______12______ session = ssf.openSession(); //12处填会话类型\n    UserMapper mapper = session.______13______(UserMapper.class); //13处填获取代理对象的方法名\n    User user = new User();\n    user.setUsername(\"张三\");\n    user.setJobs(\"工人\");\n    user.setPhone(\"22222\");\n    user.setId(6);\n    mapper.______14______(user); //14处填更新方法名\n    session.______15______(); //15处填提交事务的方法名\n    session.close();\n}\n```",
+      "correctAnswer": [
+        "mysql.properties;MYSQL.properties",
+        "com.haust.entity;entity",
+        "environment",
+        "JDBC;jdbc;MANAGED",
+        "POOLED;pooled;POOLED();UNPOOLED;JNDI",
+        "db.driver;DB.DRIVER",
+        "com.haust.mapper",
+        "User;user;com.haust.entity.User;com.haust.pojo.User",
+        "set;Set;SET",
+        "username!=null and username!='';username!=null and username!=\"\";username != null and username != '';username!= null and username.trim()!=''",
+        "#{id};${id}",
+        "SqlSession;Sqlsession",
+        "getMapper;getMapper();getMappe;getMapping",
+        "updateById",
+        "commit;commit()"
+      ],
+      "answerFormats": {
+        "brief": "<set>配合<if>只更新非空字段，修改id为6的用户后提交事务。",
+        "detail": "【官方答案】按学习通自测题标准答案录入；一空多个等价答案时填任一均判对。\n<set>配合<if>只更新非空字段，修改id为6的用户后提交事务。",
+        "points": [
+          "第1–7空：mysql.properties、com.haust.entity、environment、JDBC、POOLED、db.driver、com.haust.mapper。",
+          "第8–11空：User、set、username非空判断、#{id}。",
+          "第12–15空：SqlSession、getMapper、updateById、commit。"
+        ]
+      }
+    },
+    {
+      "id": "javaee-selftest-fenlu-addsignon",
+      "type": "fenlu",
+      "topic": "MyBatis",
+      "tags": [
+        "AI补充",
+        "自测分录",
+        "自增主键",
+        "useGeneratedKeys"
+      ],
+      "examTag": "自测分录",
+      "source": "学习通自测分录题截图（2026-12-30 Cu提供，官方多答案）",
+      "stem": "MySQL中有名为ssm的数据库，ssm数据库中有signon表，表结构含id（int，主键自增）、username（varchar(50)）、jobs（varchar(50)）、phone（varchar(16)），对应数据库表在实体包中的实体类名为Signon。\n根据三层架构包名有：com.haust.entity、com.haust.mapper、com.haust.service、com.haust.controller。已知类路径下数据库属性文件db.properties中4个key分别为：mysql.driver、mysql.url、mysql.username、mysql.password。映射文件SignonMapper.xml和接口SignonMapper都在com.haust.mapper包中。请补全MyBatis核心配置文件与映射文件，完成“添加用户并获取自增长id值”的功能，并编写单元测试添加一条数据且输出新增用户的id。\n一．核心配置文件 mybatis-config.xml\n```xml\n<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE configuration PUBLIC \"-//mybatis.org//DTD Config 3.0//EN\"\n    \"http://mybatis.org/dtd/mybatis-3-config.dtd\">\n<configuration>\n    <!-- 加载db.properties属性文件 -->\n    <properties resource=\"______1______\"/> <!--1处请填写属性文件名-->\n    <typeAliases>\n        <package name=\"______2______\"/> <!--2处请填写实体类所在包名-->\n    </typeAliases>\n    <environments default=\"______3______\"> <!--3处请填写环境id-->\n        <environment id=\"develop\">\n            <transactionManager type=\"______4______\"/> <!--4处请填写事务管理器类型-->\n            <!-- 配置数据源 -->\n            <dataSource type=\"______5______\"> <!--5处请填写数据源类型-->\n                <property name=\"driver\" value=\"${mysql.driver}\"/>\n                <property name=\"username\" value=\"${mysql.username}\"/>\n                <property name=\"password\" value=\"${______6______}\"/> <!--6处请填写密码取值表达式-->\n            </dataSource>\n        </environment>\n    </environments>\n    <!-- 加载映射文件 -->\n    <mappers>\n        <mapper package=\"______7______\"/> <!--7处请填写包名加载映射文件名-->\n    </mappers>\n</configuration>\n```\n二．映射文件 SignonMapper.xml（namespace=\"com.haust.mapper.SignonMapper\"）\n```xml\n<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE mapper PUBLIC \"-//mybatis.org//DTD Mapper 3.0//EN\"\n    \"http://mybatis.org/dtd/mybatis-3-mapper.dtd\">\n<mapper namespace=\"com.haust.mapper.SignonMapper\">\n    <!-- 添加用户，需要获取自增长id值 -->\n    <______8______ id=\"addSignon\" parameterType=\"______9______\"\n        useGeneratedKeys=\"______10______\" keyProperty=\"______11______\">\n        <!--8处填标签名；9处填参数类型；10处填是否启用自增主键；11处填主键属性名-->\n        insert into ______12______(username,phone) values(#{username},#{phone}) <!--12处填表名-->\n    </insert>\n</mapper>\n```\n三．单元测试代码\n```java\n@Test\npublic void testAddSignon() {\n    SqlSessionFactoryBuilder ssfb = new SqlSessionFactoryBuilder();\n    Reader reader = Resources.______13______(\"mybatis-config.xml\"); //13处填读取资源的方法名\n    SqlSessionFactory ssf = ssfb.build(reader);\n    SqlSession session = ssf.openSession();\n    SignonMapper mapper = session.getMapper(SignonMapper.class);\n    Signon signon = new Signon();\n    signon.setUsername(\"tom\"); signon.setPhone(\"123456\");\n    mapper.______14______(signon); //14处填添加方法名\n    session.commit();\n    System.out.println(\"新增用户id=\" + signon.______15______()); //15处填获取id的getter方法名\n    session.close();\n}\n```",
+      "correctAnswer": [
+        "db.properties;DB.properties",
+        "com.haust.entity",
+        "develop",
+        "JDBC;jdbc;JDBC();MANAGED",
+        "POOLED;pooled;POOLED();UNPOOLED;JNDI",
+        "mysql.password",
+        "com.haust.mapper",
+        "insert;INSERT",
+        "Signon;signon;com.haust.entity.Signon",
+        "true;TRUE",
+        "id;id;ID",
+        "signon;Signon;SIGNON",
+        "getResourceAsReader;getResourceAsStream;getResource;getResourceAsReader()",
+        "addSignon",
+        "getId;getID;getid"
+      ],
+      "answerFormats": {
+        "brief": "useGeneratedKeys=true、keyProperty=id把自增主键回填到Signon对象，添加后用getId()输出。",
+        "detail": "【官方答案】按学习通自测题标准答案录入；一空多个等价答案时填任一均判对。\nuseGeneratedKeys=true、keyProperty=id把自增主键回填到Signon对象，添加后用getId()输出。",
+        "points": [
+          "第1–7空：db.properties、com.haust.entity、develop、JDBC、POOLED、mysql.password、com.haust.mapper。",
+          "第8–12空：insert、Signon、true、id、signon。",
+          "第13–15空：getResourceAsReader、addSignon、getId。"
+        ]
+      }
+    },
+    {
+      "id": "javaee-selftest-fenlu-findbyname",
+      "type": "fenlu",
+      "topic": "MyBatis",
+      "tags": [
+        "AI补充",
+        "自测分录",
+        "模糊查询",
+        "like"
+      ],
+      "examTag": "自测分录",
+      "source": "学习通自测分录题截图（2026-12-30 Cu提供，官方多答案）",
+      "stem": "MySQL中有mybatis数据库，mybatis数据库中有t_user表，表结构含id（int，主键自增）、username（varchar(50)）、jobs（varchar(50)）、phone（varchar(16)），对应数据库表在实体包中的实体类名为User。\n根据三层架构包名有：com.haust.entity、com.haust.mapper、com.haust.service、com.haust.controller。已知类路径下数据库属性文件mysql.properties中4个key分别为：mysql.driver、mysql.url、mysql.username、mysql.password。请补全MyBatis核心配置文件与映射文件，完成“按用户名模糊查询且防止SQL注入”的功能，并编写单元测试查询用户名中包含字符串“an”的用户信息且输出。\n一．核心配置文件 mybatis-config.xml\n```xml\n<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE configuration PUBLIC \"-//mybatis.org//DTD Config 3.0//EN\"\n    \"http://mybatis.org/dtd/mybatis-3-config.dtd\">\n<configuration>\n    <!-- 加载mysql.properties属性文件 -->\n    <properties resource=\"______1______\"/> <!--1处请填写属性文件名-->\n    <typeAliases>\n        <package name=\"______2______\"/> <!--2处请填写实体类所在包名-->\n    </typeAliases>\n    <environments default=\"______3______\"> <!--3处请填写环境id-->\n        <environment id=\"development\">\n            <transactionManager type=\"______4______\"/> <!--4处请填写事务管理器类型-->\n            <!-- 配置数据源 -->\n            <dataSource type=\"______5______\"> <!--5处请填写数据源类型-->\n                <property name=\"driver\" value=\"${mysql.driver}\"/>\n                <property name=\"url\" value=\"${______6______}\"/> <!--6处请填写url取值表达式-->\n                <property name=\"username\" value=\"${mysql.username}\"/>\n            </dataSource>\n        </environment>\n    </environments>\n    <!-- 加载映射文件 -->\n    <mappers>\n        <mapper resource=\"______7______\"/> <!--7处请填写映射文件名-->\n    </mappers>\n</configuration>\n```\n二．映射文件 UserMapper.xml（namespace=\"com.haust.mapper.UserMapper\"）\n```xml\n<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE mapper PUBLIC \"-//mybatis.org//DTD Mapper 3.0//EN\"\n    \"http://mybatis.org/dtd/mybatis-3-mapper.dtd\">\n<mapper namespace=\"com.haust.mapper.UserMapper\">\n    <!-- 通过名字查找用户信息，可以模糊查询（要求防止SQL注入） -->\n    <select id=\"______8______\" parameterType=\"______9______\"\n        resultType=\"______10______\"> <!--8处填查询方法名；9处填参数类型；10处填返回值类型-->\n        select * from ______11______ where username ______12______ #{name} <!--11处填表名；12处填模糊查询关键字-->\n    </select>\n</mapper>\n```\n三．单元测试代码\n```java\n@Test\npublic void testFindByName() {\n    ______13______ ssfb = new SqlSessionFactoryBuilder(); //13处填类名\n    Reader reader = Resources.getResourceAsReader(\"mybatis-config.xml\");\n    SqlSessionFactory ssf = ssfb.build(reader);\n    SqlSession session = ssf.openSession();\n    // 查询用户名中包含 an 的用户（模糊查询）\n    List<User> list = session.selectList(\"findByName\", \"______14______\"); //14处填模糊查询参数\n    for (User u : list) System.out.println(u);\n    session.______15______(); //15处填关闭资源的方法名\n}\n```",
+      "correctAnswer": [
+        "mysql.properties;MYSQL.properties",
+        "com.haust.entity",
+        "development",
+        "JDBC;jdbc;MANAGED",
+        "POOLED;pooled;POOLED();UNPOOLED;JNDI",
+        "mysql.url",
+        "UserMapper.xml;userMapper.xml;usermapper.xml;UserMapper;mapper/UserMapper.xml",
+        "findByName",
+        "String;string",
+        "User;user;com.haust.entity.User",
+        "t_user",
+        "like;LIKE",
+        "SqlSessionFactoryBuilder",
+        "%an%",
+        "close;close()"
+      ],
+      "answerFormats": {
+        "brief": "username like #{name}用预编译占位符防注入，参数传%an%实现包含an的模糊查询。",
+        "detail": "【官方答案】按学习通自测题标准答案录入；一空多个等价答案时填任一均判对。\nusername like #{name}用预编译占位符防注入，参数传%an%实现包含an的模糊查询。",
+        "points": [
+          "第1–7空：mysql.properties、com.haust.entity、development、JDBC、POOLED、mysql.url、UserMapper.xml。",
+          "第8–12空：findByName、String、User、t_user、like。",
+          "第13–15空：SqlSessionFactoryBuilder、%an%、close。"
+        ]
+      }
+    },
+    {
+      "id": "javaee-selftest-fenlu-book-if",
+      "type": "fenlu",
+      "topic": "MyBatis",
+      "tags": [
+        "AI补充",
+        "自测分录",
+        "动态SQL",
+        "if标签"
+      ],
+      "examTag": "自测分录",
+      "source": "学习通自测分录题截图（2026-12-30 Cu提供，官方多答案）",
+      "stem": "MySQL中有mybatis数据库，book表含id、name、price列，实体类名为Book。包名为com.haust.pojo、com.haust.mapper等，属性文件db.properties的key为db.driver、db.url、db.username、db.password。\n请补全核心配置与映射文件，用<if>标签完成“按id和name多条件动态查询图书”功能，并编写单元测试传入条件后输出结果条数。\n一．核心配置文件 mybatis-config.xml\n```xml\n<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE configuration PUBLIC \"-//mybatis.org//DTD Config 3.0//EN\"\n    \"http://mybatis.org/dtd/mybatis-3-config.dtd\">\n<configuration>\n    <!-- 加载db.properties属性文件 -->\n    <properties resource=\"______1______\"/> <!--1处请填写属性文件名-->\n    <typeAliases>\n        <package name=\"______2______\"/> <!--2处请填写实体类所在包名-->\n    </typeAliases>\n    <environments default=\"______3______\"> <!--3处请填写环境id-->\n        <environment id=\"develop\">\n            <transactionManager type=\"______4______\"/> <!--4处请填写事务管理器类型-->\n            <!-- 配置数据源 -->\n            <dataSource type=\"______5______\"> <!--5处请填写数据源类型-->\n                <property name=\"driver\" value=\"______6______\"/> <!--6处请填写driver取值表达式-->\n                <property name=\"url\" value=\"${db.url}\"/>\n                <property name=\"password\" value=\"${db.password}\"/>\n            </dataSource>\n        </environment>\n    </environments>\n    <!-- 加载映射文件 -->\n    <mappers>\n        <mapper resource=\"______7______\"/> <!--7处请填写映射文件名-->\n    </mappers>\n</configuration>\n```\n二．映射文件BookMapper.xml（namespace=\"com.haust.mapper.BookMapper\"）\n```xml\n<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE mapper PUBLIC \"-//mybatis.org//DTD Mapper 3.0//EN\"\n    \"http://mybatis.org/dtd/mybatis-3-mapper.dtd\">\n<mapper namespace=\"com.haust.mapper.BookMapper\">\n    <!-- 按id、name动态查询图书 -->\n    <______8______ id=\"findByIdAndName\" parameterType=\"Book\"\n        resultType=\"______9______\">\n        <!--8处填标签名称；9处填返回值类型-->\n        SELECT id, name, price FROM book WHERE 1 = 1\n        <if test=\"______10______\"> AND id = #{id} </if>\n        <if test=\"______11______\"> AND name = #{name} </if>\n        <!--10处填id非空判断；11处填name非空判断-->\n    </insert>\n</mapper>\n```\n三．单元测试代码\n```java\n@Test public void testIf() {\n    SqlSessionFactoryBuilder ssfb = new SqlSessionFactoryBuilder();\n    Reader reader = Resources.getResourceAsReader(\"mybatis-config.xml\");\n    SqlSessionFactory ssf = ssfb.build(reader);\n    SqlSession session = ssf.openSession();\n    BookMapper mapper = session.______12______(BookMapper.class); //12处填获取代理对象的方法名\n    Book book = new Book(); book.setId(1); book.setName(\"Java\");\n    List<Book> list = mapper.______13______(book); //13处填动态查询方法名\n    System.out.println(list.size());\n    book.______14______(2); //14处填设置id的setter方法名\n    session.______15______(); //15处填关闭会话的方法名\n}\n```",
+      "correctAnswer": [
+        "db.properties;DB.PROPERTIES",
+        "com.haust.pojo;pojo",
+        "develop",
+        "JDBC;jdbc;JDBC();MANAGED",
+        "POOLED;pooled;POOLED();UNPOOLED;JNDI",
+        "db.driver;{db.driver};${db.driver}",
+        "BookMapper.xml;bookmapper.xml;BookMapper;mapper/BookMapper.xml",
+        "select;SELECT",
+        "Book;book;com.haust.pojo.Book",
+        "id != null;id!=null;id!=null and id!=0;id != null and id != 0",
+        "name != null and name != '';name!=null and name!='';name != null;name!=null",
+        "getMapper;getMapper()",
+        "findByIdAndName",
+        "setId;setid",
+        "close;close()"
+      ],
+      "answerFormats": {
+        "brief": "WHERE 1=1配合两个<if>，id、name哪个非空就拼哪个条件。",
+        "detail": "【官方答案】按学习通自测题标准答案录入；一空多个等价答案时填任一均判对。\nWHERE 1=1配合两个<if>，id、name哪个非空就拼哪个条件。",
+        "points": [
+          "第1–7空：db.properties、com.haust.pojo、develop、JDBC、POOLED、${db.driver}、BookMapper.xml。",
+          "第8–11空：select、Book、id!=null、name!=null。",
+          "第12–15空：getMapper、findByIdAndName、setId、close。"
+        ]
+      }
     }
   ],
   "subjectId": "javaee",
-  "title": "JavaWeb · zip权威单选判断+模拟卷PDF+填空+分录（482题）",
+  "title": "JavaWeb · zip权威单选判断+模拟卷PDF+填空+分录（480题）",
   "version": 6
 }
