@@ -26,7 +26,13 @@ import type {
 } from '../../shared/types';
 import { adminBankCatalog, adminBankHistory, adminBanks, adminConfig } from '../db/schema';
 import type { WorkerBindings } from '../types';
-import { budgetCacheTtlMs, getD1BudgetState, type D1BudgetLevel } from './d1-budget';
+import {
+  budgetCacheTtlMs,
+  getD1BudgetState,
+  isD1BudgetExhausted,
+  type D1BudgetLevel,
+} from './d1-budget';
+import { isAdminRequestDuringBudgetCutoff } from './admin-auth';
 import { signBanksManifest } from './manifest-signing';
 import { listSubjectKeys, resolveSubjectActivations, resolveUnlockedSubjects } from './subject-keys';
 import {
@@ -1248,13 +1254,16 @@ export async function buildDegradedPublicCatalog(
   };
 }
 
-async function buildDegradedPublicBank(
+export async function buildDegradedPublicBank(
   request: Request,
   env: WorkerBindings,
   bankId: string
 ): Promise<ExamBank | null> {
+  if (!SAFE_ID_RE.test(bankId) || PRIVATE_BANK_IDS.has(bankId)) {
+    return null;
+  }
   const staticBank = await fetchStaticBank(request, env, bankId);
-  if (!staticBank || PRIVATE_BANK_IDS.has(bankId) || !DEGRADED_PUBLIC_SUBJECT_IDS.has(staticBank.subjectId)) {
+  if (!staticBank || !DEGRADED_PUBLIC_SUBJECT_IDS.has(staticBank.subjectId)) {
     return null;
   }
   return normalizeObjectiveQuestions(staticBank);
@@ -1666,6 +1675,11 @@ interface ManifestSnapshot {
   overrides?: ReadonlyMap<string, AdminBankOverrideMeta>;
 }
 
+export interface PublicBankResolveOptions {
+  /** 已认证管理员在额度紧张/用完时绕过静态降级，继续使用 10% 管理员预留额度读取实时 D1 覆盖。 */
+  bypassBudgetDegrade?: boolean;
+}
+
 /**
  * Resolves the public catalog for `/api/catalog`:
  * - Merges D1 `admin_banks` overrides on top of static `/banks/catalog.json`
@@ -1676,7 +1690,8 @@ interface ManifestSnapshot {
 export async function resolvePublicCatalog(
   request: Request,
   env: WorkerBindings,
-  manifest?: ManifestSnapshot
+  manifest?: ManifestSnapshot,
+  options?: PublicBankResolveOptions
 ): Promise<
   BankCatalog & {
     renewedActivations?: SubjectActivation[];
@@ -1686,7 +1701,11 @@ export async function resolvePublicCatalog(
   }
 > {
   const budget = await getD1BudgetState(env);
-  if (budget.level >= 2) {
+  const shouldDegrade = budget.level >= 2 || isD1BudgetExhausted(budget);
+  const bypassBudgetDegrade =
+    options?.bypassBudgetDegrade ??
+    (shouldDegrade ? await isAdminRequestDuringBudgetCutoff(request, env) : false);
+  if (shouldDegrade && !bypassBudgetDegrade) {
     return buildDegradedPublicCatalog(request, env, undefined, budget.level);
   }
 
@@ -1834,7 +1853,8 @@ export async function resolvePublicCatalog(
       // 临时「全局隐藏」并不撤销有效凭证，客户端不能仅按目录中是否显示来清理。
       ...(request.headers.has('x-subject-activations') ? { activeSubjectIds: [...unlockedSubjects] } : {}),
       ...(preloadBankId ? { preloadBankId } : {}),
-      degradedLevel: budget.level,
+      // 管理员走 10% 预留额度返回实时 D1 目录时，degradedLevel 归 0，防止客户端强制降级回静态文件
+      degradedLevel: bypassBudgetDegrade ? 0 : budget.level,
     };
   } catch (err) {
     logWorkerError('catalog-fallback', err);
@@ -1852,9 +1872,20 @@ export async function resolvePublicBank(
   request: Request,
   env: WorkerBindings,
   bankId: string,
-  manifest?: ManifestSnapshot
+  manifest?: ManifestSnapshot,
+  options?: PublicBankResolveOptions
 ): Promise<ExamBank | null> {
   if (!SAFE_ID_RE.test(bankId)) return null;
+
+  const budget = await getD1BudgetState(env);
+  const exhausted = isD1BudgetExhausted(budget);
+  const bypassBudgetDegrade =
+    options?.bypassBudgetDegrade ??
+    (exhausted ? await isAdminRequestDuringBudgetCutoff(request, env) : false);
+  if (exhausted && !bypassBudgetDegrade) {
+    if (manifest) return null;
+    return buildDegradedPublicBank(request, env, bankId);
+  }
 
   try {
     const [configMeta, overrideMeta] = await Promise.all([
@@ -1914,12 +1945,16 @@ async function staticBaseVersion(bank: ExamBank): Promise<string> {
   return sha256Hex(new TextEncoder().encode(JSON.stringify(bank)));
 }
 
-export async function resolveBanksManifest(request: Request, env: WorkerBindings): Promise<{
+export async function resolveBanksManifest(
+  request: Request,
+  env: WorkerBindings,
+  options?: PublicBankResolveOptions
+): Promise<{
   manifest: BankManifest;
   etag: string;
 }> {
   const snapshot: ManifestSnapshot = {};
-  const catalog = await resolvePublicCatalog(request, env, snapshot);
+  const catalog = await resolvePublicCatalog(request, env, snapshot, options);
   if (catalog.degraded || (catalog.degradedLevel ?? 0) >= 2) throw new AdminStoreError('admin_read_failed');
 
   const encoder = new TextEncoder();
@@ -1949,7 +1984,7 @@ export async function resolveBanksManifest(request: Request, env: WorkerBindings
       bytes = new Uint8Array(await res.arrayBuffer());
       bank = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes));
     } else {
-      bank = await resolvePublicBank(request, env, id, snapshot);
+      bank = await resolvePublicBank(request, env, id, snapshot, options);
       bytes = encoder.encode(JSON.stringify(bank));
     }
     if (bank?.id !== id || !Array.isArray(bank.questions)) throw new AdminStoreError('admin_read_failed');

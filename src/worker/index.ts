@@ -8,7 +8,12 @@ import { KeyRateLimitError, SubjectKeyStoreUnavailableError } from './lib/key-st
 import { adminRoutes } from './routes/admin';
 import { aiRoutes } from './routes/ai';
 import { authRoutes } from './routes/auth';
-import { getD1BudgetState } from './lib/d1-budget';
+import {
+  clearAdminSessionToken,
+  extractRequestSessionToken,
+  isAdminRequestDuringBudgetCutoff,
+} from './lib/admin-auth';
+import { getD1BudgetState, isD1BudgetExhausted } from './lib/d1-budget';
 import { PRIVATE_STATIC_PATHS } from './lib/private-banks';
 import { checkpointRoutes } from './routes/checkpoints';
 import { studyLabelRoutes } from './routes/study-labels';
@@ -94,6 +99,63 @@ const api = app
       return c.body(null, 204);
     }
   })
+  // 90% D1 读写额度用完预案：切断非管理员一切 D1 读写，剩余 10% 额度专供管理员使用。
+  .use('*', async (c, next) => {
+    const path = c.req.path;
+    if (
+      path === '/api/health' ||
+      path === '/api/admin' ||
+      path.startsWith('/api/admin/') ||
+      path === '/api/auth/login' ||
+      path === '/api/auth/device-login' ||
+      path === '/api/auth/me'
+    ) {
+      return next();
+    }
+
+    const budget = await getD1BudgetState(c.env);
+    if (!isD1BudgetExhausted(budget)) {
+      return next();
+    }
+
+    // 管理员快速通道（0 D1 读）：校验 eh_admin_sid HMAC 或本 isolate 已验证的管理员会话缓存。
+    if (await isAdminRequestDuringBudgetCutoff(c.req.raw, c.env)) {
+      return next();
+    }
+
+    // 公开内容静态/空降级端点由 contentRoutes 直接返回（零 D1 读）。
+    if (
+      c.req.method === 'GET' &&
+      (path === '/api/catalog' ||
+        path === '/api/banks-manifest' ||
+        path === '/api/announcements' ||
+        path === '/api/features' ||
+        /^\/api\/banks\/[^/]+$/.test(path))
+    ) {
+      return next();
+    }
+
+    // 遥测写入静默跳过（零 D1 写）。
+    if (c.req.method === 'POST' && (path === '/api/telemetry' || path.startsWith('/api/telemetry/'))) {
+      return c.json({ ok: true, skipped: 'd1_budget_exhausted' }, 202);
+    }
+
+    if (path === '/api/auth/logout') {
+      const token = extractRequestSessionToken(c.req.raw);
+      if (token) await clearAdminSessionToken(token);
+    }
+
+    return c.json(
+      {
+        error: '今日云端读写额度已达 90% 保护线，已启动本地离线预案，剩余额度保留给管理员使用',
+        code: 'd1_budget_exhausted',
+        degraded: true,
+        d1Budget: budget,
+      },
+      503,
+      { 'Retry-After': '300' }
+    );
+  })
   // 大厅和房间都要主动校验握手来源，WebSocket 不受浏览器 CORS 约束。
   .use('/pk/:room/ws', async (c, next) => {
     const origin = c.req.header('Origin');
@@ -103,10 +165,10 @@ const api = app
     return next();
   })
   .get('/health', async (c) => {
-    // D1 额度分级状态只读 KV（模块缓存 60s），不打 D1；等级>=2 时跳过 DB 探活省行读取。
+    // D1 额度分级状态只读 KV（模块缓存 60s），不打 D1；等级>=2 或已达 90% 保护线时跳过 DB 探活省行读取。
     const d1Budget = await getD1BudgetState(c.env);
     let dbStatus: 'ok' | 'unavailable' | 'skipped' = 'skipped';
-    if (d1Budget.level < 2) {
+    if (d1Budget.level < 2 && !isD1BudgetExhausted(d1Budget)) {
       dbStatus = 'unavailable';
       try {
         if (c.env.DB) {

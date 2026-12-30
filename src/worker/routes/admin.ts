@@ -20,13 +20,22 @@ import { ensureDeviceTokensTable, readBearerToken, requireAuth, requireAdminRole
 import { getAiDefaults, setAiDefaults, todayUtc8 } from '../lib/ai-quota';
 import { getFeatureFlags, isFeatureFlagKey, setFeatureFlag } from '../lib/feature-flags';
 import {
+  ADMIN_USERNAME,
   buildAdminCookieHeader,
+  clearAllAdminSessionCache,
   createAdminCookieHeader,
   isAdminSecretConfigured,
   requireAdminAuth,
   resolveAdminPrincipal,
   verifyAdminSecretInput,
 } from '../lib/admin-auth';
+import {
+  D1_EXHAUSTED_THRESHOLD_RATIO,
+  getD1BudgetState,
+  isValidBudgetLevel,
+  saveD1BudgetState,
+  type D1BudgetPatch,
+} from '../lib/d1-budget';
 import {
   createAnnouncement,
   deleteAnnouncement,
@@ -148,7 +157,7 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     const db = drizzle(c.env.DB);
     const now = Date.now();
 
-    const [catalogData, dbStats, activeAnnouncements] = await Promise.all([
+    const [catalogData, dbStats, activeAnnouncements, d1Budget] = await Promise.all([
       loadAdminBankIndex(c.req.raw, c.env),
       db.batch([
         db.select({ count: sql<number>`count(*)` }).from(users),
@@ -163,6 +172,7 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
         }).from(questionStates),
       ]),
       listActivePublicAnnouncements(c.env, now),
+      getD1BudgetState(c.env),
     ]);
 
     const [totalUsersRes, activeSessionsRes, [stateTotals]] = dbStats;
@@ -280,9 +290,82 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
         topMistakes,
         activity,
         users: userRows.results.map(userSummary),
+        d1Budget,
       },
       200
     );
+  })
+  // -------------------------------------------------------------------------
+  // 1b. D1 Read/Write Budget Inspection & Admin Override (90% cutoff / 10% admin reserve)
+  // -------------------------------------------------------------------------
+  .get('/budget', async (c) => {
+    const d1Budget = await getD1BudgetState(c.env, { fresh: true });
+    return c.json(
+      {
+        d1Budget,
+        kvBound: Boolean(c.env.OPS_KV),
+        thresholds: {
+          level1: 0.5,
+          level2: 0.7,
+          exhausted: D1_EXHAUSTED_THRESHOLD_RATIO,
+        },
+      },
+      200
+    );
+  })
+  .put('/budget', async (c) => {
+    if (!c.env.OPS_KV) {
+      return c.json({ error: '未绑定 OPS_KV，无法保存 D1 额度状态' }, 503);
+    }
+    const body: unknown = await c.req.json().catch(() => null);
+    if (!isPlainObject(body)) {
+      return c.json({ error: '请求格式错误' }, 400);
+    }
+    const patch: D1BudgetPatch = {};
+    let hasField = false;
+
+    if ('level' in body) {
+      if (body.level !== null && !isValidBudgetLevel(body.level)) {
+        return c.json({ error: 'level 必须为 0、1、2、3 或 null' }, 400);
+      }
+      patch.level = body.level;
+      hasField = true;
+    }
+    if ('rowsRead' in body) {
+      if (typeof body.rowsRead !== 'number' || !Number.isFinite(body.rowsRead) || body.rowsRead < 0) {
+        return c.json({ error: 'rowsRead 必须为非负数字' }, 400);
+      }
+      patch.rowsRead = Math.floor(body.rowsRead);
+      hasField = true;
+    }
+    if ('rowsWritten' in body) {
+      if (typeof body.rowsWritten !== 'number' || !Number.isFinite(body.rowsWritten) || body.rowsWritten < 0) {
+        return c.json({ error: 'rowsWritten 必须为非负数字' }, 400);
+      }
+      patch.rowsWritten = Math.floor(body.rowsWritten);
+      hasField = true;
+    }
+    if ('readLimit' in body) {
+      if (typeof body.readLimit !== 'number' || !Number.isFinite(body.readLimit) || body.readLimit <= 0) {
+        return c.json({ error: 'readLimit 必须为正数' }, 400);
+      }
+      patch.readLimit = Math.floor(body.readLimit);
+      hasField = true;
+    }
+    if ('writeLimit' in body) {
+      if (typeof body.writeLimit !== 'number' || !Number.isFinite(body.writeLimit) || body.writeLimit <= 0) {
+        return c.json({ error: 'writeLimit 必须为正数' }, 400);
+      }
+      patch.writeLimit = Math.floor(body.writeLimit);
+      hasField = true;
+    }
+
+    if (!hasField) {
+      return c.json({ error: '请提供至少一项额度更新字段（level/rowsRead/rowsWritten/readLimit/writeLimit）' }, 400);
+    }
+
+    const d1Budget = await saveD1BudgetState(c.env, patch);
+    return c.json({ ok: true, d1Budget }, 200);
   })
   // -------------------------------------------------------------------------
   // 2. Catalog, Visibility Config & Bank Override / History / Rollback
@@ -1173,6 +1256,9 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
         .where(and(eq(deviceTokens.userId, userId), isNull(deviceTokens.revokedAt))),
     ]);
     const count = Number(removed.meta.changes) + Number(revoked.meta.changes);
+    if (target.username.toLowerCase() === ADMIN_USERNAME) {
+      clearAllAdminSessionCache();
+    }
     return c.json({ ok: true, userId, username: target.username, revoked: count }, 200);
   })
   // 该操作会让离线设备丢弃待发进度，必须绑定指定管理员的账号会话。

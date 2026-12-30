@@ -31,3 +31,23 @@
 3. 分项列出复制、回填、旧表清理、索引创建、触发器、级联、版本表更新、暂存表、失败重试和回滚重建。优先向后兼容的加列、默认值或惰性升级。不能按“只执行一条 SQL”估算，也不能因重跑数据相同就认为没有写入。
 4. 在隔离库先跑空库和带存量数据的升级，检查旧 Worker 兼容、行数、版本上界、代次、外键、查询计划及恢复点。可分批的回填按主键游标、小批次、可重入、可暂停执行；超预算时跨 UTC 日安排。不可拆分的大表重建须先调整方案或准备足够的额度。不得拆开事务或触发器强行分批。
 5. 发布时只执行核对后确实需要的迁移，记录每批读写、时间和校验结果。预估将侵占剩余业务预算时暂停下一批。不要为重试部署重跑大表重建。
+
+## 90% 读写熔断与 10% 管理员预留策略
+
+Cloudflare D1 免费版每日上限为 **5,000,000 行读取**与 **100,000 行写入**（UTC 00:00 重置）。Worker 通过 `OPS_KV` 中的 `d1_budget_level`（模块级缓存 60s，跨 UTC 零点自动清零）同时跟踪 `rowsRead` 与 `rowsWritten`，按 `max(readRatio, writeRatio)` 分级保护：
+
+| 等级 | 触发阈值（读或写任一达到） | 策略 |
+| --- | --- | --- |
+| `0` | `< 50%` | 正常读写与 1× 缓存 TTL |
+| `1` | `>= 50% && < 70%` | 5× 内存缓存 TTL |
+| `2` | `>= 70% && < 90%` | 15× 缓存 TTL，公开目录切静态降级，暂停定时全量备份 |
+| `3` | `>= 90%`（读取 ≥ 450 万行或写入 ≥ 9 万行） | **启动用完预案**：切断所有非管理员 D1 读写，剩余 **10%** 额度专供管理员使用 |
+
+- **非管理员用完预案（零 D1 读、零 D1 写）**：
+  - `GET /api/catalog` 与 `GET /api/banks/:id` 直接走静态资源降级（永不泄露私有 `dip` 题库）。
+  - `GET /api/announcements` 返回空列表降级响应，`GET /api/features` 返回默认功能开关，`GET /api/health` 返回 `db: 'skipped'` 与完整 `d1Budget`，`POST /api/telemetry/*` 返回 `202 skipped`。
+  - `POST /api/auth/login` 与 `POST /api/auth/device-login` 仅放行管理员账号（`zhoushoutong`），普通账号在查询 D1 前即返回 `503 d1_budget_exhausted`。
+  - `GET /api/auth/me` 与其余 D1 接口（`/api/sync*`、`/api/banks-manifest`、`/api/checkpoints*`、`/api/study-labels*`、`/api/feedback*`、`/api/ai*`、`/api/timetable*`、`/api/subjects/activate` 等）返回 `503 d1_budget_exhausted` 与 `Retry-After: 300`；前端 `checkSession` 遇 503 保留本机登录态，不踢出已登录用户。
+- **管理员 10% 预留与零 D1 损耗识别**：
+  - 优先通过 WebCrypto HMAC 校验 `eh_admin_sid` Cookie（0 D1 读），或查询本 isolate 有界会话缓存（SHA-256 摘要索引，5 分钟 TTL，上限 256 条，登出与吊销立即失效）。
+  - 已认证管理员在 90%–99% 区间仍拥有全部 `/api/admin/*` 与主站 `/api/catalog`、`/api/banks/:id`、`/api/banks-manifest`、`/api/sync` 等实时 D1 读写能力，并可通过 `GET /api/admin/overview`、`GET/PUT /api/admin/budget` 查看或手工调整当日 KV 额度状态；定时 Cron 备份在 `level >= 2` 或用完时自动跳过，手工管理员备份不受影响。

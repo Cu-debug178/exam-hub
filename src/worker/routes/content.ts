@@ -1,8 +1,16 @@
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
+import { defaultFeatureFlags } from '../../shared/types';
+import { isAdminRequestDuringBudgetCutoff } from '../lib/admin-auth';
 import { listActivePublicAnnouncements } from '../lib/announcements';
-import { resolveBanksManifest, resolvePublicBank, resolvePublicCatalog } from '../lib/bank-store';
-import { getD1BudgetState } from '../lib/d1-budget';
+import {
+  buildDegradedPublicBank,
+  buildDegradedPublicCatalog,
+  resolveBanksManifest,
+  resolvePublicBank,
+  resolvePublicCatalog,
+} from '../lib/bank-store';
+import { getD1BudgetState, isD1BudgetExhausted } from '../lib/d1-budget';
 import { getFeatureFlags } from '../lib/feature-flags';
 import { activateSubjectByKey, ACTIVATIONS_HEADER } from '../lib/subject-keys';
 import type { WorkerAppEnv } from '../types';
@@ -24,15 +32,46 @@ export const contentRoutes = new Hono<WorkerAppEnv>()
     return c.json({ ok: true, d1Budget }, 200);
   })
   .get('/catalog', async (c) => {
-    const catalog = await resolvePublicCatalog(c.req.raw, c.env);
+    const budget = await getD1BudgetState(c.env);
+    const exhausted = isD1BudgetExhausted(budget);
+    const isAdmin =
+      budget.level >= 2 || exhausted
+        ? await isAdminRequestDuringBudgetCutoff(c.req.raw, c.env)
+        : false;
+    const catalog =
+      exhausted && !isAdmin
+        ? await buildDegradedPublicCatalog(c.req.raw, c.env, undefined, 3)
+        : await resolvePublicCatalog(c.req.raw, c.env, undefined, {
+            bypassBudgetDegrade: isAdmin,
+          });
     c.header('Cache-Control', c.req.header(ACTIVATIONS_HEADER) ? 'private, no-store' : 'no-cache');
     c.header('Vary', ACTIVATIONS_HEADER);
     return c.json(catalog, 200);
   })
   .get('/banks-manifest', async (c) => {
     c.header('Vary', 'X-Subject-Activations');
+    const budget = await getD1BudgetState(c.env);
+    const exhausted = isD1BudgetExhausted(budget);
+    const isAdmin =
+      budget.level >= 2 || exhausted
+        ? await isAdminRequestDuringBudgetCutoff(c.req.raw, c.env)
+        : false;
+    if (exhausted && !isAdmin) {
+      c.header('Cache-Control', 'no-store');
+      return c.json(
+        {
+          error: '云端读写额度已达 90% 保护线，请稍后重试',
+          code: 'd1_budget_exhausted',
+          degraded: true,
+        },
+        503,
+        { 'Retry-After': '300' }
+      );
+    }
     try {
-      const { manifest, etag } = await resolveBanksManifest(c.req.raw, c.env);
+      const { manifest, etag } = await resolveBanksManifest(c.req.raw, c.env, {
+        bypassBudgetDegrade: isAdmin,
+      });
       c.header('Cache-Control', c.req.raw.headers.has(ACTIVATIONS_HEADER) ? 'private, no-store' : 'no-cache');
       c.header('ETag', etag);
       const validators = c.req.header('If-None-Match')?.split(',').map((v) => v.trim().replace(/^W\//, ''));
@@ -44,6 +83,11 @@ export const contentRoutes = new Hono<WorkerAppEnv>()
     }
   })
   .get('/features', async (c) => {
+    const budget = await getD1BudgetState(c.env);
+    if (isD1BudgetExhausted(budget) && !(await isAdminRequestDuringBudgetCutoff(c.req.raw, c.env))) {
+      c.header('Cache-Control', 'no-cache');
+      return c.json({ flags: defaultFeatureFlags(), degraded: true }, 200);
+    }
     // 管理员功能开关下发：客户端据此隐藏入口，服务端接口另行校验
     const { flags } = await getFeatureFlags(c.env);
     c.header('Cache-Control', 'no-cache');
@@ -63,13 +107,26 @@ export const contentRoutes = new Hono<WorkerAppEnv>()
   })
   .get('/announcements', async (c) => {
     const now = Date.now();
+    const budget = await getD1BudgetState(c.env);
+    if (isD1BudgetExhausted(budget) && !(await isAdminRequestDuringBudgetCutoff(c.req.raw, c.env))) {
+      c.header('Cache-Control', 'no-cache');
+      return c.json({ serverTime: now, announcements: [], degraded: true }, 200);
+    }
     const announcements = await listActivePublicAnnouncements(c.env, now);
     c.header('Cache-Control', 'no-cache');
     return c.json({ serverTime: now, announcements }, 200);
   })
   .get('/banks/:id', async (c) => {
     const bankId = c.req.param('id').trim();
-    const bank = await resolvePublicBank(c.req.raw, c.env, bankId);
+    const budget = await getD1BudgetState(c.env);
+    const exhausted = isD1BudgetExhausted(budget);
+    const isAdmin = exhausted ? await isAdminRequestDuringBudgetCutoff(c.req.raw, c.env) : false;
+    const bank =
+      exhausted && !isAdmin
+        ? await buildDegradedPublicBank(c.req.raw, c.env, bankId)
+        : await resolvePublicBank(c.req.raw, c.env, bankId, undefined, {
+            bypassBudgetDegrade: isAdmin,
+          });
     if (!bank) {
       return c.json({ error: '题库不存在或已隐藏' }, 404);
     }

@@ -4,7 +4,7 @@ import type { WorkerBindings } from './types';
 import { loadBackupConfig, postBackup, validateBackupConfig } from './lib/backup-stash';
 import { backupTables } from './lib/backup-tables';
 import { exportBatch, type ExportCursor } from './lib/backup-export';
-import { getD1BudgetState } from './lib/d1-budget';
+import { getD1BudgetState, isD1BudgetExhausted } from './lib/d1-budget';
 import { logWorkerError } from './lib/error-log';
 
 // DO storage.put 的单值上限包含序列化开销，临时块预留 8 KiB。64 块拼成最多 7.5 MiB 的 KV 值。
@@ -48,7 +48,8 @@ export function coordinator(env: WorkerBindings) {
 export async function scheduled(event: { scheduledTime: number }, env: WorkerBindings) {
   if (!env.OPS_KV || !(await loadBackupConfig(env.OPS_KV)).full?.intervalHours) return;
   // 关闭时每小时只读一次配置，不增加任何用户请求或 D1 读写。
-  if ((await getD1BudgetState(env)).level >= 2) return;
+  const budget = await getD1BudgetState(env);
+  if (budget.level >= 2 || isD1BudgetExhausted(budget)) return;
   const res = await coordinator(env)?.fetch('https://backup/cron', { method: 'POST', body: String(event.scheduledTime) });
   if (!res?.ok) throw new Error('未能调度全量备份');
 }
@@ -77,7 +78,11 @@ export class BackupCoordinator extends DurableObject<WorkerBindings> {
       if (!expected.ok || JSON.stringify(expected.value) !== JSON.stringify(config)) return fail('备份配置已变化，请稍后刷新', 409);
     }
     const full = config.full;
-    if (trigger === 'cron' && !full?.intervalHours) return new Response(null, { status: 204 });
+    if (trigger === 'cron') {
+      if (!full?.intervalHours) return new Response(null, { status: 204 });
+      const budget = await getD1BudgetState(this.env);
+      if (budget.level >= 2 || isD1BudgetExhausted(budget)) return new Response(null, { status: 204 });
+    }
     if (!full?.targets.length) return fail('请先保存全量备份目标', 400);
     const providers = config.providers.filter(p => p.enabled && full.targets.includes(p.name));
     return this.ctx.blockConcurrencyWhile(async () => {

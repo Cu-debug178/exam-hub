@@ -9,6 +9,7 @@ import {
   createSessionCookie,
   deleteSession,
   ensureDeviceTokensTable,
+  isAdminUser,
   issueDeviceToken,
   prepareDeviceToken,
   prepareSession,
@@ -17,6 +18,15 @@ import {
   revokeDeviceToken,
   toPublicUser,
 } from '../lib/auth';
+import {
+  ADMIN_USERNAME,
+  clearAdminSessionToken,
+  clearAllAdminSessionCache,
+  extractRequestSessionToken,
+  inspectAdminSessionDuringBudgetCutoff,
+  markAdminSessionToken,
+} from '../lib/admin-auth';
+import { getD1BudgetState, isD1BudgetExhausted } from '../lib/d1-budget';
 import { hashPassword, randomHex, verifyPassword } from '../lib/crypto';
 import { changeDisplayName, readDisplayName } from '../lib/display-name';
 import {
@@ -60,6 +70,18 @@ function tooMany(c: Context<WorkerAppEnv>, retry: number) {
   return c.json({ error: '操作过于频繁，请稍后再试' }, 429, { 'Retry-After': String(retry) });
 }
 
+function extractSessionTokenFromSetCookie(cookieHeader: string): string {
+  const firstPart = cookieHeader.split(';')[0] ?? '';
+  const eqIdx = firstPart.indexOf('=');
+  if (eqIdx === -1) return '';
+  const raw = firstPart.slice(eqIdx + 1).trim();
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
 /**
  * 登录/注册/重置的在线猜测刹车。密码下限只有 4 位且 PBKDF2 每次都要算，
  * 无限流时脚本可并行撞库并白耗 Worker CPU。维度取「IP+用户名」为主
@@ -92,6 +114,24 @@ const validateLogin = validator('json', (value: LoginRequestBody & { label?: str
 });
 
 async function verifyLogin(c: Context<WorkerAppEnv>, { username, password }: LoginRequestBody) {
+  // 90% 读写额度用完预案：仅允许管理员账号尝试登录，非管理员在查询 D1 前直接拒绝（0 D1 读写）。
+  const budget = await getD1BudgetState(c.env);
+  if (isD1BudgetExhausted(budget)) {
+    const rawLower = username.trim().toLowerCase();
+    const normLower = sanitizeNickname(username).toLowerCase();
+    if (rawLower !== ADMIN_USERNAME && normLower !== ADMIN_USERNAME) {
+      return c.json(
+        {
+          error: '今日云端读写额度已达 90% 保护线，登录暂仅对管理员开放，请稍后再试',
+          code: 'd1_budget_exhausted',
+          degraded: true,
+          d1Budget: budget,
+        },
+        503,
+        { 'Retry-After': '300' }
+      );
+    }
+  }
   const retry = authRateRetry(c.req.raw, 'login', username);
   if (retry) return tooMany(c, retry);
   if (!c.env?.DB) return c.json({ error: '数据库未配置' }, 500);
@@ -196,16 +236,24 @@ export const authRoutes = new Hono<WorkerAppEnv>()
       if (!created) return c.json({ error: usernameConflict }, 409);
       const user = toPublicUser({ id: created.id, username, displayName, role: 'user' });
       if (deviceLabel !== undefined) {
-        return c.json({ user, ...await issueDeviceToken(c.env.DB, user.id, deviceLabel) }, 201);
+        const issued = await issueDeviceToken(c.env.DB, user.id, deviceLabel);
+        await markAdminSessionToken(issued.token, false);
+        return c.json({ user, ...issued }, 201);
       }
-      c.header('Set-Cookie', await createSessionCookie(db, created.id, c.req.raw));
+      const cookieHeader = await createSessionCookie(db, created.id, c.req.raw);
+      const token = extractSessionTokenFromSetCookie(cookieHeader);
+      if (token) await markAdminSessionToken(token, false);
+      c.header('Set-Cookie', cookieHeader);
       return c.json({ user }, 201);
     }
   )
   .post('/login', limitAuthBody, validateLogin, async (c) => {
     const login = await verifyLogin(c, c.req.valid('json'));
     if (login instanceof Response) return login;
-    c.header('Set-Cookie', await createSessionCookie(login.db, login.user.id, c.req.raw));
+    const cookieHeader = await createSessionCookie(login.db, login.user.id, c.req.raw);
+    const token = extractSessionTokenFromSetCookie(cookieHeader);
+    if (token) await markAdminSessionToken(token, isAdminUser(login.user));
+    c.header('Set-Cookie', cookieHeader);
     return c.json({ user: login.user }, 200);
   })
   .post('/device-login', limitAuthBody, validateLogin, async (c) => {
@@ -213,6 +261,7 @@ export const authRoutes = new Hono<WorkerAppEnv>()
     const login = await verifyLogin(c, input);
     if (login instanceof Response) return login;
     const issued = await issueDeviceToken(c.env.DB, login.user.id, input.label);
+    await markAdminSessionToken(issued.token, isAdminUser(login.user));
     return c.json({ user: login.user, ...issued }, 200);
   })
   .post('/device-revoke', requireAuth, limitAuthBody, async (c) => {
@@ -232,6 +281,12 @@ export const authRoutes = new Hono<WorkerAppEnv>()
     }
     if (!await revokeDeviceToken(c.env.DB, user.id, deviceId)) {
       return c.json({ error: '未找到指定设备' }, 404);
+    }
+    if (isAdminUser(user)) {
+      clearAllAdminSessionCache();
+    } else if (deviceId === user.deviceTokenId) {
+      const token = extractRequestSessionToken(c.req.raw);
+      if (token) await clearAdminSessionToken(token);
     }
     return c.json({ ok: true }, 200);
   })
@@ -369,6 +424,9 @@ export const authRoutes = new Hono<WorkerAppEnv>()
         });
         const [claimed, , , , [device]] = await db.batch([...changes, insert]);
         if (!claimed.length || !device) return invalid();
+        const admin = isAdminUser(user);
+        if (admin) clearAllAdminSessionCache();
+        await markAdminSessionToken(token, admin);
         return c.json({ ok: true, user: toPublicUser(user), token, device }, 200);
       }
       const { values, cookie } = credential;
@@ -382,6 +440,10 @@ export const authRoutes = new Hono<WorkerAppEnv>()
         }).from(passwordResetCodes).where(mine)),
       ]);
       if (!claimed.length) return invalid();
+      const admin = isAdminUser(user);
+      if (admin) clearAllAdminSessionCache();
+      const rawToken = extractSessionTokenFromSetCookie(cookie);
+      if (rawToken) await markAdminSessionToken(rawToken, admin);
       c.header('Set-Cookie', cookie);
       return c.json({ ok: true, user: toPublicUser(user) }, 200);
     }
@@ -415,7 +477,9 @@ export const authRoutes = new Hono<WorkerAppEnv>()
     }
   )
   .post('/logout', async (c) => {
+    const rawToken = extractRequestSessionToken(c.req.raw);
     const user = await resolveAuthUser(c.req.raw, c.env);
+    if (rawToken) await clearAdminSessionToken(rawToken);
     if (user?.authMethod === 'bearer') {
       await revokeDeviceToken(c.env.DB, user.id, user.deviceTokenId);
     } else {
@@ -425,6 +489,48 @@ export const authRoutes = new Hono<WorkerAppEnv>()
     return c.json({ ok: true }, 200);
   })
   .get('/me', async (c) => {
+    const budget = await getD1BudgetState(c.env);
+    if (isD1BudgetExhausted(budget)) {
+      const exhaustedReply = () =>
+        c.json(
+          {
+            error: '今日云端读写额度已达 90% 保护线，已切换本地模式，剩余额度保留给管理员使用',
+            code: 'd1_budget_exhausted',
+            degraded: true,
+            d1Budget: budget,
+          },
+          503,
+          { 'Retry-After': '300' }
+        );
+      const status = await inspectAdminSessionDuringBudgetCutoff(c.req.raw, c.env);
+      if (status === 'non-admin') {
+        return exhaustedReply();
+      }
+      const rawToken = extractRequestSessionToken(c.req.raw);
+      if (status === 'admin' && !rawToken) {
+        return c.json({ user: null }, 200);
+      }
+      // 冷 isolate 未命中缓存时允许对格式合法的 64 位十六进制会话做一次只读 D1 校验以恢复管理员识别，并做 IP 限流防探测。
+      if (status === 'uncached-candidate') {
+        const retry = ipRateLimit(c.req.raw, [['auth-me-cutoff-probe', 15, 60_000]]);
+        if (retry) return exhaustedReply();
+      }
+      let user = null;
+      try {
+        user = await resolveAuthUser(c.req.raw, c.env, { readOnly: true });
+      } catch {
+        user = null;
+      }
+      const admin = isAdminUser(user);
+      if (rawToken) await markAdminSessionToken(rawToken, admin);
+      if (!admin && status !== 'admin') {
+        return exhaustedReply();
+      }
+      return c.json({ user: user ? toPublicUser(user) : null }, 200);
+    }
+
     const user = await resolveAuthUser(c.req.raw, c.env);
+    const rawToken = extractRequestSessionToken(c.req.raw);
+    if (rawToken) await markAdminSessionToken(rawToken, isAdminUser(user));
     return c.json({ user: user ? toPublicUser(user) : null }, 200);
   });
