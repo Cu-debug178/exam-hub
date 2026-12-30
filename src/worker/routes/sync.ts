@@ -97,16 +97,17 @@ export const syncRoutes = new Hono<WorkerAppEnv>().post(
       settingsApplied = await applySyncWrites(db, userId, body);
     } catch (err) {
       logWorkerError('sync-write', err, '/api/sync', 503);
-      await stashFailedSync(c.env, userId, body).catch(error => logWorkerError('backup-stash', error));
       // 管理员备用（Cu 2026-12-30 定版：只让管理员使用）：D1 写不进去时先落
       // DO 备用库并正常回执，管理员刷题同步不中断；普通用户保持暂存+503 退避。
-      // 暂存照旧写入，额度恢复后搬回 D1 与备用库内容 LWW 收敛，不重复丢数据。
+      // 管理员备用成功就不再写 KV 暂存（省 KV 写额度，搬回走备用库自动回放），
+      // 备用也失败才落暂存兜底。
       if (isAdmin) {
         fallback = await adminFallbackMerge(c.env, userId, {
           changes: body.changes, settings: body.settings, resetGeneration: generation,
         });
       }
       if (!fallback) {
+        await stashFailedSync(c.env, userId, body).catch(error => logWorkerError('backup-stash', error));
         // 只有 D1 提交或管理员备用库确认才能清本地队列，云端副本不发回执。
         return c.json({ error: '云端写入失败，请稍后重试' }, 503, { 'Retry-After': '30' });
       }
