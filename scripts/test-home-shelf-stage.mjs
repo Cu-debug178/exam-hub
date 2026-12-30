@@ -185,8 +185,13 @@ describe('Home 3D bookshelf static & architecture contracts', () => {
     const cssWithoutSquircle = css.slice(0, squircleIdx) + css.slice(squircleIdx + squircleBlock.length);
     assert.doesNotMatch(cssWithoutSquircle, /\.book-stage[^{]*\{[^}]*corner-shape\s*:/);
 
-    // E-ink parity for .book-stage
+    // Perspective must live directly on .book-stage-slot (parent of .book-stage-hardback)
+    // so opacity / will-change on .book-stage-slot never flatten ancestor perspective.
+    assert.match(css, /\.book-stage-slot\s*\{[^}]*perspective:\s*\d+px/);
+
+    // E-ink parity for .book-stage (including flattening perspective on .book-stage-slot)
     assert.match(css, /html\[data-eink="on"\][^\n{]*\.book-stage/);
+    assert.match(css, /html\[data-eink="on"\]\s*\.book-stage-slot\s*\{[^}]*perspective:\s*none/);
 
     // Reduced-motion and forced-colors parity
     assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*\.book-stage/);

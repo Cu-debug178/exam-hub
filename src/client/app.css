@@ -11205,7 +11205,6 @@
     position: relative;
     inline-size: 100%;
     block-size: clamp(284px, 44svh, 368px);
-    perspective: 1200px;
     overflow: clip;
     touch-action: pan-y;
     user-select: none;
@@ -11234,7 +11233,10 @@
     inset-inline-start: 50%;
     inline-size: var(--stage-book-w);
     aspect-ratio: 3 / 3.95;
-    transform-style: preserve-3d;
+    /* Perspective lives on .book-stage-slot (immediate parent of .book-stage-hardback) because
+       opacity / will-change: opacity are CSS Transforms Level 2 grouping properties that flatten
+       any ancestor perspective before it reaches the rotated hardback. */
+    perspective: 1100px;
     transform:
       translate3d(-50%, -50%, 0)
       translate3d(calc(var(--slot-x, 0) * 1%), calc(var(--slot-y, 0) * 1%), 0)
@@ -11261,6 +11263,7 @@
 
   .book-stage-shadow {
     position: absolute;
+    z-index: 0;
     inset-inline: 8%;
     inset-block-end: -14px;
     block-size: 20px;
@@ -11273,9 +11276,8 @@
     );
     filter: blur(7px);
     opacity: 0.56;
-    transform: translateZ(-24px);
     pointer-events: none;
-    transition: opacity 320ms var(--ease-out), transform 320ms var(--ease-out);
+    transition: opacity 320ms var(--ease-out);
   }
 
   .book-stage-slot.is-center .book-stage-shadow {
@@ -11293,6 +11295,7 @@
 
   .book-stage-hardback {
     position: relative;
+    z-index: 1;
     inline-size: 100%;
     block-size: 100%;
     transform-style: preserve-3d;
@@ -12318,12 +12321,9 @@
     box-shadow: inset 14px 0 0 #000, inset -1px 0 0 #000;
   }
 
-  html[data-eink="on"] .book-stage-viewport {
-    perspective: none;
-  }
-
   html[data-eink="on"] .book-stage-slot {
     opacity: 1;
+    perspective: none;
     transition: none;
   }
 
