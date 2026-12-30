@@ -5462,8 +5462,8 @@
     },
     {
       "answerFormats": {
-        "brief": "项目中使用了Lombok提供的功能，除了需要引入Lombok对应的依赖，还需要确保IDEA中有安装Lombok的\n 插件。",
-        "detail": "项目中使用了Lombok提供的功能，除了需要引入Lombok对应的依赖，还需要确保IDEA中有安装Lombok的\n 插件。",
+        "brief": "项目中使用了Lombok提供的功能，除了需要引入Lombok对应的依赖，还需要确保IDEA中有安装Lombok的插件。",
+        "detail": "项目中使用了Lombok提供的功能，除了需要引入Lombok对应的依赖，还需要确保IDEA中有安装Lombok的插件。",
         "points": [
           "项目中使用了Lombok提供的功能，除了需要引入Lombok对应的依赖，还需要确保IDEA中有安装Lombok的\n 插件。"
         ]
@@ -5519,8 +5519,8 @@
     },
     {
       "answerFormats": {
-        "brief": "HandlerExceptionResolver是Spring MVC统一异常处理机制，题目正确。\n\nHandlerExceptionResolver 可以集中处理 Spring MVC 请求分派过程中的异常。",
-        "detail": "DispatcherServlet会调用HandlerExceptionResolver链处理控制器抛出的异常，可返回ModelAndView跳转错误页；常见实现有SimpleMappingExceptionResolver，也可用@ControllerAdvice。题目说可用它统一处理所有异常，正确。\n\n控制器抛出异常后，DispatcherServlet 会依次调用已注册的异常解析器。解析器可根据异常类型选择错误视图或写入响应。这里统一处理的范围是 MVC 分派过程，过滤器等在进入该过程前抛出的异常需另行处理。",
+        "brief": "HandlerExceptionResolver是Spring MVC统一异常处理机制，题目正确。HandlerExceptionResolver 可以集中处理 Spring MVC 请求分派过程中的异常。",
+        "detail": "DispatcherServlet会调用HandlerExceptionResolver链处理控制器抛出的异常，可返回ModelAndView跳转错误页；常见实现有SimpleMappingExceptionResolver，也可用@ControllerAdvice。题目说可用它统一处理所有异常，正确。控制器抛出异常后，DispatcherServlet 会依次调用已注册的异常解析器。解析器可根据异常类型选择错误视图或写入响应。这里统一处理的范围是 MVC 分派过程，过滤器等在进入该过程前抛出的异常需另行处理。",
         "points": [
           "HandlerExceptionResolver 可以集中处理 Spring MVC 请求分派过程中的异常。"
         ]
@@ -6122,8 +6122,8 @@
     },
     {
       "answerFormats": {
-        "brief": "在配置字面量类型的属性时，直接将字面量作为Value直接写在键值对中即可，且默认情况下字符串是不需要\n 使用单引号或双引号的。",
-        "detail": "在配置字面量类型的属性时，直接将字面量作为Value直接写在键值对中即可，且默认情况下字符串是不需要\n 使用单引号或双引号的。",
+        "brief": "在配置字面量类型的属性时，直接将字面量作为Value直接写在键值对中即可，且默认情况下字符串是不需要使用单引号或双引号的。",
+        "detail": "在配置字面量类型的属性时，直接将字面量作为Value直接写在键值对中即可，且默认情况下字符串是不需要使用单引号或双引号的。",
         "points": [
           "在配置字面量类型的属性时，直接将字面量作为Value直接写在键值对中即可，且默认情况下字符串是不需要\n 使用单引号或双引号的。"
         ]
@@ -7510,8 +7510,8 @@
     },
     {
       "answerFormats": {
-        "brief": "自动装配让容器依据匹配规则为 Bean 寻找并注入依赖。\n\n自动装配由容器寻找匹配的 Bean 并把依赖注入目标对象。",
-        "detail": "例如 Service 暴露 setUserDao 方法，配置 byType 后，容器会按参数类型寻找合适的 DAO 并调用 setter。这样无需为每个属性手动写 ref，存在多个候选时仍需进一步消除歧义。\n\n例如订单服务提供 setOrderDao()，按类型装配时容器会寻找符合参数类型的 Bean 并调用该方法。存在多个同类型候选对象时，还需通过限定条件或指定首选对象来消除歧义。",
+        "brief": "自动装配让容器依据匹配规则为 Bean 寻找并注入依赖。自动装配由容器寻找匹配的 Bean 并把依赖注入目标对象。",
+        "detail": "例如 Service 暴露 setUserDao 方法，配置 byType 后，容器会按参数类型寻找合适的 DAO 并调用 setter。这样无需为每个属性手动写 ref，存在多个候选时仍需进一步消除歧义。例如订单服务提供 setOrderDao()，按类型装配时容器会寻找符合参数类型的 Bean 并调用该方法。存在多个同类型候选对象时，还需通过限定条件或指定首选对象来消除歧义。",
         "points": [
           "自动装配让容器依据匹配规则为 Bean 寻找并注入依赖。",
           "自动装配由容器寻找匹配的 Bean 并把依赖注入目标对象。"
@@ -8274,8 +8274,8 @@
     },
     {
       "answerFormats": {
-        "brief": "如果构建项目所需要使用的组件和依赖在本地Maven仓库中已经存在，则可以使用手动创建Maven项目构建\n Spring Boot项目，这种方式无需联网也可以构建Spring Boot项目。",
-        "detail": "如果构建项目所需要使用的组件和依赖在本地Maven仓库中已经存在，则可以使用手动创建Maven项目构建\n Spring Boot项目，这种方式无需联网也可以构建Spring Boot项目。",
+        "brief": "如果构建项目所需要使用的组件和依赖在本地Maven仓库中已经存在，则可以使用手动创建Maven项目构建Spring Boot项目，这种方式无需联网也可以构建Spring Boot项目。",
+        "detail": "如果构建项目所需要使用的组件和依赖在本地Maven仓库中已经存在，则可以使用手动创建Maven项目构建Spring Boot项目，这种方式无需联网也可以构建Spring Boot项目。",
         "points": [
           "如果构建项目所需要使用的组件和依赖在本地Maven仓库中已经存在，则可以使用手动创建Maven项目构建\n Spring Boot项目，这种方式无需联网也可以构建Spring Boot项目。"
         ]
@@ -8677,8 +8677,8 @@
     },
     {
       "answerFormats": {
-        "brief": "where 除了清理开头的 AND 或 OR，还负责按需生成 WHERE。\n\n<where> 还会根据条件是否为空决定是否生成 WHERE 子句。",
-        "detail": "若所有动态条件都为空，<where> 不输出任何内容，避免 SQL 以空的 WHERE 结尾。只要有条件成立，它便补上 WHERE，并清理开头多余的连接词。题目只说了其中一项功能。\n\n本题按题库对“就是为了”的限定判错。<where> 确实会清理条件开头多余的 AND 或 OR。它还会在存在条件时补上 WHERE，在所有条件都为空时省略整个子句，避免产生以 WHERE 结尾的无效 SQL。",
+        "brief": "where 除了清理开头的 AND 或 OR，还负责按需生成 WHERE。<where> 还会根据条件是否为空决定是否生成 WHERE 子句。",
+        "detail": "若所有动态条件都为空，<where>不输出任何内容，避免SQL以空的WHERE结尾；只要有条件成立，它便补上WHERE，并清理开头多余的AND或OR。题目只说了其中一项功能，按“就是为了”的限定判错。",
         "points": [
           "where 除了清理开头的 AND 或 OR，还负责按需生成 WHERE。",
           "<where> 还会根据条件是否为空决定是否生成 WHERE 子句。"
@@ -8884,8 +8884,8 @@
     },
     {
       "answerFormats": {
-        "brief": "在MyBatis应用程序中执行查询时，如果缓存中没有对应的结果，MyBatis会在数据库中进行查询，并将查询\n 结果写入一级缓存中。",
-        "detail": "在MyBatis应用程序中执行查询时，如果缓存中没有对应的结果，MyBatis会在数据库中进行查询，并将查询\n 结果写入一级缓存中。",
+        "brief": "在MyBatis应用程序中执行查询时，如果缓存中没有对应的结果，MyBatis会在数据库中进行查询，并将查询结果写入一级缓存中。",
+        "detail": "在MyBatis应用程序中执行查询时，如果缓存中没有对应的结果，MyBatis会在数据库中进行查询，并将查询结果写入一级缓存中。",
         "points": [
           "在MyBatis应用程序中执行查询时，如果缓存中没有对应的结果，MyBatis会在数据库中进行查询，并将查询\n 结果写入一级缓存中。"
         ]
@@ -8944,8 +8944,8 @@
     },
     {
       "answerFormats": {
-        "brief": "Spring Boot官方并不是针对所有场景开发的技术都提供了启动器，例如，MyBatis、MyBatis-Plus、Druid\n 等，Spring Boot官方就没有提供对应的启动器。",
-        "detail": "Spring Boot官方并不是针对所有场景开发的技术都提供了启动器，例如，MyBatis、MyBatis-Plus、Druid\n 等，Spring Boot官方就没有提供对应的启动器。为了充分利用Spring Boot框架的优势，一些第三方技术厂商主动与\n Spring Boot框架进行了整合，实现了各自的依赖启动器。",
+        "brief": "Spring Boot官方并不是针对所有场景开发的技术都提供了启动器，例如，MyBatis、MyBatis-Plus、Druid等，Spring Boot官方就没有提供对应的启动器。",
+        "detail": "Spring Boot官方并不是针对所有场景开发的技术都提供了启动器，例如，MyBatis、MyBatis-Plus、Druid等，Spring Boot官方就没有提供对应的启动器。为了充分利用Spring Boot框架的优势，一些第三方技术厂商主动与Spring Boot框架进行了整合，实现了各自的依赖启动器。",
         "points": [
           "Spring Boot官方并不是针对所有场景开发的技术都提供了启动器，例如，MyBatis、MyBatis-Plus、Druid\n 等，Spring Boot官方就没有提供对应的启动器。为了充分利用Spring Boot框架的优势，一些第三方技术厂商主动与\n Spring Boot框架进行了整合，实现了各自的依赖启动器。"
         ]
@@ -9255,7 +9255,7 @@
         }
       ],
       "source": "学习通自测（李长青）；权威zip 判断加2单选.txt:146",
-      "stem": "MyBatis中<collection>元素的属性与<association>元素相同,且使用也很简单,同样有嵌套查询和嵌套结果两种关联方式()错",
+      "stem": "MyBatis中<collection>元素的属性与<association>元素相同,且使用也很简单,同样有嵌套查询和嵌套结果两种关联方式()",
       "tags": [
         "MyBatis",
         "关联映射"
@@ -9352,8 +9352,8 @@
     },
     {
       "answerFormats": {
-        "brief": "类级 @RequestMapping 为控制器方法提供公共路径。\n\n类级 @RequestMapping 为控制器中的处理方法提供公共路径。",
-        "detail": "若类上配置 /users，方法上配置 /list，组合后的映射就是 /users/list。请求还需满足方法级的 HTTP 方法、参数等约束，类级路径不会被方法路径简单丢弃。\n\n若控制器标注 @RequestMapping(\"/student\")，查询方法标注 @RequestMapping(\"/find\")，两级路径组合为 /student/find。若方法还限定 HTTP 请求方式，请求也要满足该条件。",
+        "brief": "类级 @RequestMapping 为控制器方法提供公共路径。类级 @RequestMapping 为控制器中的处理方法提供公共路径。",
+        "detail": "若类上配置 /users，方法上配置 /list，组合后的映射就是 /users/list。请求还需满足方法级的 HTTP 方法、参数等约束，类级路径不会被方法路径简单丢弃。若控制器标注 @RequestMapping(\"/student\")，查询方法标注 @RequestMapping(\"/find\")，两级路径组合为 /student/find。若方法还限定 HTTP 请求方式，请求也要满足该条件。",
         "points": [
           "类级 @RequestMapping 为控制器方法提供公共路径。",
           "类级 @RequestMapping 为控制器中的处理方法提供公共路径。"
@@ -9526,8 +9526,8 @@
     },
     {
       "answerFormats": {
-        "brief": "Spring 的核心容器可独立运行，使用它并不要求具备 Web 服务器。\n\nSpring 的核心容器也可以在普通 Java 程序中运行。",
-        "detail": "命令行程序和桌面应用同样能创建 ApplicationContext、装配服务对象并使用事件等功能。只有请求处理、会话作用域等 Web 特性需要相应运行环境，因此 Spring 的适用范围超出服务器端。\n\n命令行工具或桌面应用都可以创建 ApplicationContext，交给容器管理对象、注入依赖。只有 Web 请求处理、会话作用域等特定功能才需要相应的 Web 环境。",
+        "brief": "Spring 的核心容器可独立运行，使用它并不要求具备 Web 服务器。Spring 的核心容器也可以在普通 Java 程序中运行。",
+        "detail": "命令行程序和桌面应用同样能创建 ApplicationContext、装配服务对象并使用事件等功能。只有请求处理、会话作用域等 Web 特性需要相应运行环境，因此 Spring 的适用范围超出服务器端。命令行工具或桌面应用都可以创建 ApplicationContext，交给容器管理对象、注入依赖。只有 Web 请求处理、会话作用域等特定功能才需要相应的 Web 环境。",
         "points": [
           "Spring 的核心容器可独立运行，使用它并不要求具备 Web 服务器。",
           "Spring 的核心容器也可以在普通 Java 程序中运行。"
@@ -9676,8 +9676,8 @@
     },
     {
       "answerFormats": {
-        "brief": "Spring Boot是基于Spring框架构建的一个全新框架，但Spring Boot本身并不直接提供Spring框架的核心功能\n 或扩展，而是旨在简化Spring应用的开发过程，并不是替代Spring框架的解决方案。",
-        "detail": "Spring Boot是基于Spring框架构建的一个全新框架，但Spring Boot本身并不直接提供Spring框架的核心功能\n 或扩展，而是旨在简化Spring应用的开发过程，并不是替代Spring框架的解决方案。",
+        "brief": "Spring Boot是基于Spring框架构建的一个全新框架，但Spring Boot本身并不直接提供Spring框架的核心功能或扩展，而是旨在简化Spring应用的开发过程，并不是替代Spring框架的解决方案。",
+        "detail": "Spring Boot是基于Spring框架构建的一个全新框架，但Spring Boot本身并不直接提供Spring框架的核心功能或扩展，而是旨在简化Spring应用的开发过程，并不是替代Spring框架的解决方案。",
         "points": [
           "Spring Boot是基于Spring框架构建的一个全新框架，但Spring Boot本身并不直接提供Spring框架的核心功能\n 或扩展，而是旨在简化Spring应用的开发过程，并不是替代Spring框架的解决方案。"
         ]
