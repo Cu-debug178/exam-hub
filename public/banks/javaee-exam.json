@@ -2342,7 +2342,11 @@
         "brief": "@TableId注解用于标识实体类中和数据表主键字段对应的属性。",
         "detail": "@TableId注解用于标识实体类中和数据表主键字段对应的属性。 @TableName注解用于指定这个实体类所对\n 应数据表的名称。 Lombok提供的@Data注解在编译时会自动为类生成常用的方法。 @Getter和@Setter为Lombok提供\n 的注解，分别用于在编译时自动为类的属性生成对应的Getter方法和Setter方法。",
         "points": [
-          "@TableId注解用于标识实体类中和数据表主键字段对应的属性。 @TableName注解用于指定这个实体类所对\n 应数据表的名称。 Lombok提供的@Data注解在编译时会自动为类生成常用的方法。 @Getter和@Setter为Lombok提供\n 的注解，分别用于在编译时自动为类的属性生成对应的Getter方法和Setter方法。"
+          "@TableId注解用于标识实体类中和数据表主键字段对应的属性。",
+          "@TableName注解用于指定这个实体类所对应数据表的名称。",
+          "Lombok提供的@Data注解在编译时会自动为类生成常用的方法。",
+          "@Getter和@Setter为Lombok提供",
+          "的注解，分别用于在编译时自动为类的属性生成对应的Getter方法和Setter方法。"
         ]
       },
       "correctAnswer": "B",
@@ -2355,7 +2359,7 @@
         },
         {
           "key": "B",
-          "text": "@TableField"
+          "text": "@TableName"
         },
         {
           "key": "C",
