@@ -3,7 +3,7 @@
   import { correctOptionKeys } from '../../shared/judge';
   import { normalizeOptionKey } from '../../shared/option-mapping';
   import { tick, type Snippet } from 'svelte';
-  import type { FilterQuestionType, Question, StudyMode } from '../../shared/types';
+  import type { FilterQuestionType, Question, RecitePosition, StudyMode } from '../../shared/types';
   import AiPanel from '../components/AiPanel.svelte';
   import AiMathText from '../components/AiMathText.svelte';
   import AnswerBox from '../components/AnswerBox.svelte';
@@ -371,6 +371,16 @@
       if (rect.bottom > (topbarHeight || 56) + 24) return card.id.slice('mock-q-'.length);
     }
     return null;
+  }
+
+  export function captureRecitePosition(): RecitePosition | undefined {
+    return recitePanel?.capture();
+  }
+
+  export async function restoreRecitePosition(position?: RecitePosition): Promise<void> {
+    // 跨题库复原或强刷重载后，先等新题集对应的背题组件挂载完成再定位。
+    await tick();
+    await recitePanel?.restore(position);
   }
 
   function handleToggleAiDrawer() {
@@ -1798,13 +1808,12 @@
         {/if}
       </button>
 
-      <CheckpointPanel {onModeSync} {visibleQuestionId}
-        captureRecite={() => recitePanel?.capture()}
-        restoreRecite={async (position) => {
-          // 跨题库复原时，先让新题集对应的背题组件挂载。
-          await tick();
-          recitePanel?.restore(position);
-        }} />
+      <CheckpointPanel
+        {onModeSync}
+        {visibleQuestionId}
+        captureRecite={captureRecitePosition}
+        restoreRecite={restoreRecitePosition}
+      />
 
       <button
         type="button"

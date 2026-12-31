@@ -10,6 +10,7 @@
     FeedbackContext,
     MasteryThreshold,
     PracticeOrder,
+    RegistrationMode,
     ShortcutAction,
     UserSettingsRecord,
   } from '../../shared/types';
@@ -84,10 +85,15 @@
   let username = $state('');
   let displayName = $state('');
   let password = $state('');
+  let inviteCode = $state('');
+  let registrationMode = $state<RegistrationMode>('open');
   let showPassword = $state(false);
   let authError = $state('');
   let authSubmitting = $state(false);
   let syncingNow = $state(false);
+  let privilegeCodeInput = $state('');
+  let privilegeBusy = $state(false);
+  let privilegeError = $state('');
   let subjectKeyInput = $state('');
   let subjectKeyBusy = $state(false);
   let subjectKeyError = $state('');
@@ -117,7 +123,7 @@
 
   let feedbackEnabled = $derived(featureStore.flags.feedback_enabled);
   let sections = $derived(allSections.filter((s) =>
-    (s.id !== 'feedback' || feedbackEnabled) && (s.id !== 'admin' || syncStore.isAdmin)
+    (s.id !== 'feedback' || feedbackEnabled) && (s.id !== 'admin' || syncStore.isSuperAdmin)
   ));
   let feedbackLogin = $state(false);
   let feedbackLatest = $state(0);
@@ -213,8 +219,11 @@
       // 背题页也能直接切换视图，重新打开常驻设置弹窗时要读最新选择。
       reciteView = readReciteViewPreference();
       authError = '';
+      inviteCode = '';
       resetCode = '';
       resetConfirm = '';
+      privilegeCodeInput = '';
+      privilegeError = '';
       recordingAction = null;
       pendingConflict = null;
       subjectKeyInput = '';
@@ -224,6 +233,18 @@
       activatedCount = activatedSubjectCount();
       nowTs = Date.now();
     }
+  });
+
+  // 未登录查看「账号与同步」时异步拉取公开注册策略（非阻塞，异常默认按开放注册处理）。
+  let authPolicySeq = 0;
+  $effect(() => {
+    if (!open || activeSection !== 'account' || syncStore.isAuthenticated) return;
+    const seq = ++authPolicySeq;
+    void syncStore.fetchAuthPolicy().then((policy) => {
+      if (seq === authPolicySeq) {
+        registrationMode = policy.registrationMode;
+      }
+    });
   });
 
   $effect(() => {
@@ -437,12 +458,21 @@
       return;
     }
     const trimmedUser = username.trim();
+    if (authMode === 'register' && registrationMode === 'closed') {
+      authError = '当前已暂停新用户注册';
+      return;
+    }
     if (!/^[\w\u4e00-\u9fa5-]{2,24}$/.test(trimmedUser)) {
       authError = '用户名需为 2–24 位字符';
       return;
     }
     if (password.length < 4 || password.length > 64) {
       authError = '密码需为 4–64 位';
+      return;
+    }
+    const trimmedInvite = inviteCode.trim();
+    if (authMode === 'register' && registrationMode === 'invite_only' && !trimmedInvite) {
+      authError = '请输入邀请码';
       return;
     }
 
@@ -453,16 +483,21 @@
           ? await syncStore.register(
               trimmedUser,
               password,
-              displayName.trim() ? displayName.trim() : undefined
+              displayName.trim() ? displayName.trim() : undefined,
+              registrationMode === 'invite_only' ? trimmedInvite : undefined
             )
           : await syncStore.login(trimmedUser, password);
 
       if (!res.ok) {
+        if (authMode === 'register' && res.code === 'registration_closed') {
+          registrationMode = 'closed';
+        }
         authError = res.error;
         return;
       }
 
       password = '';
+      inviteCode = '';
       nowTs = Date.now();
       showToast(authMode === 'register' ? '注册成功' : '已登录');
     } finally {
@@ -483,7 +518,27 @@
 
   async function handleLogout() {
     await syncStore.logout();
+    privilegeCodeInput = '';
+    privilegeError = '';
     showToast('已退出登录');
+  }
+
+  async function handleRedeemPrivilege() {
+    const code = privilegeCodeInput.trim();
+    if (!code || privilegeBusy) return;
+    privilegeBusy = true;
+    privilegeError = '';
+    try {
+      const res = await syncStore.redeemPrivilegeCode(code);
+      if (!res.ok) {
+        privilegeError = res.error;
+        return;
+      }
+      privilegeCodeInput = '';
+      showToast('特权码兑换成功，备用同步通道已启用');
+    } finally {
+      privilegeBusy = false;
+    }
   }
 
   async function handleActivateSubject() {
@@ -756,7 +811,7 @@
                   </div>
                 </div>
                 <div class="settings-account-actions">
-                  {#if syncStore.isAdmin && onOpenAdmin}
+                  {#if syncStore.canAccessAdmin && onOpenAdmin}
                     <button
                       type="button"
                       class="btn btn-primary btn-sm"
@@ -790,6 +845,57 @@
                   <DisplayNameEditor />
                 {/key}
               {/if}
+              {#if !syncStore.isSuperAdmin}
+                <div class="settings-row settings-row-wrap">
+                  {#if syncStore.user.fallbackEnabled}
+                    <div class="min-w-0">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <span class="settings-label">特权码兑换</span>
+                        <span class="settings-privilege-badge">备用同步通道已启用</span>
+                      </div>
+                      <p class="settings-row-hint">主库额度耗尽时可自动切换备用通道登录与同步</p>
+                    </div>
+                  {:else}
+                    <div class="min-w-0 flex-1">
+                      <label class="settings-label" for="ehPrivilegeCode">特权码兑换</label>
+                      <p class="settings-row-hint">仅用于主库额度耗尽时的备用同步/登录，不含管理员或隐藏题库权限</p>
+                    </div>
+                    <div class="flex min-w-0 flex-[1_1_15rem] items-center gap-2">
+                      <input
+                        id="ehPrivilegeCode"
+                        bind:value={privilegeCodeInput}
+                        oninput={() => (privilegeError = '')}
+                        class="eh-input min-w-0"
+                        type="text"
+                        autocomplete="off"
+                        autocapitalize="characters"
+                        autocorrect="off"
+                        spellcheck="false"
+                        maxlength={40}
+                        disabled={privilegeBusy}
+                        placeholder="请输入特权码，如 PRV-XXXXX-XXXXXXXXXX"
+                        onkeydown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void handleRedeemPrivilege();
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        class="btn btn-primary btn-input"
+                        disabled={privilegeBusy || !privilegeCodeInput.trim()}
+                        onclick={() => void handleRedeemPrivilege()}
+                      >
+                        {privilegeBusy ? '兑换中…' : '兑换'}
+                      </button>
+                    </div>
+                    {#if privilegeError}
+                      <p class="w-full text-xs text-[var(--red)]" role="alert">{privilegeError}</p>
+                    {/if}
+                  {/if}
+                </div>
+              {/if}
             {:else}
               <div class="settings-auth-block">
                 {#if authMode !== 'reset'}
@@ -819,6 +925,10 @@
                     注册
                   </button>
                 </div>
+                {/if}
+
+                {#if authMode === 'register' && registrationMode === 'closed'}
+                  <div class="settings-policy-notice" role="status">当前已暂停新用户注册</div>
                 {/if}
 
                 {#if authError}
@@ -877,6 +987,24 @@
                         placeholder="选填"
                       />
                     </div>
+                    {#if registrationMode === 'invite_only'}
+                      <div class="settings-field">
+                        <label for="ehInviteCode">邀请码</label>
+                        <input
+                          id="ehInviteCode"
+                          bind:value={inviteCode}
+                          class="eh-input"
+                          type="text"
+                          autocomplete="off"
+                          autocapitalize="characters"
+                          autocorrect="off"
+                          spellcheck="false"
+                          maxlength={40}
+                          required
+                          placeholder="请输入邀请码，如 INV-XXXXX-XXXXXXXXXX"
+                        />
+                      </div>
+                    {/if}
                   {/if}
 
                   <div class="settings-field">
@@ -926,7 +1054,7 @@
                   <button
                     type="submit"
                     class="btn btn-primary settings-auth-submit"
-                    disabled={authSubmitting}
+                    disabled={authSubmitting || (authMode === 'register' && registrationMode === 'closed')}
                   >
                     {authSubmitting
                       ? authMode === 'register'
@@ -1179,7 +1307,7 @@
               </div>
             </div>
           </div>
-        {:else if activeSection === 'admin' && syncStore.isAdmin}
+        {:else if activeSection === 'admin' && syncStore.isSuperAdmin}
           <div class="settings-group">
             <div class="settings-row">
               <label class="settings-label" for="ehAdminAutoAnswer">自动光速答题</label>
@@ -1380,3 +1508,52 @@
 </dialog>
 
 <SponsorModal open={sponsorOpen} onClose={() => (sponsorOpen = false)} />
+
+<style>
+  .settings-row-hint {
+    margin: 3px 0 0;
+    font-size: 0.75rem;
+    line-height: 1.5;
+    color: var(--text-3);
+  }
+
+  .settings-privilege-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 9px;
+    border-radius: var(--radius-pill);
+    background: var(--green-soft);
+    border: 1px solid var(--green-border);
+    color: var(--green);
+    font-size: 0.75rem;
+    font-weight: 650;
+    line-height: 1.35;
+  }
+
+  .settings-policy-notice {
+    margin-block-end: 12px;
+    padding: 10px 13px;
+    border-radius: 14px;
+    background: var(--amber-soft);
+    border: 1px solid var(--amber-border);
+    color: var(--text);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.45;
+  }
+
+  :global(html[data-eink="on"]) .settings-privilege-badge,
+  :global(html[data-eink="on"]) .settings-policy-notice {
+    background: #ffffff;
+    border: 1.5px solid #000000;
+    color: #000000;
+    border-radius: 4px;
+  }
+
+  @media (forced-colors: active) {
+    .settings-privilege-badge,
+    .settings-policy-notice {
+      border: 1px solid CanvasText;
+    }
+  }
+</style>

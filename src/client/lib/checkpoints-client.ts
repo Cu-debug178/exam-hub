@@ -35,6 +35,37 @@ export function localSummaries(slots: SlotMap): CheckpointSummary[] {
   return ([1, 2, 3] as const).flatMap((s) => slots[s] ? [checkpointSummary(s, slots[s])] : []);
 }
 
+export class CheckpointApiError extends Error {
+  readonly status: number;
+  readonly code?: string;
+  readonly retryAfter?: number;
+
+  constructor(message: string, status: number, code?: string, retryAfter?: number) {
+    super(message);
+    this.name = 'CheckpointApiError';
+    this.status = status;
+    this.code = code;
+    this.retryAfter = retryAfter;
+  }
+}
+
+export function isD1UnavailableError(err: unknown): boolean {
+  return (
+    err instanceof CheckpointApiError &&
+    (err.code === 'd1_unavailable' || err.status === 503)
+  );
+}
+
+export interface PutRemoteSlotResult {
+  summary: CheckpointSummary;
+  fallback?: boolean;
+}
+
+export interface DeleteRemoteSlotResult {
+  ok: true;
+  fallback?: boolean;
+}
+
 async function api(userId: number, path: string, init: RequestInit = {}): Promise<Response> {
   // 快照最大 512 KiB，弱网下给足 60s；挂死则报错而不是面板无限转圈。
   return fetchWithTimeout(`/api/checkpoints${path}`, {
@@ -43,8 +74,32 @@ async function api(userId: number, path: string, init: RequestInit = {}): Promis
   }, 60_000);
 }
 async function json<T>(res: Response): Promise<T> {
-  const data = await res.json().catch(() => ({})) as { error?: string };
-  if (!res.ok) throw new Error(data.error ?? `请求失败（${res.status}）`);
+  const data = await res.json().catch(() => ({})) as {
+    error?: string;
+    code?: string;
+    retryAfter?: number;
+  };
+  if (!res.ok) {
+    const headerRetry = Number(res.headers.get('Retry-After') || 0);
+    const retryAfter =
+      typeof data.retryAfter === 'number' && Number.isFinite(data.retryAfter)
+        ? data.retryAfter
+        : Number.isFinite(headerRetry) && headerRetry > 0
+          ? headerRetry
+          : undefined;
+    const code =
+      typeof data.code === 'string' && data.code.trim()
+        ? data.code.trim()
+        : res.status === 503
+          ? 'd1_unavailable'
+          : undefined;
+    throw new CheckpointApiError(
+      data.error ?? `请求失败（${res.status}）`,
+      res.status,
+      code,
+      retryAfter
+    );
+  }
   return data as T;
 }
 export async function fetchRemoteSummaries(userId: number): Promise<CheckpointSummary[]> {
@@ -56,12 +111,32 @@ export async function fetchRemoteSlot(userId: number, slot: CheckpointSlot): Pro
   if (!isQuizCheckpoint(snapshot)) throw new Error('云端节点格式无效。');
   return snapshot;
 }
-export async function putRemoteSlot(userId: number, slot: CheckpointSlot, expected: number, snapshot: QuizCheckpoint): Promise<CheckpointSummary> {
-  return (await json<{ summary: CheckpointSummary }>(
-    await api(userId, `/${slot}?expected=${expected}`, { method: 'PUT', body: JSON.stringify(snapshot) }))).summary;
+export async function putRemoteSlot(
+  userId: number,
+  slot: CheckpointSlot,
+  expected: number,
+  snapshot: QuizCheckpoint
+): Promise<PutRemoteSlotResult> {
+  const data = await json<{ summary: CheckpointSummary; fallback?: boolean }>(
+    await api(userId, `/${slot}?expected=${expected}`, { method: 'PUT', body: JSON.stringify(snapshot) })
+  );
+  return {
+    summary: data.summary,
+    ...(data.fallback === true ? { fallback: true } : {}),
+  };
 }
-export async function deleteRemoteSlot(userId: number, slot: CheckpointSlot, expected: number): Promise<void> {
-  await json(await api(userId, `/${slot}?expected=${expected}`, { method: 'DELETE' }));
+export async function deleteRemoteSlot(
+  userId: number,
+  slot: CheckpointSlot,
+  expected: number
+): Promise<DeleteRemoteSlotResult> {
+  const data = await json<{ ok?: boolean; fallback?: boolean }>(
+    await api(userId, `/${slot}?expected=${expected}`, { method: 'DELETE' })
+  );
+  return {
+    ok: true,
+    ...(data.fallback === true ? { fallback: true } : {}),
+  };
 }
 /** 本地槽比云端新或云端为空时需要提示同步；绝不静默覆盖。 */
 export function syncCandidates(local: SlotMap, remote: CheckpointSummary[]): CheckpointSlot[] {

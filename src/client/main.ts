@@ -1,6 +1,7 @@
 import { mount } from 'svelte';
 import './app.css';
 import App from './App.svelte';
+import { isForceRefreshInProgress, tryAcquireRefreshLock } from './lib/force-refresh';
 import { syncStore } from './stores/sync.svelte';
 
 // Stale-tab guard: after a deploy, an old tab's lazy chunks (hashed file
@@ -8,12 +9,15 @@ import { syncStore } from './stores/sync.svelte';
 // frozen until manually reopened. Reload once to pick up the new build.
 const RELOAD_GUARD_KEY = 'exam-hub:chunk-reload-at';
 function reloadOnceForStaleChunk(): void {
+  if (isForceRefreshInProgress()) return;
   try {
     const last = Number(sessionStorage.getItem(RELOAD_GUARD_KEY) || 0);
     if (Date.now() - last < 30_000) return;
+    if (!tryAcquireRefreshLock()) return;
     sessionStorage.setItem(RELOAD_GUARD_KEY, String(Date.now()));
   } catch {
     // sessionStorage unavailable: still reload, loop risk is minimal.
+    if (!tryAcquireRefreshLock()) return;
   }
   window.location.reload();
 }
@@ -61,15 +65,19 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   const hadController = Boolean(navigator.serviceWorker.controller);
   let swReloading = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!hadController || swReloading) return;
-    swReloading = true;
+    if (!hadController || swReloading || isForceRefreshInProgress()) return;
     // 防刷新循环：15 秒内只因换版刷新一次（连续发版时下一次 controllerchange 再刷）。
+    // 与 ops:refresh 共享互斥锁，避免管理员强刷保存/重载期间被 SW 二次打断。
     try {
       const last = Number(sessionStorage.getItem('exam-hub:sw-reload-at') || 0);
       if (Date.now() - last < 15_000) return;
+      if (!tryAcquireRefreshLock()) return;
+      swReloading = true;
       sessionStorage.setItem('exam-hub:sw-reload-at', String(Date.now()));
     } catch {
       // sessionStorage 不可用时仍刷新，controllerchange 本身每个新版只触发一次。
+      if (!tryAcquireRefreshLock()) return;
+      swReloading = true;
     }
     window.location.reload();
   });

@@ -50,6 +50,13 @@
   import type { ExportContext } from './lib/export/types';
   import { normalizeRoomCode, PK_ROOM_CODE_RE } from './lib/pk';
   import { featureStore, loadFeatureFlags } from './lib/features.svelte';
+  import {
+    consumeForceRefreshRestore,
+    hasPendingForceRefreshRestore,
+    startForceRefreshPoller,
+    type ForceRefreshController,
+    type ForceRefreshStatus,
+  } from './lib/force-refresh';
   import { shouldAutoShowGuide } from './lib/guide-preference';
   import { normalizeKeyEvent } from './lib/shortcuts';
   import { reportBankLoadMetric, reportVisitHeartbeat } from './lib/telemetry';
@@ -116,6 +123,8 @@
   let sessionReady: Promise<unknown> | undefined;
   let bankLoadError = $state<string | null>(null);
   let quizView = $state<ReturnType<typeof Quiz>>();
+  let forceRefreshStatus = $state<ForceRefreshStatus>({ state: 'idle' });
+  let forceRefreshController: ForceRefreshController | null = null;
 
   let settingsOpen = $state(false);
   let settingsSection = $state<SettingsSection>('account');
@@ -946,15 +955,108 @@
     await backToHome({ pushHistory: false, animate });
   }
 
+  async function tryRestoreForceRefreshCheckpoint(loadedCatalog: BankCatalog | null): Promise<boolean> {
+    const payload = consumeForceRefreshRestore(syncStore.user?.id ?? 0);
+    if (!payload) return false;
+
+    const { checkpoint } = payload;
+    const owner = syncStore.user?.id ?? 0;
+    studyLabelStore.selectOwner(owner);
+    if (checkpoint.studyLabelId && !studyLabelStore.byId.has(checkpoint.studyLabelId)) {
+      await studyLabelStore.refresh({ force: true });
+    }
+
+    const parentSubject = findSubjectForBank(checkpoint.bankId, loadedCatalog);
+    if (!parentSubject) {
+      await backToHome({ pushHistory: false, animate: false });
+      showToast('已刷新至最新版本，原题库当前不可访问', 3200);
+      return true;
+    }
+
+    const seq = ++openBankSeq;
+    view = 'quiz';
+    activeSubjectId = parentSubject.id;
+    activeExamId = checkpoint.bankId;
+    bankLoading = true;
+    bankLoadError = null;
+    await tick();
+
+    let bank: ExamBank;
+    try {
+      const loaded = await loadExamBankWithMeta(checkpoint.bankId, undefined, { forceRefresh: true });
+      bank = loaded.bank;
+    } catch {
+      if (seq !== openBankSeq) return true;
+      bankLoading = false;
+      await backToHome({ pushHistory: false, animate: false });
+      showToast('已刷新至最新版本，原题库当前不可访问', 3200);
+      return true;
+    }
+
+    if (seq !== openBankSeq) return true;
+    try {
+      const missing = quizStore.restoreCheckpoint(bank, checkpoint);
+      activeSubjectId = findSubjectForBank(bank.id, loadedCatalog)?.id ?? bank.subjectId;
+      bankLoading = false;
+      syncUrl(
+        {
+          subject: activeSubjectId,
+          exam: bank.id,
+          mode: quizStore.mode,
+          type: checkpoint.bookType,
+          tag: quizStore.studyLabelId,
+          paper: null,
+        },
+        false
+      );
+      await tick();
+      if (quizStore.mode === 'recite') {
+        await quizView?.restoreRecitePosition(checkpoint.recitePosition);
+      }
+      showToast(
+        missing > 0
+          ? `已刷新至最新版本并恢复当前进度（${missing} 题已下线或隐藏）`
+          : '已刷新至最新版本并恢复当前进度',
+        3200
+      );
+      return true;
+    } catch {
+      bankLoading = false;
+      await openBank(checkpoint.bankId, checkpoint.mode, {
+        subjectId: parentSubject.id,
+        typeParam: checkpoint.bookType,
+        pushHistory: false,
+        animate: false,
+      });
+      showToast('已刷新至最新版本，原题组内容已更新', 3200);
+      return true;
+    }
+  }
+
+  let wasSuperAdmin = false;
   let adminCatalogFetched = false;
   $effect(() => {
     if (!syncStore.authReady) return;
-    // 退出/切到普通账号后重置：再次以管理员登录时必须直连重拉目录，
-    // 否则沿用匿名目录，隐藏科目（AI补充）看不见。
-    if (!syncStore.isAdmin) {
+    // 退出/切到普通账号后重置：
+    // 1. super_admin -> 非 super_admin 时立即清空内存与 IDB 题库缓存并重拉公开目录，防止隐藏科目/题目残留。
+    // 2. 再次以 super_admin 登录时直连重拉目录，确保免密钥隐藏科目立即可见。
+    if (!syncStore.isSuperAdmin) {
+      const leavingSuperAdmin = wasSuperAdmin;
+      wasSuperAdmin = false;
       adminCatalogFetched = false;
+      if (leavingSuperAdmin) {
+        untrack(() => {
+          invalidateBankCache();
+          void fetchCatalog(true).then((loaded) => {
+            if (loaded && view === 'quiz' && activeExamId && findSubjectForBank(activeExamId, loaded)) {
+              void applyRouteFromUrl(false);
+            }
+          });
+        });
+      }
       return;
     }
+    wasSuperAdmin = true;
     if (adminCatalogFetched) return;
     adminCatalogFetched = true;
     untrack(() => void fetchCatalog(true, true));
@@ -1091,16 +1193,63 @@
     }
     void fetchAnnouncements(true);
     void loadFeatureFlags();
-    void fetchCatalog().then((loadedCatalog) => {
-      // If deep-linked to an exam without `?subject=`, resolve its parent subject cleanly.
-      if (activeExamId && !activeSubjectId) {
-        const parent = findSubjectForBank(activeExamId, catalog);
-        if (parent) activeSubjectId = parent.id;
-      }
-      // Boot preload (P0 last_exam_id -> P1 admin preloadBankId) when browsing home/subject.
-      if (loadedCatalog && !isAdminPathname() && !activeExamId) {
-        scheduleBootPreload(loadedCatalog, syncStore.settings.lastExamId);
-      }
+
+    forceRefreshController = startForceRefreshPoller({
+      isAdminView: () => view === 'admin' || isAdminPathname(),
+      flushLocalState: async () => {
+        quizStore.flushPendingMockPersist();
+        if (mockPaperStore.lastError) {
+          return { ok: false, reason: mockPaperStore.lastError };
+        }
+        quizStore.flushPendingSessionPersist();
+        if (quizStore.sessionSaveError) {
+          return { ok: false, reason: quizStore.sessionSaveError };
+        }
+        const localSaved = await syncStore.flushLocalPersist();
+        if (!localSaved || syncStore.storageError) {
+          return { ok: false, reason: syncStore.storageError ?? '本机学习记录保存失败' };
+        }
+        return { ok: true };
+      },
+      captureActiveCheckpoint: () => {
+        if (
+          view !== 'quiz' ||
+          bankLoading ||
+          bankLoadError ||
+          !quizStore.bank ||
+          !quizStore.currentQuestion ||
+          quizStore.mode === 'mock' ||
+          quizStore.mode === 'undone' ||
+          quizStore.assistedPractice
+        ) {
+          return null;
+        }
+        const bank = quizStore.bank;
+        const subjectName =
+          findSubjectById(bank.subjectId, catalog)?.name ??
+          activeSubject?.name ??
+          bank.title;
+        const checkpoint = quizStore.captureCheckpoint(
+          '刷新自动暂存',
+          subjectName,
+          quizView?.captureRecitePosition(),
+          quizView?.visibleQuestionId()
+        );
+        return { userId: syncStore.user?.id ?? 0, checkpoint };
+      },
+      syncPendingCloud: async () => {
+        if (!syncStore.isAuthenticated || !syncStore.hasPendingSync) {
+          return { ok: true };
+        }
+        const ok = await syncStore.syncNow('manual');
+        if (!ok || syncStore.hasPendingSync || Boolean(syncStore.lastError)) {
+          return { ok: false, reason: syncStore.lastError ?? '云端同步失败' };
+        }
+        return { ok: true };
+      },
+      onStatusChange: (status) => {
+        forceRefreshStatus = status;
+      },
     });
 
     // 直达指南时不再用首次使用引导遮住正文，也不写入「不再提示」。
@@ -1112,10 +1261,39 @@
     // because reopening the current bank writes state that can retrigger it.
     if (!bootRouteApplied) {
       bootRouteApplied = true;
-      void applyRouteFromUrl(false);
+      if (!isAdminPathname() && hasPendingForceRefreshRestore()) {
+        // 强制刷新重载后先等会话与最新目录就绪，再恢复刷新前捕获的练习节点，避免与默认路由竞态。
+        void (async () => {
+          await syncStore.ready;
+          await sessionReady;
+          const loadedCatalog = await fetchCatalog(true);
+          const restored = await tryRestoreForceRefreshCheckpoint(loadedCatalog);
+          if (!restored) {
+            await applyRouteFromUrl(false);
+            if (loadedCatalog && !isAdminPathname() && !activeExamId) {
+              scheduleBootPreload(loadedCatalog, syncStore.settings.lastExamId);
+            }
+          }
+        })();
+      } else {
+        void fetchCatalog().then((loadedCatalog) => {
+          // If deep-linked to an exam without `?subject=`, resolve its parent subject cleanly.
+          if (activeExamId && !activeSubjectId) {
+            const parent = findSubjectForBank(activeExamId, catalog);
+            if (parent) activeSubjectId = parent.id;
+          }
+          // Boot preload (P0 last_exam_id -> P1 admin preloadBankId) when browsing home/subject.
+          if (loadedCatalog && !isAdminPathname() && !activeExamId) {
+            scheduleBootPreload(loadedCatalog, syncStore.settings.lastExamId);
+          }
+        });
+        void applyRouteFromUrl(false);
+      }
     }
 
     return () => {
+      forceRefreshController?.stop();
+      forceRefreshController = null;
       stopGlow();
       stopSticky();
       stopResume();
@@ -1231,6 +1409,51 @@
 </script>
 
 {#snippet resumeBanner()}
+  {#if forceRefreshStatus.state === 'saving'}
+    <aside class="eh-ann-banner" role="status" aria-live="polite">
+      <div class="eh-ann-banner-inner">
+        <div class="eh-ann-banner-copy">
+          <span class="eh-ann-level-tag">刷新中</span>
+          <span>管理员触发全站刷新，正在保存当前进度与节点…</span>
+        </div>
+      </div>
+    </aside>
+  {:else if forceRefreshStatus.state === 'failed'}
+    <aside class="eh-ann-banner is-level-urgent" role="alert" aria-live="assertive">
+      <div class="eh-ann-banner-inner" style="align-items: flex-start;">
+        <div
+          class="eh-ann-banner-copy"
+          style="align-items: flex-start; min-width: 0; flex: 1; overflow: visible;"
+        >
+          <span
+            class="eh-ann-level-tag is-level-urgent"
+            style="flex-shrink: 0; margin-top: 2px;"
+          >
+            刷新中止
+          </span>
+          <span style="white-space: normal; line-height: 1.55; word-break: break-word;">
+            全站刷新已中止：保存进度/节点失败（{forceRefreshStatus.reason}），页面未重载，请稍后重试。
+          </span>
+        </div>
+        <div class="eh-ann-banner-actions" style="flex-shrink: 0;">
+          <button
+            type="button"
+            class="btn btn-primary btn-sm"
+            onclick={() => void forceRefreshController?.retry()}
+          >
+            重试保存并刷新
+          </button>
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm"
+            onclick={() => forceRefreshController?.dismissFailed()}
+          >
+            忽略本次
+          </button>
+        </div>
+      </div>
+    </aside>
+  {/if}
   {#if syncStore.resetNotice}
     <aside class="eh-ann-banner is-level-warning" role="status">
       <div class="eh-ann-banner-inner">

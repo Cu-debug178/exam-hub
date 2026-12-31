@@ -1,6 +1,7 @@
 import { FILTER_QUESTION_TYPES } from '../../shared/types';
 import { hc } from 'hono/client';
 import type {
+  AdminPermission,
   AnswerFormat,
   CheckpointFilter,
   DisplayNameStatus,
@@ -9,12 +10,15 @@ import type {
   IncrementalSyncRequest,
   MasteryThreshold,
   PracticeOrder,
+  PublicAuthPolicy,
   QuestionResult,
   QuestionStateRecord,
   QuizCheckpoint,
+  RegistrationMode,
   ShortcutAction,
   ShortcutMap,
   StudyMode,
+  UserRole,
   UserSettingsRecord,
 } from '../../shared/types';
 import { MODES as VALID_STUDY_MODES, validSyncPage, validateChangeRecord } from '../../shared/sync-validation';
@@ -42,7 +46,9 @@ export interface AuthUser {
   id: number;
   username: string;
   displayName: string;
-  role: string;
+  role: UserRole;
+  permissions?: AdminPermission[];
+  fallbackEnabled?: boolean;
 }
 
 export interface RemoteResumeAnchor {
@@ -72,7 +78,11 @@ export interface QuestionStatePatch {
 
 export type AuthActionResult =
   | { ok: true; user: AuthUser }
-  | { ok: false; error: string };
+  | { ok: false; error: string; code?: string };
+
+export type RedeemPrivilegeResult =
+  | { ok: true; user: AuthUser }
+  | { ok: false; error: string; code?: string };
 
 type RenameResult =
   | { ok: true; status: DisplayNameStatus }
@@ -403,16 +413,46 @@ function getDefaultStorage(): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'
   }
 }
 
-async function extractErrorMessage(response: Response, fallback: string): Promise<string> {
+const VALID_REGISTRATION_MODES = new Set<RegistrationMode>(['open', 'invite_only', 'closed']);
+
+const AUTH_ERROR_CODE_FALLBACKS: Record<string, string> = {
+  registration_closed: '当前已暂停新用户注册',
+  invite_required: '当前需凭邀请码注册，请输入邀请码',
+  invite_invalid: '邀请码无效，请核对后重试',
+  invite_expired: '邀请码已过期',
+  invite_exhausted: '邀请码已达到使用次数上限',
+  invite_revoked: '邀请码已作废',
+  privilege_invalid: '特权码无效，请核对后重试',
+  privilege_expired: '特权码已过期',
+  privilege_exhausted: '特权码已被使用',
+  privilege_revoked: '特权码已作废',
+  privilege_cap_reached: '备用同步通道名额已满，请联系管理员',
+  already_granted: '当前账号已启用备用同步通道',
+};
+
+async function extractErrorDetails(
+  response: Response,
+  fallback: string
+): Promise<{ error: string; code?: string }> {
   try {
     const data: unknown = await response.json();
-    if (isPlainObject(data) && typeof data.error === 'string' && data.error.trim()) {
-      return data.error;
+    if (isPlainObject(data)) {
+      const code =
+        typeof data.code === 'string' && data.code.trim() ? data.code.trim() : undefined;
+      const error =
+        typeof data.error === 'string' && data.error.trim()
+          ? data.error.trim()
+          : (code && AUTH_ERROR_CODE_FALLBACKS[code]) || fallback;
+      return { error, ...(code ? { code } : {}) };
     }
   } catch {
     // Response may be empty or non-JSON on gateway/network errors.
   }
-  return fallback;
+  return { error: fallback };
+}
+
+async function extractErrorMessage(response: Response, fallback: string): Promise<string> {
+  return (await extractErrorDetails(response, fallback)).error;
 }
 
 /**
@@ -447,11 +487,27 @@ export class SyncStore {
   #autoRepairTried = false;
 
   isAuthenticated = $derived(this.user !== null);
-  isAdmin = $derived(
+  // 严格判定唯一超级管理员（兼容 0024 迁移前及既有测试把 zhoushoutong 设为 role='admin' 的情况）。
+  // 普通子管理员（role === 'admin' 且非 zhoushoutong）永远不视为 super_admin / isAdmin，
+  // 从而让 Home.svelte 等仅超管入口保持零改动与零越权。
+  isSuperAdmin = $derived(
     this.user !== null &&
-      this.user.role === 'admin' &&
-      this.user.username.toLowerCase() === ADMIN_USERNAME
+      (this.user.role === 'super_admin' ||
+        (this.user.role === 'admin' && this.user.username.toLowerCase() === ADMIN_USERNAME))
   );
+  isAdmin = $derived(this.isSuperAdmin);
+  canAccessAdmin = $derived(
+    this.isSuperAdmin ||
+      (this.user !== null &&
+        this.user.role === 'admin' &&
+        (this.user.permissions?.length ?? 0) > 0)
+  );
+
+  hasPermission(perm: AdminPermission): boolean {
+    if (this.isSuperAdmin) return true;
+    if (!this.user || this.user.role !== 'admin') return false;
+    return Boolean(this.user.permissions?.includes(perm));
+  }
   // 与 settings / 同步快照完全分开。切换账号或撤权时即使本机有缓存也不能继续使用。
   #localAdminOptions = $state<(AdminOptions & { userId: number }) | null>(null);
   #adminOptions = $derived.by(() => {
@@ -502,6 +558,8 @@ export class SyncStore {
   shortcuts = $derived<ShortcutMap>(resolveShortcutMap(this.settings.filter.shortcuts));
 
   readonly #api;
+  readonly #baseUrl: string;
+  readonly #customFetch?: typeof globalThis.fetch;
   readonly #storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null;
   readonly #doc: Pick<Document, 'addEventListener' | 'removeEventListener' | 'visibilityState'> | null;
   readonly #win: Pick<Window, 'addEventListener' | 'removeEventListener'> | null;
@@ -543,6 +601,8 @@ export class SyncStore {
   constructor(options: SyncStoreOptions = {}) {
     const baseUrl = options.baseUrl ?? '/';
     const customFetch = options.fetch;
+    this.#baseUrl = baseUrl;
+    this.#customFetch = customFetch;
     this.#api = hc<AppType>(baseUrl, {
       init: { credentials: 'same-origin' },
       ...(customFetch ? { fetch: customFetch } : {}),
@@ -982,27 +1042,117 @@ export class SyncStore {
     }
   }
 
+  #apiUrl(path: string): string {
+    const base = this.#baseUrl.endsWith('/') ? this.#baseUrl.slice(0, -1) : this.#baseUrl;
+    const suffix = path.startsWith('/') ? path : `/${path}`;
+    return `${base}${suffix}`;
+  }
+
+  #request(path: string, init: RequestInit = {}): Promise<Response> {
+    const url = this.#apiUrl(path);
+    const mergedInit: RequestInit = {
+      credentials: 'same-origin',
+      ...init,
+    };
+    return this.#customFetch ? this.#customFetch(url, mergedInit) : fetch(url, mergedInit);
+  }
+
+  /**
+   * 强制落盘尚未写入 IndexedDB/本地存储的同步更改，供全站强制刷新等关键节点校验本机落盘结果。
+   * 只要 storageError 非空或队列仍有未写完事务即返回 false。
+   */
+  async flushLocalPersist(): Promise<boolean> {
+    await this.#flushPendingPersist();
+    if (this.#dirtySettings || this.#dirtyKeys.size) {
+      await this.#flushPendingPersist();
+    }
+    return !this.storageError && this.#writes.length === 0;
+  }
+
+  async fetchAuthPolicy(): Promise<PublicAuthPolicy> {
+    try {
+      const res = await this.#request('/api/auth/policy', {
+        method: 'GET',
+        cache: 'no-store',
+        headers: { Accept: 'application/json' },
+      });
+      if (!res.ok) return { registrationMode: 'open' };
+      const data: unknown = await res.json().catch(() => null);
+      if (
+        isPlainObject(data) &&
+        typeof data.registrationMode === 'string' &&
+        VALID_REGISTRATION_MODES.has(data.registrationMode as RegistrationMode)
+      ) {
+        return { registrationMode: data.registrationMode as RegistrationMode };
+      }
+      return { registrationMode: 'open' };
+    } catch {
+      return { registrationMode: 'open' };
+    }
+  }
+
   async register(
     username: string,
     password: string,
-    displayName?: string
+    displayName?: string,
+    inviteCode?: string
   ): Promise<AuthActionResult> {
     try {
-      const res = await this.#api.api.auth.register.$post({
-        json: {
-          username,
-          password,
-          ...(displayName !== undefined ? { displayName } : {}),
+      const trimmedInvite = typeof inviteCode === 'string' ? inviteCode.trim() : '';
+      const payload = {
+        username,
+        password,
+        ...(displayName !== undefined ? { displayName } : {}),
+        ...(trimmedInvite ? { inviteCode: trimmedInvite } : {}),
+      };
+      const res = await this.#request('/api/auth/register', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
         },
+        body: JSON.stringify(payload),
       });
       if (!res.ok) {
-        const error = await extractErrorMessage(res, '注册失败，请重试');
-        return { ok: false, error };
+        const { error, code } = await extractErrorDetails(res, '注册失败，请重试');
+        return { ok: false, error, ...(code ? { code } : {}) };
       }
-      const data = await res.json();
+      const data = (await res.json()) as { user: AuthUser };
       await this.#activate(data.user);
       reportAuthLink();
       await this.syncNow('register');
+      return { ok: true, user: data.user };
+    } catch {
+      return { ok: false, error: '网络连接失败，请稍后重试' };
+    }
+  }
+
+  async redeemPrivilegeCode(code: string): Promise<RedeemPrivilegeResult> {
+    const trimmed = code.trim();
+    if (!trimmed) return { ok: false, error: '请输入特权码' };
+    if (!this.user) return { ok: false, error: '请先登录' };
+    try {
+      const res = await this.#request('/api/auth/redeem-privilege', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({ code: trimmed }),
+      });
+      if (!res.ok) {
+        const { error, code: errCode } = await extractErrorDetails(res, '兑换失败，请核对特权码后重试');
+        return { ok: false, error, ...(errCode ? { code: errCode } : {}) };
+      }
+      const data = (await res.json()) as { ok?: boolean; user?: AuthUser };
+      if (!data.user) {
+        return { ok: false, error: '服务端响应异常，请刷新后查看状态' };
+      }
+      if (this.user && this.user.id === data.user.id) {
+        this.user = data.user;
+      } else {
+        await this.#activate(data.user);
+      }
       return { ok: true, user: data.user };
     } catch {
       return { ok: false, error: '网络连接失败，请稍后重试' };
