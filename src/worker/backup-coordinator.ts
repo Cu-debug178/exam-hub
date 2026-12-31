@@ -220,7 +220,7 @@ export async function scheduled(event: { scheduledTime: number }, env: WorkerBin
   const budget = await getD1BudgetState(env);
   // 兜底自动排空：独立于全量备份开关运行；D1 额度紧张时跳过，无待回写数据时零写入立即返回。
   if (budget.level < 2) {
-    await kickAutoDrain(env).catch((err) => logWorkerError('backup-replay', err));
+    await kickAutoDrain(env).catch((err) => logWorkerError('backup-replay', err, 'cron-auto-drain'));
   }
   if (!env.OPS_KV || !(await loadBackupConfig(env.OPS_KV)).full?.intervalHours) return;
   // 关闭时每小时只读一次配置，不增加任何用户请求或 D1 读写。

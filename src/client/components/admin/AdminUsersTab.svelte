@@ -214,8 +214,10 @@
     let onlineSessions = 0;
     let totalStates = 0;
     for (const u of users) {
-      if (isSuperAdminRow(u) || u.role === 'admin') admins += 1;
-      if (u.fallbackEnabled) privilegeCount += 1;
+      const superAdmin = isSuperAdminRow(u);
+      if (superAdmin || u.role === 'admin') admins += 1;
+      // 超级管理员自带备用通道，不计入特权码/特权用户 KPI（与 role=privilege 及 /api/admin/privilege-users 口径一致）。
+      if (!superAdmin && u.fallbackEnabled) privilegeCount += 1;
       onlineSessions += u.activeSessions ?? 0;
       totalStates += u.questionStates;
     }
@@ -227,7 +229,7 @@
       const superAdmin = isSuperAdminRow(u);
       if (roleFilter === 'super_admin' && !superAdmin) return false;
       if (roleFilter === 'admin' && (superAdmin || u.role !== 'admin')) return false;
-      if (roleFilter === 'privilege' && !u.fallbackEnabled) return false;
+      if (roleFilter === 'privilege' && (superAdmin || !u.fallbackEnabled)) return false;
       if (roleFilter === 'user' && (superAdmin || u.role === 'admin')) return false;
       return true;
     });

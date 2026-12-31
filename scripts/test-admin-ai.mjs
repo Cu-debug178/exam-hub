@@ -7,6 +7,7 @@ import { getTableConfig } from 'drizzle-orm/sqlite-core';
 import { createWorkerFixture } from './offline-worker.mjs';
 import { aiQuestionSessionKey, AI_EXPLAIN_PROMPT_VERSION } from '../src/shared/ai.ts';
 import { STATIC_BANK_HASHES } from '../src/shared/bank-hashes.generated.ts';
+import { ADMIN_PERMISSIONS } from '../src/shared/types.ts';
 import staticCatalog from '../public/banks/catalog.json' with { type: 'json' };
 import privateCatalog from '../src/worker/private-banks/catalog.json' with { type: 'json' };
 
@@ -118,7 +119,8 @@ test('D1 新库和隐藏章节，后台保留全量结果，前台计数随配�
     ...empty, baseVersion: 0, hiddenBanks: [extra.id], hiddenTopics: { '*': ['章乙'] },
   });
   resetReads();
-  const publicCat = await json('/api/catalog');
+  // 匿名目录严格过滤隐藏库和隐藏章节；超级管理员免密钥可见隐藏库（带 requiresActivation 标记）与全量题数。
+  const publicCat = await json('/api/catalog', 'GET', undefined, '');
   const admin = await json('/api/admin/catalog');
   assert.equal(entry(publicCat, extra.id), undefined);
   assert.deepEqual(entry(publicCat).typeCounts, { matching: 1 });
@@ -131,16 +133,20 @@ test('D1 新库和隐藏章节，后台保留全量结果，前台计数随配�
   assert.deepEqual(entry(admin, extra.id).topics, ['章乙', '章甲']);
   assert.deepEqual(assets, [staticPath, staticPath]);
   assert.equal(bodyQueries().length, 0);
+  const superAdminCat = await json('/api/catalog');
+  assert.equal(entry(superAdminCat, extra.id)?.requiresActivation, true);
+  assert.equal(entry(superAdminCat, extra.id)?.questionCount, 3);
+  assert.equal(entry(superAdminCat).questionCount, 3);
   const topic = entry(admin, untouched.id).topics[0];
   const filteredConfig = await json('/api/admin/config', 'PUT', {
     ...empty, baseVersion: admin.configVersion, hiddenTopics: { [extra.id]: ['章甲'], [untouched.id]: [topic] },
   });
   resetReads();
-  const visible = await json('/api/catalog');
+  const visible = await json('/api/catalog', 'GET', undefined, '');
   assert.deepEqual(entry(visible, extra.id).typeCounts, { single: 1, blank: 1 });
   assert.deepEqual(assets, [staticPath]);
   assert.equal(bodyQueries().length, 0);
-  const filtered = await json('/api/banks/' + untouched.id);
+  const filtered = await json('/api/banks/' + untouched.id, 'GET', undefined, '');
   assert.equal(entry(visible, untouched.id).questionCount, filtered.questions.length);
   assert.ok(filtered.questions.length < untouched.questionCount);
   await json('/api/admin/config', 'PUT', { ...empty, baseVersion: filteredConfig.configVersion });
@@ -182,7 +188,15 @@ test('指定题库搜索只取目标正文，全库搜索保留排序、分页�
   const cross = await json('/api/admin/questions?offset=2&limit=10');
   assert.equal(cross.total, totalBundled - original.questionCount + 3);
   assert.deepEqual(cross.items, [
-    { bankId: bank.id, subjectId: bank.subjectId, bankTitle: bank.title, baseVersion: 1, question: bank.questions[2] },
+    {
+      bankId: bank.id,
+      subjectId: bank.subjectId,
+      bankTitle: bank.title,
+      baseVersion: 1,
+      question: bank.questions[2],
+      hidden: false,
+      hiddenReason: null,
+    },
     ...single.items.slice(0, 9),
   ]);
   assert.deepEqual(assets, [staticPath, ...entries.slice(1).map((b) => b.file)]);
@@ -255,7 +269,18 @@ test('概览空表补零，错题榜只取命中库，用户详情不取正文�
     SUM(CASE WHEN qs.is_mastered=1 THEN 1 ELSE 0 END) AS masteredCount,
     MAX(COALESCE(MAX(qs.updated_at),0), COALESCE(MAX(us.updated_at),0)) AS lastSyncAt
     FROM users u LEFT JOIN question_states qs ON qs.user_id=u.id LEFT JOIN user_settings us ON us.user_id=u.id
-    GROUP BY u.id ORDER BY u.id ASC LIMIT 500`).all(now).map((row) => ({ ...row, lastSyncAt: row.lastSyncAt || null }));
+    GROUP BY u.id ORDER BY u.id ASC LIMIT 500`).all(now).map((row) => {
+    const isSuper = row.username === 'zhoushoutong';
+    return {
+      ...row,
+      role: isSuper ? 'super_admin' : row.role,
+      permissions: isSuper ? [...ADMIN_PERMISSIONS] : [],
+      fallbackEnabled: isSuper,
+      fallbackGrantedAt: null,
+      fallbackCodeId: null,
+      lastSyncAt: row.lastSyncAt || null,
+    };
+  });
   assert.deepEqual(users, previous);
   assert.deepEqual(overview.users, previous.map(({ activeSessions, ...rest }) => rest));
 });

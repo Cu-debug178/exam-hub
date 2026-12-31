@@ -2,9 +2,8 @@ import { AdminStoreError, resolvePublicCatalog, resolveStaticBankRequest } from 
 import { routePath } from 'hono/route';
 import { logWorkerError } from './lib/error-log';
 import { Hono } from 'hono';
-import { scheduled as scheduledBackup } from './backup-coordinator';
+import { scheduled } from './backup-coordinator';
 import { HTTPException } from 'hono/http-exception';
-import { kickAutoDrain } from './lib/auto-drain';
 import { KeyRateLimitError, SubjectKeyStoreUnavailableError } from './lib/key-store';
 import { adminRoutes } from './routes/admin';
 import { aiRoutes } from './routes/ai';
@@ -19,7 +18,7 @@ import { pkRoutes } from './routes/pk';
 import { syncRoutes } from './routes/sync';
 import { telemetryRoutes } from './routes/telemetry';
 import { timetableRoutes } from './routes/timetable';
-import type { WorkerAppEnv, WorkerBindings } from './types';
+import type { WorkerAppEnv } from './types';
 
 /**
  * Exam Hub v2 Cloudflare Worker entrypoint.
@@ -182,18 +181,6 @@ app.get('/banks/*', async (c) => {
 
 // Fallback non-API requests to static assets when invoked directly on the Worker.
 app.all('*', (c) => c.env.ASSETS.fetch(c.req.raw));
-
-async function scheduled(event: { scheduledTime: number }, env: WorkerBindings) {
-  // 独立于全量备份 intervalHours：D1 额度恢复（level < 2）时每小时 cron 触发自动搬回安全网。
-  try {
-    if ((await getD1BudgetState(env)).level < 2) {
-      await kickAutoDrain(env);
-    }
-  } catch (err) {
-    logWorkerError('backup-replay', err, 'cron-auto-drain');
-  }
-  await scheduledBackup(event, env);
-}
 
 export { PkRoom } from './pk-room';
 export { PkLobby } from './pk-lobby';

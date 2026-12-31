@@ -117,11 +117,12 @@ test('配置 PUT 拒绝缺字段和错误类型，保留旧客户端未传项，
     assert.equal((await put(body)).status, 400);
     assert.equal(read(), original);
   }
+  const storedDefaults = { hiddenQuestions: {}, partialKeySubjects: [] };
   assert.equal((await put({ ...required, defaultMockSources: { one: { enabledBankIds: ['bank'] } } })).status, 200);
-  assert.deepEqual(JSON.parse(read()), full);
+  assert.deepEqual(JSON.parse(read()), { ...full, ...storedDefaults });
   const empty = { hiddenSubjects: [], hiddenBanks: [], hiddenTopics: {}, defaultMockSources: {}, subjectNames: {} };
   assert.equal((await put(empty)).status, 200);
-  assert.deepEqual(JSON.parse(read()), { ...empty, preloadBankId: 'bank' });
+  assert.deepEqual(JSON.parse(read()), { ...empty, ...storedDefaults, preloadBankId: 'bank' });
   const unavailable = { ...db, prepare(sql) {
     if (/select .* from "admin_config"/i.test(sql)) throw new Error('unavailable');
     return db.prepare(sql);
@@ -146,7 +147,10 @@ test('入口、遥测和异步通知日志只包含白名单字段，不泄露�
   const failure = Object.assign(new Error('SELECT params: ' + marker, { cause: marker }), { name: marker });
   const broken = { DB: { prepare() { return { bind() { return this; }, raw() { throw failure; }, all() { throw failure; } }; } } };
   const cookie = 'exam_sid=' + marker;
-  assert.equal((await request('/api/auth/me?test=' + marker, cookie, undefined, 'GET', broken)).status, 500);
+  assert.equal(
+    (await request('/api/auth/register?test=' + marker, cookie, { username: 'audit_u', password: 'pw_' + marker.slice(0, 8) }, 'POST', broken)).status,
+    500
+  );
   const beacon = await request('/api/telemetry/beacon', cookie, { type: 'visit', clientId: randomUUID() }, 'POST', broken);
   assert.equal(beacon.status, 200);
   await notifyNewFeedback(broken, { title: marker, content: marker });
@@ -158,7 +162,7 @@ test('入口、遥测和异步通知日志只包含白名单字段，不泄露�
     return entry;
   });
   assert.deepEqual(entries.map((e) => e.event), ['worker-error', 'telemetry-write', 'feedback-notify']);
-  assert.equal(entries[0].route, '/api/auth/me');
+  assert.equal(entries[0].route, '/api/auth/register');
   assert.equal(entries[0].status, 500);
 });
 

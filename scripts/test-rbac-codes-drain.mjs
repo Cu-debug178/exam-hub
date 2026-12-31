@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { matchesGlob } from 'node:path';
 import { test } from 'node:test';
 import { localWorker } from './sync-sqlite.mjs';
 
@@ -202,16 +204,37 @@ async function createFixture(t) {
     },
   };
 
-  const { localAssets } = await (async () => {
-    // Re-use localWorker's assets via a lightweight fetch passthrough
-    const res = await _rawWorker.fetch('/banks/catalog.json');
-    assert.equal(res.status, 200);
-    return {
-      localAssets: {
-        fetch: (request) => _rawWorker.fetch(request),
-      },
-    };
-  })();
+  // Serve raw static assets directly from `public/` (matching Cloudflare Workers ASSETS binding)
+  // rather than recursing through `_rawWorker.fetch`, which intercepts `/banks/*` for public filtering.
+  const headerRules = readFileSync('public/_headers', 'utf8')
+    .trim()
+    .split(/\r?\n\s*\r?\n/)
+    .map((block) => ({
+      pattern: block.split(/\r?\n/)[0],
+      cache: block.match(/Cache-Control: (.+)/i)?.[1]?.trim(),
+    }));
+  const localAssets = {
+    async fetch(request) {
+      const url = typeof request === 'string' ? new URL(request, 'http://localhost') : new URL(request.url);
+      const pathname = url.pathname;
+      if (!/^\/(banks|images)\/[\w./-]+$/.test(pathname)) {
+        return new Response(null, { status: 404 });
+      }
+      const headers = new Headers({
+        'Content-Type': pathname.endsWith('.json') ? 'application/json' : 'image/webp',
+      });
+      for (const { pattern, cache } of headerRules) {
+        if (cache && matchesGlob(pathname, pattern)) headers.set('Cache-Control', cache);
+      }
+      try {
+        return new Response(readFileSync('public' + pathname), { headers });
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+        return new Response(null, { status: 404 });
+      }
+    },
+  };
+  assert.equal((await localAssets.fetch(new Request('http://localhost/banks/catalog.json'))).status, 200);
 
   envRef = {
     ...rawBindings,
@@ -1175,7 +1198,14 @@ test('Edge invariants: privilege rate-limit & cap race, key-locked subject isola
     'Loser privilege code must NOT be burned on cap race'
   );
 
-  // 3) Key-locked subject isolation for sub-admins
+  // 3) Key-locked subject isolation for sub-admins (including PUT /api/admin/config bypass guards!)
+  const subHider = await fx.register('sub-hide-guard', 'pass-hide-123');
+  await fx.req(`/api/admin/users/${subHider.user.id}/role`, {
+    method: 'PUT',
+    cookie: fx.superAdmin.cookie,
+    body: { role: 'admin', permissions: ['bank:hide'] },
+  });
+
   const lockRes = await fx.req('/api/admin/subjects/coa/key', {
     method: 'PUT',
     cookie: fx.superAdmin.cookie,
@@ -1186,6 +1216,54 @@ test('Edge invariants: privilege rate-limit & cap race, key-locked subject isola
   assert.equal(subCat.subjects.some((s) => s.id === 'coa'), false, 'Key-locked subject must be hidden from sub-admin catalog');
   assert.equal((await fx.req('/api/admin/banks/coa-exam', { cookie: subEditor.cookie })).status, 403);
   assert.equal((await fx.req('/api/admin/questions?bankId=coa-exam', { cookie: subEditor.cookie })).status, 403);
+
+  // Regression: bank:hide sub-admin MUST get 403 via PUT /api/admin/config on key-locked subject/bank,
+  // global hiddenTopics['*'], or partialKeySubjects (even for an unlocked subject or with padded whitespace).
+  const cfgSnap = await (await fx.req('/api/admin/catalog', { cookie: fx.superAdmin.cookie })).json();
+  const baseCfg = {
+    baseVersion: cfgSnap.configVersion,
+    hiddenSubjects: cfgSnap.config.hiddenSubjects,
+    hiddenBanks: cfgSnap.config.hiddenBanks,
+    hiddenTopics: cfgSnap.config.hiddenTopics,
+    hiddenQuestions: cfgSnap.config.hiddenQuestions ?? {},
+    partialKeySubjects: cfgSnap.config.partialKeySubjects ?? [],
+    defaultMockSources: cfgSnap.config.defaultMockSources,
+    subjectNames: cfgSnap.config.subjectNames ?? {},
+  };
+  for (const [label, patch] of [
+    ['key-locked hiddenSubjects', { hiddenSubjects: ['coa'] }],
+    ['key-locked hiddenBanks', { hiddenBanks: ['coa-exam'] }],
+    ['padded key-locked hiddenBanks', { hiddenBanks: [' coa-exam '] }],
+    ['key-locked hiddenTopics', { hiddenTopics: { 'coa-exam': ['第一章'] } }],
+    ['padded key-locked hiddenTopics', { hiddenTopics: { ' coa-exam ': ['第一章'] } }],
+    ['key-locked hiddenQuestions', { hiddenQuestions: { 'coa-exam': ['q1'] } }],
+    ['global hiddenTopics wildcard', { hiddenTopics: { '*': ['第一章'] } }],
+    ['padded global hiddenTopics wildcard', { hiddenTopics: { ' * ': ['第一章'] } }],
+    ['partialKeySubjects unlocked subject', { partialKeySubjects: ['sqt'] }],
+    ['partialKeySubjects locked subject', { partialKeySubjects: ['coa'] }],
+    ['private bank hiddenQuestions', { hiddenQuestions: { 'dip-exam': ['q1'] } }],
+  ]) {
+    const attempt = await fx.req('/api/admin/config', {
+      method: 'PUT',
+      cookie: subHider.cookie,
+      body: { ...baseCfg, ...patch },
+    });
+    assert.equal(attempt.status, 403, `Sub-admin PUT /api/admin/config must block ${label}`);
+  }
+  // Unlocked subject bank remains editable by bank:hide sub-admin via PUT /api/admin/config
+  const allowedCfg = await fx.req('/api/admin/config', {
+    method: 'PUT',
+    cookie: subHider.cookie,
+    body: { ...baseCfg, hiddenBanks: ['sqt-401'] },
+  });
+  assert.equal(allowedCfg.status, 200);
+  const allowedVer = (await allowedCfg.json()).configVersion;
+  const restoredCfg = await fx.req('/api/admin/config', {
+    method: 'PUT',
+    cookie: subHider.cookie,
+    body: { ...baseCfg, baseVersion: allowedVer, hiddenBanks: [] },
+  });
+  assert.equal(restoredCfg.status, 200);
 
   // 4) Reset clears user's DO fallback sync + checkpoints without wiping DO auth mirror
   fx.setD1Broken(true);

@@ -417,17 +417,21 @@ const VALID_REGISTRATION_MODES = new Set<RegistrationMode>(['open', 'invite_only
 
 const AUTH_ERROR_CODE_FALLBACKS: Record<string, string> = {
   registration_closed: '当前已暂停新用户注册',
-  invite_required: '当前需凭邀请码注册，请输入邀请码',
-  invite_invalid: '邀请码无效，请核对后重试',
-  invite_expired: '邀请码已过期',
-  invite_exhausted: '邀请码已达到使用次数上限',
-  invite_revoked: '邀请码已作废',
-  privilege_invalid: '特权码无效，请核对后重试',
-  privilege_expired: '特权码已过期',
-  privilege_exhausted: '特权码已被使用',
-  privilege_revoked: '特权码已作废',
-  privilege_cap_reached: '备用同步通道名额已满，请联系管理员',
-  already_granted: '当前账号已启用备用同步通道',
+  invite_code_required: '当前仅限邀请码注册，请输入邀请码',
+  invite_code_invalid: '邀请码无效，请核对后重试',
+  invite_code_expired: '该邀请码已过期',
+  invite_code_exhausted: '该邀请码已用完',
+  invite_code_revoked: '该邀请码已作废',
+  username_taken: '该用户名已被注册，请换一个或直接登录',
+  privilege_code_invalid: '特权码无效，请核对后重试',
+  privilege_code_expired: '该特权码已过期',
+  privilege_code_exhausted: '该特权码已被使用',
+  privilege_code_revoked: '该特权码已作废',
+  privilege_cap_reached: '备用通道授权人数已达上限，请联系管理员',
+  privilege_redeem_conflict: '兑换未成功，请稍后重试',
+  already_has_privilege: '当前账号已拥有备用通道权限',
+  already_super_admin: '超级管理员已自带备用通道权限，无需兑换特权码',
+  rate_limited: '尝试次数过多，请稍后再试',
 };
 
 async function extractErrorDetails(

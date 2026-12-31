@@ -76,7 +76,8 @@ test('Service Worker：/api 与隐藏题库禁缓存，导航 network-first，�
   assert.match(sw, /pathname\.startsWith\('\/api\/'\)/);
   assert.match(sw, /\/banks\/dip-exam\.json/);
   assert.match(sw, /request\.mode === 'navigate'/);
-  assert.match(sw, /staleWhileRevalidate\(event, request, BANK_CACHE\)/);
+  assert.match(sw, /bankNetworkFirst\(request, BANK_CACHE\)/);
+  assert.match(sw, /hasNoStoreCacheControl\(response\)/);
   assert.match(sw, /request\.method !== 'GET'/);
   // 导航不得 cache-first：壳只作离线回退。
   assert.doesNotMatch(sw, /cacheFirst\(request, SHELL_CACHE\)[\s\S]{0,80}navigate/);

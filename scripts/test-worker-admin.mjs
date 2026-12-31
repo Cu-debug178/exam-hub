@@ -303,13 +303,13 @@ test('overview top 10 mistakes and user progress reset work against D1', async (
 test('static/api catalog routing, _headers caching, preloadBankId, and root widgets preservation', async () => {
   const adminCookie = await loginAsAdmin();
 
-  // 1. Static asset Cache-Control headers from public/_headers
+  // 1. Static bank Cache-Control headers: no 1-year immutable pinning so hidden banks take effect immediately
   const staticBankRes = await req('/banks/coa-exam.json');
   assert.equal(staticBankRes.status, 200);
-  assert.equal(
-    staticBankRes.headers.get('cache-control'),
-    'public, max-age=31536000, immutable'
-  );
+  assert.equal(staticBankRes.headers.get('cache-control'), 'no-cache');
+  const versionedBankRes = await req('/banks/coa-exam.json?v=12345678');
+  assert.equal(versionedBankRes.status, 200);
+  assert.equal(versionedBankRes.headers.get('cache-control'), 'public, max-age=300');
   const staticCatRes = await req('/banks/catalog.json');
   assert.equal(staticCatRes.status, 200);
   assert.equal(staticCatRes.headers.get('cache-control'), 'no-cache');

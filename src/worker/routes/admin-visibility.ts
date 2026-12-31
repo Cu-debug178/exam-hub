@@ -98,6 +98,58 @@ function isProtectedBank(
 }
 
 /**
+ * Shared sub-admin visibility guard used by both `PUT /api/admin/visibility`
+ * and `PUT /api/admin/config`. Normalizes all inputs before diffing so padded
+ * whitespace (e.g. `' coa-exam '`, `' * '`) cannot slip past before sanitize.
+ * Returns an error message when the mutation must be rejected with 403, or null.
+ */
+export async function validateSubAdminVisibilityMutation(
+  request: Request,
+  env: WorkerBindings,
+  prev: AdminGlobalConfig,
+  next: AdminGlobalConfig
+): Promise<string | null> {
+  const prevPartial = cleanStringList(prev.partialKeySubjects ?? []);
+  const nextPartial = cleanStringList(next.partialKeySubjects ?? []);
+  if (symmetricDiff(prevPartial, nextPartial).length > 0) {
+    return '仅超级管理员可修改科目密钥保护范围';
+  }
+
+  const prevHiddenSubjects = cleanStringList(prev.hiddenSubjects);
+  const nextHiddenSubjects = cleanStringList(next.hiddenSubjects);
+  const prevHiddenBanks = cleanStringList(prev.hiddenBanks);
+  const nextHiddenBanks = cleanStringList(next.hiddenBanks);
+  const prevHiddenTopics = cleanStringListMap(prev.hiddenTopics);
+  const nextHiddenTopics = cleanStringListMap(next.hiddenTopics);
+  const prevHiddenQuestions = cleanStringListMap(prev.hiddenQuestions ?? {});
+  const nextHiddenQuestions = cleanStringListMap(next.hiddenQuestions ?? {});
+
+  const { protectedSubjects, bankSubjectMap } = await loadSubAdminProtectionScope(request, env);
+
+  for (const subjectId of symmetricDiff(prevHiddenSubjects, nextHiddenSubjects)) {
+    if (protectedSubjects.has(subjectId)) {
+      return '子管理员无权修改私有或密钥保护科目的可见性';
+    }
+  }
+  for (const bankId of symmetricDiff(prevHiddenBanks, nextHiddenBanks)) {
+    if (isProtectedBank(bankId, protectedSubjects, bankSubjectMap)) {
+      return '子管理员无权修改私有或密钥保护科目的题库可见性';
+    }
+  }
+  for (const bankId of changedMapKeys(prevHiddenTopics, nextHiddenTopics)) {
+    if (bankId === '*' || isProtectedBank(bankId, protectedSubjects, bankSubjectMap)) {
+      return '子管理员无权修改全局或受保护科目的章节可见性';
+    }
+  }
+  for (const bankId of changedMapKeys(prevHiddenQuestions, nextHiddenQuestions)) {
+    if (bankId === '*' || isProtectedBank(bankId, protectedSubjects, bankSubjectMap)) {
+      return '子管理员无权修改私有或密钥保护科目的单题可见性';
+    }
+  }
+  return null;
+}
+
+/**
  * Admin Visibility routes (Module 3B), mounted under `/api/admin`:
  * - `PUT /visibility`: update visibility rules (`hiddenSubjects`, `hiddenBanks`,
  *   `hiddenTopics`, `hiddenQuestions`, `partialKeySubjects`) with `baseVersion` CAS
@@ -151,36 +203,6 @@ export const adminVisibilityRoutes = new Hono<WorkerAppEnv>()
           ? normalizePartialKeySubjects(body.partialKeySubjects)
           : current.config.partialKeySubjects ?? [];
 
-      const principal = c.get('adminPrincipal');
-      if (principal.role !== 'super_admin') {
-        // 子管理员禁止调整密钥保护范围或修改私有/密钥保护科目的可见性。
-        if (symmetricDiff(current.config.partialKeySubjects ?? [], nextPartialKeySubjects).length > 0) {
-          return c.json({ error: '仅超级管理员可修改科目密钥保护范围' }, 403);
-        }
-        const { protectedSubjects, bankSubjectMap } = await loadSubAdminProtectionScope(c.req.raw, c.env);
-
-        for (const subjectId of symmetricDiff(current.config.hiddenSubjects, nextHiddenSubjects)) {
-          if (protectedSubjects.has(subjectId)) {
-            return c.json({ error: '子管理员无权修改私有或密钥保护科目的可见性' }, 403);
-          }
-        }
-        for (const bankId of symmetricDiff(current.config.hiddenBanks, nextHiddenBanks)) {
-          if (isProtectedBank(bankId, protectedSubjects, bankSubjectMap)) {
-            return c.json({ error: '子管理员无权修改私有或密钥保护科目的题库可见性' }, 403);
-          }
-        }
-        for (const bankId of changedMapKeys(current.config.hiddenTopics, nextHiddenTopics)) {
-          if (bankId === '*' || isProtectedBank(bankId, protectedSubjects, bankSubjectMap)) {
-            return c.json({ error: '子管理员无权修改全局或受保护科目的章节可见性' }, 403);
-          }
-        }
-        for (const bankId of changedMapKeys(current.config.hiddenQuestions, nextHiddenQuestions)) {
-          if (isProtectedBank(bankId, protectedSubjects, bankSubjectMap)) {
-            return c.json({ error: '子管理员无权修改私有或密钥保护科目的单题可见性' }, 403);
-          }
-        }
-      }
-
       const nextConfig: AdminGlobalConfig = {
         ...current.config,
         hiddenSubjects: nextHiddenSubjects,
@@ -189,6 +211,20 @@ export const adminVisibilityRoutes = new Hono<WorkerAppEnv>()
         hiddenQuestions: nextHiddenQuestions,
         partialKeySubjects: nextPartialKeySubjects,
       };
+
+      const principal = c.get('adminPrincipal');
+      if (principal.role !== 'super_admin') {
+        // 子管理员禁止调整密钥保护范围或修改私有/密钥保护科目的可见性。
+        const denied = await validateSubAdminVisibilityMutation(
+          c.req.raw,
+          c.env,
+          current.config,
+          nextConfig
+        );
+        if (denied) {
+          return c.json({ error: denied }, 403);
+        }
+      }
       const effectiveBaseVersion = body.baseVersion !== undefined ? body.baseVersion : current.updatedAt;
       const saved = await saveAdminConfigToD1(c.env, nextConfig, effectiveBaseVersion);
       return c.json({ ok: true, config: saved.config, configVersion: saved.configVersion }, 200);

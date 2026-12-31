@@ -491,6 +491,8 @@
       if (!res.ok) {
         if (authMode === 'register' && res.code === 'registration_closed') {
           registrationMode = 'closed';
+        } else if (authMode === 'register' && res.code === 'invite_code_required') {
+          registrationMode = 'invite_only';
         }
         authError = res.error;
         return;

@@ -89,7 +89,6 @@ import {
   validateQuestionWidgets,
   validateSingleQuestion,
 } from '../lib/bank-store';
-import { syncHiddenItemsMirror } from '../lib/hidden-mirror';
 import {
   ensurePasswordResetTable,
   generateResetCode,
@@ -97,7 +96,7 @@ import {
   normalizeResetCode,
   RESET_CODE_TTL_MS,
 } from '../lib/password-reset';
-import { PRIVATE_BANK_IDS, PRIVATE_SUBJECT_IDS } from '../lib/private-banks';
+import { PRIVATE_SUBJECT_IDS } from '../lib/private-banks';
 import { listSubjectKeys } from '../lib/subject-keys';
 import { buildAdminTelemetryReport } from '../lib/telemetry';
 import {
@@ -110,7 +109,7 @@ import { clientIp, rateLimitAll } from '../lib/rate-limit';
 import type { AdminPrincipal, WorkerAppEnv, WorkerBindings } from '../types';
 import { adminCodesRoutes } from './admin-codes';
 import { adminOpsRoutes } from './admin-ops';
-import { adminVisibilityRoutes } from './admin-visibility';
+import { adminVisibilityRoutes, validateSubAdminVisibilityMutation } from './admin-visibility';
 import { adminBackupRoutes } from './backup';
 import { adminFeedbackRoutes } from './feedback';
 
@@ -197,43 +196,6 @@ function isStringArray(value: unknown): value is string[] {
 
 function isStringListMap(value: unknown): value is Record<string, string[]> {
   return isPlainObject(value) && Object.values(value).every(isStringArray);
-}
-
-function sameSortedStrings(a: readonly string[], b: readonly string[]): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    if (a[i] !== b[i]) return false;
-  }
-  return true;
-}
-
-function touchesRestrictedVisibility(
-  prev: AdminGlobalConfig,
-  next: AdminGlobalConfig,
-  restrictedSubjects: ReadonlySet<string>
-): boolean {
-  const filterSubj = (list: readonly string[] | undefined) =>
-    Array.from(new Set((list ?? []).filter((s) => restrictedSubjects.has(s)))).sort();
-  if (!sameSortedStrings(filterSubj(prev.hiddenSubjects), filterSubj(next.hiddenSubjects))) {
-    return true;
-  }
-  if (!sameSortedStrings(filterSubj(prev.partialKeySubjects), filterSubj(next.partialKeySubjects))) {
-    return true;
-  }
-  const filterPrivBanks = (list: readonly string[] | undefined) =>
-    Array.from(new Set((list ?? []).filter((b) => PRIVATE_BANK_IDS.has(b)))).sort();
-  if (!sameSortedStrings(filterPrivBanks(prev.hiddenBanks), filterPrivBanks(next.hiddenBanks))) {
-    return true;
-  }
-  for (const bankId of PRIVATE_BANK_IDS) {
-    const prevTopics = Array.from(new Set(prev.hiddenTopics?.[bankId] ?? [])).sort();
-    const nextTopics = Array.from(new Set(next.hiddenTopics?.[bankId] ?? [])).sort();
-    if (!sameSortedStrings(prevTopics, nextTopics)) return true;
-    const prevQs = Array.from(new Set(prev.hiddenQuestions?.[bankId] ?? [])).sort();
-    const nextQs = Array.from(new Set(next.hiddenQuestions?.[bankId] ?? [])).sort();
-    if (!sameSortedStrings(prevQs, nextQs)) return true;
-  }
-  return false;
 }
 
 interface TopMistakeRow {
@@ -539,9 +501,14 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
             403
           );
         }
-        const restricted = await restrictedSubjectsForPrincipal(principal, c.env);
-        if (restricted && touchesRestrictedVisibility(currentMeta.config, nextConfig, restricted)) {
-          return c.json({ error: '无权修改私有或密钥保护科目的隐藏规则' }, 403);
+        const denied = await validateSubAdminVisibilityMutation(
+          c.req.raw,
+          c.env,
+          currentMeta.config,
+          nextConfig
+        );
+        if (denied) {
+          return c.json({ error: denied }, 403);
         }
       }
       if (hasNonHiddenConfigDiff(currentMeta.config, nextConfig)) {
@@ -555,7 +522,6 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     }
 
     const saved = await saveAdminConfigToD1(c.env, nextConfig, 'baseVersion' in body ? body.baseVersion : undefined);
-    await syncHiddenItemsMirror(c.env).catch(() => {});
     return c.json({ ok: true, ...saved }, 200);
   })
   .get('/banks/:id', requireAdminPermission('bank:edit', 'bank:hide'), async (c) => {
