@@ -1,5 +1,11 @@
 import { sqliteTable, integer, text, primaryKey, index, uniqueIndex, foreignKey } from 'drizzle-orm/sqlite-core';
-import type { AdminFeedbackItem, BankCatalogSummary, FeedbackStatus, FeedbackType } from '../../shared/types';
+import type {
+  AccessCodeKind,
+  AdminFeedbackItem,
+  BankCatalogSummary,
+  FeedbackStatus,
+  FeedbackType,
+} from '../../shared/types';
 
 // 保留现有 users 表，确保旧账号密码哈希无缝兼容
 export const users = sqliteTable('users', {
@@ -435,3 +441,64 @@ export const poolMembers = sqliteTable('pool_members', {
   poolId: text('pool_id').notNull(),
   updatedAt: integer('updated_at').notNull(),
 }, (table) => [index('idx_pool_members_pool').on(table.poolId)]);
+
+// 0024：权限下放与备用同步特权（1:1 扩展 users 表，仅子管理员与特权用户有行）
+export const userAccessGrants = sqliteTable(
+  'user_access_grants',
+  {
+    userId: integer('user_id')
+      .primaryKey()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    permissionsJson: text('permissions_json').notNull().default('[]'),
+    fallbackEnabled: integer('fallback_enabled').notNull().default(0), // 0 | 1
+    fallbackGrantedAt: integer('fallback_granted_at'),
+    fallbackCodeId: text('fallback_code_id'),
+    updatedAt: integer('updated_at').notNull(),
+    updatedBy: text('updated_by').notNull().default(''),
+  },
+  (table) => [index('idx_user_access_grants_fallback').on(table.fallbackEnabled)]
+);
+
+// 0024：统一邀请码与一次性备用通道特权码（PBKDF2 盐+哈希，明文永不入库）
+export const accessCodes = sqliteTable(
+  'access_codes',
+  {
+    id: text('id').primaryKey(),
+    kind: text('kind').$type<AccessCodeKind>().notNull(), // 'invite' | 'privilege'
+    codeSalt: text('code_salt').notNull(),
+    codeHash: text('code_hash').notNull(),
+    maxUses: integer('max_uses').notNull().default(1),
+    useCount: integer('use_count').notNull().default(0),
+    expiresAt: integer('expires_at'),
+    revokedAt: integer('revoked_at'),
+    note: text('note').notNull().default(''),
+    createdById: integer('created_by_id').references(() => users.id, { onDelete: 'set null' }),
+    createdBy: text('created_by').notNull().default('admin'),
+    createdAt: integer('created_at').notNull(),
+    lastUsedAt: integer('last_used_at'),
+  },
+  (table) => [index('idx_access_codes_kind_created').on(table.kind, table.createdAt)]
+);
+
+// 0024：邀请码 / 特权码核销审计日志（ip_hash 只存 SHA-256，不存明文 IP）
+export const accessCodeRedemptions = sqliteTable(
+  'access_code_redemptions',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    codeId: text('code_id')
+      .notNull()
+      .references(() => accessCodes.id, { onDelete: 'cascade' }),
+    kind: text('kind').$type<AccessCodeKind>().notNull(), // 'invite' | 'privilege'
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    username: text('username').notNull(),
+    redeemedAt: integer('redeemed_at').notNull(),
+    ipHash: text('ip_hash').notNull().default(''),
+  },
+  (table) => [
+    index('idx_access_code_redemptions_code').on(table.codeId, table.redeemedAt),
+    index('idx_access_code_redemptions_user').on(table.userId, table.redeemedAt),
+    index('idx_access_code_redemptions_kind_time').on(table.kind, table.redeemedAt),
+  ]
+);

@@ -4,7 +4,9 @@ import { createMiddleware } from 'hono/factory';
 import { HTTPException } from 'hono/http-exception';
 import deviceTokenSchema from '../../../drizzle/migrations/0018_device_tokens.sql';
 import { tableInitializer } from '../db/ensure-tables';
-import { deviceTokens, sessions, users } from '../db/schema';
+import { deviceTokens, sessions, userAccessGrants, users } from '../db/schema';
+import { ADMIN_PERMISSIONS, type AdminPermission, type UserRole } from '../../shared/types';
+import { normalizeAdminPermissions } from '../../shared/visibility';
 import type { AuthUser, PublicUser, WorkerAppEnv, WorkerBindings } from '../types';
 import { getAdminFallbackDevice, getAdminFallbackSession } from './admin-fallback-session';
 import { randomHex } from './crypto';
@@ -18,7 +20,53 @@ const SESSION_MAX_AGE_SECONDS = 30 * 86400;
 const SESSION_TOKEN_BYTES = 32;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DEVICE_TTL_MS = 180 * DAY_MS;
-const ADMIN_USERNAME = 'zhoushoutong';
+export const SUPER_ADMIN_USERNAME = 'zhoushoutong';
+
+export interface PublicUserInput {
+  id: number;
+  username: string;
+  displayName: string;
+  role?: string | null;
+  permissions?: readonly AdminPermission[] | string | null;
+  fallbackEnabled?: boolean | number | null;
+}
+
+/**
+ * 严格判定唯一超级管理员（指定用户名 `zhoushoutong` 且角色为 `super_admin` 或旧版 `admin`）。
+ * 兼容 0024 迁移前及既有测试把 `zhoushoutong` 设为 `role='admin'` 的情况。
+ */
+export function isSuperAdminUser(
+  user: { username: string; role?: string | null } | null | undefined
+): boolean {
+  return Boolean(
+    user &&
+      user.username.toLowerCase() === SUPER_ADMIN_USERNAME &&
+      (user.role === 'super_admin' || user.role === 'admin')
+  );
+}
+
+/**
+ * 判定用户是否有权使用 D1 额度耗尽时的 DO 备用通道（登录/同步/存档）：
+ * 仅超级管理员或经一次性特权码/超管显式授权的用户可用；普通子管理员默认无此权限。
+ */
+export function canUseFallback(
+  user: { username: string; role?: string | null; fallbackEnabled?: boolean | number | null } | null | undefined
+): boolean {
+  return Boolean(user && (isSuperAdminUser(user) || user.fallbackEnabled === true || user.fallbackEnabled === 1));
+}
+
+export function normalizeUserRole(user: { username: string; role?: string | null }): UserRole {
+  if (isSuperAdminUser(user)) return 'super_admin';
+  if (user.role === 'admin') return 'admin';
+  return 'user';
+}
+
+function isMissingGrantsTableError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  const cause =
+    err instanceof Error && 'cause' in err ? String((err as { cause?: unknown }).cause ?? '') : '';
+  return /no such table:\s*user_access_grants/i.test(`${msg} ${cause}`);
+}
 
 function parseCookie(request: Request, name: string): string {
   const header = request.headers.get('cookie') || '';
@@ -100,13 +148,24 @@ export async function deleteSession(d1: D1Database, token: string): Promise<void
   await db.delete(sessions).where(inArray(sessions.token, [token, await sha256(token)]));
 }
 
-export function toPublicUser(user: PublicUser): PublicUser {
-  return {
+export function toPublicUser(user: PublicUserInput): PublicUser {
+  const role = normalizeUserRole(user);
+  const fallbackEnabled = role === 'super_admin' || Boolean(user.fallbackEnabled);
+  const out: PublicUser = {
     id: user.id,
     username: user.username,
     displayName: sanitizeNickname(user.displayName),
-    role: user.role || 'user',
+    role,
   };
+  if (role === 'super_admin') {
+    out.permissions = [...ADMIN_PERMISSIONS];
+  } else if (role === 'admin') {
+    out.permissions = normalizeAdminPermissions(user.permissions);
+  }
+  if (fallbackEnabled) {
+    out.fallbackEnabled = true;
+  }
+  return out;
 }
 
 // 后台 resolveAdminPrincipal 也调用这里。必须只认 cookie，不能让管理员的设备令牌进入后台。
@@ -117,18 +176,41 @@ export async function getAuthUser(request: Request, env: WorkerBindings, { readO
 
   const db = drizzle(env.DB);
   const tokenHash = await sha256(token);
-  const findByStoredToken = (stored: string) => db
-    .select({
-      id: users.id,
-      username: users.username,
-      displayName: users.displayName,
-      role: users.role,
-      expiresAt: sessions.expiresAt,
-    })
-    .from(sessions)
-    .innerJoin(users, eq(users.id, sessions.userId))
-    .where(eq(sessions.token, stored))
-    .get();
+  const findByStoredToken = async (stored: string) => {
+    try {
+      return await db
+        .select({
+          id: users.id,
+          username: users.username,
+          displayName: users.displayName,
+          role: users.role,
+          permissions: userAccessGrants.permissionsJson,
+          fallbackEnabled: userAccessGrants.fallbackEnabled,
+          expiresAt: sessions.expiresAt,
+        })
+        .from(sessions)
+        .innerJoin(users, eq(users.id, sessions.userId))
+        .leftJoin(userAccessGrants, eq(userAccessGrants.userId, users.id))
+        .where(eq(sessions.token, stored))
+        .get();
+    } catch (err) {
+      // 兼容 0024 尚未迁移的旧库或精简迁移测试库，避免因缺扩展表误判为 D1 故障。
+      if (!isMissingGrantsTableError(err)) throw err;
+      const base = await db
+        .select({
+          id: users.id,
+          username: users.username,
+          displayName: users.displayName,
+          role: users.role,
+          expiresAt: sessions.expiresAt,
+        })
+        .from(sessions)
+        .innerJoin(users, eq(users.id, sessions.userId))
+        .where(eq(sessions.token, stored))
+        .get();
+      return base ? { ...base, permissions: null, fallbackEnabled: null } : undefined;
+    }
+  };
   // 先按摘要查；查不到再认哈希化之前的明文行，命中后原地升级为摘要，
   // 存量登录不中断，明文行随使用逐步消失。
   // D1 读额度用完时查询直接抛错（2026-12-31 凌晨实测：读额度也耗尽，
@@ -146,11 +228,10 @@ export async function getAuthUser(request: Request, env: WorkerBindings, { readO
   }
 
   if (!row) {
-    // D1 写额度用完时管理员登录的会话落在备用 DO（见 admin-fallback-session）。
-    // 只认管理员本人，普通用户即使猜中摘要格式也进不来。
+    // D1 写/读额度用完时，超级管理员与具备备用通道特权用户的会话落在备用 DO。
     if (/^[a-f0-9]{64}$/.test(token)) {
       const fallback = await getAdminFallbackSession(env, tokenHash);
-      if (fallback && isAdminUser(fallback.user)) {
+      if (fallback && canUseFallback(fallback.user)) {
         return { ...toPublicUser(fallback.user), token, authMethod: 'cookie' };
       }
     }
@@ -217,24 +298,39 @@ export async function resolveAuthUser(request: Request, env: WorkerBindings, { r
   const tokenHash = await sha256(token);
   let row: {
     id: number; username: string; displayName: string; role: string;
+    permissions: string | null; fallbackEnabled: number | null;
     deviceTokenId: number; lastSeenAt: number;
   } | undefined;
   try {
     // 建表 DDL 是写操作，写额度用完时先抛错；表在生产早已存在，
     // 建表失败不能挡住后面的只读校验，更不能挡备用设备令牌。
     await ensureDeviceTokensTable(env.DB).catch(() => {});
-    row = await db.select({
-      id: users.id, username: users.username, displayName: users.displayName, role: users.role,
-      deviceTokenId: deviceTokens.id, lastSeenAt: deviceTokens.lastSeenAt,
-    }).from(deviceTokens).innerJoin(users, eq(users.id, deviceTokens.userId))
-      .where(and(eq(deviceTokens.tokenHash, tokenHash), active)).get();
+    try {
+      row = await db.select({
+        id: users.id, username: users.username, displayName: users.displayName, role: users.role,
+        permissions: userAccessGrants.permissionsJson, fallbackEnabled: userAccessGrants.fallbackEnabled,
+        deviceTokenId: deviceTokens.id, lastSeenAt: deviceTokens.lastSeenAt,
+      }).from(deviceTokens)
+        .innerJoin(users, eq(users.id, deviceTokens.userId))
+        .leftJoin(userAccessGrants, eq(userAccessGrants.userId, users.id))
+        .where(and(eq(deviceTokens.tokenHash, tokenHash), active)).get();
+    } catch (err) {
+      if (!isMissingGrantsTableError(err)) throw err;
+      const base = await db.select({
+        id: users.id, username: users.username, displayName: users.displayName, role: users.role,
+        deviceTokenId: deviceTokens.id, lastSeenAt: deviceTokens.lastSeenAt,
+      }).from(deviceTokens)
+        .innerJoin(users, eq(users.id, deviceTokens.userId))
+        .where(and(eq(deviceTokens.tokenHash, tokenHash), active)).get();
+      row = base ? { ...base, permissions: null, fallbackEnabled: null } : undefined;
+    }
   } catch {
     // D1 读额度用完（2026-12-31 凌晨）：落到备用 DO 设备令牌回查。
     row = undefined;
   }
   if (!row) {
     const fallback = await getAdminFallbackDevice(env, tokenHash);
-    if (fallback && isAdminUser(fallback.user)) {
+    if (fallback && canUseFallback(fallback.user)) {
       return {
         ...toPublicUser(fallback.user), authMethod: 'bearer',
         deviceTokenId: fallback.device.id, token: '',
@@ -256,15 +352,14 @@ export async function resolveAuthUser(request: Request, env: WorkerBindings, { r
 }
 
 /**
- * Strictly requires both `role === 'admin'` AND the designated admin username
- * (`zhoushoutong`), preventing privilege escalation if any other row were marked admin.
+ * Strictly delegates to `isSuperAdminUser` (`zhoushoutong` with `super_admin`/`admin`)
+ * so legacy callers (PK answer-key, timetable admin, reset, etc.) never accidentally
+ * elevate delegated sub-admins (`role === 'admin'`).
  */
-export function isAdminUser(user: PublicUser | null | undefined): boolean {
-  return Boolean(
-    user &&
-      user.role === 'admin' &&
-      user.username.toLowerCase() === ADMIN_USERNAME
-  );
+export function isAdminUser(
+  user: { username: string; role?: string | null } | null | undefined
+): boolean {
+  return isSuperAdminUser(user);
 }
 
 export const requireAuth = createMiddleware<WorkerAppEnv>(async (c, next) => {
@@ -278,7 +373,7 @@ export const requireAuth = createMiddleware<WorkerAppEnv>(async (c, next) => {
 
 export const requireAdminRole = createMiddleware<WorkerAppEnv>(async (c, next) => {
   const user = c.get('authUser');
-  if (user.authMethod === 'bearer' || !isAdminUser(user)) {
+  if (user.authMethod === 'bearer' || !isSuperAdminUser(user)) {
     return c.json({ error: '需要管理员权限' }, 403);
   }
   await next();

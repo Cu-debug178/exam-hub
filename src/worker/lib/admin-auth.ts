@@ -1,11 +1,12 @@
 import { createMiddleware } from 'hono/factory';
+import { ADMIN_PERMISSIONS, type AdminPermission } from '../../shared/types';
+import { normalizeAdminPermissions } from '../../shared/visibility';
 import type { AdminPrincipal, WorkerAppEnv, WorkerBindings } from '../types';
-import { getAuthUser, toPublicUser } from './auth';
+import { getAuthUser, isSuperAdminUser, readBearerToken, resolveAuthUser, toPublicUser } from './auth';
 import { randomHex } from './crypto';
 
 const ADMIN_COOKIE = 'eh_admin_sid';
 const ADMIN_COOKIE_MAX_AGE_SECONDS = 7 * 86400;
-const ADMIN_USERNAME = 'zhoushoutong';
 
 function parseCookie(request: Request, name: string): string {
   const header = request.headers.get('cookie') || '';
@@ -126,24 +127,82 @@ async function verifyAdminCookieToken(request: Request, env: WorkerBindings): Pr
 }
 
 /**
- * Resolves admin authority from either:
- * 1) A valid HMAC-signed `eh_admin_sid` cookie issued via `POST /api/admin/login` (`ADMIN_SECRET`), OR
- * 2) An existing logged-in `exam_sid` session belonging to `zhoushoutong` with `role === 'admin'`.
+ * Resolves admin authority from:
+ * 1) A valid HMAC-signed `eh_admin_sid` cookie issued via `POST /api/admin/login` (`ADMIN_SECRET`) -> `super_admin`, OR
+ * 2) A logged-in `exam_sid` cookie belonging to `zhoushoutong` (`super_admin` / legacy `admin`) -> `super_admin`, OR
+ * 3) A logged-in `exam_sid` cookie belonging to a delegated sub-admin (`role === 'admin'`) with >= 1 permission -> `admin`.
+ * Bearer device tokens NEVER authenticate the `/api/admin/*` portal.
  */
 export async function resolveAdminPrincipal(
   request: Request,
   env: WorkerBindings
 ): Promise<AdminPrincipal | null> {
   if (await verifyAdminCookieToken(request, env)) {
-    return { mode: 'secret', label: '管理员密钥会话', user: null };
+    return {
+      mode: 'secret',
+      role: 'super_admin',
+      permissions: [...ADMIN_PERMISSIONS],
+      label: '管理员密钥会话',
+      user: null,
+    };
   }
 
   const user = await getAuthUser(request, env);
-  if (user && user.role === 'admin' && user.username.toLowerCase() === ADMIN_USERNAME) {
-    return { mode: 'user', label: user.username, user: toPublicUser(user) };
+  if (!user) return null;
+
+  if (isSuperAdminUser(user)) {
+    return {
+      mode: 'user',
+      role: 'super_admin',
+      permissions: [...ADMIN_PERMISSIONS],
+      label: user.username,
+      user: toPublicUser(user),
+    };
+  }
+
+  if (user.role === 'admin') {
+    const permissions = normalizeAdminPermissions(user.permissions);
+    if (permissions.length > 0) {
+      return {
+        mode: 'user',
+        role: 'admin',
+        permissions,
+        label: user.username,
+        user: toPublicUser(user),
+      };
+    }
   }
 
   return null;
+}
+
+/**
+ * Strictly checks whether a request belongs to `super_admin` (NEVER true for
+ * delegated sub-admins or privilege-code users). Used by private/hidden bank
+ * bypasses so sub-admins cannot gain keyless access to hidden subjects/items.
+ * When `allowBearer` is true (default), also accepts a `super_admin` App Bearer
+ * token via read-only lookup so mobile App `zhoushoutong` keeps private-bank access.
+ */
+export async function isSuperAdminRequest(
+  request: Request,
+  env: WorkerBindings,
+  { allowBearer = true } = {}
+): Promise<boolean> {
+  const principal = await resolveAdminPrincipal(request, env).catch(() => null);
+  if (principal?.role === 'super_admin') return true;
+  if (!allowBearer || readBearerToken(request) === null) return false;
+  const user = await resolveAuthUser(request, env, { readOnly: true }).catch(() => null);
+  return isSuperAdminUser(user);
+}
+
+export function hasAdminPermission(
+  principal: AdminPrincipal | null | undefined,
+  ...perms: AdminPermission[]
+): boolean {
+  if (!principal) return false;
+  if (principal.role === 'super_admin') return true;
+  if (perms.length === 0) return true;
+  return perms.some((perm) => principal.permissions.includes(perm));
 }
 
 export const requireAdminAuth = createMiddleware<WorkerAppEnv>(async (c, next) => {
@@ -154,3 +213,41 @@ export const requireAdminAuth = createMiddleware<WorkerAppEnv>(async (c, next) =
   c.set('adminPrincipal', principal);
   await next();
 });
+
+export const requireSuperAdmin = createMiddleware<WorkerAppEnv>(async (c, next) => {
+  let principal: AdminPrincipal | null | undefined = c.get('adminPrincipal');
+  if (!principal) {
+    principal = await resolveAdminPrincipal(c.req.raw, c.env);
+    if (!principal) {
+      return c.json({ error: '需要管理员身份验证，请先登录后台' }, 401);
+    }
+    c.set('adminPrincipal', principal);
+  }
+  if (principal.role !== 'super_admin') {
+    return c.json({ error: '此操作仅限超级管理员' }, 403);
+  }
+  await next();
+});
+
+export function requireAdminPermission(...perms: AdminPermission[]) {
+  return createMiddleware<WorkerAppEnv>(async (c, next) => {
+    let principal: AdminPrincipal | null | undefined = c.get('adminPrincipal');
+    if (!principal) {
+      principal = await resolveAdminPrincipal(c.req.raw, c.env);
+      if (!principal) {
+        return c.json({ error: '需要管理员身份验证，请先登录后台' }, 401);
+      }
+      c.set('adminPrincipal', principal);
+    }
+    if (!hasAdminPermission(principal, ...perms)) {
+      return c.json(
+        {
+          error: '当前账号缺少所需管理权限',
+          requiredPermissions: perms,
+        },
+        403
+      );
+    }
+    await next();
+  });
+}

@@ -13,6 +13,8 @@ const tables = [
   schema.deviceTokens, schema.timetableEvents, schema.timetableMeta, schema.timetableTombstones, schema.poolMembers,
   // 追加到底部，避免打乱可能正在续跑的旧备份游标。引用在名称后恢复。
   schema.studyLabels, schema.studyLabelLinks,
+  // 0024 权限扩展与统一码表：追加到底部保持游标稳定，核销日志在码表后恢复。
+  schema.userAccessGrants, schema.accessCodes, schema.accessCodeRedemptions,
 ];
 
 export const backupTables = tables.map(table => ({

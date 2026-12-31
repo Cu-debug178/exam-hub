@@ -229,12 +229,38 @@ export interface AdminGlobalConfig {
   hiddenBanks: string[];
   /** Hidden topics keyed by bankId (or '*' for global). */
   hiddenTopics: Record<string, string[]>;
+  /** 单题隐藏（bankId -> qid[]）。不修改 ExamBank/Question JSON，零影响 fenlu/历史/静态哈希。 */
+  hiddenQuestions?: Record<string, string[]>;
+  /** 科目密钥仅用于解锁该科目内隐藏项（hiddenBanks/hiddenTopics/hiddenQuestions），公开题仍人人可见。 */
+  partialKeySubjects?: string[];
   /** Per-subject default mock source toggles configured by admin. */
   defaultMockSources: Record<string, MockSourceConfig>;
   /** Fallback bank ID preloaded for visitors without a recent local last_exam_id. */
   preloadBankId?: string | null;
   /** 管理员改的科目显示名，key=subjectId；缺省用 catalog 原名。 */
   subjectNames?: Record<string, string>;
+}
+
+export type QuestionHiddenReason = 'question' | 'topic' | 'bank' | 'subject';
+export type AdminVisibilityTarget = 'subject' | 'bank' | 'topic' | 'question';
+
+export interface AdminVisibilityPayload {
+  hiddenSubjects: string[];
+  hiddenBanks: string[];
+  hiddenTopics: Record<string, string[]>;
+  hiddenQuestions?: Record<string, string[]>;
+  partialKeySubjects?: string[];
+  baseVersion?: number;
+}
+
+export interface AdminVisibilityTogglePayload {
+  target: AdminVisibilityTarget;
+  subjectId?: string;
+  bankId?: string;
+  topic?: string;
+  qid?: string;
+  qids?: string[];
+  hidden: boolean;
 }
 
 export interface ExamBlueprintSection {
@@ -1263,3 +1289,190 @@ export type PkLobbyServerMessage =
   | { type: 'join_approved'; roomCode: string; hostName: string }
   | { type: 'join_rejected'; hostName: string }
   | { type: 'error'; message: string };
+
+// ---------------------------------------------------------------------------
+// RBAC, Registration Policy & Unified Access Codes (Invite / Privilege)
+// ---------------------------------------------------------------------------
+
+export const ADMIN_PERMISSIONS = [
+  'bank:edit',
+  'bank:hide',
+  'invite:create',
+  'privilege:grant',
+  'ops:refresh',
+] as const;
+
+export type AdminPermission = (typeof ADMIN_PERMISSIONS)[number];
+export type UserRole = 'super_admin' | 'admin' | 'user';
+export type RegistrationMode = 'open' | 'invite_only' | 'closed';
+export type AccessCodeKind = 'invite' | 'privilege';
+export type AccessCodeStatus = 'active' | 'exhausted' | 'expired' | 'revoked';
+
+export interface AdminRolePreset {
+  id: string;
+  label: string;
+  description: string;
+  permissions: readonly AdminPermission[];
+}
+
+export const ADMIN_ROLE_PRESETS: readonly AdminRolePreset[] = [
+  {
+    id: 'bank-editor',
+    label: '题库维护员',
+    description: '可上传、编辑、回滚题库与模拟卷蓝图，不含隐藏控制与密钥管理',
+    permissions: ['bank:edit'],
+  },
+  {
+    id: 'bank-visibility',
+    label: '内容隐藏管理',
+    description: '可隐藏/取消隐藏科目、题库、章节与单题，不含题库内容修改',
+    permissions: ['bank:hide'],
+  },
+  {
+    id: 'codes-manager',
+    label: '招生与特权',
+    description: '可生成/作废注册邀请码与一次性备用通道特权码并管理特权授权',
+    permissions: ['invite:create', 'privilege:grant'],
+  },
+  {
+    id: 'ops-refresher',
+    label: '运维刷新',
+    description: '可触发全站强制刷新并查看 D1 额度与暂存状态',
+    permissions: ['ops:refresh'],
+  },
+];
+
+export interface AuthPolicyConfig {
+  registrationMode: RegistrationMode;
+  privilegeMaxUsers: number;
+  updatedAt: number;
+  updatedBy: string;
+}
+
+export interface PublicAuthPolicy {
+  registrationMode: RegistrationMode;
+}
+
+export interface AccessCodeView {
+  id: string;
+  kind: AccessCodeKind;
+  maxUses: number;
+  useCount: number;
+  expiresAt: number | null;
+  revokedAt: number | null;
+  note: string;
+  createdById: number | null;
+  createdBy: string;
+  createdAt: number;
+  lastUsedAt: number | null;
+  status: AccessCodeStatus;
+}
+
+export interface AccessCodeRedemptionView {
+  id: number;
+  codeId: string;
+  kind: AccessCodeKind;
+  userId: number;
+  username: string;
+  redeemedAt: number;
+}
+
+export interface PrivilegeUserView {
+  id: number;
+  username: string;
+  displayName: string;
+  role: UserRole;
+  fallbackGrantedAt: number | null;
+  fallbackCodeId: string | null;
+}
+
+export interface AdminUserRoleUpdatePayload {
+  role: Exclude<UserRole, 'super_admin'>;
+  permissions?: AdminPermission[];
+}
+
+// ---------------------------------------------------------------------------
+// Ops Force Refresh, D1 Quota Inspection & Auto-Drain Telemetry
+// ---------------------------------------------------------------------------
+
+export type D1BudgetLevel = 0 | 1 | 2 | 3;
+export type QuotaAlertLevel = 'normal' | 'elevated' | 'tight' | 'critical' | 'exhausted';
+
+export interface ForceRefreshCommand {
+  commandId: string;
+  issuedAt: number;
+  expiresAt: number;
+  issuedBy: string;
+  reason?: string;
+}
+
+export interface OpsStatusResponse {
+  serverTime: number;
+  d1BudgetLevel: D1BudgetLevel;
+  forceRefresh: ForceRefreshCommand | null;
+}
+
+export interface AdminForceRefreshStatusResponse {
+  current: ForceRefreshCommand | null;
+  history: ForceRefreshCommand[];
+}
+
+export interface D1QuotaMetric {
+  used: number;
+  limit: number;
+  ratio: number;
+  level: D1BudgetLevel;
+  known: boolean;
+}
+
+export interface AutoDrainSummary {
+  syncedUsers: number;
+  syncedChanges: number;
+  syncedCheckpoints: number;
+  kvReplayed: number;
+  kvObsolete: number;
+  kvSkipped: number;
+}
+
+export interface AutoDrainStatus {
+  pending: boolean;
+  nextAlarmAt: number | null;
+  backoffStep: number;
+  lastAttemptAt: number | null;
+  lastSuccessAt: number | null;
+  lastError: string | null;
+  lastSummary: AutoDrainSummary | null;
+}
+
+export interface AdminQuotaInspectionResponse {
+  serverTime: number;
+  alertLevel: QuotaAlertLevel;
+  d1: {
+    date: string;
+    updatedAt: number | null;
+    reachable: boolean | null;
+    budgetLevel: D1BudgetLevel;
+    read: D1QuotaMetric;
+    write: D1QuotaMetric;
+  };
+  staging: {
+    kvBound: boolean;
+    pendingCount: number;
+    oldestAt: number | null;
+    lastStash: AdminBackupStatus['lastStash'];
+    lastReplay: BackupReplayResult | null;
+  };
+  fallback: {
+    coordinatorBound: boolean;
+    active: boolean;
+    pendingSyncUsers: number;
+    pendingSyncChanges: number;
+    pendingCheckpoints: number;
+    activeSessions: number;
+    activeDevices: number;
+    mirrorUsers?: number;
+    privilegeUsersBound: number;
+    privilegeMaxUsers: number;
+    drain: AutoDrainStatus | null;
+  };
+}

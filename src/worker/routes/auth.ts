@@ -140,12 +140,12 @@ async function verifyLogin(c: Context<WorkerAppEnv>, { username, password }: Log
       const id = Number(c.env.ADMIN_USER_ID);
       return {
         db,
-        user: {
+        user: toPublicUser({
           id: Number.isSafeInteger(id) && id > 0 ? id : 2,
           username: 'zhoushoutong',
           displayName: 'zhoushoutong',
-          role: 'admin',
-        },
+          role: 'super_admin',
+        }),
       };
     }
     return c.json({ error: '登录服务繁忙，请稍后再试' }, 503, { 'Retry-After': '300' });

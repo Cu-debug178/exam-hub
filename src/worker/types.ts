@@ -1,8 +1,12 @@
+import type { AdminPermission, UserRole } from '../shared/types';
+
 export interface PublicUser {
   id: number;
   username: string;
   displayName: string;
-  role: string;
+  role: UserRole;
+  permissions?: AdminPermission[];
+  fallbackEnabled?: boolean;
 }
 
 // 设备令牌不能用作 sessions.token，退出时只允许按所属设备 ID 吊销。
@@ -13,6 +17,8 @@ export type AuthUser = PublicUser & (
 
 export interface AdminPrincipal {
   mode: 'secret' | 'user';
+  role: 'super_admin' | 'admin';
+  permissions: AdminPermission[];
   label: string;
   user: PublicUser | null;
 }

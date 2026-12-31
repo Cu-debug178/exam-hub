@@ -180,7 +180,7 @@ test('Bearer 退出只吊销本机，cookie 退出保留其他设备令牌', asy
 
 test('管理员 Bearer 不能进后台或取 PK 答案，同一账号的 cookie 仍能通过管理员校验', async () => {
   const { headers, user } = await login(admin);
-  assert.equal(user.role, 'admin');
+  assert.equal(user.role, 'super_admin');
   const student = await register('progress-reset');
   const reset = '/api/admin/users/' + student.user.id + '/reset';
   const key = '/api/pk/invalid/answer-key';
