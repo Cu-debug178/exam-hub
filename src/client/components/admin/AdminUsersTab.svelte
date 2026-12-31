@@ -1,12 +1,20 @@
 <script lang="ts">
   import {
+    ADMIN_PERMISSIONS,
+    ADMIN_ROLE_PRESETS,
+    type AdminPermission,
+  } from '../../../shared/types';
+  import {
     createAdminPasswordResetCode,
     fetchAdminUserDetail,
     fetchAdminUsers,
     resetAdminUserProgress,
     revokeAdminUserSessions,
+    updateAdminUserFallback,
+    updateAdminUserRole,
     type AdminPasswordResetCodeResponse,
     type AdminUserDetailResponse,
+    type AdminUserRoleFilter,
     type AdminUserRow,
   } from '../../lib/admin-api';
   import { closeDialog, openDialog, showToast, wireDialog } from '../../lib/modern-ui';
@@ -26,8 +34,35 @@
 
   let { initialUsers = [], currentAdminId = null, onMutated }: Props = $props();
 
-  type RoleFilter = 'all' | 'admin' | 'user';
+  type RoleFilter = AdminUserRoleFilter;
   type SortKey = 'recent' | 'states' | 'mistakes' | 'id';
+
+  const PERMISSION_META: Record<AdminPermission, { label: string; desc: string }> = {
+    'bank:edit': {
+      label: '题库编辑',
+      desc: '上传、修改、回滚题库与单题，编辑模拟卷蓝图及图解模板',
+    },
+    'bank:hide': {
+      label: '内容隐藏',
+      desc: '隐藏或取消隐藏科目、题库、章节与单题（不含密钥管理）',
+    },
+    'invite:create': {
+      label: '邀请码管理',
+      desc: '生成、吊销注册邀请码并查看邀请兑换记录',
+    },
+    'privilege:grant': {
+      label: '特权码与备用授权',
+      desc: '生成一次性特权码并管理备用通道特权用户',
+    },
+    'ops:refresh': {
+      label: '运维刷新与巡检',
+      desc: '触发全员强制刷新并查看 D1 额度与暂存状态',
+    },
+  };
+
+  function isSuperAdminRow(user: Pick<AdminUserRow, 'role' | 'username'>): boolean {
+    return user.role === 'super_admin' || user.username.toLowerCase() === 'zhoushoutong';
+  }
 
   let users = $state<AdminUserRow[]>([]);
   let totalUsers = $state<number | null>(null);
@@ -37,6 +72,15 @@
   let keyword = $state('');
   let roleFilter = $state<RoleFilter>('all');
   let sortKey = $state<SortKey>('recent');
+
+  // Permission & fallback modal state
+  let permTarget = $state<AdminUserRow | null>(null);
+  let draftRole = $state<'admin' | 'user'>('user');
+  let draftPermissions = $state<AdminPermission[]>([]);
+  let permSaving = $state(false);
+  let permError = $state<string | null>(null);
+  let revokingFallback = $state(false);
+  let permDialogEl = $state<HTMLDialogElement | null>(null);
 
   // Detail modal state
   let detailUserId = $state<number | null>(null);
@@ -63,16 +107,25 @@
   let codeDialogEl = $state<HTMLDialogElement | null>(null);
 
   $effect(() => {
-    if (initialUsers.length > 0 && users.length === 0) {
+    if (initialUsers.length > 0 && users.length === 0 && roleFilter === 'all' && !keyword.trim()) {
       users = initialUsers;
     }
   });
 
-  // 搜索下推服务端（列表有 500 上限，本地过滤搜不到被截掉的新用户）。
+  // 搜索与角色筛选下推服务端（列表有上限，本地过滤搜不到被截掉的新用户）。
   $effect(() => {
     const kw = keyword;
-    const timer = setTimeout(() => void loadUsers(), kw.trim() ? 250 : 0);
+    const role = roleFilter;
+    const timer = setTimeout(() => void loadUsers(kw, role), kw.trim() ? 250 : 0);
     return () => clearTimeout(timer);
+  });
+
+  $effect(() => {
+    const dlg = permDialogEl;
+    if (!dlg) return;
+    wireDialog(dlg);
+    if (permTarget && !dlg.open) openDialog(dlg);
+    else if (!permTarget && dlg.open) void closeDialog(dlg);
   });
 
   $effect(() => {
@@ -139,12 +192,12 @@
     }
   }
 
-  async function loadUsers() {
+  async function loadUsers(kw = keyword, role = roleFilter) {
     const seq = ++loadSeq;
     loading = true;
     error = null;
     try {
-      const res = await fetchAdminUsers(keyword);
+      const res = await fetchAdminUsers({ q: kw, role });
       if (seq !== loadSeq) return;
       users = res.users;
       totalUsers = res.total ?? res.users.length;
@@ -157,20 +210,25 @@
 
   let summary = $derived.by(() => {
     let admins = 0;
+    let privilegeCount = 0;
     let onlineSessions = 0;
     let totalStates = 0;
     for (const u of users) {
-      if (u.role === 'admin') admins += 1;
+      if (isSuperAdminRow(u) || u.role === 'admin') admins += 1;
+      if (u.fallbackEnabled) privilegeCount += 1;
       onlineSessions += u.activeSessions ?? 0;
       totalStates += u.questionStates;
     }
-    return { total: totalUsers ?? users.length, admins, onlineSessions, totalStates };
+    return { total: totalUsers ?? users.length, admins, privilegeCount, onlineSessions, totalStates };
   });
 
   let filteredUsers = $derived.by(() => {
     const list = users.filter((u) => {
-      if (roleFilter === 'admin' && u.role !== 'admin') return false;
-      if (roleFilter === 'user' && u.role === 'admin') return false;
+      const superAdmin = isSuperAdminRow(u);
+      if (roleFilter === 'super_admin' && !superAdmin) return false;
+      if (roleFilter === 'admin' && (superAdmin || u.role !== 'admin')) return false;
+      if (roleFilter === 'privilege' && !u.fallbackEnabled) return false;
+      if (roleFilter === 'user' && (superAdmin || u.role === 'admin')) return false;
       return true;
     });
 
@@ -181,6 +239,85 @@
       return a.id - b.id;
     });
   });
+
+  function openPermModal(user: AdminUserRow) {
+    if (isSuperAdminRow(user)) return;
+    permTarget = user;
+    draftRole = user.role === 'admin' ? 'admin' : 'user';
+    draftPermissions = [...(user.permissions ?? [])];
+    permError = null;
+  }
+
+  function closePermModal() {
+    permTarget = null;
+    permError = null;
+    if (permDialogEl?.open) void closeDialog(permDialogEl);
+  }
+
+  function applyPreset(perms: readonly AdminPermission[]) {
+    draftRole = 'admin';
+    draftPermissions = [...perms];
+    permError = null;
+  }
+
+  function isPresetActive(perms: readonly AdminPermission[]): boolean {
+    if (draftRole !== 'admin' || draftPermissions.length !== perms.length) return false;
+    return perms.every((p) => draftPermissions.includes(p));
+  }
+
+  function toggleDraftPerm(perm: AdminPermission) {
+    if (draftPermissions.includes(perm)) {
+      draftPermissions = draftPermissions.filter((p) => p !== perm);
+    } else {
+      draftPermissions = ADMIN_PERMISSIONS.filter(
+        (p) => p === perm || draftPermissions.includes(p)
+      );
+    }
+    permError = null;
+  }
+
+  async function handleSavePermissions() {
+    if (!permTarget || permSaving) return;
+    const permsToSave = draftRole === 'admin' ? draftPermissions : [];
+    if (draftRole === 'admin' && permsToSave.length === 0) {
+      permError = '子管理员至少需要勾选 1 项管理权限；若需移除管理权限请切换为普通用户。';
+      return;
+    }
+    permSaving = true;
+    permError = null;
+    try {
+      await updateAdminUserRole(permTarget.id, {
+        role: draftRole,
+        permissions: permsToSave,
+      });
+      showToast(`已更新 ${permTarget.username} 的角色与权限`);
+      closePermModal();
+      await loadUsers();
+      onMutated?.();
+    } catch (err) {
+      permError = err instanceof Error ? err.message : '更新权限失败';
+    } finally {
+      permSaving = false;
+    }
+  }
+
+  async function handleRevokeTargetFallback() {
+    if (!permTarget || revokingFallback) return;
+    const target = permTarget;
+    revokingFallback = true;
+    permError = null;
+    try {
+      await updateAdminUserFallback(target.id, false);
+      permTarget = { ...target, fallbackEnabled: false, fallbackGrantedAt: null, fallbackCodeId: null };
+      showToast(`已撤销 ${target.username} 的备用通道特权`);
+      await loadUsers();
+      onMutated?.();
+    } catch (err) {
+      permError = err instanceof Error ? err.message : '撤销备用特权失败';
+    } finally {
+      revokingFallback = false;
+    }
+  }
 
   async function openDetailModal(user: AdminUserRow) {
     const seq = ++detailSeq;
@@ -273,8 +410,11 @@
       <strong class="adm-kpi-val">{summary.total}</strong>
     </div>
     <div class="adm-kpi">
-      <span class="adm-kpi-label">管理员账号</span>
+      <span class="adm-kpi-label">管理员 / 特权</span>
       <strong class="adm-kpi-val">{summary.admins}</strong>
+      {#if summary.privilegeCount > 0}
+        <span class="adm-kpi-sub">备用特权 {summary.privilegeCount} 人</span>
+      {/if}
     </div>
     <div class="adm-kpi">
       <span class="adm-kpi-label">在线会话</span>
@@ -326,10 +466,26 @@
       <button
         type="button"
         class="adm-seg-btn"
+        class:is-active={roleFilter === 'super_admin'}
+        onclick={() => (roleFilter = 'super_admin')}
+      >
+        超管
+      </button>
+      <button
+        type="button"
+        class="adm-seg-btn"
         class:is-active={roleFilter === 'admin'}
         onclick={() => (roleFilter = 'admin')}
       >
         管理员
+      </button>
+      <button
+        type="button"
+        class="adm-seg-btn"
+        class:is-active={roleFilter === 'privilege'}
+        onclick={() => (roleFilter = 'privilege')}
+      >
+        特权用户
       </button>
       <button
         type="button"
@@ -371,6 +527,7 @@
             {#each filteredUsers as user (user.id)}
               {@const masteryPct = user.questionStates > 0 ? Math.round((user.masteredCount / user.questionStates) * 100) : 0}
               {@const isSelf = currentAdminId !== null && user.id === currentAdminId}
+              {@const isRowSuper = isSuperAdminRow(user)}
               <tr>
                 <td class="is-num"><span class="adm-mono adm-muted">{user.id}</span></td>
                 <td>
@@ -383,9 +540,23 @@
                   <div class="adm-cell-sub">注册 {formatDateTime(user.createdAt)}</div>
                 </td>
                 <td>
-                  <span class="adm-pill" class:is-primary={user.role === 'admin'}>
-                    {user.role === 'admin' ? '管理员' : '用户'}
-                  </span>
+                  <div class="adm-cell-main">
+                    {#if isRowSuper}
+                      <span class="adm-pill is-primary">超级管理员（不可降权）</span>
+                    {:else if user.role === 'admin'}
+                      <span class="adm-pill is-primary">子管理员</span>
+                    {:else}
+                      <span class="adm-pill">普通用户</span>
+                    {/if}
+                    {#if !isRowSuper && user.fallbackEnabled}
+                      <span class="adm-pill is-amber">备用特权</span>
+                    {/if}
+                  </div>
+                  {#if !isRowSuper && user.role === 'admin' && (user.permissions?.length ?? 0) > 0}
+                    <div class="adm-cell-sub">
+                      {(user.permissions ?? []).map((p) => PERMISSION_META[p]?.label ?? p).join(' · ')}
+                    </div>
+                  {/if}
                 </td>
                 <td class="is-num">
                   {#if (user.activeSessions ?? 0) > 0}
@@ -419,6 +590,15 @@
                 </td>
                 <td class="is-end">
                   <div class="adm-row-actions">
+                    {#if !isRowSuper}
+                      <button
+                        type="button"
+                        class="adm-btn adm-btn-xs"
+                        onclick={() => openPermModal(user)}
+                      >
+                        权限
+                      </button>
+                    {/if}
                     <button
                       type="button"
                       class="adm-btn adm-btn-xs"
@@ -695,6 +875,165 @@
           {generatingCode ? '生成中…' : '生成重置码'}
         </button>
       {/if}
+    </div>
+  </div>
+</dialog>
+
+<!-- 子管理员权限与备用特权编辑弹窗 -->
+<dialog
+  bind:this={permDialogEl}
+  class="eh-dialog adm-dialog"
+  closedby="any"
+  aria-labelledby="admUserPermTitle"
+  onclose={() => {
+    if (permTarget) {
+      permTarget = null;
+      permError = null;
+    }
+  }}
+>
+  <div class="eh-dialog-inner">
+    <div class="eh-modal-head">
+      <h2 id="admUserPermTitle" class="eh-modal-title">
+        账号权限 {#if permTarget}· <span class="adm-mono">{permTarget.username}</span>{/if}
+      </h2>
+      <button type="button" class="eh-icon-close" aria-label="关闭" onclick={closePermModal}>
+        <AdminIcon name="x" size={16} />
+      </button>
+    </div>
+
+    {#if permTarget}
+      <div class="adm-editor-form">
+        <div class="adm-field">
+          <span class="adm-field-label">后台角色</span>
+          <div class="adm-seg" role="group" aria-label="选择角色">
+            <button
+              type="button"
+              class="adm-seg-btn"
+              class:is-active={draftRole === 'user'}
+              onclick={() => {
+                draftRole = 'user';
+                permError = null;
+              }}
+            >
+              普通用户 (user)
+            </button>
+            <button
+              type="button"
+              class="adm-seg-btn"
+              class:is-active={draftRole === 'admin'}
+              onclick={() => {
+                draftRole = 'admin';
+                permError = null;
+              }}
+            >
+              子管理员 (admin)
+            </button>
+          </div>
+        </div>
+
+        {#if draftRole === 'admin'}
+          <div class="adm-field">
+            <span class="adm-field-label">快捷角色预设（预填后仍可自由微调）</span>
+            <div class="adm-perm-presets">
+              {#each ADMIN_ROLE_PRESETS as preset (preset.id)}
+                <button
+                  type="button"
+                  class="adm-btn adm-btn-xs"
+                  class:is-active={isPresetActive(preset.permissions)}
+                  title={preset.description}
+                  onclick={() => applyPreset(preset.permissions)}
+                >
+                  {preset.label}
+                </button>
+              {/each}
+              <button
+                type="button"
+                class="adm-btn adm-btn-xs adm-btn-ghost"
+                onclick={() => {
+                  draftPermissions = [];
+                  permError = null;
+                }}
+              >
+                清空
+              </button>
+            </div>
+          </div>
+
+          <div class="adm-field">
+            <span class="adm-field-label">细粒度权限</span>
+            <div class="adm-perm-list">
+              {#each ADMIN_PERMISSIONS as perm (perm)}
+                <label class="adm-perm-item">
+                  <input
+                    type="checkbox"
+                    checked={draftPermissions.includes(perm)}
+                    onchange={() => toggleDraftPerm(perm)}
+                    disabled={permSaving}
+                  />
+                  <span>
+                    <strong>
+                      {PERMISSION_META[perm].label}
+                      <code class="adm-mono adm-code-tag">{perm}</code>
+                    </strong>
+                    <span class="adm-cell-sub">{PERMISSION_META[perm].desc}</span>
+                  </span>
+                </label>
+              {/each}
+            </div>
+          </div>
+        {/if}
+
+        <div class="adm-banner is-warn" role="note">
+          <AdminIcon name="shield" size={16} />
+          <div>子管理员不自动获得备用通道或隐藏题库免密钥访问权限。</div>
+        </div>
+
+        {#if permTarget.fallbackEnabled}
+          <div class="adm-feature-row">
+            <div class="adm-feature-meta">
+              <span class="adm-feature-label">
+                备用通道特权 <span class="adm-pill is-amber">已启用</span>
+              </span>
+              <span class="adm-feature-desc">
+                授权时间：{formatDateTime(permTarget.fallbackGrantedAt)}
+                {#if permTarget.fallbackCodeId}
+                  · 来源 <code class="adm-mono">PRV-{permTarget.fallbackCodeId}</code>
+                {/if}
+              </span>
+            </div>
+            <button
+              type="button"
+              class="adm-btn adm-btn-xs adm-btn-danger"
+              disabled={revokingFallback || permSaving}
+              onclick={() => void handleRevokeTargetFallback()}
+            >
+              {revokingFallback ? '撤销中…' : '撤销备用特权'}
+            </button>
+          </div>
+        {/if}
+
+        {#if permError}
+          <div class="adm-banner is-error" role="alert">
+            <AdminIcon name="alert" size={16} />
+            <div>{permError}</div>
+          </div>
+        {/if}
+      </div>
+    {/if}
+
+    <div class="eh-modal-foot">
+      <button type="button" class="adm-btn" disabled={permSaving} onclick={closePermModal}>
+        取消
+      </button>
+      <button
+        type="button"
+        class="adm-btn adm-btn-primary"
+        disabled={permSaving || !permTarget || (draftRole === 'admin' && draftPermissions.length === 0)}
+        onclick={() => void handleSavePermissions()}
+      >
+        {permSaving ? '保存中…' : '保存权限'}
+      </button>
     </div>
   </div>
 </dialog>

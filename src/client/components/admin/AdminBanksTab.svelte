@@ -7,6 +7,7 @@
     rollbackAdminBank,
     saveAdminBankWidgets,
     saveAdminConfig,
+    updateAdminVisibility,
     uploadAdminBank,
     type AdminBankHistoryItem,
     type AdminCatalogBankItem,
@@ -27,13 +28,28 @@
   interface Props {
     catalogData: AdminCatalogResponse | null;
     loading: boolean;
+    isSuperAdmin?: boolean;
+    canEdit?: boolean;
+    canHide?: boolean;
     onReload: () => Promise<void>;
     onManageKeys: (id: string) => void;
     onJumpBlueprint: (bankId: string) => void;
     onJumpQuestions: (bankId: string) => void;
+    onOpenHiddenQuestions?: (bankId: string) => void;
   }
 
-  let { catalogData, loading, onReload, onManageKeys, onJumpBlueprint, onJumpQuestions }: Props = $props();
+  let {
+    catalogData,
+    loading,
+    isSuperAdmin = true,
+    canEdit = true,
+    canHide = true,
+    onReload,
+    onManageKeys,
+    onJumpBlueprint,
+    onJumpQuestions,
+    onOpenHiddenQuestions,
+  }: Props = $props();
 
   type StatusFilter = 'all' | 'overridden' | 'blueprint' | 'hidden';
 
@@ -41,6 +57,8 @@
     hiddenSubjects: [],
     hiddenBanks: [],
     hiddenTopics: {},
+    hiddenQuestions: {},
+    partialKeySubjects: [],
     defaultMockSources: {},
     preloadBankId: null,
   });
@@ -69,6 +87,7 @@
   let renamingName = $state('');
 
   function commitSubjectRename(subjectId: string) {
+    if (!canEdit) return;
     const name = renamingName.trim().slice(0, 60);
     if (name) {
       draftConfig = { ...draftConfig, subjectNames: { ...(draftConfig.subjectNames ?? {}), [subjectId]: name } };
@@ -92,6 +111,8 @@
       const snap = structuredClone($state.snapshot(catalogData.config));
       draftConfig = {
         ...snap,
+        hiddenQuestions: snap.hiddenQuestions ?? {},
+        partialKeySubjects: snap.partialKeySubjects ?? [],
         preloadBankId: snap.preloadBankId ?? null,
       };
     }
@@ -130,7 +151,11 @@
         subj.id.toLowerCase().includes(kw);
 
       const banks = subj.banks.filter((b) => {
-        const bankHidden = subjHidden || draftConfig.hiddenBanks.includes(b.id);
+        const bankHidden =
+          subjHidden ||
+          draftConfig.hiddenBanks.includes(b.id) ||
+          (draftConfig.hiddenTopics[b.id]?.length ?? 0) > 0 ||
+          (draftConfig.hiddenQuestions?.[b.id]?.length ?? 0) > 0;
         if (statusFilter === 'overridden' && !b.isOverridden) return false;
         if (statusFilter === 'blueprint' && !b.hasExamBlueprint) return false;
         if (statusFilter === 'hidden' && !bankHidden) return false;
@@ -153,12 +178,18 @@
   function discardConfigChanges() {
     if (!catalogData?.config) return;
     const snap = structuredClone($state.snapshot(catalogData.config));
-    draftConfig = { ...snap, preloadBankId: snap.preloadBankId ?? null };
+    draftConfig = {
+      ...snap,
+      hiddenQuestions: snap.hiddenQuestions ?? {},
+      partialKeySubjects: snap.partialKeySubjects ?? [],
+      preloadBankId: snap.preloadBankId ?? null,
+    };
     configDirty = false;
     showToast('已恢复未保存的开关修改');
   }
 
   function handlePreloadBankChange(nextId: string) {
+    if (!canEdit) return;
     draftConfig = {
       ...draftConfig,
       preloadBankId: nextId.trim() || null,
@@ -167,6 +198,7 @@
   }
 
   function toggleHiddenSubject(subjectId: string) {
+    if (!canHide) return;
     const exists = draftConfig.hiddenSubjects.includes(subjectId);
     draftConfig = {
       ...draftConfig,
@@ -178,6 +210,7 @@
   }
 
   function toggleHiddenBank(bankId: string) {
+    if (!canHide) return;
     const exists = draftConfig.hiddenBanks.includes(bankId);
     draftConfig = {
       ...draftConfig,
@@ -189,6 +222,7 @@
   }
 
   function toggleHiddenTopic(bankId: string, topic: string) {
+    if (!canHide) return;
     const current = draftConfig.hiddenTopics[bankId] ?? [];
     const exists = current.includes(topic);
     const nextList = exists ? current.filter((t) => t !== topic) : [...current, topic];
@@ -200,6 +234,7 @@
   }
 
   function setAllTopicsHidden(bankId: string, topics: string[], hide: boolean) {
+    if (!canHide) return;
     const nextMap = { ...draftConfig.hiddenTopics };
     if (hide && topics.length > 0) nextMap[bankId] = [...topics];
     else delete nextMap[bankId];
@@ -215,6 +250,7 @@
   }
 
   function toggleDefaultMockBank(subjectId: string, bankId: string, banks: AdminCatalogBankItem[]) {
+    if (!canEdit) return;
     const cur = getSubjectDefaultMockBanks(subjectId, banks);
     const exists = cur.includes(bankId);
     const next = exists ? cur.filter((id) => id !== bankId) : [...cur, bankId];
@@ -232,12 +268,28 @@
   }
 
   async function handleSaveConfig() {
+    if (!canEdit && !canHide) return;
     savingConfig = true;
     try {
-      await saveAdminConfig(draftConfig, configVersion);
-      configDirty = false;
-      await onReload();
-      showToast('全局目录与默认模拟卷配置已生效');
+      // 仅有 bank:hide 权限的子管理员走专用可见性接口，避免越权触碰非隐藏配置字段。
+      if (canHide && !canEdit) {
+        await updateAdminVisibility({
+          hiddenSubjects: draftConfig.hiddenSubjects,
+          hiddenBanks: draftConfig.hiddenBanks,
+          hiddenTopics: draftConfig.hiddenTopics,
+          hiddenQuestions: draftConfig.hiddenQuestions,
+          partialKeySubjects: draftConfig.partialKeySubjects,
+          baseVersion: configVersion,
+        });
+        configDirty = false;
+        await onReload();
+        showToast('可见性配置已生效');
+      } else {
+        await saveAdminConfig(draftConfig, configVersion);
+        configDirty = false;
+        await onReload();
+        showToast('全局目录与默认模拟卷配置已生效');
+      }
     } catch (err) {
       if (conflictDialog.show(err)) return;
       showToast(err instanceof Error ? err.message : '保存配置失败', 3200);
@@ -580,24 +632,38 @@
   <header class="adm-page-head">
     <h1 id="adm-banks-title" class="adm-page-title">题库与目录管理</h1>
     <div class="adm-head-actions">
-      <button
-        type="button"
-        class="adm-btn"
-        disabled={uploading}
-        onclick={() => triggerUploadForBank('')}
-      >
-        <AdminIcon name="upload" size={14} />
-        <span>{uploading ? '校验上传中…' : '上传新题库 JSON'}</span>
-      </button>
-      <button
-        type="button"
-        class="adm-btn adm-btn-primary"
-        disabled={!configDirty || savingConfig}
-        onclick={() => void handleSaveConfig()}
-      >
-        <AdminIcon name="check" size={14} />
-        <span>{savingConfig ? '保存中…' : configDirty ? '保存全局开关' : '全局开关已同步'}</span>
-      </button>
+      {#if canEdit}
+        <button
+          type="button"
+          class="adm-btn"
+          disabled={uploading}
+          onclick={() => triggerUploadForBank('')}
+        >
+          <AdminIcon name="upload" size={14} />
+          <span>{uploading ? '校验上传中…' : '上传新题库 JSON'}</span>
+        </button>
+      {/if}
+      {#if canEdit || canHide}
+        <button
+          type="button"
+          class="adm-btn adm-btn-primary"
+          disabled={!configDirty || savingConfig}
+          onclick={() => void handleSaveConfig()}
+        >
+          <AdminIcon name="check" size={14} />
+          <span>
+            {savingConfig
+              ? '保存中…'
+              : configDirty
+                ? canEdit
+                  ? '保存全局开关'
+                  : '保存可见性设置'
+                : canEdit
+                  ? '全局开关已同步'
+                  : '可见性已同步'}
+          </span>
+        </button>
+      {/if}
     </div>
   </header>
 
@@ -682,24 +748,26 @@
   </div>
 
   {#if catalogData}
-    <!-- 全局默认预加载题库配置（单行平铺，零卡片嵌套） -->
-    <div class="adm-preload-row">
-      <label class="adm-preload-field" for="adm-preload-bank-select">
-        <span class="adm-field-label">默认预加载题库</span>
-        <select
-          id="adm-preload-bank-select"
-          class="adm-select adm-preload-select"
-          value={draftConfig.preloadBankId ?? ''}
-          onchange={(e) => handlePreloadBankChange(e.currentTarget.value)}
-        >
-          <option value="">不指定（仅按访客最近记录）</option>
-          {#each preloadBankOptions as opt (opt.id)}
-            <option value={opt.id}>{opt.label}</option>
-          {/each}
-        </select>
-      </label>
-      <span class="adm-muted">访客无最近刷题记录时的默认预加载兜底</span>
-    </div>
+    <!-- 全局默认预加载题库配置（单行平铺，零卡片嵌套；仅具备 bank:edit 可改） -->
+    {#if canEdit}
+      <div class="adm-preload-row">
+        <label class="adm-preload-field" for="adm-preload-bank-select">
+          <span class="adm-field-label">默认预加载题库</span>
+          <select
+            id="adm-preload-bank-select"
+            class="adm-select adm-preload-select"
+            value={draftConfig.preloadBankId ?? ''}
+            onchange={(e) => handlePreloadBankChange(e.currentTarget.value)}
+          >
+            <option value="">不指定（仅按访客最近记录）</option>
+            {#each preloadBankOptions as opt (opt.id)}
+              <option value={opt.id}>{opt.label}</option>
+            {/each}
+          </select>
+        </label>
+        <span class="adm-muted">访客无最近刷题记录时的默认预加载兜底</span>
+      </div>
+    {/if}
 
     {#if filteredSubjects.length === 0}
       <p class="adm-empty">没有符合筛选条件的科目或题库</p>
@@ -713,7 +781,7 @@
           <div class="adm-section-head">
             <div class="adm-section-title-group">
               <h2 class="adm-section-title">
-                {#if renamingSubjectId === subj.id}
+                {#if canEdit && renamingSubjectId === subj.id}
                   <!-- svelte-ignore a11y_autofocus -->
                   <input class="adm-input" bind:value={renamingName} maxlength="60" autofocus aria-label="科目显示名"
                     onkeydown={(e) => { if (e.key === 'Enter') commitSubjectRename(subj.id); if (e.key === 'Escape') renamingSubjectId = null; }} />
@@ -721,7 +789,9 @@
                   <button type="button" class="adm-btn adm-btn-sm" onclick={() => (renamingSubjectId = null)}>取消</button>
                 {:else}
                   {draftConfig.subjectNames?.[subj.id] || subj.name}
-                  <button type="button" class="adm-btn adm-btn-sm" title="修改科目显示名" onclick={() => { renamingSubjectId = subj.id; renamingName = draftConfig.subjectNames?.[subj.id] || subj.name; }}>改名</button>
+                  {#if canEdit}
+                    <button type="button" class="adm-btn adm-btn-sm" title="修改科目显示名" onclick={() => { renamingSubjectId = subj.id; renamingName = draftConfig.subjectNames?.[subj.id] || subj.name; }}>改名</button>
+                  {/if}
                 {/if}
                 <span class="adm-mono adm-code-tag">{subj.id}</span>
                 {#if subjHidden}
@@ -733,25 +803,35 @@
               {/if}
             </div>
 
-            <label class="adm-switch-row">
-              <input
-                type="checkbox"
-                class="adm-switch"
-                checked={!subjHidden}
-                onchange={() => toggleHiddenSubject(subj.id)}
-              />
-              <span>{subjHidden ? '题库已隐藏（点开恢复显示）' : '隐藏题库（关掉后同学看不见）'}</span>
-            </label>
+            {#if canHide}
+              <label class="adm-switch-row">
+                <input
+                  type="checkbox"
+                  class="adm-switch"
+                  checked={!subjHidden}
+                  onchange={() => toggleHiddenSubject(subj.id)}
+                />
+                <span>{subjHidden ? '题库已隐藏（点开恢复显示）' : '隐藏题库（关掉后同学看不见）'}</span>
+              </label>
+            {:else}
+              <span class="adm-pill" class:is-warn={subjHidden}>
+                {subjHidden ? '科目已隐藏' : '科目前台可见'}
+              </span>
+            {/if}
           </div>
 
-          <div class="adm-key-row">
-            <span class="adm-pill" class:is-primary={subj.hasKey} class:is-warn={subj.keyWeak}>
-              {subj.keyWeak ? '密钥保护 · 建议更换' : subj.hasKey ? '密钥保护' : '未上锁'}
-            </span>
-            <button type="button" class="adm-btn adm-btn-sm" onclick={() => {
-              if (!configDirty || confirm('离开此页将放弃未保存的全局开关，继续吗？')) onManageKeys(subj.id);
-            }}>管理密钥</button>
-          </div>
+          {#if isSuperAdmin || subj.hasKey}
+            <div class="adm-key-row">
+              <span class="adm-pill" class:is-primary={subj.hasKey} class:is-warn={subj.keyWeak}>
+                {subj.keyWeak ? '密钥保护 · 建议更换' : subj.hasKey ? '密钥保护' : '未上锁'}
+              </span>
+              {#if isSuperAdmin}
+                <button type="button" class="adm-btn adm-btn-sm" onclick={() => {
+                  if (!configDirty || confirm('离开此页将放弃未保存的全局开关，继续吗？')) onManageKeys(subj.id);
+                }}>管理密钥</button>
+              {/if}
+            </div>
+          {/if}
 
           <div class="adm-table-wrap">
             <table class="adm-table">
@@ -769,6 +849,7 @@
                 {#each entry.banks as bank (bank.id)}
                   {@const bankHidden = draftConfig.hiddenBanks.includes(bank.id)}
                   {@const hiddenTopicsForBank = draftConfig.hiddenTopics[bank.id] ?? []}
+                  {@const hiddenQuestionsCount = draftConfig.hiddenQuestions?.[bank.id]?.length ?? 0}
                   {@const isMockDefault = defaultMockIds.includes(bank.id)}
                   {@const typeEntries = getOrderedTypeEntries(bank.typeCounts)}
 
@@ -781,6 +862,20 @@
                         {/if}
                         {#if (bank.widgetKeys?.length ?? 0) > 0}
                           <span class="adm-pill">模板 ×{bank.widgetKeys?.length}</span>
+                        {/if}
+                        {#if hiddenQuestionsCount > 0}
+                          <button
+                            type="button"
+                            class="adm-pill adm-pill-btn is-amber"
+                            title="前往单题列表查看本题库已隐藏的题目"
+                            onclick={() =>
+                              onOpenHiddenQuestions
+                                ? onOpenHiddenQuestions(bank.id)
+                                : onJumpQuestions(bank.id)}
+                          >
+                            <AdminIcon name="eye-off" size={12} />
+                            <span>隐藏 {hiddenQuestionsCount} 题</span>
+                          </button>
                         {/if}
                       </div>
                       <div class="adm-cell-sub">
@@ -830,26 +925,36 @@
                       </div>
                     </td>
                     <td>
-                      <label class="adm-switch-row">
-                        <input
-                          type="checkbox"
-                          class="adm-switch"
-                          checked={!bankHidden}
-                          onchange={() => toggleHiddenBank(bank.id)}
-                        />
-                        <span>{bankHidden ? '隐藏' : '启用'}</span>
-                      </label>
+                      {#if canHide}
+                        <label class="adm-switch-row">
+                          <input
+                            type="checkbox"
+                            class="adm-switch"
+                            checked={!bankHidden}
+                            onchange={() => toggleHiddenBank(bank.id)}
+                          />
+                          <span>{bankHidden ? '隐藏' : '启用'}</span>
+                        </label>
+                      {:else}
+                        <span class="adm-pill" class:is-warn={bankHidden}>
+                          {bankHidden ? '隐藏' : '启用'}
+                        </span>
+                      {/if}
                     </td>
                     <td>
-                      <label class="adm-switch-row">
-                        <input
-                          type="checkbox"
-                          class="adm-switch"
-                          checked={isMockDefault}
-                          onchange={() => toggleDefaultMockBank(subj.id, bank.id, subj.banks)}
-                        />
-                        <span>{isMockDefault ? '默认勾选' : '不选'}</span>
-                      </label>
+                      {#if canEdit}
+                        <label class="adm-switch-row">
+                          <input
+                            type="checkbox"
+                            class="adm-switch"
+                            checked={isMockDefault}
+                            onchange={() => toggleDefaultMockBank(subj.id, bank.id, subj.banks)}
+                          />
+                          <span>{isMockDefault ? '默认勾选' : '不选'}</span>
+                        </label>
+                      {:else}
+                        <span class="adm-muted">{isMockDefault ? '默认勾选' : '不选'}</span>
+                      {/if}
                     </td>
                     <td class="is-end">
                       <div class="adm-row-actions">
@@ -860,13 +965,15 @@
                         >
                           题目
                         </button>
-                        <button
-                          type="button"
-                          class="adm-btn adm-btn-xs"
-                          onclick={() => onJumpBlueprint(bank.id)}
-                        >
-                          蓝图
-                        </button>
+                        {#if canEdit}
+                          <button
+                            type="button"
+                            class="adm-btn adm-btn-xs"
+                            onclick={() => onJumpBlueprint(bank.id)}
+                          >
+                            蓝图
+                          </button>
+                        {/if}
                         <button
                           type="button"
                           class="adm-btn adm-btn-xs"
@@ -876,55 +983,57 @@
                           <AdminIcon name="layers" size={13} />
                           <span>章节 ({bank.topics.length})</span>
                         </button>
-                        <button
-                          type="button"
-                          class="adm-btn adm-btn-xs"
-                          class:is-active={widgetsBankId === bank.id}
-                          onclick={() => void handleToggleWidgets(bank.id)}
-                          title="管理本题库根级 widgets 复用字典（支持 cfg / grid-stepper）"
-                        >
-                          <AdminIcon name="edit" size={13} />
-                          <span>模板 ({bank.widgetKeys?.length ?? 0})</span>
-                        </button>
-                        <button
-                          type="button"
-                          class="adm-btn adm-btn-xs"
-                          class:is-active={historyBankId === bank.id}
-                          onclick={() => void handleToggleHistory(bank.id)}
-                        >
-                          <AdminIcon name="history" size={13} />
-                          <span>历史 ({bank.historyCount})</span>
-                        </button>
-                        <button
-                          type="button"
-                          class="adm-btn adm-btn-xs"
-                          disabled={uploading || busyBankId === bank.id}
-                          onclick={() => triggerUploadForBank(bank.id, bank.baseVersion)}
-                          title="上传 JSON 覆盖此题库"
-                        >
-                          <AdminIcon name="upload" size={13} />
-                          <span>覆盖</span>
-                        </button>
-                        <button
-                          type="button"
-                          class="adm-btn adm-btn-xs"
-                          disabled={busyBankId === bank.id}
-                          onclick={() => void handleExportBank(bank.id)}
-                          title="导出完整题库 JSON"
-                        >
-                          <AdminIcon name="download" size={13} />
-                          <span>导出</span>
-                        </button>
-                        {#if bank.isOverridden}
+                        {#if canEdit}
                           <button
                             type="button"
-                            class="adm-btn adm-btn-xs adm-btn-danger"
-                            disabled={busyBankId === bank.id}
-                            onclick={() => (restoreConfirmBank = bank)}
+                            class="adm-btn adm-btn-xs"
+                            class:is-active={widgetsBankId === bank.id}
+                            onclick={() => void handleToggleWidgets(bank.id)}
+                            title="管理本题库根级 widgets 复用字典（支持 cfg / grid-stepper）"
                           >
-                            <AdminIcon name="rotate-ccw" size={13} />
-                            <span>恢复静态</span>
+                            <AdminIcon name="edit" size={13} />
+                            <span>模板 ({bank.widgetKeys?.length ?? 0})</span>
                           </button>
+                          <button
+                            type="button"
+                            class="adm-btn adm-btn-xs"
+                            class:is-active={historyBankId === bank.id}
+                            onclick={() => void handleToggleHistory(bank.id)}
+                          >
+                            <AdminIcon name="history" size={13} />
+                            <span>历史 ({bank.historyCount})</span>
+                          </button>
+                          <button
+                            type="button"
+                            class="adm-btn adm-btn-xs"
+                            disabled={uploading || busyBankId === bank.id}
+                            onclick={() => triggerUploadForBank(bank.id, bank.baseVersion)}
+                            title="上传 JSON 覆盖此题库"
+                          >
+                            <AdminIcon name="upload" size={13} />
+                            <span>覆盖</span>
+                          </button>
+                          <button
+                            type="button"
+                            class="adm-btn adm-btn-xs"
+                            disabled={busyBankId === bank.id}
+                            onclick={() => void handleExportBank(bank.id)}
+                            title="导出完整题库 JSON"
+                          >
+                            <AdminIcon name="download" size={13} />
+                            <span>导出</span>
+                          </button>
+                          {#if bank.isOverridden}
+                            <button
+                              type="button"
+                              class="adm-btn adm-btn-xs adm-btn-danger"
+                              disabled={busyBankId === bank.id}
+                              onclick={() => (restoreConfirmBank = bank)}
+                            >
+                              <AdminIcon name="rotate-ccw" size={13} />
+                              <span>恢复静态</span>
+                            </button>
+                          {/if}
                         {/if}
                       </div>
                     </td>
@@ -956,20 +1065,22 @@
                                   bind:value={topicSearch}
                                 />
                               {/if}
-                              <button
-                                type="button"
-                                class="adm-btn adm-btn-xs"
-                                onclick={() => setAllTopicsHidden(bank.id, bank.topics, false)}
-                              >
-                                全部显示
-                              </button>
-                              <button
-                                type="button"
-                                class="adm-btn adm-btn-xs"
-                                onclick={() => setAllTopicsHidden(bank.id, bank.topics, true)}
-                              >
-                                全部隐藏
-                              </button>
+                              {#if canHide}
+                                <button
+                                  type="button"
+                                  class="adm-btn adm-btn-xs"
+                                  onclick={() => setAllTopicsHidden(bank.id, bank.topics, false)}
+                                >
+                                  全部显示
+                                </button>
+                                <button
+                                  type="button"
+                                  class="adm-btn adm-btn-xs"
+                                  onclick={() => setAllTopicsHidden(bank.id, bank.topics, true)}
+                                >
+                                  全部隐藏
+                                </button>
+                              {/if}
                             </div>
                           </div>
 
@@ -980,6 +1091,7 @@
                                 <input
                                   type="checkbox"
                                   checked={!isTopicHidden}
+                                  disabled={!canHide}
                                   onchange={() => toggleHiddenTopic(bank.id, topic)}
                                 />
                                 <span class="truncate" title={topic}>{topic}</span>

@@ -3,13 +3,27 @@
   import type { LimitedKeyView, SubjectKeyOverview } from '../../../shared/types';
   import { randomKeyPart } from '../../../shared/key-format';
   import {
-    clearAdminSubjectKey, createLimitedKey, fetchAdminKeys, retireLegacyActivations,
-    revokeAllActivations, revokeLimitedKey, setAdminSubjectKey,
+    clearAdminSubjectKey, createLimitedKey, fetchAdminCatalog, fetchAdminKeys,
+    retireLegacyActivations, revokeAllActivations, revokeLimitedKey, setAdminSubjectKey,
+    updateAdminVisibility, type AdminCatalogResponse,
   } from '../../lib/admin-api';
   import { closeDialog, openDialog, showToast } from '../../lib/modern-ui';
   import { formatDateTime } from './admin-utils';
 
-  let { target = $bindable(), onMutated }: { target: string; onMutated: () => Promise<void> } = $props();
+  let {
+    target = $bindable(),
+    catalogData = null,
+    onMutated,
+  }: {
+    target: string;
+    catalogData?: AdminCatalogResponse | null;
+    onMutated: () => Promise<void>;
+  } = $props();
+
+  // 私有科目（与 src/worker/lib/private-banks.ts 一致）始终整科密钥保护，不可降级为仅保护隐藏项。
+  const PRIVATE_SUBJECT_IDS = new Set(['dip', 'javaee-ai']);
+  let savingScope = $state(false);
+  let scopeError = $state('');
   const states = { active: '可用', exhausted: '已用完', expired: '已过期', revoked: '已作废' };
   const titles = {
     fixed: '设置固定密钥', limited: '生成限次密钥', clear: '取消密钥保护',
@@ -18,6 +32,10 @@
   type Action = keyof typeof titles;
   let subjects = $state<SubjectKeyOverview[]>([]);
   let current = $derived(subjects.find((s) => s.subjectId === target));
+  let isPrivateSubject = $derived(current ? PRIVATE_SUBJECT_IDS.has(current.subjectId) : false);
+  let isPartialScope = $derived(
+    current ? Boolean(catalogData?.config.partialKeySubjects?.includes(current.subjectId)) : false
+  );
   let loading = $state(true);
   let loadError = $state('');
   let dialog: HTMLDialogElement;
@@ -60,6 +78,33 @@
       if (seq === refreshSeq) loadError = err instanceof Error ? err.message : '加载失败，请刷新';
     } finally {
       if (seq === refreshSeq) loading = false;
+    }
+  }
+
+  async function handleScopeChange(partial: boolean) {
+    if (!current || isPrivateSubject || savingScope || partial === isPartialScope) return;
+    savingScope = true;
+    scopeError = '';
+    try {
+      const cat = catalogData ?? (await fetchAdminCatalog());
+      const prev = cat.config.partialKeySubjects ?? [];
+      const nextPartial = partial
+        ? Array.from(new Set([...prev, current.subjectId]))
+        : prev.filter((id) => id !== current.subjectId);
+      await updateAdminVisibility({
+        hiddenSubjects: cat.config.hiddenSubjects,
+        hiddenBanks: cat.config.hiddenBanks,
+        hiddenTopics: cat.config.hiddenTopics,
+        hiddenQuestions: cat.config.hiddenQuestions,
+        partialKeySubjects: nextPartial,
+        baseVersion: cat.configVersion,
+      });
+      await onMutated();
+      showToast(partial ? '已切换为「仅保护本科目隐藏项」' : '已切换为「保护整个科目」');
+    } catch (err) {
+      scopeError = err instanceof Error ? err.message : '更新密钥保护范围失败';
+    } finally {
+      savingScope = false;
     }
   }
 
@@ -157,6 +202,48 @@
             {#if current.keyWeak}<p class="adm-muted">旧版密钥尚未按新规则更新，建议更换并保留已激活的设备。</p>{/if}
           {:else}
             <p class="adm-muted">先设置固定密钥，再按需发放一次性或限次密钥。</p>
+          {/if}
+
+          {#if isPrivateSubject}
+            <p class="adm-muted">
+              <span class="adm-pill is-primary">整科保护</span> 私有科目始终需要密钥解锁全部题库内容。
+            </p>
+          {:else}
+            <div class="adm-scope-bar">
+              <span class="adm-field-label">密钥保护范围</span>
+              <div class="adm-seg" role="group" aria-label="密钥保护范围">
+                <button
+                  type="button"
+                  class="adm-seg-btn"
+                  class:is-active={!isPartialScope}
+                  aria-pressed={!isPartialScope}
+                  disabled={savingScope}
+                  onclick={() => void handleScopeChange(false)}
+                >
+                  保护整个科目
+                </button>
+                <button
+                  type="button"
+                  class="adm-seg-btn"
+                  class:is-active={isPartialScope}
+                  aria-pressed={isPartialScope}
+                  disabled={savingScope}
+                  onclick={() => void handleScopeChange(true)}
+                >
+                  仅保护本科目隐藏项
+                </button>
+              </div>
+              <span class="adm-muted">
+                {#if isPartialScope}
+                  公开题人人可见，激活密钥后额外解锁本科目内隐藏的题库、章节与单题。
+                {:else}
+                  未激活密钥的访客无法看到或访问本科目任何题库。
+                {/if}
+              </span>
+            </div>
+            {#if scopeError}
+              <p class="adm-field-err" role="alert">{scopeError}</p>
+            {/if}
           {/if}
         </section>
         {#if current.hasKey || current.limitedKeys.length}

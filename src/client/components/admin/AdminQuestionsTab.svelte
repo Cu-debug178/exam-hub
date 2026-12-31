@@ -1,14 +1,22 @@
 <script lang="ts">
   import VersionConflictDialog from './VersionConflictDialog.svelte';
-  import type { AdminBankBaseVersion, Question, QuestionType } from '../../../shared/types';
+  import type {
+    AdminBankBaseVersion,
+    Question,
+    QuestionHiddenReason,
+    QuestionType,
+  } from '../../../shared/types';
+  import { getQuestionHiddenReason } from '../../../shared/visibility';
   import {
     bulkUpdateAdminQuestions,
     createAdminQuestion,
     deleteAdminQuestion,
     fetchAdminBankDetail,
     searchAdminQuestions,
+    toggleAdminVisibility,
     updateAdminQuestion,
     type AdminCatalogResponse,
+    type AdminQuestionHiddenFilter,
     type AdminQuestionSearchItem,
   } from '../../lib/admin-api';
   import {
@@ -29,27 +37,51 @@
 
   interface Props {
     catalogData: AdminCatalogResponse | null;
+    canEdit?: boolean;
+    canHide?: boolean;
+    initialBankId?: string;
+    initialHiddenFilter?: AdminQuestionHiddenFilter;
     jumpTarget?: {
       bankId: string;
       qid?: string;
       type?: string;
       examTag?: string;
+      hidden?: AdminQuestionHiddenFilter;
       seq: number;
     } | null;
     onMutated: () => Promise<void>;
   }
 
-  let { catalogData, jumpTarget = null, onMutated }: Props = $props();
+  let {
+    catalogData,
+    canEdit = true,
+    canHide = true,
+    initialBankId = '',
+    initialHiddenFilter = 'all',
+    jumpTarget = null,
+    onMutated,
+  }: Props = $props();
 
   const PAGE_SIZE = 50;
+
+  const HIDDEN_REASON_LABELS: Record<QuestionHiddenReason, string> = {
+    question: '单题隐藏',
+    topic: '章节隐藏',
+    bank: '题库隐藏',
+    subject: '科目隐藏',
+  };
 
   let filterBankId = $state('');
   let filterTopic = $state('');
   let filterType = $state('');
   let filterExamTag = $state('');
   let filterTag = $state('');
+  let filterHidden = $state<AdminQuestionHiddenFilter>('all');
   let filterKeyword = $state('');
   let page = $state(1);
+
+  let togglingVisibilityKey = $state<string | null>(null);
+  let bulkVisibilityBusy = $state(false);
 
   let results = $state<AdminQuestionSearchItem[]>([]);
   let totalCount = $state(0);
@@ -174,6 +206,7 @@
         filterType ||
         filterExamTag ||
         filterTag ||
+        filterHidden !== 'all' ||
         filterKeyword.trim()
     )
   );
@@ -202,6 +235,7 @@
         type: filterType || undefined,
         examTag: filterExamTag || undefined,
         tag: filterTag || undefined,
+        hidden: filterHidden,
         q: filterKeyword.trim() || undefined,
         limit: PAGE_SIZE,
         offset: (targetPage - 1) * PAGE_SIZE,
@@ -220,35 +254,24 @@
     }
   }
 
-  // Trigger search whenever dropdown filters change; reset to page 1.
+  // Handle cross-tab deep jumps (Overview Top-10 Mistake / Banks hidden count / Blueprint pool inspect).
+  // 声明在自动检索 effect 之前，确保首次挂载带 jumpTarget / initial* 时只发一次检索请求。
   let skipNextAutoSearch = false;
-  $effect(() => {
-    void filterBankId;
-    void filterTopic;
-    void filterType;
-    void filterExamTag;
-    void filterTag;
-    if (skipNextAutoSearch) {
-      skipNextAutoSearch = false;
-      return;
-    }
-    page = 1;
-    selectedKeys = [];
-    void runSearch(1);
-  });
-
-  // Handle cross-tab deep jumps (Overview Top-10 Mistake / Banks / Blueprint pool inspect).
   let lastHandledJumpSeq = 0;
+  let initialPropsApplied = false;
+
   $effect(() => {
     const target = jumpTarget;
     if (!target || target.seq === lastHandledJumpSeq) return;
     lastHandledJumpSeq = target.seq;
+    initialPropsApplied = true;
     skipNextAutoSearch = true;
     filterBankId = target.bankId || '';
     filterTopic = '';
     filterType = target.type || '';
     filterExamTag = target.examTag || '';
     filterTag = '';
+    filterHidden = target.hidden || 'all';
     filterKeyword = target.qid || '';
     page = 1;
     selectedKeys = [];
@@ -260,28 +283,56 @@
       bankId: filterBankId || undefined,
       type: filterType || undefined,
       examTag: filterExamTag || undefined,
+      hidden: filterHidden,
       q: filterKeyword || undefined,
       limit: PAGE_SIZE,
       offset: 0,
-    }).then((res) => {
-      if (seq !== searchSeq) return;
-      results = res.items;
-      totalCount = res.total;
-      facetTopics = res.facets.topics;
-      facetExamTags = res.facets.examTags ?? [];
-      facetTags = res.facets.tags;
-      if (target.qid) {
-        const exact = res.items.find(
-          (it) => it.bankId === target.bankId && it.question.id === target.qid
-        );
-        if (exact) openEditModal(exact);
+    })
+      .then((res) => {
+        if (seq !== searchSeq) return;
+        results = res.items;
+        totalCount = res.total;
+        facetTopics = res.facets.topics;
+        facetExamTags = res.facets.examTags ?? [];
+        facetTags = res.facets.tags;
+        if (target.qid && canEdit) {
+          const exact = res.items.find(
+            (it) => it.bankId === target.bankId && it.question.id === target.qid
+          );
+          if (exact) openEditModal(exact);
+        }
+      })
+      .catch((err) => {
+        if (seq !== searchSeq) return;
+        searchError = err instanceof Error ? err.message : '检索题目失败';
+      })
+      .finally(() => {
+        if (seq === searchSeq) searching = false;
+      });
+  });
+
+  // Trigger search whenever dropdown filters change; reset to page 1.
+  $effect(() => {
+    if (!initialPropsApplied) {
+      initialPropsApplied = true;
+      if (initialBankId) filterBankId = initialBankId;
+      if (initialHiddenFilter && initialHiddenFilter !== 'all') {
+        filterHidden = initialHiddenFilter;
       }
-    }).catch((err) => {
-      if (seq !== searchSeq) return;
-      searchError = err instanceof Error ? err.message : '检索题目失败';
-    }).finally(() => {
-      if (seq === searchSeq) searching = false;
-    });
+    }
+    void filterBankId;
+    void filterTopic;
+    void filterType;
+    void filterExamTag;
+    void filterTag;
+    void filterHidden;
+    if (skipNextAutoSearch) {
+      skipNextAutoSearch = false;
+      return;
+    }
+    page = 1;
+    selectedKeys = [];
+    void runSearch(1);
   });
 
   $effect(() => {
@@ -315,10 +366,79 @@
     filterType = '';
     filterExamTag = '';
     filterTag = '';
+    filterHidden = 'all';
     filterKeyword = '';
     page = 1;
     selectedKeys = [];
     void runSearch(1);
+  }
+
+  function resolveHiddenReason(item: AdminQuestionSearchItem): QuestionHiddenReason | null {
+    if (item.hiddenReason) return item.hiddenReason;
+    const localReason = getQuestionHiddenReason(
+      catalogData?.config,
+      item.subjectId,
+      item.bankId,
+      item.question.topic,
+      item.question.id
+    );
+    if (localReason) return localReason;
+    return item.hidden ? 'question' : null;
+  }
+
+  function isDirectlyQuestionHidden(item: AdminQuestionSearchItem): boolean {
+    return (
+      item.hiddenReason === 'question' ||
+      Boolean(catalogData?.config.hiddenQuestions?.[item.bankId]?.includes(item.question.id))
+    );
+  }
+
+  async function handleToggleQuestionVisibility(item: AdminQuestionSearchItem, hide: boolean) {
+    if (!canHide || togglingVisibilityKey) return;
+    const key = rowKey(item);
+    togglingVisibilityKey = key;
+    try {
+      await toggleAdminVisibility({
+        target: 'question',
+        bankId: item.bankId,
+        qid: item.question.id,
+        hidden: hide,
+      });
+      showToast(hide ? `已隐藏题目 ${item.question.id}` : `已取消隐藏题目 ${item.question.id}`);
+      await Promise.all([runSearch(page), onMutated()]);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '更新隐藏状态失败', 3400);
+    } finally {
+      togglingVisibilityKey = null;
+    }
+  }
+
+  async function executeBulkVisibility(hide: boolean) {
+    if (!canHide || bulkBusy || bulkVisibilityBusy || selectedKeys.length === 0) return;
+    const grouped = groupSelectedByBank();
+    if (grouped.size === 0) return;
+    bulkVisibilityBusy = true;
+    let totalAffected = 0;
+    try {
+      for (const [bId, qids] of grouped.entries()) {
+        await toggleAdminVisibility({
+          target: 'question',
+          bankId: bId,
+          qids,
+          hidden: hide,
+        });
+        totalAffected += qids.length;
+        selectedKeys = selectedKeys.filter((k) => !k.startsWith(bId + '\u001f'));
+      }
+      showToast(hide ? `已批量隐藏 ${totalAffected} 题` : `已批量取消隐藏 ${totalAffected} 题`, 3200);
+      selectedKeys = [];
+      bulkPanel = 'none';
+      await Promise.all([runSearch(page), onMutated()]);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '批量更新隐藏状态失败', 3400);
+    } finally {
+      bulkVisibilityBusy = false;
+    }
   }
 
   function goToPage(nextPage: number) {
@@ -759,12 +879,14 @@
 <section class="adm-page" aria-labelledby="adm-questions-title">
   <header class="adm-page-head">
     <h1 id="adm-questions-title" class="adm-page-title">单题检索与在线纠错</h1>
-    <div class="adm-head-actions">
-      <button type="button" class="adm-btn adm-btn-primary" onclick={openCreateModal}>
-        <AdminIcon name="plus" size={15} />
-        <span>新增题目</span>
-      </button>
-    </div>
+    {#if canEdit}
+      <div class="adm-head-actions">
+        <button type="button" class="adm-btn adm-btn-primary" onclick={openCreateModal}>
+          <AdminIcon name="plus" size={15} />
+          <span>新增题目</span>
+        </button>
+      </div>
+    {/if}
   </header>
 
   <!-- 多维度筛选栏 -->
@@ -811,6 +933,12 @@
           <option value={tag}>{tag}</option>
         {/each}
       </select>
+
+      <select class="adm-select" aria-label="筛选隐藏状态" bind:value={filterHidden}>
+        <option value="all">全部可见性</option>
+        <option value="only">仅隐藏</option>
+        <option value="visible">仅公开</option>
+      </select>
     </div>
 
     <div class="adm-filter-search-row">
@@ -845,7 +973,7 @@
   {/if}
 
   <!-- 批量操作栏 -->
-  {#if selectedKeys.length > 0}
+  {#if (canEdit || canHide) && selectedKeys.length > 0}
     <div class="adm-bulk-bar" role="region" aria-label="批量操作栏">
       <div class="adm-bulk-info">
         <strong>已选 {selectedKeys.length} 题</strong>
@@ -863,38 +991,60 @@
 
       {#if bulkPanel === 'none'}
         <div class="adm-row-actions">
-          <button
-            type="button"
-            class="adm-btn adm-btn-xs"
-            onclick={() => {
-              bulkPanel = 'examTag';
-              bulkInputValue = '';
-            }}
-          >
-            <AdminIcon name="tag" size={13} />
-            <span>批量设考点</span>
-          </button>
-          <button
-            type="button"
-            class="adm-btn adm-btn-xs"
-            onclick={() => {
-              bulkPanel = 'topic';
-              bulkInputValue = '';
-            }}
-          >
-            <AdminIcon name="layers" size={13} />
-            <span>批量改章节</span>
-          </button>
-          <button
-            type="button"
-            class="adm-btn adm-btn-xs adm-btn-danger"
-            onclick={() => (bulkDeleteConfirmOpen = true)}
-          >
-            <AdminIcon name="trash" size={13} />
-            <span>批量删除</span>
-          </button>
+          {#if canHide}
+            <button
+              type="button"
+              class="adm-btn adm-btn-xs"
+              disabled={bulkVisibilityBusy || bulkBusy}
+              onclick={() => void executeBulkVisibility(true)}
+            >
+              <AdminIcon name="eye-off" size={13} />
+              <span>{bulkVisibilityBusy ? '处理中…' : '批量隐藏'}</span>
+            </button>
+            <button
+              type="button"
+              class="adm-btn adm-btn-xs"
+              disabled={bulkVisibilityBusy || bulkBusy}
+              onclick={() => void executeBulkVisibility(false)}
+            >
+              <AdminIcon name="eye" size={13} />
+              <span>批量取消隐藏</span>
+            </button>
+          {/if}
+          {#if canEdit}
+            <button
+              type="button"
+              class="adm-btn adm-btn-xs"
+              onclick={() => {
+                bulkPanel = 'examTag';
+                bulkInputValue = '';
+              }}
+            >
+              <AdminIcon name="tag" size={13} />
+              <span>批量设考点</span>
+            </button>
+            <button
+              type="button"
+              class="adm-btn adm-btn-xs"
+              onclick={() => {
+                bulkPanel = 'topic';
+                bulkInputValue = '';
+              }}
+            >
+              <AdminIcon name="layers" size={13} />
+              <span>批量改章节</span>
+            </button>
+            <button
+              type="button"
+              class="adm-btn adm-btn-xs adm-btn-danger"
+              onclick={() => (bulkDeleteConfirmOpen = true)}
+            >
+              <AdminIcon name="trash" size={13} />
+              <span>批量删除</span>
+            </button>
+          {/if}
         </div>
-      {:else}
+      {:else if canEdit}
         <div class="adm-bulk-inline-form">
           <input
             type="text"
@@ -970,14 +1120,16 @@
         <table class="adm-table">
           <thead>
             <tr>
-              <th class="adm-col-check">
-                <input
-                  type="checkbox"
-                  aria-label="全选当前页题目"
-                  checked={allOnPageSelected}
-                  onchange={toggleSelectAllPage}
-                />
-              </th>
+              {#if canEdit || canHide}
+                <th class="adm-col-check">
+                  <input
+                    type="checkbox"
+                    aria-label="全选当前页题目"
+                    checked={allOnPageSelected}
+                    onchange={toggleSelectAllPage}
+                  />
+                </th>
+              {/if}
               <th>题号 / 题库</th>
               <th>题型</th>
               <th>章节与考点</th>
@@ -988,17 +1140,30 @@
           <tbody>
             {#each results as item (`${item.bankId}:${item.question.id}`)}
               {@const checked = selectedKeySet.has(rowKey(item))}
-              <tr class:is-row-selected={checked}>
-                <td class="adm-col-check">
-                  <input
-                    type="checkbox"
-                    aria-label="选择题目 {item.question.id}"
-                    {checked}
-                    onchange={() => toggleRowSelection(item)}
-                  />
-                </td>
+              {@const hiddenReason = resolveHiddenReason(item)}
+              {@const directlyHidden = isDirectlyQuestionHidden(item)}
+              {@const rowToggling = togglingVisibilityKey === rowKey(item)}
+              <tr class:is-row-selected={checked} class:is-row-muted={Boolean(hiddenReason)}>
+                {#if canEdit || canHide}
+                  <td class="adm-col-check">
+                    <input
+                      type="checkbox"
+                      aria-label="选择题目 {item.question.id}"
+                      {checked}
+                      onchange={() => toggleRowSelection(item)}
+                    />
+                  </td>
+                {/if}
                 <td>
-                  <div class="adm-cell-main adm-mono">{item.question.id}</div>
+                  <div class="adm-cell-main">
+                    <span class="adm-mono">{item.question.id}</span>
+                    {#if hiddenReason}
+                      <span class="adm-pill is-amber">
+                        <AdminIcon name="eye-off" size={11} />
+                        <span>{HIDDEN_REASON_LABELS[hiddenReason]}</span>
+                      </span>
+                    {/if}
+                  </div>
                   <div class="adm-cell-sub">{item.bankId}</div>
                 </td>
                 <td>
@@ -1022,28 +1187,62 @@
                 <td class="adm-cell-stem">{item.question.stem.slice(0, 150)}</td>
                 <td class="is-end">
                   <div class="adm-row-actions">
-                    <button
-                      type="button"
-                      class="adm-btn adm-btn-xs"
-                      onclick={() => openEditModal(item)}
-                    >
-                      编辑
-                    </button>
-                    <button
-                      type="button"
-                      class="adm-btn adm-btn-xs"
-                      title="复制为新题"
-                      onclick={() => openDuplicateModal(item)}
-                    >
-                      <AdminIcon name="copy" size={13} />
-                    </button>
-                    <button
-                      type="button"
-                      class="adm-btn adm-btn-xs adm-btn-danger"
-                      onclick={() => (deleteTarget = item)}
-                    >
-                      删除
-                    </button>
+                    {#if canHide}
+                      {#if directlyHidden}
+                        <button
+                          type="button"
+                          class="adm-btn adm-btn-xs"
+                          disabled={rowToggling}
+                          onclick={() => void handleToggleQuestionVisibility(item, false)}
+                        >
+                          <AdminIcon name="eye" size={13} />
+                          <span>{rowToggling ? '处理中…' : '取消隐藏'}</span>
+                        </button>
+                      {:else if hiddenReason}
+                        <button
+                          type="button"
+                          class="adm-btn adm-btn-xs"
+                          disabled
+                          title={`由${HIDDEN_REASON_LABELS[hiddenReason]}控制，请前往题库与目录调整`}
+                        >
+                          上级隐藏
+                        </button>
+                      {:else}
+                        <button
+                          type="button"
+                          class="adm-btn adm-btn-xs"
+                          disabled={rowToggling}
+                          onclick={() => void handleToggleQuestionVisibility(item, true)}
+                        >
+                          <AdminIcon name="eye-off" size={13} />
+                          <span>{rowToggling ? '处理中…' : '隐藏'}</span>
+                        </button>
+                      {/if}
+                    {/if}
+                    {#if canEdit}
+                      <button
+                        type="button"
+                        class="adm-btn adm-btn-xs"
+                        onclick={() => openEditModal(item)}
+                      >
+                        编辑
+                      </button>
+                      <button
+                        type="button"
+                        class="adm-btn adm-btn-xs"
+                        title="复制为新题"
+                        onclick={() => openDuplicateModal(item)}
+                      >
+                        <AdminIcon name="copy" size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        class="adm-btn adm-btn-xs adm-btn-danger"
+                        onclick={() => (deleteTarget = item)}
+                      >
+                        删除
+                      </button>
+                    {/if}
                   </div>
                 </td>
               </tr>

@@ -1,19 +1,28 @@
 import type {
+  AccessCodeKind,
+  AccessCodeRedemptionView,
+  AccessCodeStatus,
+  AccessCodeView,
   AdminAiOverview,
   AdminBackupStatus,
   AdminBankBaseVersion,
-  SubjectKeyOverview,
-  LimitedKeyView,
   AdminFeatureFlagsResponse,
   AdminFeedbackItem,
   AdminFeedbackSummary,
+  AdminForceRefreshStatusResponse,
   AdminGlobalConfig,
+  AdminPermission,
+  AdminQuotaInspectionResponse,
   AdminTelemetryResponse,
+  AdminUserRoleUpdatePayload,
+  AdminVisibilityPayload,
+  AdminVisibilityTogglePayload,
   AiLimits,
   AnnouncementKind,
   AnnouncementLevel,
   AnnouncementRecord,
   AnnouncementStatus,
+  AuthPolicyConfig,
   BackupConfig,
   BackupProviderResult,
   BackupReplayResult,
@@ -25,9 +34,16 @@ import type {
   FeedbackPage,
   FeedbackStatus,
   FeedbackType,
+  ForceRefreshCommand,
   FullBackupStatus,
+  LimitedKeyView,
+  PrivilegeUserView,
   Question,
+  QuestionHiddenReason,
   QuestionType,
+  RegistrationMode,
+  SubjectKeyOverview,
+  UserRole,
 } from '../../shared/types';
 import { invalidateBankCache } from './banks';
 import { requestJson } from './request-json';
@@ -35,8 +51,19 @@ import { requestJson } from './request-json';
 export interface AdminMeResponse {
   authenticated: boolean;
   authMode: 'secret' | 'user' | null;
+  /** 兼容新版 `/api/admin/me` 返回的 `mode` 字段。 */
+  mode?: 'secret' | 'user' | null;
   label: string | null;
-  admin: { id: number; username: string; displayName: string; role: string } | null;
+  role?: 'super_admin' | 'admin' | null;
+  permissions?: AdminPermission[];
+  admin: {
+    id: number;
+    username: string;
+    displayName: string;
+    role: string;
+    permissions?: AdminPermission[];
+    fallbackEnabled?: boolean;
+  } | null;
   secretConfigured: boolean;
 }
 
@@ -70,7 +97,11 @@ export interface AdminUserRow {
   id: number;
   username: string;
   displayName: string;
-  role: string;
+  role: UserRole | string;
+  permissions?: AdminPermission[];
+  fallbackEnabled?: boolean;
+  fallbackGrantedAt?: number | null;
+  fallbackCodeId?: string | null;
   createdAt: string;
   syncedExams: number;
   questionStates: number;
@@ -80,6 +111,9 @@ export interface AdminUserRow {
   activeSessions?: number;
   lastSyncAt: number | null;
 }
+
+export type AdminUser = AdminUserRow;
+export type AdminUserRoleFilter = 'all' | 'super_admin' | 'admin' | 'privilege' | 'user';
 
 export interface AdminActivityDay {
   /** 当日 00:00（UTC+8）对应的毫秒时间戳 */
@@ -188,7 +222,12 @@ export interface AdminQuestionSearchItem {
   bankTitle: string;
   subjectId: string;
   question: Question;
+  hidden?: boolean;
+  hiddenReason?: QuestionHiddenReason | null;
 }
+
+export type AdminQuestionItem = AdminQuestionSearchItem;
+export type AdminQuestionHiddenFilter = 'all' | 'only' | 'visible';
 
 export interface AdminQuestionSearchResponse {
   total: number;
@@ -313,6 +352,7 @@ export function searchAdminQuestions(params: {
   examTag?: string;
   tag?: string;
   q?: string;
+  hidden?: AdminQuestionHiddenFilter;
   limit?: number;
   offset?: number;
 }): Promise<AdminQuestionSearchResponse> {
@@ -323,11 +363,14 @@ export function searchAdminQuestions(params: {
   if (params.examTag) qs.set('examTag', params.examTag);
   if (params.tag) qs.set('tag', params.tag);
   if (params.q) qs.set('q', params.q);
+  if (params.hidden && params.hidden !== 'all') qs.set('hidden', params.hidden);
   if (params.limit) qs.set('limit', String(params.limit));
   if (params.offset) qs.set('offset', String(params.offset));
   const suffix = qs.toString() ? `?${qs.toString()}` : '';
   return requestJson<AdminQuestionSearchResponse>(`/api/admin/questions${suffix}`);
 }
+
+export const fetchAdminQuestions = searchAdminQuestions;
 
 export type AdminQuestionBulkAction =
   | { action: 'delete'; qids: string[] }
@@ -428,11 +471,52 @@ export async function saveAdminBankWidgets(
   return res;
 }
 
-export function fetchAdminUsers(keyword = ''): Promise<{ users: AdminUserRow[]; total?: number }> {
-  const q = keyword.trim();
-  return requestJson<{ users: AdminUserRow[]; total?: number }>(
-    q ? `/api/admin/users?q=${encodeURIComponent(q)}` : '/api/admin/users'
-  );
+export function fetchAdminUsers(
+  keywordOrOpts:
+    | string
+    | { q?: string; role?: AdminUserRoleFilter; page?: number; pageSize?: number } = '',
+  role?: AdminUserRoleFilter
+): Promise<{ users: AdminUserRow[]; total?: number }> {
+  const opts = typeof keywordOrOpts === 'string' ? { q: keywordOrOpts, role } : keywordOrOpts;
+  const qs = new URLSearchParams();
+  const q = opts.q?.trim();
+  if (q) qs.set('q', q);
+  if (opts.role && opts.role !== 'all') qs.set('role', opts.role);
+  if (opts.page && opts.page > 0) qs.set('page', String(opts.page));
+  if (opts.pageSize && opts.pageSize > 0) qs.set('pageSize', String(opts.pageSize));
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  return requestJson<{ users: AdminUserRow[]; total?: number }>(`/api/admin/users${suffix}`);
+}
+
+export function updateAdminUserRole(
+  userId: number,
+  payload: AdminUserRoleUpdatePayload & { permissions: AdminPermission[] }
+): Promise<{
+  ok: boolean;
+  user: { id: number; username: string; role: UserRole; permissions: AdminPermission[] };
+}> {
+  return requestJson(`/api/admin/users/${encodeURIComponent(String(userId))}/role`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateAdminUserFallback(
+  userId: number,
+  enabled: boolean
+): Promise<{
+  ok: boolean;
+  user: {
+    id: number;
+    username: string;
+    fallbackEnabled: boolean;
+    fallbackGrantedAt: number | null;
+  };
+}> {
+  return requestJson(`/api/admin/users/${encodeURIComponent(String(userId))}/fallback`, {
+    method: 'PUT',
+    body: JSON.stringify({ enabled }),
+  });
 }
 
 export function resetAdminUserProgress(
@@ -633,4 +717,169 @@ export function updateAdminFeedback(
   id: number, changes: { status?: FeedbackStatus; reply?: string }
 ): Promise<{ item: FeedbackItem }> {
   return requestJson('/api/admin/feedback/' + id, { method: 'PUT', body: JSON.stringify(changes) });
+}
+
+// ---------------------------------------------------------------------------
+// Registration Policy, Unified Access Codes (Invite / Privilege) & Fallback Users
+// ---------------------------------------------------------------------------
+
+export interface AdminAuthPolicyResponse extends AuthPolicyConfig {
+  privilegeUsersCount: number;
+}
+
+export function fetchAuthPolicy(): Promise<AdminAuthPolicyResponse> {
+  return requestJson<AdminAuthPolicyResponse>('/api/admin/registration-policy');
+}
+
+export function updateAuthPolicy(payload: {
+  registrationMode?: RegistrationMode;
+  privilegeMaxUsers?: number;
+}): Promise<{ ok: boolean; policy: AdminAuthPolicyResponse }> {
+  return requestJson<{ ok: boolean; policy: AdminAuthPolicyResponse }>(
+    '/api/admin/registration-policy',
+    {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export function fetchAccessCodes(
+  params: {
+    kind?: 'all' | AccessCodeKind;
+    status?: 'all' | AccessCodeStatus;
+  } = {}
+): Promise<{ codes: AccessCodeView[] }> {
+  const qs = new URLSearchParams();
+  if (params.kind && params.kind !== 'all') qs.set('kind', params.kind);
+  if (params.status && params.status !== 'all') qs.set('status', params.status);
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  return requestJson<{ codes: AccessCodeView[] }>(`/api/admin/codes${suffix}`);
+}
+
+export function createAccessCode(payload: {
+  kind: AccessCodeKind;
+  maxUses?: number;
+  expiresInHours?: number | null;
+  expiresInDays?: number | null;
+  note?: string;
+}): Promise<{ ok: boolean; plaintext: string; code: AccessCodeView }> {
+  return requestJson<{ ok: boolean; plaintext: string; code: AccessCodeView }>(
+    '/api/admin/codes',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export function revokeAccessCode(
+  id: string,
+  options?: { revokeBoundUser?: boolean }
+): Promise<{ ok: boolean; code: AccessCodeView }> {
+  return requestJson<{ ok: boolean; code: AccessCodeView }>(
+    `/api/admin/codes/${encodeURIComponent(id)}/revoke`,
+    {
+      method: 'POST',
+      body: JSON.stringify(options ?? {}),
+    }
+  );
+}
+
+export function fetchCodeRedemptions(
+  id: string
+): Promise<{ redemptions: AccessCodeRedemptionView[] }> {
+  return requestJson<{ redemptions: AccessCodeRedemptionView[] }>(
+    `/api/admin/codes/${encodeURIComponent(id)}/redemptions`
+  );
+}
+
+export function fetchAllCodeRedemptions(
+  params: {
+    kind?: 'all' | AccessCodeKind;
+    limit?: number;
+  } = {}
+): Promise<{ redemptions: AccessCodeRedemptionView[] }> {
+  const qs = new URLSearchParams();
+  if (params.kind && params.kind !== 'all') qs.set('kind', params.kind);
+  if (params.limit) qs.set('limit', String(params.limit));
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  return requestJson<{ redemptions: AccessCodeRedemptionView[] }>(
+    `/api/admin/code-redemptions${suffix}`
+  );
+}
+
+export function fetchPrivilegeUsers(): Promise<{
+  users: PrivilegeUserView[];
+  maxUsers: number;
+}> {
+  return requestJson<{ users: PrivilegeUserView[]; maxUsers: number }>('/api/admin/privilege-users');
+}
+
+// ---------------------------------------------------------------------------
+// Ops Force Global Refresh, D1 Quota Inspection & Manual Drain
+// ---------------------------------------------------------------------------
+
+export function fetchForceRefreshStatus(): Promise<AdminForceRefreshStatusResponse> {
+  return requestJson<AdminForceRefreshStatusResponse>('/api/admin/ops/force-refresh');
+}
+
+export function triggerForceRefresh(
+  reason?: string
+): Promise<{ ok: boolean; command: ForceRefreshCommand }> {
+  const trimmed = reason?.trim();
+  return requestJson<{ ok: boolean; command: ForceRefreshCommand }>('/api/admin/ops/force-refresh', {
+    method: 'POST',
+    body: JSON.stringify(trimmed ? { reason: trimmed } : {}),
+  });
+}
+
+export function clearForceRefresh(): Promise<{ ok: boolean }> {
+  return requestJson<{ ok: boolean }>('/api/admin/ops/force-refresh', {
+    method: 'DELETE',
+  });
+}
+
+export function fetchQuotaInspection(): Promise<AdminQuotaInspectionResponse> {
+  return requestJson<AdminQuotaInspectionResponse>('/api/admin/ops/quota');
+}
+
+export function triggerManualDrain(): Promise<{ ok: boolean; scheduled: boolean }> {
+  return requestJson<{ ok: boolean; scheduled: boolean }>('/api/admin/ops/drain', {
+    method: 'POST',
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Generalized Visibility Controls (`bank:hide`)
+// ---------------------------------------------------------------------------
+
+export async function updateAdminVisibility(
+  payload: AdminVisibilityPayload
+): Promise<{ ok: boolean; config: AdminGlobalConfig; configVersion: number }> {
+  const res = await requestJson<{
+    ok: boolean;
+    config: AdminGlobalConfig;
+    configVersion: number;
+  }>('/api/admin/visibility', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+  invalidateBankCache();
+  return res;
+}
+
+export async function toggleAdminVisibility(
+  payload: AdminVisibilityTogglePayload
+): Promise<{ ok: boolean; config: AdminGlobalConfig; configVersion: number }> {
+  const res = await requestJson<{
+    ok: boolean;
+    config: AdminGlobalConfig;
+    configVersion: number;
+  }>('/api/admin/visibility/toggle', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  invalidateBankCache();
+  return res;
 }

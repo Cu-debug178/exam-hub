@@ -1101,7 +1101,7 @@
 
   .adm-filter-selects {
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 8px;
   }
 
@@ -1900,6 +1900,137 @@
     }
   }
 
+  .adm-code-plaintext {
+    font-size: clamp(1.05rem, 2.5vw, 1.35rem);
+    letter-spacing: 0.08em;
+    word-break: break-all;
+    text-align: center;
+  }
+
+  /* ==================== Policy, RBAC Permissions & Ops Quota ==================== */
+  .adm-policy-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 14px 20px;
+  }
+
+  .adm-policy-submit {
+    display: flex;
+    align-items: flex-end;
+  }
+
+  .adm-policy-readonly {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+  }
+
+  .adm-perm-presets {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .adm-perm-list {
+    display: flex;
+    flex-direction: column;
+    border-block: 1px solid var(--border);
+  }
+
+  .adm-perm-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding-block: 10px;
+    border-block-end: 1px solid var(--border);
+    cursor: pointer;
+    font-size: 0.84375rem;
+  }
+
+  .adm-perm-item:last-child {
+    border-block-end: 0;
+  }
+
+  .adm-perm-item input[type='checkbox'] {
+    margin-block-start: 3px;
+    flex: none;
+  }
+
+  .adm-perm-item > span {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-inline-size: 0;
+  }
+
+  .adm-refresh-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .adm-refresh-input {
+    flex: 1 1 260px;
+  }
+
+  .adm-quota-meters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px 24px;
+  }
+
+  .adm-meter-row {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-inline-size: 0;
+  }
+
+  .adm-meter-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px 10px;
+    font-size: 0.8125rem;
+  }
+
+  .adm-meter-track {
+    inline-size: 100%;
+    block-size: 8px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    overflow: hidden;
+  }
+
+  .adm-meter-fill {
+    display: block;
+    block-size: 100%;
+    border-radius: 999px;
+    background: var(--green);
+    transition: inline-size 220ms var(--ease-out);
+  }
+
+  .adm-meter-fill.is-amber {
+    background: var(--amber);
+  }
+
+  .adm-meter-fill.is-warn {
+    background: var(--red);
+  }
+
+  .adm-scope-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 14px;
+    padding-block-start: 4px;
+  }
+
   /* ==================== Responsive Breakpoints ==================== */
   @media (max-width: 1180px) {
     .adm-grid {
@@ -1910,6 +2041,9 @@
       padding: 24px 24px 32px;
     }
     .adm-kpi-strip-5 {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .adm-filter-selects {
       grid-template-columns: repeat(3, minmax(0, 1fr));
     }
   }
@@ -1971,6 +2105,12 @@
     .adm-bp-meta-grid,
     .adm-detail-meta,
     .adm-ai-defaults-form {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  @media (max-width: 760px) {
+    .adm-quota-meters {
       grid-template-columns: 1fr;
     }
   }
@@ -2073,6 +2213,29 @@
   html[data-eink='on'] .adm-btn-primary {
     background: #000000;
     color: #ffffff;
+  }
+
+  html[data-eink='on'] .adm-meter-track {
+    border: 1px solid #000000;
+    background: #ffffff;
+    border-radius: 2px;
+  }
+
+  html[data-eink='on'] .adm-meter-fill {
+    background: #000000;
+    border-radius: 0;
+  }
+
+  @media (forced-colors: active) {
+    .adm-meter-track,
+    .adm-pill,
+    .adm-perm-item,
+    .adm-reset-code {
+      border: 1px solid CanvasText;
+    }
+    .adm-meter-fill {
+      background: Highlight;
+    }
   }
 }
 

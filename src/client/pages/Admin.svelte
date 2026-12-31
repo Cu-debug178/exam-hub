@@ -2,17 +2,18 @@
   import AdminAiTab from '../components/admin/AdminAiTab.svelte';
   import AdminAnnouncementsTab from '../components/admin/AdminAnnouncementsTab.svelte';
   import AdminBackupTab from '../components/admin/AdminBackupTab.svelte';
-  import AdminKeysTab from '../components/admin/AdminKeysTab.svelte';
   import AdminBanksTab from '../components/admin/AdminBanksTab.svelte';
   import AdminBlueprintTab from '../components/admin/AdminBlueprintTab.svelte';
+  import AdminCodesTab from '../components/admin/AdminCodesTab.svelte';
   import AdminFeaturesTab from '../components/admin/AdminFeaturesTab.svelte';
   import AdminFeedbackTab from '../components/admin/AdminFeedbackTab.svelte';
   import AdminIcon, { type AdminIconName } from '../components/admin/AdminIcon.svelte';
+  import AdminKeysTab from '../components/admin/AdminKeysTab.svelte';
   import AdminOverviewTab from '../components/admin/AdminOverviewTab.svelte';
   import AdminQuestionsTab from '../components/admin/AdminQuestionsTab.svelte';
   import AdminTelemetryTab from '../components/admin/AdminTelemetryTab.svelte';
   import AdminUsersTab from '../components/admin/AdminUsersTab.svelte';
-  import type { AdminTelemetryResponse } from '../../shared/types';
+  import type { AdminPermission, AdminTelemetryResponse } from '../../shared/types';
   import {
     fetchAdminCatalog,
     fetchAdminMe,
@@ -23,6 +24,7 @@
     type AdminCatalogResponse,
     type AdminMeResponse,
     type AdminOverviewResponse,
+    type AdminQuestionHiddenFilter,
   } from '../lib/admin-api';
   import { showToast } from '../lib/modern-ui';
   import '../admin.css';
@@ -43,6 +45,7 @@
     | 'blueprint'
     | 'announcements'
     | 'users'
+    | 'codes'
     | 'telemetry'
     | 'ai'
     | 'features'
@@ -57,15 +60,48 @@
     { id: 'blueprint', label: '模拟卷蓝图', icon: 'blueprint', key: '4' },
     { id: 'announcements', label: '通知与公告', icon: 'megaphone', key: '5' },
     { id: 'users', label: '用户与进度', icon: 'users', key: '6' },
+    { id: 'codes', label: '邀请与特权', icon: 'tag', key: 'c' },
     { id: 'telemetry', label: '访客与加载统计', icon: 'activity', key: '7' },
     { id: 'ai', label: 'AI 用量', icon: 'sparkles', key: '8' },
     { id: 'features', label: '功能开关', icon: 'sliders', key: '9' },
-    { id: 'backup', label: '备份/暂存', icon: 'layers', key: 'b' },
+    { id: 'backup', label: '运维与备份', icon: 'layers', key: 'b' },
     { id: 'feedback', label: '反馈', icon: 'send', key: '0' },
   ];
 
-  // 反馈页签常显：关 feedback_enabled 只是停收新反馈，管理员仍要处理存量。
-  const navItems = NAV_ITEMS;
+  function resolveRole(resp: AdminMeResponse | null): 'super_admin' | 'admin' | null {
+    if (!resp?.authenticated) return null;
+    if (resp.role === 'super_admin' || resp.role === 'admin') return resp.role;
+    if (
+      resp.authMode === 'secret' ||
+      resp.mode === 'secret' ||
+      resp.admin?.role === 'super_admin' ||
+      resp.admin?.username?.toLowerCase() === 'zhoushoutong'
+    ) {
+      return 'super_admin';
+    }
+    if (resp.admin?.role === 'admin') return 'admin';
+    return null;
+  }
+
+  function resolvePermissions(resp: AdminMeResponse | null): AdminPermission[] {
+    if (!resp?.authenticated) return [];
+    return resp.permissions ?? resp.admin?.permissions ?? [];
+  }
+
+  function canAccessTabFor(
+    tab: AdminTab,
+    role: 'super_admin' | 'admin' | null,
+    perms: readonly AdminPermission[]
+  ): boolean {
+    if (!role) return false;
+    if (role === 'super_admin') return true;
+    const has = (p: AdminPermission) => perms.includes(p);
+    if (tab === 'banks' || tab === 'questions') return has('bank:edit') || has('bank:hide');
+    if (tab === 'blueprint') return has('bank:edit');
+    if (tab === 'codes') return has('invite:create') || has('privilege:grant');
+    if (tab === 'backup') return has('ops:refresh');
+    return false;
+  }
 
   function readInitialTab(): AdminTab {
     if (typeof window === 'undefined') return 'overview';
@@ -97,18 +133,44 @@
     qid?: string;
     type?: string;
     examTag?: string;
+    hidden?: AdminQuestionHiddenFilter;
     seq: number;
   } | null>(null);
   let blueprintTargetBank = $state<{ bankId: string; seq: number } | null>(null);
 
-  let activeNavItem = $derived(NAV_ITEMS.find((n) => n.id === activeTab) ?? NAV_ITEMS[0]);
+  let adminRole = $derived<'super_admin' | 'admin' | null>(resolveRole(me));
+  let adminPermissions = $derived<AdminPermission[]>(resolvePermissions(me));
+  let isSuperAdmin = $derived(adminRole === 'super_admin');
+
+  function hasPerm(perm: AdminPermission): boolean {
+    return isSuperAdmin || adminPermissions.includes(perm);
+  }
+
+  function canAccessTab(tab: AdminTab): boolean {
+    return canAccessTabFor(tab, adminRole, adminPermissions);
+  }
+
+  // 按 RBAC 矩阵动态过滤导航项；反馈页签对超管常显以便处理存量。
+  let navItems = $derived(NAV_ITEMS.filter((item) => canAccessTab(item.id)));
+  let activeNavItem = $derived(navItems.find((n) => n.id === activeTab) ?? navItems[0] ?? NAV_ITEMS[0]);
+  let isSecretSession = $derived(me?.authMode === 'secret' || me?.mode === 'secret');
   let identityName = $derived.by(() => {
     // 严格显示账号用户名，不拼接中文昵称
     if (me?.admin?.username) return me.admin.username;
-    if (me?.authMode === 'secret') return 'admin';
+    if (isSecretSession) return 'admin';
     return me?.label || 'admin';
   });
   let identityInitial = $derived(Array.from(identityName.trim())[0]?.toUpperCase() || 'A');
+  let identityRoleLabel = $derived(
+    isSecretSession ? '密钥会话（超管）' : isSuperAdmin ? '超级管理员' : '子管理员'
+  );
+  let canReloadWorkspace = $derived(
+    Boolean(me?.authenticated) &&
+      (isSuperAdmin || hasPerm('bank:edit') || hasPerm('bank:hide')) &&
+      activeTab !== 'keys' &&
+      activeTab !== 'backup' &&
+      activeTab !== 'codes'
+  );
 
   let navCounts = $derived<Partial<Record<AdminTab, string>>>({
     banks: overview ? String(overview.stats.totalBanks) : undefined,
@@ -125,6 +187,10 @@
   });
 
   function switchTab(tab: AdminTab) {
+    if (me?.authenticated && !canAccessTab(tab)) return;
+    if (activeTab === 'questions' && tab !== 'questions') {
+      questionJump = null;
+    }
     activeTab = tab;
     if (typeof window !== 'undefined') {
       const url = new URL(window.location.href);
@@ -157,32 +223,59 @@
     }
   }
 
-  async function loadWorkspaceData() {
-    await Promise.all([
-      loadOverview(),
-      loadCatalog(),
-      fetchAdminTelemetry(14)
-        .then((res) => {
-          telemetryReport = res;
-        })
-        .catch(() => {
-          // Non-critical badge preview; full tab retries with visible error state.
-        }),
-    ]);
+  async function loadWorkspaceData(currentMe: AdminMeResponse | null = me) {
+    const role = resolveRole(currentMe);
+    const perms = resolvePermissions(currentMe);
+    if (!role) return;
+
+    // 严格按角色门控首屏数据请求，禁止子管理员触发仅超管接口产生 403。
+    if (role === 'super_admin') {
+      await Promise.all([
+        loadOverview(),
+        loadCatalog(),
+        fetchAdminTelemetry(14)
+          .then((res) => {
+            telemetryReport = res;
+          })
+          .catch(() => {
+            // Non-critical badge preview; full tab retries with visible error state.
+          }),
+      ]);
+      return;
+    }
+
+    if (perms.includes('bank:edit') || perms.includes('bank:hide')) {
+      await loadCatalog();
+    }
   }
 
   async function checkSession() {
     checkingAuth = true;
     try {
-      me = await fetchAdminMe();
-      if (me.authenticated) {
-        await loadWorkspaceData();
+      const resp = await fetchAdminMe();
+      me = resp;
+      if (resp.authenticated) {
+        const role = resolveRole(resp);
+        const perms = resolvePermissions(resp);
+        const allowed = NAV_ITEMS.filter((item) => canAccessTabFor(item.id, role, perms));
+        if (allowed.length > 0 && !allowed.some((item) => item.id === activeTab)) {
+          activeTab = allowed[0].id;
+          if (typeof window !== 'undefined') {
+            const url = new URL(window.location.href);
+            if (activeTab === 'overview') url.searchParams.delete('tab');
+            else url.searchParams.set('tab', activeTab);
+            window.history.replaceState(null, '', `${url.pathname}${url.search}`);
+          }
+        }
+        await loadWorkspaceData(resp);
       }
     } catch (err) {
       me = {
         authenticated: false,
         authMode: null,
         label: null,
+        role: null,
+        permissions: [],
         admin: null,
         secretConfigured: false,
       };
@@ -194,6 +287,14 @@
 
   $effect(() => {
     void checkSession();
+  });
+
+  // 权限收窄或 URL 指向无权页签时，自动跳转到首个有权限的页签。
+  $effect(() => {
+    if (!me?.authenticated || navItems.length === 0) return;
+    if (!navItems.some((item) => item.id === activeTab)) {
+      switchTab(navItems[0].id);
+    }
   });
 
   // 按显式键位切换各模块。
@@ -253,21 +354,30 @@
   }
 
   function handleJumpEditQuestion(bankId: string, qid: string) {
+    if (!canAccessTab('questions')) return;
     questionJump = { bankId, qid, seq: (questionJump?.seq ?? 0) + 1 };
     switchTab('questions');
   }
 
-  function handleJumpQuestionsFilter(opts: { bankId: string; type?: string; examTag?: string }) {
+  function handleJumpQuestionsFilter(opts: {
+    bankId: string;
+    type?: string;
+    examTag?: string;
+    hidden?: AdminQuestionHiddenFilter;
+  }) {
+    if (!canAccessTab('questions')) return;
     questionJump = {
       bankId: opts.bankId,
       type: opts.type,
       examTag: opts.examTag,
+      hidden: opts.hidden,
       seq: (questionJump?.seq ?? 0) + 1,
     };
     switchTab('questions');
   }
 
   function handleJumpBlueprint(bankId: string) {
+    if (!canAccessTab('blueprint')) return;
     blueprintTargetBank = { bankId, seq: (blueprintTargetBank?.seq ?? 0) + 1 };
     switchTab('blueprint');
   }
@@ -290,7 +400,7 @@
       </div>
 
       <nav class="adm-topbar-right" aria-label="后台顶部操作">
-        {#if me?.authenticated && activeTab !== 'keys' && activeTab !== 'backup'}
+        {#if canReloadWorkspace}
           <button
             type="button"
             class="adm-btn adm-btn-ghost"
@@ -397,9 +507,7 @@
             <div class="adm-avatar" aria-hidden="true">{identityInitial}</div>
             <div class="adm-identity-text">
               <div class="adm-identity-name" title={identityName}>{identityName}</div>
-              <div class="adm-identity-role">
-                {me.authMode === 'secret' ? '密钥会话' : '管理员'}
-              </div>
+              <div class="adm-identity-role">{identityRoleLabel}</div>
             </div>
           </div>
 
@@ -423,14 +531,23 @@
           </div>
 
           <div class="adm-rail-foot adm-hide-sm">
-            <span class="adm-kbd-hint"><kbd>1</kbd>–<kbd>9</kbd>、<kbd>0</kbd> 切换模块</span>
-            <span class="adm-kbd-hint"><kbd>K</kbd> 密钥　<kbd>B</kbd> 备份</span>
+            {#if isSuperAdmin}
+              <span class="adm-kbd-hint"><kbd>1</kbd>–<kbd>9</kbd>、<kbd>0</kbd> 切换模块</span>
+              <span class="adm-kbd-hint"><kbd>K</kbd> 密钥　<kbd>C</kbd> 发码　<kbd>B</kbd> 运维</span>
+            {:else if navItems.length > 0}
+              <span class="adm-kbd-hint">
+                {#each navItems as item (item.id)}
+                  <kbd>{item.key.toUpperCase()}</kbd>
+                {/each}
+                <span>快捷切换</span>
+              </span>
+            {/if}
           </div>
         </aside>
 
         <!-- 右侧单一内容面板 -->
         <div class="adm-surface" role="tabpanel">
-          {#if activeTab === 'overview'}
+          {#if activeTab === 'overview' && isSuperAdmin}
             <AdminOverviewTab
               {overview}
               {catalogData}
@@ -442,24 +559,36 @@
               onJumpQuestions={(bankId) => handleJumpQuestionsFilter({ bankId })}
               onJumpTab={switchTab}
             />
-          {:else if activeTab === 'banks'}
+          {:else if activeTab === 'banks' && canAccessTab('banks')}
             <AdminBanksTab
-              onManageKeys={(id) => { keyTarget = id; switchTab('keys'); }}
+              onManageKeys={(id) => {
+                keyTarget = id;
+                switchTab('keys');
+              }}
               {catalogData}
               loading={catalogLoading}
+              {isSuperAdmin}
+              canEdit={hasPerm('bank:edit')}
+              canHide={hasPerm('bank:hide')}
               onReload={loadWorkspaceData}
               onJumpBlueprint={handleJumpBlueprint}
               onJumpQuestions={(bankId) => handleJumpQuestionsFilter({ bankId })}
+              onOpenHiddenQuestions={(bankId) =>
+                handleJumpQuestionsFilter({ bankId, hidden: 'only' })}
             />
-          {:else if activeTab === 'keys'}
-            <AdminKeysTab bind:target={keyTarget} onMutated={loadCatalog} />
-          {:else if activeTab === 'questions'}
+          {:else if activeTab === 'keys' && isSuperAdmin}
+            <AdminKeysTab bind:target={keyTarget} {catalogData} onMutated={loadCatalog} />
+          {:else if activeTab === 'questions' && canAccessTab('questions')}
             <AdminQuestionsTab
               {catalogData}
+              canEdit={hasPerm('bank:edit')}
+              canHide={hasPerm('bank:hide')}
+              initialBankId={questionJump?.bankId}
+              initialHiddenFilter={questionJump?.hidden}
               jumpTarget={questionJump}
               onMutated={loadWorkspaceData}
             />
-          {:else if activeTab === 'blueprint'}
+          {:else if activeTab === 'blueprint' && canAccessTab('blueprint')}
             <AdminBlueprintTab
               {catalogData}
               targetBank={blueprintTargetBank}
@@ -467,27 +596,36 @@
               onInspectPool={(bankId, type, examTag) =>
                 handleJumpQuestionsFilter({ bankId, type, examTag })}
             />
-          {:else if activeTab === 'announcements'}
+          {:else if activeTab === 'announcements' && isSuperAdmin}
             <AdminAnnouncementsTab {catalogData} onMutated={loadOverview} />
-          {:else if activeTab === 'telemetry'}
-            <AdminTelemetryTab
-              initialReport={telemetryReport}
-              onReportLoaded={(r) => (telemetryReport = r)}
-            />
-          {:else if activeTab === 'ai'}
-            <AdminAiTab />
-          {:else if activeTab === 'features'}
-            <AdminFeaturesTab />
-          {:else if activeTab === 'backup'}
-            <AdminBackupTab />
-          {:else if activeTab === 'feedback'}
-            <AdminFeedbackTab />
-          {:else}
+          {:else if activeTab === 'users' && isSuperAdmin}
             <AdminUsersTab
               initialUsers={overview?.users ?? []}
               currentAdminId={me.admin?.id ?? null}
               onMutated={() => void loadOverview()}
             />
+          {:else if activeTab === 'codes' && canAccessTab('codes')}
+            <AdminCodesTab
+              {isSuperAdmin}
+              canInvite={hasPerm('invite:create')}
+              canGrantPrivilege={hasPerm('privilege:grant')}
+              permissions={adminPermissions}
+            />
+          {:else if activeTab === 'telemetry' && isSuperAdmin}
+            <AdminTelemetryTab
+              initialReport={telemetryReport}
+              onReportLoaded={(r) => (telemetryReport = r)}
+            />
+          {:else if activeTab === 'ai' && isSuperAdmin}
+            <AdminAiTab />
+          {:else if activeTab === 'features' && isSuperAdmin}
+            <AdminFeaturesTab />
+          {:else if activeTab === 'backup' && canAccessTab('backup')}
+            <AdminBackupTab {isSuperAdmin} canOpsRefresh={hasPerm('ops:refresh')} />
+          {:else if activeTab === 'feedback' && isSuperAdmin}
+            <AdminFeedbackTab />
+          {:else}
+            <p class="adm-empty">当前账号暂无可访问的管理模块权限，请联系超级管理员分配。</p>
           {/if}
         </div>
       </div>
