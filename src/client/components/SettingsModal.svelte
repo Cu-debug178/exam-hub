@@ -46,6 +46,7 @@
   import BatchSizeControl from './BatchSizeControl.svelte';
   import DisplayNameEditor from './DisplayNameEditor.svelte';
   import FeedbackPanel from './FeedbackPanel.svelte';
+  import SponsorModal from './SponsorModal.svelte';
 
   interface Props {
     open: boolean;
@@ -92,6 +93,7 @@
   let subjectKeyError = $state('');
   let activatedCount = $state(0);
   let confirmingClear = $state(false);
+  let sponsorOpen = $state(false);
   let nowTs = $state(Date.now());
 
   // Interactive shortcut recorder state
@@ -218,6 +220,7 @@
       subjectKeyInput = '';
       subjectKeyError = '';
       confirmingClear = false;
+      sponsorOpen = false;
       activatedCount = activatedSubjectCount();
       nowTs = Date.now();
     }
@@ -517,6 +520,19 @@
   function handleOpenGuide() {
     requestClose();
     queueMicrotask(() => onOpenGuide());
+  }
+
+  async function handleOpenSponsor() {
+    // Close Settings first to keep a single top-layer dialog and single glass layer (DESIGN.md).
+    if (dialogEl?.hasAttribute('data-closing')) return;
+    recordingAction = null;
+    pendingConflict = null;
+    if (dialogEl?.open) {
+      await closeDialog(dialogEl);
+    } else {
+      onClose();
+    }
+    sponsorOpen = true;
   }
 
   function handleClearDrafts() {
@@ -1344,8 +1360,23 @@
               <button type="button" class="btn btn-sm" onclick={handleClearDrafts}>清空</button>
             </div>
           </div>
+
+          <div class="settings-group">
+            <div class="settings-row">
+              <span class="settings-label">赞赏支持</span>
+              <button
+                type="button"
+                class="btn btn-sm"
+                onclick={() => void handleOpenSponsor()}
+              >
+                查看赞赏码
+              </button>
+            </div>
+          </div>
         {/if}
       </div>
     </div>
   </div>
 </dialog>
+
+<SponsorModal open={sponsorOpen} onClose={() => (sponsorOpen = false)} />
