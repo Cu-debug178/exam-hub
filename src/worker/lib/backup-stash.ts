@@ -9,7 +9,10 @@ import { userSettings, userSync } from '../db/schema';
 import { parseSyncRequest } from '../sync/request';
 import { applySyncWrites } from '../sync/write';
 import type { WorkerBindings } from '../types';
+import { armAutoDrain } from './auto-drain';
 import { logWorkerError } from './error-log';
+
+export class StashPermanentError extends Error {}
 
 const CONFIG_KEY = 'backup_config_v1';
 const PREFIX = 'backup_stash:';
@@ -164,10 +167,16 @@ export async function stashFailedSync(env: WorkerBindings, userId: number, body:
     settings: body.settings && { ...body.settings, updatedAt: body.settings.updatedAt ?? at },
   });
   const results = await Promise.all(providers.map(provider => deliver(env, provider, json, key)));
-  for (const result of results) {
+  let kvStashed = false;
+  for (let i = 0; i < results.length; i++) {
+    const result = results[i];
     if (!result.ok) logWorkerError('backup-stash', undefined, undefined, result.status);
+    else if (providers[i].type === 'kv') kvStashed = true;
   }
   await saveMeta(kv, LAST_STASH, { at, results });
+  if (kvStashed) {
+    await armAutoDrain(env).catch(() => {});
+  }
 }
 
 async function restoreEntry(db: DrizzleD1Database, key: string, raw: unknown) {
@@ -177,18 +186,41 @@ async function restoreEntry(db: DrizzleD1Database, key: string, raw: unknown) {
       (!parsed.value.changes.length && !parsed.value.settings) ||
       (parsed.value.settings && parsed.value.settings.updatedAt === undefined) ||
       typeof raw.id !== 'string' || !Number.isSafeInteger(raw.at) || key !== `${PREFIX}${parsed.value.userId}:${raw.at}:${raw.id}`) {
-    throw new Error('暂存记录无效');
+    throw new StashPermanentError('暂存记录无效');
   }
   const { userId, resetGeneration, settings } = parsed.value;
   const applied = await applySyncWrites(db, userId, parsed.value);
   const row = await db.select({ generation: userSync.resetGeneration, updatedAt: userSettings.updatedAt })
     .from(userSync).leftJoin(userSettings, eq(userSettings.userId, userSync.userId))
     .where(eq(userSync.userId, userId)).get();
-  if (!row || row.generation < resetGeneration) throw new Error('代次不匹配');
-  if (row.generation > resetGeneration) return 'obsolete';
+  if (!row || row.generation < resetGeneration) throw new StashPermanentError('代次不匹配');
+  if (row.generation > resetGeneration) return 'obsolete' as const;
   // 已经由客户端或另一份副本写入的记录可安全清理。基版冲突且传入版本更新时留待本机合并。
-  if (settings && !applied && (row.updatedAt ?? -1) < settings.updatedAt!) throw new Error('设置基版冲突');
-  return 'succeeded';
+  if (settings && !applied && (row.updatedAt ?? -1) < settings.updatedAt!) throw new StashPermanentError('设置基版冲突');
+  return 'succeeded' as const;
+}
+
+/**
+ * 单条 KV 暂存搬回（供手工 replay 与 DO 自动排空共用）。
+ * 并发已被其他通道删掉（`kv.get === null`）时静默返回 `'missing'`，不计入失败。
+ * 区分永久性冲突/损坏（`StashPermanentError`）与瞬时 D1/KV 故障。
+ */
+export async function restoreStashedEntry(
+  db: DrizzleD1Database,
+  kv: KVNamespace,
+  name: string,
+): Promise<'succeeded' | 'obsolete' | 'missing'> {
+  const rawText = await kv.get(name);
+  if (rawText === null) return 'missing';
+  let raw: unknown;
+  try {
+    raw = JSON.parse(rawText);
+  } catch {
+    throw new StashPermanentError('暂存记录无效');
+  }
+  const outcome = await restoreEntry(db, name, raw);
+  await kv.delete(name);
+  return outcome;
 }
 
 /** 禁用或移除 KV 只停止新暂存，已存的记录仍可搬回。按页限制单次 Worker 的 D1 和 KV 操作量。 */
@@ -198,9 +230,8 @@ export async function replayBackups(kv: KVNamespace, database: D1Database, curso
   const result: BackupReplayResult = { at: Date.now(), succeeded: 0, failed: 0, obsolete: 0 };
   for (const { name } of page.keys) {
     try {
-      const outcome = await restoreEntry(db, name, await kv.get(name, 'json'));
-      await kv.delete(name);
-      result[outcome]++;
+      const outcome = await restoreStashedEntry(db, kv, name);
+      if (outcome !== 'missing') result[outcome]++;
     } catch (err) {
       result.failed++;
       logWorkerError('backup-replay', err);

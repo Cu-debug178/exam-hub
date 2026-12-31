@@ -8,8 +8,13 @@ import { deviceTokens, sessions, userAccessGrants, users } from '../db/schema';
 import { ADMIN_PERMISSIONS, type AdminPermission, type UserRole } from '../../shared/types';
 import { normalizeAdminPermissions } from '../../shared/visibility';
 import type { AuthUser, PublicUser, WorkerAppEnv, WorkerBindings } from '../types';
-import { getAdminFallbackDevice, getAdminFallbackSession } from './admin-fallback-session';
-import { randomHex } from './crypto';
+import {
+  getAdminFallbackDevice,
+  getAdminFallbackSession,
+  getFallbackUserSnapshot,
+  upsertFallbackUserSnapshot,
+} from './admin-fallback-session';
+import { randomHex, verifyPassword } from './crypto';
 import { sha256 } from './key-store';
 import { sanitizeNickname } from '../../shared/nickname';
 
@@ -370,6 +375,66 @@ export const requireAuth = createMiddleware<WorkerAppEnv>(async (c, next) => {
   c.set('authUser', user);
   await next();
 });
+
+/**
+ * D1 读额度耗尽时的备用镜像验密（供 `verifyLogin` 在 D1 `users` 查询抛错后调用）：
+ * 从 `admin-fallback-v1` DO 查询已登记的 PBKDF2 盐+哈希镜像并验密。
+ * - `zhoushoutong` 保持 `super_admin`；其他特权用户强制返回 `role: 'user'` + `fallbackEnabled: true`
+ *   （绝不提权为 `admin` 或免密钥访问隐藏题库）。
+ * - 返回 `'not_found'` 表示无镜像，`'invalid_password'` 表示密码错误，或 `{ user }` 表示验密通过。
+ */
+export async function verifyFallbackLoginUser(
+  env: WorkerBindings,
+  username: string,
+  password: string
+): Promise<'not_found' | 'invalid_password' | { user: PublicUser }> {
+  const normalized = sanitizeNickname(username);
+  const snapshot =
+    (await getFallbackUserSnapshot(env, username)) ??
+    (normalized !== username ? await getFallbackUserSnapshot(env, normalized) : null);
+  if (!snapshot || !snapshot.fallbackEnabled) return 'not_found';
+
+  const ok = await verifyPassword(password, snapshot.passwordSalt, snapshot.passwordHash);
+  if (!ok) return 'invalid_password';
+
+  const isSuper = snapshot.username.toLowerCase() === SUPER_ADMIN_USERNAME;
+  return {
+    user: toPublicUser({
+      id: snapshot.id,
+      username: snapshot.username,
+      displayName: snapshot.displayName,
+      role: isSuper ? 'super_admin' : 'user',
+      fallbackEnabled: true,
+    }),
+  };
+}
+
+/**
+ * 正常 D1 登录/改密/改名成功后，为具备备用通道权限的账号同步刷新 DO 认证镜像（仅存 PBKDF2 盐+哈希）。
+ */
+export async function syncFallbackUserMirror(
+  env: WorkerBindings,
+  user: {
+    id: number;
+    username: string;
+    displayName: string;
+    role?: string | null;
+    fallbackEnabled?: boolean | number | null;
+    passwordHash: string;
+    passwordSalt: string;
+  }
+): Promise<void> {
+  if (!canUseFallback(user)) return;
+  await upsertFallbackUserSnapshot(env, {
+    id: user.id,
+    username: user.username,
+    displayName: user.displayName,
+    passwordHash: user.passwordHash,
+    passwordSalt: user.passwordSalt,
+    fallbackEnabled: true,
+    updatedAt: Date.now(),
+  }).catch(() => {});
+}
 
 export const requireAdminRole = createMiddleware<WorkerAppEnv>(async (c, next) => {
   const user = c.get('authUser');

@@ -3,22 +3,14 @@ import { drizzle } from 'drizzle-orm/d1';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { validator } from 'hono/validator';
-import { deviceTokens, passwordResetCodes, sessions, users } from '../db/schema';
+import { nicknameBlockError, parseDisplayName, sanitizeNickname } from '../../shared/nickname';
+import { deviceTokens, passwordResetCodes, sessions, userAccessGrants, users } from '../db/schema';
 import {
-  buildSessionCookieHeader,
-  createSessionCookie,
-  deleteSession,
-  ensureDeviceTokensTable,
-  isAdminUser,
-  issueDeviceToken,
-  prepareDeviceToken,
-  prepareSession,
-  readBearerToken,
-  requireAuth,
-  resolveAuthUser,
-  revokeDeviceToken,
-  toPublicUser,
-} from '../lib/auth';
+  getAuthPolicy,
+  redeemPrivilegeCode,
+  registerUserWithInviteCode,
+} from '../lib/access-codes';
+import { verifyAdminSecretInput } from '../lib/admin-auth';
 import {
   ADMIN_FALLBACK_DEVICE_ID_MIN,
   createAdminFallbackDevice,
@@ -26,11 +18,29 @@ import {
   deleteAdminFallbackDevice,
   deleteAdminFallbackSession,
   getAdminFallbackDevice,
+  purgeFallbackUser,
 } from '../lib/admin-fallback-session';
-import { verifyAdminSecretInput } from '../lib/admin-auth';
+import {
+  buildSessionCookieHeader,
+  canUseFallback,
+  createSessionCookie,
+  deleteSession,
+  ensureDeviceTokensTable,
+  issueDeviceToken,
+  prepareDeviceToken,
+  prepareSession,
+  readBearerToken,
+  requireAuth,
+  resolveAuthUser,
+  revokeDeviceToken,
+  SUPER_ADMIN_USERNAME,
+  syncFallbackUserMirror,
+  toPublicUser,
+  verifyFallbackLoginUser,
+} from '../lib/auth';
 import { hashPassword, randomHex, verifyPassword } from '../lib/crypto';
-import { sha256 } from '../lib/key-store';
 import { changeDisplayName, readDisplayName } from '../lib/display-name';
+import { sha256 } from '../lib/key-store';
 import {
   ensurePasswordResetTable,
   hashResetCode,
@@ -39,13 +49,13 @@ import {
 } from '../lib/password-reset';
 import { clientIp, ipRateLimit, rateLimitAll } from '../lib/rate-limit';
 import type { WorkerAppEnv } from '../types';
-import { nicknameBlockError, parseDisplayName, sanitizeNickname } from '../../shared/nickname';
 
 export interface RegisterRequestBody {
   username: string;
   password: string;
   displayName?: string;
   deviceLabel?: string;
+  inviteCode?: string;
 }
 
 export interface ResetPasswordRequestBody {
@@ -68,8 +78,30 @@ const limitAuthBody = bodyLimit({
   onError: (c) => c.json({ error: '请求过大' }, 413),
 });
 
+const limitRedeemBody = bodyLimit({
+  maxSize: 4 * 1024,
+  onError: (c) => c.json({ error: '请求过大' }, 413),
+});
+
 function tooMany(c: Context<WorkerAppEnv>, retry: number) {
   return c.json({ error: '操作过于频繁，请稍后再试' }, 429, { 'Retry-After': String(retry) });
+}
+
+function isMissingGrantsTableError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  const cause =
+    err instanceof Error && 'cause' in err ? String((err as { cause?: unknown }).cause ?? '') : '';
+  return /no such table:\s*user_access_grants/i.test(`${msg} ${cause}`);
+}
+
+/** 生产 Worker 通过 waitUntil 非阻塞执行；离线 Node 测试环境无 ExecutionContext 时直接等待确保确定性。 */
+async function scheduleBestEffort(c: Context<WorkerAppEnv>, task: Promise<unknown>): Promise<void> {
+  const safe = task.catch(() => {});
+  try {
+    c.executionCtx.waitUntil(safe);
+  } catch {
+    await safe;
+  }
 }
 
 /**
@@ -109,18 +141,40 @@ async function verifyLogin(c: Context<WorkerAppEnv>, { username, password }: Log
   if (!c.env?.DB) return c.json({ error: '数据库未配置' }, 500);
   const db = drizzle(c.env.DB);
 
-  const findByUsername = (name: string) => db
-    .select({
-      id: users.id,
-      username: users.username,
-      displayName: users.displayName,
-      role: users.role,
-      passwordHash: users.passwordHash,
-      passwordSalt: users.passwordSalt,
-    })
-    .from(users)
-    .where(eq(users.username, name))
-    .get();
+  const findByUsername = async (name: string) => {
+    try {
+      return await db
+        .select({
+          id: users.id,
+          username: users.username,
+          displayName: users.displayName,
+          role: users.role,
+          passwordHash: users.passwordHash,
+          passwordSalt: users.passwordSalt,
+          permissions: userAccessGrants.permissionsJson,
+          fallbackEnabled: userAccessGrants.fallbackEnabled,
+        })
+        .from(users)
+        .leftJoin(userAccessGrants, eq(userAccessGrants.userId, users.id))
+        .where(eq(users.username, name))
+        .get();
+    } catch (err) {
+      if (!isMissingGrantsTableError(err)) throw err;
+      const base = await db
+        .select({
+          id: users.id,
+          username: users.username,
+          displayName: users.displayName,
+          role: users.role,
+          passwordHash: users.passwordHash,
+          passwordSalt: users.passwordSalt,
+        })
+        .from(users)
+        .where(eq(users.username, name))
+        .get();
+      return base ? { ...base, permissions: null, fallbackEnabled: null } : undefined;
+    }
+  };
 
   // 兼容旧账号的原始用户名。只有查无此人时才按注册规则查找，密码只验证一次。
   const normalized = sanitizeNickname(username);
@@ -129,24 +183,34 @@ async function verifyLogin(c: Context<WorkerAppEnv>, { username, password }: Log
     user = (await findByUsername(username)) ??
       (normalized !== username ? await findByUsername(normalized) : undefined);
   } catch {
-    // D1 读额度用完时连 users 都读不出来（2026-12-31 凌晨手机管理员
-    // 登不进去的真因：此前备用只覆盖写额度，读额度耗尽直接 500）。
-    // 管理员应急登录：用户名 + ADMIN_SECRET 作密码，身份按
-    // ADMIN_USER_ID 合成，会话/设备令牌落备用 DO，同步仍归真实 id；
-    // D1 恢复后此路自动关闭（只在读失败时走），日常仍用账号密码。
-    // 普通用户明确报繁忙而不是 500。限流已在上面按 IP+用户名生效。
-    if (username.toLowerCase() === 'zhoushoutong' &&
-        await verifyAdminSecretInput(password, c.env)) {
+    // D1 读额度耗尽兜底：
+    // (a) 保留 zhoushoutong + ADMIN_SECRET 应急入口；
+    // (b) 查询 DO 认证镜像（仅限 super_admin 与特权绑定用户），验 PBKDF2 密码，
+    //     非超管一律降级为普通 user + fallbackEnabled: true（绝不提权 admin 或泄露隐藏题库）。
+    if (
+      username.toLowerCase() === SUPER_ADMIN_USERNAME &&
+      (await verifyAdminSecretInput(password, c.env))
+    ) {
       const id = Number(c.env.ADMIN_USER_ID);
       return {
         db,
+        fromFallback: true,
         user: toPublicUser({
           id: Number.isSafeInteger(id) && id > 0 ? id : 2,
-          username: 'zhoushoutong',
-          displayName: 'zhoushoutong',
+          username: SUPER_ADMIN_USERNAME,
+          displayName: SUPER_ADMIN_USERNAME,
           role: 'super_admin',
+          fallbackEnabled: true,
         }),
       };
+    }
+
+    const fallbackLogin = await verifyFallbackLoginUser(c.env, username, password);
+    if (fallbackLogin === 'invalid_password') {
+      return c.json({ error: '用户名或密码错误' }, 401);
+    }
+    if (fallbackLogin !== 'not_found') {
+      return { db, fromFallback: true, user: fallbackLogin.user };
     }
     return c.json({ error: '登录服务繁忙，请稍后再试' }, 503, { 'Retry-After': '300' });
   }
@@ -159,10 +223,20 @@ async function verifyLogin(c: Context<WorkerAppEnv>, { username, password }: Log
   if (!(await verifyPassword(password, user.passwordSalt, user.passwordHash))) {
     return c.json({ error: '用户名或密码错误' }, 401);
   }
-  return { db, user: toPublicUser(user) };
+
+  const publicUser = toPublicUser(user);
+  if (canUseFallback(publicUser)) {
+    await scheduleBestEffort(c, syncFallbackUserMirror(c.env, user));
+  }
+  return { db, fromFallback: false, user: publicUser };
 }
 
 export const authRoutes = new Hono<WorkerAppEnv>()
+  .get('/policy', async (c) => {
+    const policy = await getAuthPolicy(c.env, { kvFirst: true });
+    // 公开策略仅暴露注册模式，绝不泄露特权上限或操作人信息。
+    return c.json({ registrationMode: policy.registrationMode }, 200);
+  })
   .post(
     '/register',
     limitAuthBody,
@@ -185,11 +259,13 @@ export const authRoutes = new Hono<WorkerAppEnv>()
       const rawDisplayName = typeof value.displayName === 'string' ? value.displayName.trim() : '';
       const parsed = parseDisplayName(rawDisplayName || username);
       if (!parsed.ok) return c.json({ error: parsed.error }, 400);
+      const inviteCode = typeof value.inviteCode === 'string' ? value.inviteCode.trim() : undefined;
       const validated: RegisterRequestBody = {
         username: sanitizeNickname(username),
         password,
         displayName: parsed.value,
         deviceLabel: typeof value.deviceLabel === 'string' ? value.deviceLabel : undefined,
+        ...(inviteCode ? { inviteCode } : {}),
       };
       return validated;
     }),
@@ -198,11 +274,44 @@ export const authRoutes = new Hono<WorkerAppEnv>()
         return c.json({ error: '数据库未配置' }, 500);
       }
 
-      const { username, password, displayName = username, deviceLabel } = c.req.valid('json');
+      const { username, password, displayName = username, deviceLabel, inviteCode } = c.req.valid('json');
       const retry = authRateRetry(c.req.raw, 'register', username);
       if (retry) return tooMany(c, retry);
+
+      const policy = await getAuthPolicy(c.env, { fresh: true });
+      if (policy.registrationMode === 'closed') {
+        return c.json({ error: '当前已暂停新用户注册', code: 'registration_closed' }, 403);
+      }
+
       const db = drizzle(c.env.DB);
 
+      if (policy.registrationMode === 'invite_only') {
+        if (!inviteCode) {
+          return c.json({ error: '当前仅限邀请码注册，请输入邀请码', code: 'invite_code_required' }, 400);
+        }
+        if (deviceLabel !== undefined) await ensureDeviceTokensTable(c.env.DB);
+        const result = await registerUserWithInviteCode(c.env, c.req.raw, {
+          username,
+          displayName,
+          password,
+          inviteCode,
+        });
+        if (!result.ok) {
+          return c.json(
+            { error: result.error, code: result.code },
+            result.status,
+            result.retryAfter ? { 'Retry-After': String(result.retryAfter) } : undefined
+          );
+        }
+        const user = toPublicUser({ id: result.userId, username, displayName, role: 'user' });
+        if (deviceLabel !== undefined) {
+          return c.json({ user, ...await issueDeviceToken(c.env.DB, user.id, deviceLabel) }, 201);
+        }
+        c.header('Set-Cookie', await createSessionCookie(db, result.userId, c.req.raw));
+        return c.json({ user }, 201);
+      }
+
+      // open 模式：忽略且绝不消耗 inviteCode
       const existing = await db
         .select({ id: users.id })
         .from(users)
@@ -241,49 +350,78 @@ export const authRoutes = new Hono<WorkerAppEnv>()
   .post('/login', limitAuthBody, validateLogin, async (c) => {
     const login = await verifyLogin(c, c.req.valid('json'));
     if (login instanceof Response) return login;
-    try {
-      c.header('Set-Cookie', await createSessionCookie(login.db, login.user.id, c.req.raw));
-    } catch {
-      // D1 写额度用完时 sessions 写不进去：管理员改走备用 DO 会话（Cu 定版只给管理员），
-      // 普通用户明确报繁忙而不是 500，本地刷题不受影响、额度恢复后可登录。
-      if (isAdminUser(login.user)) {
-        const session = await prepareSession(login.user.id, c.req.raw);
-        const stored = await createAdminFallbackSession(c.env, session.values.token, {
-          user: login.user, expiresAt: session.values.expiresAt,
-        });
-        if (stored) {
-          c.header('Set-Cookie', session.cookie);
-          return c.json({ user: login.user }, 200);
-        }
+    if (!login.fromFallback) {
+      try {
+        c.header('Set-Cookie', await createSessionCookie(login.db, login.user.id, c.req.raw));
+        return c.json({ user: login.user }, 200);
+      } catch {
+        // D1 写额度耗尽，下方对超管与特权用户回落 DO 备用会话。
       }
-      return c.json({ error: '登录服务繁忙，请稍后再试' }, 503, { 'Retry-After': '300' });
     }
-    return c.json({ user: login.user }, 200);
+    if (canUseFallback(login.user)) {
+      const session = await prepareSession(login.user.id, c.req.raw);
+      const stored = await createAdminFallbackSession(c.env, session.values.token, {
+        user: login.user,
+        expiresAt: session.values.expiresAt,
+      });
+      if (stored) {
+        c.header('Set-Cookie', session.cookie);
+        return c.json({ user: login.user }, 200);
+      }
+    }
+    return c.json({ error: '登录服务繁忙，请稍后再试' }, 503, { 'Retry-After': '300' });
   })
   .post('/device-login', limitAuthBody, validateLogin, async (c) => {
     const input = c.req.valid('json');
     const login = await verifyLogin(c, input);
     if (login instanceof Response) return login;
-    try {
-      const issued = await issueDeviceToken(c.env.DB, login.user.id, input.label);
-      return c.json({ user: login.user, ...issued }, 200);
-    } catch {
-      // 手机 App 登录走设备令牌：D1 写额度用完时管理员改走备用 DO
-      // 设备令牌（与备用会话同实例），普通用户明确报繁忙。
-      if (isAdminUser(login.user)) {
-        const prepared = await prepareDeviceToken(login.user.id, input.label);
-        const device = {
-          id: ADMIN_FALLBACK_DEVICE_ID_MIN + (parseInt(randomHex(3), 16) % 90_000_000),
-          label: prepared.values.label,
-          expiresAt: prepared.values.expiresAt,
-        };
-        const stored = await createAdminFallbackDevice(c.env, prepared.values.tokenHash, {
-          user: login.user, device, expiresAt: prepared.values.expiresAt,
-        });
-        if (stored) return c.json({ user: login.user, token: prepared.token, device }, 200);
+    if (!login.fromFallback) {
+      try {
+        const issued = await issueDeviceToken(c.env.DB, login.user.id, input.label);
+        return c.json({ user: login.user, ...issued }, 200);
+      } catch {
+        // D1 写额度耗尽，下方对超管与特权用户回落 DO 备用设备令牌。
       }
-      return c.json({ error: '登录服务繁忙，请稍后再试' }, 503, { 'Retry-After': '300' });
     }
+    if (canUseFallback(login.user)) {
+      const prepared = await prepareDeviceToken(login.user.id, input.label);
+      const device = {
+        id: ADMIN_FALLBACK_DEVICE_ID_MIN + (parseInt(randomHex(3), 16) % 90_000_000),
+        label: prepared.values.label,
+        expiresAt: prepared.values.expiresAt,
+      };
+      const stored = await createAdminFallbackDevice(c.env, prepared.values.tokenHash, {
+        user: login.user,
+        device,
+        expiresAt: prepared.values.expiresAt,
+      });
+      if (stored) return c.json({ user: login.user, token: prepared.token, device }, 200);
+    }
+    return c.json({ error: '登录服务繁忙，请稍后再试' }, 503, { 'Retry-After': '300' });
+  })
+  .post('/redeem-privilege', requireAuth, limitRedeemBody, async (c) => {
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
+      return c.json({ error: '请求格式错误', code: 'privilege_code_invalid' }, 400);
+    }
+    const rawCode =
+      body && typeof body === 'object' && !Array.isArray(body) && typeof (body as { code?: unknown }).code === 'string'
+        ? (body as { code: string }).code.trim()
+        : '';
+    if (!rawCode) {
+      return c.json({ error: '请输入特权码', code: 'privilege_code_invalid' }, 400);
+    }
+    const result = await redeemPrivilegeCode(c.env, c.req.raw, c.get('authUser'), rawCode);
+    if (!result.ok) {
+      return c.json(
+        { error: result.error, code: result.code },
+        result.status,
+        result.retryAfter ? { 'Retry-After': String(result.retryAfter) } : undefined
+      );
+    }
+    return c.json({ ok: true, user: result.user }, 200);
   })
   .post('/device-revoke', requireAuth, limitAuthBody, async (c) => {
     const user = c.get('authUser');
@@ -301,10 +439,10 @@ export const authRoutes = new Hono<WorkerAppEnv>()
       return c.json({ error: '请指定有效的设备 ID' }, 400);
     }
     if (deviceId >= ADMIN_FALLBACK_DEVICE_ID_MIN) {
-      const raw = readBearerToken(c.req.raw) ?? '';
-      const fallback = raw ? await getAdminFallbackDevice(c.env, await sha256(raw)) : null;
+      const rawToken = readBearerToken(c.req.raw) ?? '';
+      const fallback = rawToken ? await getAdminFallbackDevice(c.env, await sha256(rawToken)) : null;
       if (!fallback || fallback.device.id !== deviceId ||
-          !await deleteAdminFallbackDevice(c.env, await sha256(raw))) {
+          !await deleteAdminFallbackDevice(c.env, await sha256(rawToken))) {
         return c.json({ error: '未找到指定设备' }, 404);
       }
       return c.json({ ok: true }, 200);
@@ -335,7 +473,7 @@ export const authRoutes = new Hono<WorkerAppEnv>()
       // D1 额度用完时设备列表只回当前备用设备，不打 500 挡住设置页。
       const raw = readBearerToken(c.req.raw) ?? '';
       const fallback = raw ? await getAdminFallbackDevice(c.env, await sha256(raw)) : null;
-      const devices = fallback && isAdminUser(fallback.user)
+      const devices = fallback && canUseFallback(fallback.user)
         ? [{ ...fallback.device, createdAt: 0, lastSeenAt: 0, current: true }]
         : [];
       return c.json({ devices });
@@ -373,16 +511,42 @@ export const authRoutes = new Hono<WorkerAppEnv>()
       const invalid = () => c.json({ error: '用户名或重置码无效，或重置码已过期、已使用' }, 400);
       const now = Date.now();
 
-      const user = await db
-        .select({
-          id: users.id,
-          username: users.username,
-          displayName: users.displayName,
-          role: users.role,
-        })
-        .from(users)
-        .where(eq(users.username, username))
-        .get();
+      let user: {
+        id: number;
+        username: string;
+        displayName: string;
+        role: string;
+        permissions: string | null;
+        fallbackEnabled: number | null;
+      } | undefined;
+      try {
+        user = await db
+          .select({
+            id: users.id,
+            username: users.username,
+            displayName: users.displayName,
+            role: users.role,
+            permissions: userAccessGrants.permissionsJson,
+            fallbackEnabled: userAccessGrants.fallbackEnabled,
+          })
+          .from(users)
+          .leftJoin(userAccessGrants, eq(userAccessGrants.userId, users.id))
+          .where(eq(users.username, username))
+          .get();
+      } catch (err) {
+        if (!isMissingGrantsTableError(err)) throw err;
+        const base = await db
+          .select({
+            id: users.id,
+            username: users.username,
+            displayName: users.displayName,
+            role: users.role,
+          })
+          .from(users)
+          .where(eq(users.username, username))
+          .get();
+        user = base ? { ...base, permissions: null, fallbackEnabled: null } : undefined;
+      }
       if (!user) return invalid();
 
       // 当前有效的重置码：未使用且未过期（同一账号同时最多一个，生成新码会作废旧码）
@@ -447,6 +611,17 @@ export const authRoutes = new Hono<WorkerAppEnv>()
         db.update(deviceTokens).set({ revokedAt: claimedAt })
           .where(and(eq(deviceTokens.userId, user.id), isNull(deviceTokens.revokedAt), claimedHere)),
       ] as const;
+
+      const syncMirrorAfterReset = async () => {
+        if (!canUseFallback(user)) return;
+        await purgeFallbackUser(c.env, user.id).catch(() => {});
+        await syncFallbackUserMirror(c.env, {
+          ...user,
+          passwordHash: hashHex,
+          passwordSalt: saltHex,
+        });
+      };
+
       // 新设备必须在旧设备吊销后、同一事务内签发。未抢到重置码的请求不能插入凭证。
       if ('token' in credential) {
         const { values, token } = credential;
@@ -464,6 +639,7 @@ export const authRoutes = new Hono<WorkerAppEnv>()
         });
         const [claimed, , , , [device]] = await db.batch([...changes, insert]);
         if (!claimed.length || !device) return invalid();
+        await scheduleBestEffort(c, syncMirrorAfterReset());
         return c.json({ ok: true, user: toPublicUser(user), token, device }, 200);
       }
       const { values, cookie } = credential;
@@ -477,6 +653,7 @@ export const authRoutes = new Hono<WorkerAppEnv>()
         }).from(passwordResetCodes).where(mine)),
       ]);
       if (!claimed.length) return invalid();
+      await scheduleBestEffort(c, syncMirrorAfterReset());
       c.header('Set-Cookie', cookie);
       return c.json({ ok: true, user: toPublicUser(user) }, 200);
     }
@@ -501,7 +678,34 @@ export const authRoutes = new Hono<WorkerAppEnv>()
       const { displayName } = c.req.valid('json');
       if (displayName !== user.displayName) {
         const updated = await changeDisplayName(c.env.DB, user.id, displayName);
-        if (updated) return c.json(updated, 200);
+        if (updated) {
+          if (canUseFallback(user)) {
+            await scheduleBestEffort(
+              c,
+              drizzle(c.env.DB)
+                .select({
+                  id: users.id,
+                  username: users.username,
+                  displayName: users.displayName,
+                  role: users.role,
+                  passwordHash: users.passwordHash,
+                  passwordSalt: users.passwordSalt,
+                })
+                .from(users)
+                .where(eq(users.id, user.id))
+                .get()
+                .then((row) =>
+                  row
+                    ? syncFallbackUserMirror(c.env, {
+                        ...row,
+                        fallbackEnabled: user.fallbackEnabled,
+                      })
+                    : undefined
+                )
+            );
+          }
+          return c.json(updated, 200);
+        }
       }
       // 另一台设备可能刚改过，返回最新昵称和额度，避免前端仍显示可用。
       const status = await readDisplayName(c.env.DB, user.id);

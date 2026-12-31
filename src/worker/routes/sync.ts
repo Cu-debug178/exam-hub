@@ -5,7 +5,8 @@ import type { IncrementalSyncResponse, UserSettingsRecord } from '../../shared/t
 import { defaultFilter } from '../../shared/sync-filter';
 import { userSettings, userSync } from '../db/schema';
 import { bodyLimit } from 'hono/body-limit';
-import { requireAuth } from '../lib/auth';
+import { canUseFallback, requireAuth } from '../lib/auth';
+import { armAutoDrain } from '../lib/auto-drain';
 import { ipRateLimit, rateLimitAll } from '../lib/rate-limit';
 import { stashFailedSync } from '../lib/backup-stash';
 import {
@@ -78,7 +79,8 @@ export const syncRoutes = new Hono<WorkerAppEnv>().post(
   async (c) => {
     const authUser = c.get('authUser');
     const userId = authUser.id;
-    const isAdmin = authUser.role === 'admin';
+    // 严格按备用特权判定：仅 super_admin 与显式绑定特权用户可走 DO 备用，子管理员默认不享有。
+    const hasFallback = canUseFallback(authUser);
     const body = c.req.valid('json');
     // 白名单/行数上限会过滤 changes，回执按发送条数确认（客户端校验此口径）。
     const sentChanges = body.changes.length;
@@ -97,27 +99,33 @@ export const syncRoutes = new Hono<WorkerAppEnv>().post(
       settingsApplied = await applySyncWrites(db, userId, body);
     } catch (err) {
       logWorkerError('sync-write', err, '/api/sync', 503);
-      // 管理员备用（Cu 2026-12-30 定版：只让管理员使用）：D1 写不进去时先落
-      // DO 备用库并正常回执，管理员刷题同步不中断；普通用户保持暂存+503 退避。
-      // 管理员备用成功就不再写 KV 暂存（省 KV 写额度，搬回走备用库自动回放），
-      // 备用也失败才落暂存兜底。
-      if (isAdmin) {
+      // 超级管理员与备用通道特权用户：D1 写不进去时先落 DO 备用库并正常回执，同时武装自动排空；
+      // 普通用户（含未获特权的子管理员）保持 KV+Altare 暂存 + 503 退避（暂存成功后同样武装自动排空）。
+      if (hasFallback) {
+        const stampedSettings = body.settings
+          ? { ...body.settings, updatedAt: body.settings.updatedAt ?? Date.now() }
+          : undefined;
         fallback = await adminFallbackMerge(c.env, userId, {
-          changes: body.changes, settings: body.settings, resetGeneration: generation,
+          changes: body.changes,
+          settings: stampedSettings,
+          resetGeneration: generation,
         });
+        if (fallback) {
+          await armAutoDrain(c.env).catch(() => {});
+        }
       }
       if (!fallback) {
         await stashFailedSync(c.env, userId, body).catch(error => logWorkerError('backup-stash', error));
-        // 只有 D1 提交或管理员备用库确认才能清本地队列，云端副本不发回执。
+        // 只有 D1 提交或备用库确认才能清本地队列，云端暂存不发回执。
         return c.json({ error: '云端写入失败，请稍后重试' }, 503, { 'Retry-After': '30' });
       }
       settingsApplied = !!body.settings;
     }
 
-    if (isAdmin && !fallback) {
-      // D1 已恢复：先把备用库内容搬回 D1 并清空，再按正常路径回读下发。
+    if (hasFallback && !fallback) {
+      // D1 已恢复：先把备用库内容搬回 D1 并按 rev 条件清空，再按正常路径回读下发。
       // 本次请求无写入时 applySyncWrites 也会成功，搬回尝试失败（额度未恢复）
-      // 就保留备用内容并入回包，管理员另一台设备照样能拉到。
+      // 就保留备用内容并入回包，另一台设备照样能拉到。
       const stored = await adminFallbackPull(c.env, userId);
       if ((stored.changes.length || stored.settings) && stored.resetGeneration === generation) {
         try {
@@ -126,11 +134,13 @@ export const syncRoutes = new Hono<WorkerAppEnv>().post(
             changes: stored.changes.map(change => ({ ...change })),
             ...(stored.settings ? { settings: stored.settings } : {}),
           });
-          await adminFallbackClear(c.env, userId);
+          await adminFallbackClear(c.env, userId, stored.rev);
         } catch (err) {
           logWorkerError('sync-write', err, '/api/sync', 503);
           fallback = stored;
         }
+      } else if ((stored.changes.length || stored.settings) && stored.resetGeneration < generation) {
+        await adminFallbackClear(c.env, userId, stored.rev);
       } else if (stored.changes.length || stored.settings) {
         fallback = stored;
       }

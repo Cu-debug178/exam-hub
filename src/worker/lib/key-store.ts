@@ -54,14 +54,25 @@ function networkPrefix(ip: string): string {
     .slice(0, 4).map((v) => Number.parseInt(v, 16).toString(16)).join(':');
 }
 
+export type RateLimitSlotKind = 'admin' | 'activate' | 'issue' | 'invite_redeem' | 'privilege_redeem';
+
 /** PBKDF2 前原子预占，成功后退还失败额度。条件更新本身拒绝超额请求。 */
-export async function claimSlot(db: D1Database, request: Request, kind: 'admin' | 'activate' | 'issue', subject = '') {
+export async function claimSlot(db: D1Database, request: Request, kind: RateLimitSlotKind, subject = '') {
   const now = Date.now();
   const ip = (request.headers.get('cf-connecting-ip') || 'unknown').replace(/^::ffff:(?=\d+\.)/i, '');
   // 保留原有每 IPv4 地址的 20 次限制，IPv6 聚合到 /64，签发上限按网段统计。
   const prefix = kind === 'issue' || ip.includes(':') ? networkPrefix(ip) : ip;
-  const scope = kind + ':' + await sha256(prefix) + ':' + subject;
-  const [duration, limit] = kind === 'admin' ? [15 * minute, 10] : kind === 'issue' ? [day, 2000] : [10 * minute, 20];
+  // privilege_redeem 支持按 userId 独立维度（subject = 'user:<id>'），防止换 IP 绕过单账号限流。
+  const isUserScoped = kind === 'privilege_redeem' && subject.startsWith('user:');
+  const scope = isUserScoped
+    ? `${kind}:${subject}`
+    : `${kind}:${await sha256(prefix)}:${subject}`;
+  const [duration, limit] =
+    kind === 'admin' || kind === 'invite_redeem' || kind === 'privilege_redeem'
+      ? [15 * minute, 10]
+      : kind === 'issue'
+        ? [day, 2000]
+        : [10 * minute, 20];
   const start = Math.floor(now / duration) * duration;
   const retry = new KeyRateLimitError(Math.ceil((start + duration - now) / 1000));
   if (now - lastSweep > 60 * minute) {

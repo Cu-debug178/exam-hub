@@ -2,7 +2,23 @@ import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
-import type { AdminBankBaseVersion, ExamBank, Question } from '../../shared/types';
+import {
+  ADMIN_PERMISSIONS,
+  type AdminBankBaseVersion,
+  type AdminGlobalConfig,
+  type AdminPermission,
+  type ExamBank,
+  type Question,
+  type QuestionHiddenReason,
+} from '../../shared/types';
+import {
+  getQuestionHiddenReason,
+  hasHiddenConfigDiff,
+  hasNonHiddenConfigDiff,
+  normalizeAdminPermissions,
+  normalizeHiddenQuestions,
+  normalizePartialKeySubjects,
+} from '../../shared/visibility';
 import {
   aiQuota,
   aiUsage,
@@ -13,17 +29,30 @@ import {
   questionStates,
   quizCheckpoints,
   sessions,
+  userAccessGrants,
   userSettings,
   users,
 } from '../db/schema';
-import { ensureDeviceTokensTable, readBearerToken, requireAuth, requireAdminRole } from '../lib/auth';
+import {
+  ensureDeviceTokensTable,
+  normalizeUserRole,
+  readBearerToken,
+  requireAuth,
+  requireAdminRole,
+  SUPER_ADMIN_USERNAME,
+} from '../lib/auth';
+import { ensureAccessControlTables } from '../lib/access-codes';
+import { clearUserFallbackData, purgeFallbackUser } from '../lib/admin-fallback-session';
 import { getAiDefaults, setAiDefaults, todayUtc8 } from '../lib/ai-quota';
 import { getFeatureFlags, isFeatureFlagKey, setFeatureFlag } from '../lib/feature-flags';
 import {
   buildAdminCookieHeader,
   createAdminCookieHeader,
+  hasAdminPermission,
   isAdminSecretConfigured,
   requireAdminAuth,
+  requireAdminPermission,
+  requireSuperAdmin,
   resolveAdminPrincipal,
   verifyAdminSecretInput,
 } from '../lib/admin-auth';
@@ -38,10 +67,12 @@ import {
   validateAnnouncementPayload,
 } from '../lib/announcements';
 import {
+  AdminStoreError,
   isAdminConfigWrite,
   isPlainObject,
   listBankHistoryFromD1,
   loadAdminBankIndex,
+  loadAdminConfigWithMetaFromD1,
   normalizeQuestionType,
   readAdminBanks,
   resolveAdminFullCatalog,
@@ -58,6 +89,7 @@ import {
   validateQuestionWidgets,
   validateSingleQuestion,
 } from '../lib/bank-store';
+import { syncHiddenItemsMirror } from '../lib/hidden-mirror';
 import {
   ensurePasswordResetTable,
   generateResetCode,
@@ -65,6 +97,8 @@ import {
   normalizeResetCode,
   RESET_CODE_TTL_MS,
 } from '../lib/password-reset';
+import { PRIVATE_BANK_IDS, PRIVATE_SUBJECT_IDS } from '../lib/private-banks';
+import { listSubjectKeys } from '../lib/subject-keys';
 import { buildAdminTelemetryReport } from '../lib/telemetry';
 import {
   createLimitedSubjectKey, getSubjectKeyAdminOverview, keySubjects,
@@ -73,7 +107,10 @@ import {
 import { randomKeyPart } from '../../shared/key-format';
 import { claimSlot, KeyRateLimitError, withKeyStore } from '../lib/key-store';
 import { clientIp, rateLimitAll } from '../lib/rate-limit';
-import type { WorkerAppEnv } from '../types';
+import type { AdminPrincipal, WorkerAppEnv, WorkerBindings } from '../types';
+import { adminCodesRoutes } from './admin-codes';
+import { adminOpsRoutes } from './admin-ops';
+import { adminVisibilityRoutes } from './admin-visibility';
 import { adminBackupRoutes } from './backup';
 import { adminFeedbackRoutes } from './feedback';
 
@@ -83,6 +120,10 @@ interface AdminUserSummaryRow {
   display_name: string;
   role: string;
   created_at: string;
+  permissions_json?: string | null;
+  fallback_enabled?: number | null;
+  fallback_granted_at?: number | null;
+  fallback_code_id?: string | null;
   synced_exams: number | null;
   question_states: number | null;
   mistake_count: number | null;
@@ -93,12 +134,17 @@ interface AdminUserSummaryRow {
 
 // 概览与用户列表共用同一统计口径。先按用户汇总题目，再关联会话，避免两侧多行相乘。
 const userSummarySql = (where = '') => `SELECT u.id, u.username, u.display_name, u.role, u.created_at,
+       g.permissions_json,
+       g.fallback_enabled,
+       g.fallback_granted_at,
+       g.fallback_code_id,
        COUNT(DISTINCT qs.exam_id) AS synced_exams,
        COUNT(qs.qid) AS question_states,
        SUM(CASE WHEN qs.is_mistake = 1 THEN 1 ELSE 0 END) AS mistake_count,
        SUM(CASE WHEN qs.is_mastered = 1 THEN 1 ELSE 0 END) AS mastered_count,
        MAX(COALESCE(MAX(qs.updated_at), 0), COALESCE(MAX(us.updated_at), 0)) AS last_sync_at
 FROM users u
+LEFT JOIN user_access_grants g ON g.user_id = u.id
 LEFT JOIN user_settings us ON us.user_id = u.id
 LEFT JOIN question_states qs ON qs.user_id = u.id
 ${where}
@@ -107,11 +153,23 @@ ORDER BY u.id ASC`;
 
 function userSummary(row: AdminUserSummaryRow) {
   const lastSyncAt = Number(row.last_sync_at || 0);
+  const role = normalizeUserRole({ username: row.username, role: row.role });
+  const permissions: AdminPermission[] =
+    role === 'super_admin'
+      ? [...ADMIN_PERMISSIONS]
+      : role === 'admin'
+        ? normalizeAdminPermissions(row.permissions_json)
+        : [];
+  const fallbackEnabled = role === 'super_admin' || Boolean(row.fallback_enabled);
   return {
     id: row.id,
     username: row.username,
     displayName: row.display_name,
-    role: row.role || 'user',
+    role,
+    permissions,
+    fallbackEnabled,
+    fallbackGrantedAt: row.fallback_granted_at ?? null,
+    fallbackCodeId: row.fallback_code_id ?? null,
     createdAt: row.created_at,
     syncedExams: Number(row.synced_exams || 0),
     questionStates: Number(row.question_states || 0),
@@ -119,6 +177,63 @@ function userSummary(row: AdminUserSummaryRow) {
     masteredCount: Number(row.mastered_count || 0),
     lastSyncAt: lastSyncAt > 0 ? lastSyncAt : null,
   };
+}
+
+/** 子管理员禁止触及私有科目（dip / javaee-ai）与已设密钥锁定科目，防止借后台接口旁路泄露隐藏题库。 */
+async function restrictedSubjectsForPrincipal(
+  principal: AdminPrincipal,
+  env: WorkerBindings
+): Promise<Set<string> | null> {
+  if (principal.role === 'super_admin') return null;
+  const restricted = new Set<string>(PRIVATE_SUBJECT_IDS);
+  const keys = await listSubjectKeys(env);
+  for (const rec of keys) restricted.add(rec.subjectId);
+  return restricted;
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string');
+}
+
+function isStringListMap(value: unknown): value is Record<string, string[]> {
+  return isPlainObject(value) && Object.values(value).every(isStringArray);
+}
+
+function sameSortedStrings(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function touchesRestrictedVisibility(
+  prev: AdminGlobalConfig,
+  next: AdminGlobalConfig,
+  restrictedSubjects: ReadonlySet<string>
+): boolean {
+  const filterSubj = (list: readonly string[] | undefined) =>
+    Array.from(new Set((list ?? []).filter((s) => restrictedSubjects.has(s)))).sort();
+  if (!sameSortedStrings(filterSubj(prev.hiddenSubjects), filterSubj(next.hiddenSubjects))) {
+    return true;
+  }
+  if (!sameSortedStrings(filterSubj(prev.partialKeySubjects), filterSubj(next.partialKeySubjects))) {
+    return true;
+  }
+  const filterPrivBanks = (list: readonly string[] | undefined) =>
+    Array.from(new Set((list ?? []).filter((b) => PRIVATE_BANK_IDS.has(b)))).sort();
+  if (!sameSortedStrings(filterPrivBanks(prev.hiddenBanks), filterPrivBanks(next.hiddenBanks))) {
+    return true;
+  }
+  for (const bankId of PRIVATE_BANK_IDS) {
+    const prevTopics = Array.from(new Set(prev.hiddenTopics?.[bankId] ?? [])).sort();
+    const nextTopics = Array.from(new Set(next.hiddenTopics?.[bankId] ?? [])).sort();
+    if (!sameSortedStrings(prevTopics, nextTopics)) return true;
+    const prevQs = Array.from(new Set(prev.hiddenQuestions?.[bankId] ?? [])).sort();
+    const nextQs = Array.from(new Set(next.hiddenQuestions?.[bankId] ?? [])).sort();
+    if (!sameSortedStrings(prevQs, nextQs)) return true;
+  }
+  return false;
 }
 
 interface TopMistakeRow {
@@ -139,13 +254,21 @@ function presetPaperTitlesReferencing(bank: ExamBank, qids: ReadonlySet<string>)
 
 const protectedAdminRoutes = new Hono<WorkerAppEnv>()
   .use('*', requireAdminAuth)
+  .route('/', adminCodesRoutes)
+  .route('/', adminOpsRoutes)
+  .route('/', adminVisibilityRoutes)
+  .use('/backup', requireSuperAdmin)
+  .use('/backup/*', requireSuperAdmin)
   .route('/backup', adminBackupRoutes)
+  .use('/feedback', requireSuperAdmin)
+  .use('/feedback/*', requireSuperAdmin)
   .route('/feedback', adminFeedbackRoutes)
   // -------------------------------------------------------------------------
   // 1. Overview Dashboard: Catalog stats + D1 user/state stats + Top 10 Mistakes
   // -------------------------------------------------------------------------
-  .get('/overview', async (c) => {
+  .get('/overview', requireSuperAdmin, async (c) => {
     const principal = c.get('adminPrincipal');
+    await ensureAccessControlTables(c.env.DB);
     const db = drizzle(c.env.DB);
     const now = Date.now();
 
@@ -288,23 +411,28 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
   // -------------------------------------------------------------------------
   // 2. Catalog, Visibility Config & Bank Override / History / Rollback
   // -------------------------------------------------------------------------
-  .get('/catalog', async (c) => {
+  .get('/catalog', requireAdminPermission('bank:edit', 'bank:hide'), async (c) => {
+    const principal = c.get('adminPrincipal');
     const data = await resolveAdminFullCatalog(c.req.raw, c.env);
+    const subjects =
+      principal.role === 'super_admin'
+        ? data.subjects
+        : data.subjects.filter((s) => !PRIVATE_SUBJECT_IDS.has(s.id) && !s.hasKey);
     return c.json(
       {
-        subjects: data.subjects,
+        subjects,
         config: data.config,
         configVersion: data.configVersion,
       },
       200
     );
   })
-  .get('/subject-keys', async (c) => {
+  .get('/subject-keys', requireSuperAdmin, async (c) => {
     const subjects = await withKeyStore(c.env, () => getSubjectKeyAdminOverview(c.req.raw, c.env));
     return c.json({ subjects });
   })
-  .use('/subjects/:id/*', async (c, next) => {
-    const id = c.req.param('id');
+  .use('/subjects/:id/*', requireSuperAdmin, async (c, next) => {
+    const id = c.req.param('id') ?? '';
     if (!/^[a-zA-Z0-9_-]{1,64}$/.test(id) || !(await withKeyStore(c.env, () => keySubjects(c.req.raw, c.env))).has(id)) {
       return c.json({ error: '科目不存在' }, 404);
     }
@@ -362,7 +490,8 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     const ok = await revokeLimitedSubjectKey(c.env, subjectId, id);
     return ok ? c.json({ ok, subjectId, id }) : c.json({ error: '密钥不存在' }, 404);
   })
-  .put('/config', async (c) => {
+  .put('/config', requireAdminPermission('bank:edit', 'bank:hide'), async (c) => {
+    const principal = c.get('adminPrincipal');
     let body: unknown;
     try {
       body = await c.req.json();
@@ -370,14 +499,75 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       return c.json({ error: '请求体不是有效 JSON' }, 400);
     }
     if (!isAdminConfigWrite(body)) return c.json({ error: '全局配置缺少必填字段或字段类型错误' }, 400);
-    const saved = await saveAdminConfigToD1(c.env, body, 'baseVersion' in body ? body.baseVersion : undefined);
+    if (body.hiddenQuestions !== undefined && !isStringListMap(body.hiddenQuestions)) {
+      return c.json({ error: 'hiddenQuestions 字段格式错误' }, 400);
+    }
+    if (body.partialKeySubjects !== undefined && !isStringArray(body.partialKeySubjects)) {
+      return c.json({ error: 'partialKeySubjects 字段格式错误' }, 400);
+    }
+
+    const currentMeta = await loadAdminConfigWithMetaFromD1(c.env, true);
+    if (currentMeta.readFailed) throw new AdminStoreError('admin_read_failed');
+
+    const mergedDefaultMockSources = Object.fromEntries(
+      Object.entries(body.defaultMockSources).map(([id, source]) => [
+        id,
+        Object.keys(source).length ? { ...currentMeta.config.defaultMockSources[id], ...source } : {},
+      ])
+    );
+    const nextConfig: AdminGlobalConfig = {
+      ...currentMeta.config,
+      ...body,
+      defaultMockSources: mergedDefaultMockSources,
+      ...(body.hiddenQuestions !== undefined
+        ? { hiddenQuestions: normalizeHiddenQuestions(body.hiddenQuestions) }
+        : currentMeta.config.hiddenQuestions !== undefined
+          ? { hiddenQuestions: currentMeta.config.hiddenQuestions }
+          : {}),
+      ...(body.partialKeySubjects !== undefined
+        ? { partialKeySubjects: normalizePartialKeySubjects(body.partialKeySubjects) }
+        : currentMeta.config.partialKeySubjects !== undefined
+          ? { partialKeySubjects: currentMeta.config.partialKeySubjects }
+          : {}),
+    };
+
+    if (principal.role !== 'super_admin') {
+      if (hasHiddenConfigDiff(currentMeta.config, nextConfig)) {
+        if (!hasAdminPermission(principal, 'bank:hide')) {
+          return c.json(
+            { error: '当前账号缺少内容隐藏管理权限', requiredPermissions: ['bank:hide'] },
+            403
+          );
+        }
+        const restricted = await restrictedSubjectsForPrincipal(principal, c.env);
+        if (restricted && touchesRestrictedVisibility(currentMeta.config, nextConfig, restricted)) {
+          return c.json({ error: '无权修改私有或密钥保护科目的隐藏规则' }, 403);
+        }
+      }
+      if (hasNonHiddenConfigDiff(currentMeta.config, nextConfig)) {
+        if (!hasAdminPermission(principal, 'bank:edit')) {
+          return c.json(
+            { error: '当前账号缺少题库编辑权限', requiredPermissions: ['bank:edit'] },
+            403
+          );
+        }
+      }
+    }
+
+    const saved = await saveAdminConfigToD1(c.env, nextConfig, 'baseVersion' in body ? body.baseVersion : undefined);
+    await syncHiddenItemsMirror(c.env).catch(() => {});
     return c.json({ ok: true, ...saved }, 200);
   })
-  .get('/banks/:id', async (c) => {
+  .get('/banks/:id', requireAdminPermission('bank:edit', 'bank:hide'), async (c) => {
     const bankId = c.req.param('id').trim();
+    const principal = c.get('adminPrincipal');
     const resolved = await resolveRawBankForAdmin(c.req.raw, c.env, bankId);
     if (!resolved) {
       return c.json({ error: '未找到指定题库' }, 404);
+    }
+    const restricted = await restrictedSubjectsForPrincipal(principal, c.env);
+    if (restricted?.has(resolved.bank.subjectId)) {
+      return c.json({ error: '无权访问私有或密钥保护科目的题库' }, 403);
     }
     const history = await listBankHistoryFromD1(c.env, bankId);
     return c.json(
@@ -394,7 +584,7 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       200
     );
   })
-  .put('/banks/:id', async (c) => {
+  .put('/banks/:id', requireAdminPermission('bank:edit'), async (c) => {
     const bankId = c.req.param('id').trim();
     const principal = c.get('adminPrincipal');
     let body: unknown;
@@ -415,7 +605,15 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       return c.json({ error: validated.error }, 400);
     }
 
+    const restricted = await restrictedSubjectsForPrincipal(principal, c.env);
+    if (restricted?.has(validated.bank.subjectId)) {
+      return c.json({ error: '无权修改私有或密钥保护科目的题库' }, 403);
+    }
+
     const base = await resolveBankForWrite(c.req.raw, c.env, bankId, isPlainObject(body) ? body.baseVersion : undefined);
+    if (restricted && base.bank && restricted.has(base.bank.subjectId)) {
+      return c.json({ error: '无权修改私有或密钥保护科目的题库' }, 403);
+    }
     const saved = await saveBankOverrideWithHistory(c.env, base, validated.bank, {
       summary,
       updatedBy: principal.label,
@@ -432,7 +630,7 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       200
     );
   })
-  .post('/banks/:id/rollback', async (c) => {
+  .post('/banks/:id/rollback', requireAdminPermission('bank:edit'), async (c) => {
     const bankId = c.req.param('id').trim();
     const principal = c.get('adminPrincipal');
     let body: unknown;
@@ -447,6 +645,10 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     }
 
     const base = await resolveBankForWrite(c.req.raw, c.env, bankId, isPlainObject(body) ? body.baseVersion : undefined);
+    const restricted = await restrictedSubjectsForPrincipal(principal, c.env);
+    if (restricted && base.bank && restricted.has(base.bank.subjectId)) {
+      return c.json({ error: '无权修改私有或密钥保护科目的题库' }, 403);
+    }
     const res = await rollbackBankOverride(c.env, base, historyId, principal.label);
     if (!res.ok) {
       return c.json({ error: res.error }, 404);
@@ -462,12 +664,17 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       200
     );
   })
-  .delete('/banks/:id/override', async (c) => {
+  .delete('/banks/:id/override', requireAdminPermission('bank:edit'), async (c) => {
     const bankId = c.req.param('id').trim();
+    const principal = c.get('adminPrincipal');
     const body: unknown = await c.req.json().catch(() => null);
     const resolved = await resolveBankForWrite(c.req.raw, c.env, bankId, isPlainObject(body) ? body.baseVersion : undefined);
+    const restricted = await restrictedSubjectsForPrincipal(principal, c.env);
+    if (restricted && resolved.bank && restricted.has(resolved.bank.subjectId)) {
+      return c.json({ error: '无权修改私有或密钥保护科目的题库' }, 403);
+    }
     await saveBankOverrideWithHistory(c.env, resolved, null, {
-      summary: '删除覆盖前自动备份', updatedBy: c.get('adminPrincipal').label,
+      summary: '删除覆盖前自动备份', updatedBy: principal.label,
     });
     return c.json(
       {
@@ -480,12 +687,14 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
   // -------------------------------------------------------------------------
   // 3. Single-Question Search & Online CRUD
   // -------------------------------------------------------------------------
-  .get('/questions', async (c) => {
+  .get('/questions', requireAdminPermission('bank:edit', 'bank:hide'), async (c) => {
+    const principal = c.get('adminPrincipal');
     const bankIdFilter = (c.req.query('bankId') || '').trim();
     const topicFilter = (c.req.query('topic') || '').trim();
     const typeFilter = (c.req.query('type') || '').trim();
     const examTagFilter = (c.req.query('examTag') || '').trim();
     const tagFilter = (c.req.query('tag') || '').trim();
+    const hiddenFilter = (c.req.query('hidden') || 'all').trim();
     const keyword = (c.req.query('q') || '').trim().toLowerCase();
     const rawLimit = Number(c.req.query('limit') || 60);
     const rawOffset = Number(c.req.query('offset') || 0);
@@ -494,6 +703,13 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     const start = Math.trunc(offset);
     const end = Math.trunc(offset + limit);
 
+    const [configMeta, restricted] = await Promise.all([
+      loadAdminConfigWithMetaFromD1(c.env, true),
+      restrictedSubjectsForPrincipal(principal, c.env),
+    ]);
+    if (configMeta.readFailed) throw new AdminStoreError('admin_read_failed');
+    const config = configMeta.config;
+
     let total = 0;
     const matches: Array<{
       baseVersion: AdminBankBaseVersion;
@@ -501,18 +717,31 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       bankTitle: string;
       subjectId: string;
       question: Question;
+      hidden: boolean;
+      hiddenReason: QuestionHiddenReason | null;
     }> = [];
     const topicSet = new Set<string>();
     const examTagSet = new Set<string>();
     const tagSet = new Set<string>();
 
     for await (const { bankId, bank, subjectId, baseVersion } of searchAdminBanks(c.req.raw, c.env, bankIdFilter)) {
+      if (restricted?.has(subjectId)) {
+        if (bankIdFilter) {
+          return c.json({ error: '无权访问私有或密钥保护科目的题库' }, 403);
+        }
+        continue;
+      }
       for (const q of bank.questions) {
         if (q.topic) topicSet.add(q.topic);
         if (q.examTag?.trim()) examTagSet.add(q.examTag.trim());
         for (const t of q.tags ?? []) {
           if (t.trim()) tagSet.add(t.trim());
         }
+
+        const hiddenReason = getQuestionHiddenReason(config, subjectId, bankId, q.topic, q.id);
+        const hidden = hiddenReason !== null;
+        if (hiddenFilter === 'only' && !hidden) continue;
+        if (hiddenFilter === 'visible' && hidden) continue;
 
         if (topicFilter && q.topic !== topicFilter) continue;
         if (typeFilter && normalizeQuestionType(q.type) !== typeFilter) continue;
@@ -539,7 +768,15 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
 
         // 仍遍历全部命中计算总数和筛选项，仅保存当前页的正文。
         if (total >= start && total < end) {
-          matches.push({ bankId, bankTitle: bank.title, subjectId, baseVersion, question: q });
+          matches.push({
+            bankId,
+            bankTitle: bank.title,
+            subjectId,
+            baseVersion,
+            question: q,
+            hidden,
+            hiddenReason,
+          });
         }
         total++;
       }
@@ -558,13 +795,17 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       200
     );
   })
-  .post('/banks/:id/questions/bulk', async (c) => {
+  .post('/banks/:id/questions/bulk', requireAdminPermission('bank:edit'), async (c) => {
     const bankId = c.req.param('id').trim();
     const principal = c.get('adminPrincipal');
     const body: unknown = await c.req.json().catch(() => null);
     const resolved = await resolveBankForWrite(c.req.raw, c.env, bankId, isPlainObject(body) ? body.baseVersion : undefined);
     if (!resolved.bank) {
       return c.json({ error: '未找到指定题库' }, 404);
+    }
+    const restricted = await restrictedSubjectsForPrincipal(principal, c.env);
+    if (restricted?.has(resolved.bank.subjectId)) {
+      return c.json({ error: '无权修改私有或密钥保护科目的题库' }, 403);
     }
 
     if (!isPlainObject(body)) {
@@ -652,13 +893,17 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       200
     );
   })
-  .post('/banks/:id/questions', async (c) => {
+  .post('/banks/:id/questions', requireAdminPermission('bank:edit'), async (c) => {
     const bankId = c.req.param('id').trim();
     const principal = c.get('adminPrincipal');
     const body: unknown = await c.req.json().catch(() => null);
     const resolved = await resolveBankForWrite(c.req.raw, c.env, bankId, isPlainObject(body) ? body.baseVersion : undefined);
     if (!resolved.bank) {
       return c.json({ error: '未找到指定题库' }, 404);
+    }
+    const restricted = await restrictedSubjectsForPrincipal(principal, c.env);
+    if (restricted?.has(resolved.bank.subjectId)) {
+      return c.json({ error: '无权修改私有或密钥保护科目的题库' }, 403);
     }
 
     const qRes = validateSingleQuestion(body, undefined, resolved.bank.subjectId);
@@ -694,7 +939,7 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       201
     );
   })
-  .put('/banks/:id/questions/:qid', async (c) => {
+  .put('/banks/:id/questions/:qid', requireAdminPermission('bank:edit'), async (c) => {
     const bankId = c.req.param('id').trim();
     const targetQid = c.req.param('qid').trim();
     const principal = c.get('adminPrincipal');
@@ -702,6 +947,10 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     const resolved = await resolveBankForWrite(c.req.raw, c.env, bankId, isPlainObject(body) ? body.baseVersion : undefined);
     if (!resolved.bank) {
       return c.json({ error: '未找到指定题库' }, 404);
+    }
+    const restricted = await restrictedSubjectsForPrincipal(principal, c.env);
+    if (restricted?.has(resolved.bank.subjectId)) {
+      return c.json({ error: '无权修改私有或密钥保护科目的题库' }, 403);
     }
 
     const existingIdx = resolved.bank.questions.findIndex((q) => q.id === targetQid);
@@ -752,7 +1001,7 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       200
     );
   })
-  .delete('/banks/:id/questions/:qid', async (c) => {
+  .delete('/banks/:id/questions/:qid', requireAdminPermission('bank:edit'), async (c) => {
     const bankId = c.req.param('id').trim();
     const targetQid = c.req.param('qid').trim();
     const principal = c.get('adminPrincipal');
@@ -760,6 +1009,10 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     const resolved = await resolveBankForWrite(c.req.raw, c.env, bankId, isPlainObject(body) ? body.baseVersion : undefined);
     if (!resolved.bank) {
       return c.json({ error: '未找到指定题库' }, 404);
+    }
+    const restricted = await restrictedSubjectsForPrincipal(principal, c.env);
+    if (restricted?.has(resolved.bank.subjectId)) {
+      return c.json({ error: '无权修改私有或密钥保护科目的题库' }, 403);
     }
 
     const nextQuestions = resolved.bank.questions.filter((q) => q.id !== targetQid);
@@ -793,13 +1046,17 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
   // -------------------------------------------------------------------------
   // 4. Mock Blueprint Management (Visual Editor + Pool Sufficiency Validation)
   // -------------------------------------------------------------------------
-  .put('/banks/:id/blueprint', async (c) => {
+  .put('/banks/:id/blueprint', requireAdminPermission('bank:edit'), async (c) => {
     const bankId = c.req.param('id').trim();
     const principal = c.get('adminPrincipal');
     const body: unknown = await c.req.json().catch(() => null);
     const resolved = await resolveBankForWrite(c.req.raw, c.env, bankId, isPlainObject(body) ? body.baseVersion : undefined);
     if (!resolved.bank) {
       return c.json({ error: '未找到指定题库' }, 404);
+    }
+    const restricted = await restrictedSubjectsForPrincipal(principal, c.env);
+    if (restricted?.has(resolved.bank.subjectId)) {
+      return c.json({ error: '无权修改私有或密钥保护科目的题库' }, 403);
     }
 
 
@@ -856,13 +1113,17 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       200
     );
   })
-  .put('/banks/:id/widgets', async (c) => {
+  .put('/banks/:id/widgets', requireAdminPermission('bank:edit'), async (c) => {
     const bankId = c.req.param('id').trim();
     const principal = c.get('adminPrincipal');
     const body: unknown = await c.req.json().catch(() => null);
     const resolved = await resolveBankForWrite(c.req.raw, c.env, bankId, isPlainObject(body) ? body.baseVersion : undefined);
     if (!resolved.bank) {
       return c.json({ error: '未找到指定题库' }, 404);
+    }
+    const restricted = await restrictedSubjectsForPrincipal(principal, c.env);
+    if (restricted?.has(resolved.bank.subjectId)) {
+      return c.json({ error: '无权修改私有或密钥保护科目的题库' }, 403);
     }
 
     const rawWidgets = isPlainObject(body) && 'widgets' in body ? body.widgets : body;
@@ -904,26 +1165,59 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
   // -------------------------------------------------------------------------
   // 5. User & Learning Data Management (Summary + Reset)
   // -------------------------------------------------------------------------
-  .get('/users', async (c) => {
+  .get('/users', requireSuperAdmin, async (c) => {
+    await ensureAccessControlTables(c.env.DB);
     // 列表上限 500 且按 id 升序：不带搜索时最新注册用户会被静默截掉，
-    // 搜索必须下推服务端，total 让前端明示截断而不是把 500 当总数。
+    // 搜索与角色筛选必须下推服务端，total 让前端明示截断而不是把单页上限当总数。
     const q = (c.req.query('q') ?? '').trim().slice(0, 64);
-    const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
-    const where = q
-      ? `WHERE (u.username LIKE ? ESCAPE '\\' OR u.display_name LIKE ? ESCAPE '\\' OR u.id = ?)`
-      : '';
-    const params = q ? [like, like, /^\d+$/.test(q) ? Number(q) : -1] : [];
+    const roleFilter = (c.req.query('role') ?? 'all').trim();
+    const conditions: string[] = [];
+    const params: unknown[] = [];
+
+    if (q) {
+      const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
+      conditions.push(`(u.username LIKE ? ESCAPE '\\' OR u.display_name LIKE ? ESCAPE '\\' OR u.id = ?)`);
+      params.push(like, like, /^\d+$/.test(q) ? Number(q) : -1);
+    }
+    if (roleFilter === 'super_admin') {
+      conditions.push(`(lower(u.username) = ? AND u.role IN ('super_admin', 'admin'))`);
+      params.push(SUPER_ADMIN_USERNAME);
+    } else if (roleFilter === 'admin') {
+      conditions.push(`(u.role = 'admin' AND lower(u.username) != ?)`);
+      params.push(SUPER_ADMIN_USERNAME);
+    } else if (roleFilter === 'privilege') {
+      conditions.push(`COALESCE(g.fallback_enabled, 0) = 1`);
+    } else if (roleFilter === 'user') {
+      conditions.push(`(u.role = 'user' AND lower(u.username) != ?)`);
+      params.push(SUPER_ADMIN_USERNAME);
+    }
+
+    const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+    const rawPage = c.req.query('page');
+    const rawPageSize = c.req.query('pageSize');
+    const hasPagination = rawPage !== undefined || rawPageSize !== undefined;
+    const pageSize = hasPagination
+      ? Math.min(500, Math.max(1, Math.floor(Number(rawPageSize || 30) || 30)))
+      : 500;
+    const page = hasPagination ? Math.max(1, Math.floor(Number(rawPage || 1) || 1)) : 1;
+    const offset = (page - 1) * pageSize;
+
     // 只对本页用户按 (user_id, expires_at) 查询有效会话。零会话用户保留，COUNT 忽略 NULL。
     const [rows, totalRow] = await Promise.all([
       c.env.DB.prepare(
-        `WITH page AS (${userSummarySql(where)} LIMIT 500)
+        `WITH page AS (${userSummarySql(where)} LIMIT ? OFFSET ?)
          SELECT p.*, COUNT(s.user_id) AS active_sessions
          FROM page p
          LEFT JOIN sessions s ON s.user_id = p.id AND s.expires_at > ?
          GROUP BY p.id
          ORDER BY p.id ASC`
-      ).bind(...params, Date.now()).all<AdminUserSummaryRow>(),
-      c.env.DB.prepare(`SELECT COUNT(*) AS n FROM users u ${where}`)
+      ).bind(...params, pageSize, offset, Date.now()).all<AdminUserSummaryRow>(),
+      c.env.DB.prepare(
+        `SELECT COUNT(*) AS n
+         FROM users u
+         LEFT JOIN user_access_grants g ON g.user_id = u.id
+         ${where}`
+      )
         .bind(...params).first<{ n: number }>(),
     ]);
     return c.json({
@@ -931,7 +1225,7 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       total: Number(totalRow?.n || 0),
     });
   })
-  .get('/ai/overview', async (c) => {
+  .get('/ai/overview', requireSuperAdmin, async (c) => {
     const db = drizzle(c.env.DB);
     const [defaults, userRows, quotaRows, usageRows] = await Promise.all([
       getAiDefaults(c.env),
@@ -978,7 +1272,7 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       200
     );
   })
-  .put('/ai/defaults', async (c) => {
+  .put('/ai/defaults', requireSuperAdmin, async (c) => {
     const body = (await c.req.json().catch(() => null)) as {
       ask?: number;
       grade?: number;
@@ -994,7 +1288,7 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     await setAiDefaults(c.env, next);
     return c.json({ ok: true, defaults: await getAiDefaults(c.env) }, 200);
   })
-  .put('/ai/quota/:userId', async (c) => {
+  .put('/ai/quota/:userId', requireSuperAdmin, async (c) => {
     const userId = Number(c.req.param('userId'));
     if (!Number.isInteger(userId) || userId <= 0) {
       return c.json({ error: '无效的用户 ID' }, 400);
@@ -1034,11 +1328,11 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     return c.json({ ok: true }, 200);
   })
   // 管理员功能开关：注册表见 shared/types.ts FEATURE_FLAG_DEFS
-  .get('/features', async (c) => {
+  .get('/features', requireSuperAdmin, async (c) => {
     const { flags, updatedAt } = await getFeatureFlags(c.env);
     return c.json({ flags, updatedAt }, 200);
   })
-  .put('/features/:key', async (c) => {
+  .put('/features/:key', requireSuperAdmin, async (c) => {
     const key = c.req.param('key');
     if (!isFeatureFlagKey(key)) {
       return c.json({ error: '未知功能开关' }, 400);
@@ -1051,11 +1345,12 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     const { flags, updatedAt } = await getFeatureFlags(c.env);
     return c.json({ ok: true, flags, updatedAt }, 200);
   })
-  .get('/users/:id', async (c) => {
+  .get('/users/:id', requireSuperAdmin, async (c) => {
     const userId = Number(c.req.param('id'));
     if (!Number.isInteger(userId) || userId <= 0) {
       return c.json({ error: '无效的用户 ID' }, 400);
     }
+    await ensureAccessControlTables(c.env.DB);
     const db = drizzle(c.env.DB);
     const now = Date.now();
     const target = await db
@@ -1065,8 +1360,13 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
         displayName: users.displayName,
         role: users.role,
         createdAt: users.createdAt,
+        permissionsJson: userAccessGrants.permissionsJson,
+        fallbackEnabled: userAccessGrants.fallbackEnabled,
+        fallbackGrantedAt: userAccessGrants.fallbackGrantedAt,
+        fallbackCodeId: userAccessGrants.fallbackCodeId,
       })
       .from(users)
+      .leftJoin(userAccessGrants, eq(userAccessGrants.userId, users.id))
       .where(eq(users.id, userId))
       .get();
     if (!target) {
@@ -1119,9 +1419,27 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       return bank ? `${bank.shortName} · ${bank.title}` : id;
     }
 
+    const targetRole = normalizeUserRole({ username: target.username, role: target.role });
+    const targetPermissions: AdminPermission[] =
+      targetRole === 'super_admin'
+        ? [...ADMIN_PERMISSIONS]
+        : targetRole === 'admin'
+          ? normalizeAdminPermissions(target.permissionsJson)
+          : [];
+
     return c.json(
       {
-        user: { ...target, role: target.role || 'user' },
+        user: {
+          id: target.id,
+          username: target.username,
+          displayName: target.displayName,
+          role: targetRole,
+          permissions: targetPermissions,
+          fallbackEnabled: targetRole === 'super_admin' || Boolean(target.fallbackEnabled),
+          fallbackGrantedAt: target.fallbackGrantedAt ?? null,
+          fallbackCodeId: target.fallbackCodeId ?? null,
+          createdAt: target.createdAt,
+        },
         activeSessions: Number(sessionRow?.cnt || 0),
         resume: settingsRow
           ? {
@@ -1148,7 +1466,7 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       200
     );
   })
-  .post('/users/:id/sessions/revoke', async (c) => {
+  .post('/users/:id/sessions/revoke', requireSuperAdmin, async (c) => {
     const userId = Number(c.req.param('id'));
     if (!Number.isInteger(userId) || userId <= 0) {
       return c.json({ error: '无效的用户 ID' }, 400);
@@ -1173,11 +1491,12 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       db.update(deviceTokens).set({ revokedAt: Date.now() })
         .where(and(eq(deviceTokens.userId, userId), isNull(deviceTokens.revokedAt))),
     ]);
+    await purgeFallbackUser(c.env, userId, { keepMirror: true }).catch(() => {});
     const count = Number(removed.meta.changes) + Number(revoked.meta.changes);
     return c.json({ ok: true, userId, username: target.username, revoked: count }, 200);
   })
-  // 该操作会让离线设备丢弃待发进度，必须绑定指定管理员的账号会话。
-  .post('/users/:id/reset', requireAuth, requireAdminRole, async (c) => {
+  // 该操作会让离线设备丢弃待发进度，必须绑定指定超级管理员的账号会话。
+  .post('/users/:id/reset', requireSuperAdmin, requireAuth, requireAdminRole, async (c) => {
     const userId = Number(c.req.param('id'));
     if (!Number.isInteger(userId) || userId <= 0) {
       return c.json({ error: '无效的用户 ID' }, 400);
@@ -1218,6 +1537,8 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       ...(checkpointTable ? [db.delete(quizCheckpoints).where(eq(quizCheckpoints.userId, userId))] : []),
     ]);
 
+    await clearUserFallbackData(c.env, userId).catch(() => {});
+
     return c.json(
       {
         ok: true,
@@ -1231,7 +1552,7 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     );
   })
   // 为指定账号生成一次性密码重置码（明文只在本次响应中返回，库中仅存摘要）
-  .post('/users/:id/password-reset-code', async (c) => {
+  .post('/users/:id/password-reset-code', requireSuperAdmin, async (c) => {
     const userId = Number(c.req.param('id'));
     if (!Number.isInteger(userId) || userId <= 0) {
       return c.json({ error: '无效的用户 ID' }, 400);
@@ -1269,13 +1590,13 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
   // -------------------------------------------------------------------------
   // 6. Announcements & Site Notifications CRUD + Re-push
   // -------------------------------------------------------------------------
-  .get('/announcements', async (c) => {
+  .get('/announcements', requireSuperAdmin, async (c) => {
     const now = Date.now();
     const announcements = await listAllAdminAnnouncements(c.env);
     const activeCount = announcements.filter((a) => isAnnouncementLiveAt(a, now)).length;
     return c.json({ serverTime: now, announcements, activeCount }, 200);
   })
-  .post('/announcements', async (c) => {
+  .post('/announcements', requireSuperAdmin, async (c) => {
     const principal = c.get('adminPrincipal');
     let body: unknown;
     try {
@@ -1290,7 +1611,7 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     const created = await createAnnouncement(c.env, validated.data, principal.label);
     return c.json({ ok: true, announcement: created }, 201);
   })
-  .put('/announcements/:id', async (c) => {
+  .put('/announcements/:id', requireSuperAdmin, async (c) => {
     const id = Number(c.req.param('id'));
     if (!Number.isInteger(id) || id <= 0) {
       return c.json({ error: '无效的公告 ID' }, 400);
@@ -1311,7 +1632,7 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     }
     return c.json({ ok: true, announcement: updated }, 200);
   })
-  .post('/announcements/:id/repush', async (c) => {
+  .post('/announcements/:id/repush', requireSuperAdmin, async (c) => {
     const id = Number(c.req.param('id'));
     if (!Number.isInteger(id) || id <= 0) {
       return c.json({ error: '无效的公告 ID' }, 400);
@@ -1322,7 +1643,7 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     }
     return c.json({ ok: true, announcement: updated }, 200);
   })
-  .delete('/announcements/:id', async (c) => {
+  .delete('/announcements/:id', requireSuperAdmin, async (c) => {
     const id = Number(c.req.param('id'));
     if (!Number.isInteger(id) || id <= 0) {
       return c.json({ error: '无效的公告 ID' }, 400);
@@ -1336,7 +1657,7 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
   // -------------------------------------------------------------------------
   // 7. Visitor Devices, Multi-Account Alerts & Bank Load Performance Metrics
   // -------------------------------------------------------------------------
-  .get('/telemetry', async (c) => {
+  .get('/telemetry', requireSuperAdmin, async (c) => {
     const rawDays = Number(c.req.query('days') || 14);
     const report = await buildAdminTelemetryReport(c.req.raw, c.env, rawDays);
     return c.json(report, 200);
@@ -1396,7 +1717,17 @@ export const adminRoutes = new Hono<WorkerAppEnv>()
 
     await refund();
     c.header('Set-Cookie', await createAdminCookieHeader(c.env.ADMIN_SECRET!, c.req.raw));
-    return c.json({ ok: true, authenticated: true, authMode: 'secret' as const }, 200);
+    return c.json(
+      {
+        ok: true,
+        authenticated: true,
+        mode: 'secret' as const,
+        authMode: 'secret' as const,
+        role: 'super_admin' as const,
+        permissions: [...ADMIN_PERMISSIONS],
+      },
+      200
+    );
   })
   .post('/logout', async (c) => {
     c.header('Set-Cookie', buildAdminCookieHeader('', 0, c.req.raw));
@@ -1407,8 +1738,11 @@ export const adminRoutes = new Hono<WorkerAppEnv>()
     return c.json(
       {
         authenticated: Boolean(principal),
+        mode: principal?.mode ?? null,
         authMode: principal?.mode ?? null,
         label: principal?.label ?? null,
+        role: principal?.role ?? null,
+        permissions: principal?.permissions ?? [],
         admin: principal?.user ?? null,
         secretConfigured: isAdminSecretConfigured(c.env),
       },

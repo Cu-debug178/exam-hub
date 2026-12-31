@@ -1,14 +1,40 @@
 import { DurableObject } from 'cloudflare:workers';
+import { eq } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/d1';
+import { CHECKPOINT_BYTES } from '../shared/checkpoints';
 import type {
-  BackupProvider, BackupProviderResult, FullBackupFile, FullBackupStatus,
-  QuestionStateRecord, UserSettingsRecord,
+  AutoDrainStatus,
+  AutoDrainSummary,
+  BackupProvider,
+  BackupProviderResult,
+  CheckpointSlot,
+  CheckpointSummary,
+  FullBackupFile,
+  FullBackupStatus,
+  QuestionStateRecord,
+  QuizCheckpoint,
+  UserSettingsRecord,
 } from '../shared/types';
-import type { WorkerBindings } from './types';
-import { loadBackupConfig, postBackup, validateBackupConfig } from './lib/backup-stash';
-import { backupTables } from './lib/backup-tables';
+import { userSync } from './db/schema';
+import type {
+  CheckpointFallbackMeta,
+  FallbackStatusSnapshot,
+  FallbackUserSnapshot,
+} from './lib/admin-fallback-session';
+import { kickAutoDrain } from './lib/auto-drain';
 import { exportBatch, type ExportCursor } from './lib/backup-export';
+import {
+  loadBackupConfig,
+  postBackup,
+  restoreStashedEntry,
+  StashPermanentError,
+  validateBackupConfig,
+} from './lib/backup-stash';
+import { backupTables } from './lib/backup-tables';
 import { getD1BudgetState } from './lib/d1-budget';
 import { logWorkerError } from './lib/error-log';
+import { applySyncWrites } from './sync/write';
+import type { PublicUser, WorkerBindings } from './types';
 
 // DO storage.put 的单值上限包含序列化开销，临时块预留 8 KiB。64 块拼成最多 7.5 MiB 的 KV 值。
 const TEMP_BYTES = 120 * 1024;
@@ -16,6 +42,19 @@ const GROUP = 64;
 const partKey = (id: string, part: number | 'manifest') => `backup_full:${id}:${part}`;
 const tempKey = (index: number) => 'tmp:' + index;
 const fail = (error: string, status: number) => Response.json({ error }, { status });
+
+// DO fallback constants
+const PER_USER_SESSION_CAP = 10;
+const GLOBAL_SESSION_CAP = 500;
+const CP_CHUNK_MAX_BYTES = 100 * 1024;
+const CP_MAX_CHUNKS = 6;
+const DRAIN_MAX_SYNC_USERS = 5;
+const DRAIN_MAX_SYNC_CHANGES = 500;
+const DRAIN_MAX_CHECKPOINTS = 3;
+const DRAIN_MAX_KV_ENTRIES = 5;
+const DRAIN_ARM_DELAY_MS = 60_000;
+const DRAIN_NEXT_BATCH_DELAY_MS = 5_000;
+const DRAIN_BACKOFF_MS = [60_000, 120_000, 300_000, 600_000, 900_000] as const;
 
 interface Job extends ExportCursor {
   trigger: 'manual' | 'cron';
@@ -31,6 +70,26 @@ interface State {
   garbage: { id: string; parts: number }[];
   clearTemp?: boolean;
 }
+interface StoredFallbackSession {
+  user: PublicUser;
+  expiresAt: number;
+  createdAt?: number;
+  device?: { id: number; label: string; expiresAt: number };
+}
+interface DrainState extends AutoDrainStatus {
+  kvCursor: string | null;
+}
+
+const DEFAULT_DRAIN_STATUS: AutoDrainStatus = {
+  pending: false,
+  nextAlarmAt: null,
+  backoffStep: 0,
+  lastAttemptAt: null,
+  lastSuccessAt: null,
+  lastError: null,
+  lastSummary: null,
+};
+
 function status(state: State): FullBackupStatus {
   return {
     lastFullBackupAt: state.last?.at ?? null, last: state.last, running: state.job?.file ?? null,
@@ -43,24 +102,71 @@ async function digest(data: ArrayBuffer) {
   return btoa(String.fromCharCode(...new Uint8Array(bytes)));
 }
 
+const utf8Encoder = new TextEncoder();
+
+/** 将 UTF-8 文本按 <= 100 KiB 切块，避免截断 UTF-16 代理对，确保单值远低于 DO 128 KiB 限制。 */
+function splitUtf8Chunks(text: string): string[] {
+  const chunks: string[] = [];
+  let i = 0;
+  while (i < text.length) {
+    let end = Math.min(text.length, i + CP_CHUNK_MAX_BYTES);
+    if (end < text.length) {
+      const code = text.charCodeAt(end - 1);
+      if (code >= 0xd800 && code <= 0xdbff) end--;
+    }
+    let slice = text.slice(i, end);
+    let bytes = utf8Encoder.encode(slice).byteLength;
+    while (bytes > CP_CHUNK_MAX_BYTES) {
+      const ratio = CP_CHUNK_MAX_BYTES / bytes;
+      end = i + Math.max(1, Math.floor((end - i) * ratio * 0.96));
+      if (end < text.length) {
+        const code = text.charCodeAt(end - 1);
+        if (code >= 0xd800 && code <= 0xdbff) end--;
+      }
+      if (end <= i) end = i + 1;
+      slice = text.slice(i, end);
+      bytes = utf8Encoder.encode(slice).byteLength;
+    }
+    chunks.push(slice);
+    i = end;
+  }
+  return chunks;
+}
+
+const readyCheckpointDbs = new WeakSet<D1Database>();
+
+async function ensureCheckpointsTableForDrain(db: D1Database): Promise<void> {
+  if (readyCheckpointDbs.has(db)) return;
+  await db.prepare(`CREATE TABLE IF NOT EXISTS quiz_checkpoints (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    slot INTEGER NOT NULL CHECK (slot IN (1, 2, 3)),
+    saved_at INTEGER NOT NULL,
+    summary_json TEXT NOT NULL,
+    snapshot_json TEXT NOT NULL CHECK (length(CAST(snapshot_json AS BLOB)) <= 524288),
+    PRIMARY KEY (user_id, slot)
+  )`).run();
+  readyCheckpointDbs.add(db);
+}
+
 export function coordinator(env: WorkerBindings) {
   const ns = env.BACKUP_COORDINATOR;
   return ns?.get(ns.idFromName('full-v1'));
 }
 
 /**
- * 管理员专用备用同步库（Cu 2026-12-30 定版：备用只让管理员使用）。
- * D1 写额度用完时，管理员的题态/设置先落这个 DO 实例并正常回执，
- * 普通用户仍走既有暂存+退避；额度恢复后由同步路由把这里的内容搬回 D1 并清空。
+ * 超级管理员与特权用户备用同步库。
+ * D1 写额度用完时，授权用户的题态/设置先落 `admin-fallback-v1` DO 实例并正常回执，
+ * 普通用户仍走既有 KV+Altare 暂存+退避；额度恢复后由同步路由或自动排空搬回 D1 并清空。
  * 与全量备份共用 BackupCoordinator 类、独立实例名，不需要新增 DO 迁移。
  */
 export interface AdminFallbackState {
   changes: QuestionStateRecord[];
   settings: Partial<UserSettingsRecord> | null;
   resetGeneration: number;
+  rev?: number;
 }
 
-const EMPTY_FALLBACK: AdminFallbackState = { changes: [], settings: null, resetGeneration: 0 };
+const EMPTY_FALLBACK: AdminFallbackState = { changes: [], settings: null, resetGeneration: 0, rev: 0 };
 
 function adminFallbackStub(env: WorkerBindings) {
   const ns = env.BACKUP_COORDINATOR;
@@ -95,20 +201,30 @@ export async function adminFallbackPull(env: WorkerBindings, userId: number): Pr
   }
 }
 
-export async function adminFallbackClear(env: WorkerBindings, userId: number): Promise<void> {
+export async function adminFallbackClear(
+  env: WorkerBindings, userId: number, expectedRev?: number,
+): Promise<void> {
   const stub = adminFallbackStub(env);
   if (!stub) return;
   try {
-    await stub.fetch(`https://backup/admin-sync?userId=${userId}`, { method: 'DELETE' });
+    const qs = expectedRev !== undefined
+      ? `userId=${userId}&expectedRev=${expectedRev}`
+      : `userId=${userId}`;
+    await stub.fetch(`https://backup/admin-sync?${qs}`, { method: 'DELETE' });
   } catch (err) {
     logWorkerError('backup-stash', err);
   }
 }
 
 export async function scheduled(event: { scheduledTime: number }, env: WorkerBindings) {
+  const budget = await getD1BudgetState(env);
+  // 兜底自动排空：独立于全量备份开关运行；D1 额度紧张时跳过，无待回写数据时零写入立即返回。
+  if (budget.level < 2) {
+    await kickAutoDrain(env).catch((err) => logWorkerError('backup-replay', err));
+  }
   if (!env.OPS_KV || !(await loadBackupConfig(env.OPS_KV)).full?.intervalHours) return;
   // 关闭时每小时只读一次配置，不增加任何用户请求或 D1 读写。
-  if ((await getD1BudgetState(env)).level >= 2) return;
+  if (budget.level >= 2) return;
   const res = await coordinator(env)?.fetch('https://backup/cron', { method: 'POST', body: String(event.scheduledTime) });
   if (!res?.ok) throw new Error('未能调度全量备份');
 }
@@ -125,6 +241,13 @@ export class BackupCoordinator extends DurableObject<WorkerBindings> {
     if (path === '/admin-sync') return this.adminSync(request, url);
     if (path === '/admin-session') return this.adminSession(request, url, 'admin_session:');
     if (path === '/admin-device') return this.adminSession(request, url, 'admin_device:');
+    if (path === '/fallback-user') return this.fallbackUser(request, url);
+    if (path === '/checkpoint-fallback') return this.checkpointFallback(request, url);
+    if (path === '/fallback-user-data') return this.fallbackUserData(request, url);
+    if (path === '/fallback-status') return this.fallbackStatus(request);
+    if (path === '/drain/arm') return this.drainArm(request);
+    if (path === '/drain/kick') return this.drainKick(request);
+
     if (request.method === 'GET') {
       const state = await this.state();
       if (path === '/') return Response.json(status(state));
@@ -158,8 +281,7 @@ export class BackupCoordinator extends DurableObject<WorkerBindings> {
     });
   }
 
-  // 管理员备用同步：单键存合并后的题态（LWW）与设置，DO 串行执行天然防并发覆盖。
-  // 入口只在同步路由确认管理员身份后调用，DO 本身不对外暴露。
+  // 授权用户备用同步：单键存合并后的题态（LWW）与设置，带单调 rev 防回写并发删新数据。
   private async adminSync(request: Request, url: URL): Promise<Response> {
     if (request.method === 'POST') {
       const body = await request.json() as {
@@ -176,14 +298,20 @@ export class BackupCoordinator extends DurableObject<WorkerBindings> {
         const previous = latest.get(k);
         if (!previous || change.updatedAt >= previous.updatedAt) latest.set(k, change);
       }
-      const settings = body.settings &&
-        (body.settings.updatedAt ?? 0) >= (base.settings?.updatedAt ?? 0)
-        ? { ...base.settings, ...body.settings }
+      // 补齐 settings.updatedAt，避免旧协议漏传时间导致回写时覆盖 D1 更新设置。
+      const incomingSettings = body.settings
+        ? { ...body.settings, updatedAt: body.settings.updatedAt ?? Date.now() }
+        : undefined;
+      const settings = incomingSettings &&
+        (incomingSettings.updatedAt ?? 0) >= (base.settings?.updatedAt ?? 0)
+        ? { ...base.settings, ...incomingSettings }
         : base.settings;
       const next: AdminFallbackState = {
         // 与 D1 每用户题态上限同口径，防异常客户端把 DO 撑爆；保留最近更新的。
         changes: [...latest.values()].sort((a, b) => a.updatedAt - b.updatedAt).slice(-6000),
-        settings, resetGeneration: body.resetGeneration,
+        settings,
+        resetGeneration: body.resetGeneration,
+        rev: (stored.rev ?? 0) + 1,
       };
       await this.ctx.storage.put(key, next);
       return Response.json(next);
@@ -192,7 +320,15 @@ export class BackupCoordinator extends DurableObject<WorkerBindings> {
     if (!Number.isSafeInteger(userId) || userId <= 0) return fail('无效操作', 400);
     const key = `admin_fallback:${userId}`;
     if (request.method === 'DELETE') {
-      await this.ctx.storage.delete(key);
+      const expectedRevRaw = url.searchParams.get('expectedRev');
+      if (expectedRevRaw !== null) {
+        const expectedRev = Number(expectedRevRaw);
+        const current = await this.ctx.storage.get<AdminFallbackState>(key);
+        if (current && (current.rev ?? 0) !== expectedRev) {
+          return Response.json(current);
+        }
+      }
+      await this.ctx.storage.delete([key]);
       return Response.json(EMPTY_FALLBACK);
     }
     if (request.method === 'GET') {
@@ -201,46 +337,429 @@ export class BackupCoordinator extends DurableObject<WorkerBindings> {
     return fail('无效操作', 400);
   }
 
-  // 管理员备用登录会话：键为 token 摘要。入口只在登录路由验密且确认管理员、
-  // 且 D1 会话写入失败后调用；鉴权回查与退出删除同理，DO 本身不对外暴露。
+  // 备用登录会话与设备令牌：单用户上限 10（淘汰同用户最旧），全局上限 500（super_admin 永远豁免）。
   private async adminSession(request: Request, url: URL, prefix: string): Promise<Response> {
     if (request.method === 'POST') {
       const body = await request.json() as {
-        tokenHash: string; user: { id: number; username: string; displayName: string; role: string };
+        tokenHash: string;
+        user: PublicUser;
         expiresAt: number;
         device?: { id: number; label: string; expiresAt: number };
       };
       if (!/^[a-f0-9]{64}$/.test(body.tokenHash) || !body.user?.id || !(body.expiresAt > Date.now())) {
         return fail('无效操作', 400);
       }
-      // 顺手清过期会话并限量，防反复登录把 DO 撑爆；管理员本人设备数远小于上限。
-      const existing = await this.ctx.storage.list<{ expiresAt: number }>({ prefix });
+      const existing = await this.ctx.storage.list<StoredFallbackSession>({ prefix });
       const now = Date.now();
-      const alive = [...existing.entries()].filter(([, v]) => v.expiresAt > now);
-      const stale = [...existing.keys()].filter(k => !alive.some(([a]) => a === k));
+      const targetKey = prefix + body.tokenHash;
+      const alive: [string, StoredFallbackSession][] = [];
+      const stale: string[] = [];
+      for (const [k, v] of existing.entries()) {
+        if (v.expiresAt > now) alive.push([k, v]);
+        else stale.push(k);
+      }
       if (stale.length) await this.ctx.storage.delete(stale);
-      if (alive.length >= 20 && !existing.has(prefix + body.tokenHash)) return fail('备用会话过多', 429);
-      await this.ctx.storage.put(prefix + body.tokenHash, {
-        user: body.user, expiresAt: body.expiresAt, ...(body.device ? { device: body.device } : {}),
-      });
+
+      // 每用户上限 10，超出时只淘汰该用户自己最旧的凭据，不影响他人。
+      const sameUserOthers = alive
+        .filter(([k, v]) => k !== targetKey && v.user?.id === body.user.id)
+        .sort((a, b) => (a[1].createdAt ?? a[1].expiresAt) - (b[1].createdAt ?? b[1].expiresAt));
+      const toEvict = sameUserOthers.length >= PER_USER_SESSION_CAP
+        ? sameUserOthers.slice(0, sameUserOthers.length - (PER_USER_SESSION_CAP - 1)).map(([k]) => k)
+        : [];
+      if (toEvict.length) await this.ctx.storage.delete(toEvict);
+
+      const isSuperAdmin =
+        body.user.role === 'super_admin' || body.user.username.toLowerCase() === 'zhoushoutong';
+      const remainingCount = alive.filter(([k]) => k !== targetKey && !toEvict.includes(k)).length;
+      if (!isSuperAdmin && remainingCount >= GLOBAL_SESSION_CAP) {
+        return fail('备用会话过多', 429);
+      }
+
+      const record: StoredFallbackSession = {
+        user: body.user,
+        expiresAt: body.expiresAt,
+        createdAt: now,
+        ...(body.device ? { device: body.device } : {}),
+      };
+      await this.ctx.storage.put(targetKey, record);
       return Response.json({ ok: true });
     }
     const hash = url.searchParams.get('hash') ?? '';
     if (!/^[a-f0-9]{64}$/.test(hash)) return fail('无效操作', 400);
     if (request.method === 'DELETE') {
-      await this.ctx.storage.delete(prefix + hash);
+      await this.ctx.storage.delete([prefix + hash]);
       return Response.json({ ok: true });
     }
     if (request.method === 'GET') {
-      const session = await this.ctx.storage.get<{ user: unknown; expiresAt: number; device?: unknown }>(prefix + hash);
+      const session = await this.ctx.storage.get<StoredFallbackSession>(prefix + hash);
       if (!session) return fail('会话不存在', 404);
       if (session.expiresAt <= Date.now()) {
-        await this.ctx.storage.delete(prefix + hash);
+        await this.ctx.storage.delete([prefix + hash]);
         return fail('会话已过期', 404);
       }
       return Response.json(session);
     }
     return fail('无效操作', 400);
+  }
+
+  // DO 认证镜像：仅保存 super_admin 与特权用户的 PBKDF2 盐+哈希，供 D1 读耗尽时登录验密。
+  private async fallbackUser(request: Request, url: URL): Promise<Response> {
+    if (request.method === 'PUT') {
+      const body = await request.json() as Partial<FallbackUserSnapshot>;
+      const id = Number(body?.id);
+      const username = typeof body?.username === 'string' ? body.username.trim() : '';
+      const lower = username.toLowerCase();
+      if (
+        !Number.isSafeInteger(id) || id <= 0 || !lower ||
+        typeof body.passwordHash !== 'string' || !body.passwordHash ||
+        typeof body.passwordSalt !== 'string' || !body.passwordSalt
+      ) {
+        return fail('无效操作', 400);
+      }
+      const prevLower = await this.ctx.storage.get<string>(`fallback_uid:${id}`);
+      if (prevLower && prevLower !== lower) {
+        await this.ctx.storage.delete([`fallback_user:${prevLower}`]);
+      }
+      const snapshot: FallbackUserSnapshot = {
+        id,
+        username,
+        displayName: typeof body.displayName === 'string' ? body.displayName : username,
+        passwordHash: body.passwordHash,
+        passwordSalt: body.passwordSalt,
+        fallbackEnabled: true,
+        updatedAt: typeof body.updatedAt === 'number' && body.updatedAt > 0 ? body.updatedAt : Date.now(),
+      };
+      await this.ctx.storage.put(`fallback_user:${lower}`, snapshot);
+      await this.ctx.storage.put(`fallback_uid:${id}`, lower);
+      return Response.json({ ok: true });
+    }
+    if (request.method === 'GET') {
+      let lower = (url.searchParams.get('username') ?? '').trim().toLowerCase();
+      if (!lower) {
+        const uid = Number(url.searchParams.get('userId'));
+        if (!Number.isSafeInteger(uid) || uid <= 0) return fail('无效操作', 400);
+        lower = (await this.ctx.storage.get<string>(`fallback_uid:${uid}`)) ?? '';
+      }
+      if (!lower) return fail('未找到用户镜像', 404);
+      const snapshot = await this.ctx.storage.get<FallbackUserSnapshot>(`fallback_user:${lower}`);
+      if (!snapshot) return fail('未找到用户镜像', 404);
+      return Response.json(snapshot);
+    }
+    if (request.method === 'DELETE') {
+      const uidParam = url.searchParams.get('userId');
+      const usernameParam = (url.searchParams.get('username') ?? '').trim().toLowerCase();
+      const sessionsOnly = url.searchParams.get('sessionsOnly') === '1';
+      let userId = uidParam ? Number(uidParam) : NaN;
+      let lower = usernameParam;
+
+      if (Number.isSafeInteger(userId) && userId > 0) {
+        const mapped = await this.ctx.storage.get<string>(`fallback_uid:${userId}`);
+        if (mapped) lower = mapped;
+      } else if (lower) {
+        const snap = await this.ctx.storage.get<FallbackUserSnapshot>(`fallback_user:${lower}`);
+        if (snap) userId = snap.id;
+      } else {
+        return fail('无效操作', 400);
+      }
+
+      if (!sessionsOnly) {
+        const mirrorKeys: string[] = [];
+        if (lower) mirrorKeys.push(`fallback_user:${lower}`);
+        if (Number.isSafeInteger(userId) && userId > 0) mirrorKeys.push(`fallback_uid:${userId}`);
+        if (mirrorKeys.length) await this.ctx.storage.delete(mirrorKeys);
+      }
+
+      let purgedSessions = 0;
+      let purgedDevices = 0;
+      if (Number.isSafeInteger(userId) && userId > 0) {
+        const [sessEntries, devEntries] = await Promise.all([
+          this.ctx.storage.list<StoredFallbackSession>({ prefix: 'admin_session:' }),
+          this.ctx.storage.list<StoredFallbackSession>({ prefix: 'admin_device:' }),
+        ]);
+        const sessKeys = [...sessEntries.entries()].filter(([, v]) => v.user?.id === userId).map(([k]) => k);
+        const devKeys = [...devEntries.entries()].filter(([, v]) => v.user?.id === userId).map(([k]) => k);
+        if (sessKeys.length) {
+          await this.ctx.storage.delete(sessKeys);
+          purgedSessions = sessKeys.length;
+        }
+        if (devKeys.length) {
+          await this.ctx.storage.delete(devKeys);
+          purgedDevices = devKeys.length;
+        }
+      }
+      return Response.json({ ok: true, purgedSessions, purgedDevices });
+    }
+    return fail('无效操作', 400);
+  }
+
+  // 分块节点存档备用：单块 <= 100 KiB、每槽最多 6 块，支持 CAS 与删除墓碑。
+  private async checkpointFallback(request: Request, url: URL): Promise<Response> {
+    if (request.method === 'GET') {
+      const userId = Number(url.searchParams.get('userId'));
+      if (!Number.isSafeInteger(userId) || userId <= 0) return fail('无效操作', 400);
+      const slotParam = url.searchParams.get('slot');
+      if (!slotParam) {
+        const entries = await this.ctx.storage.list<CheckpointFallbackMeta>({
+          prefix: `cp_fb_meta:${userId}:`,
+        });
+        return Response.json({ items: [...entries.values()] });
+      }
+      if (!/^[123]$/.test(slotParam)) return fail('无效操作', 400);
+      const slot = Number(slotParam) as CheckpointSlot;
+      const meta = await this.ctx.storage.get<CheckpointFallbackMeta>(`cp_fb_meta:${userId}:${slot}`);
+      if (!meta) return fail('节点不存在', 404);
+      if (meta.op === 'delete') return Response.json({ meta, snapshotJson: null });
+      const parts: string[] = [];
+      for (let i = 0; i < meta.chunks; i++) {
+        const chunk = await this.ctx.storage.get<string>(`cp_fb_chunk:${userId}:${slot}:${i}`);
+        if (typeof chunk !== 'string') return fail('节点分块缺失', 404);
+        parts.push(chunk);
+      }
+      return Response.json({ meta, snapshotJson: parts.join('') });
+    }
+
+    if (request.method === 'POST') {
+      const body = await request.json() as {
+        userId: number;
+        slot: CheckpointSlot;
+        op: 'put' | 'delete';
+        expected: number;
+        snapshot?: QuizCheckpoint;
+        summary?: CheckpointSummary;
+      };
+      const userId = Number(body?.userId);
+      const slot = Number(body?.slot) as CheckpointSlot;
+      const expected = Number(body?.expected);
+      if (
+        !Number.isSafeInteger(userId) || userId <= 0 ||
+        (slot !== 1 && slot !== 2 && slot !== 3) ||
+        !Number.isSafeInteger(expected) || expected < 0 ||
+        (body.op !== 'put' && body.op !== 'delete')
+      ) {
+        return fail('无效操作', 400);
+      }
+      const metaKey = `cp_fb_meta:${userId}:${slot}`;
+      const existing = await this.ctx.storage.get<CheckpointFallbackMeta>(metaKey);
+      const now = Date.now();
+
+      if (body.op === 'put') {
+        if (!body.snapshot || !body.summary) return fail('无效操作', 400);
+        if (existing) {
+          if (existing.op === 'put' && expected !== existing.savedAt) return fail('stale', 409);
+          if (existing.op === 'delete' && expected !== 0) return fail('stale', 409);
+        }
+        const minSavedAt = Math.max(
+          expected > 0 ? expected + 1 : 0,
+          existing ? existing.savedAt + 1 : 0,
+        );
+        const effectiveSavedAt = Math.max(body.snapshot.savedAt, minSavedAt);
+        const storedSnapshot: QuizCheckpoint =
+          effectiveSavedAt !== body.snapshot.savedAt
+            ? { ...body.snapshot, savedAt: effectiveSavedAt }
+            : body.snapshot;
+        const storedSummary: CheckpointSummary = { ...body.summary, savedAt: effectiveSavedAt };
+        const snapshotJson = JSON.stringify(storedSnapshot);
+        if (utf8Encoder.encode(snapshotJson).byteLength > CHECKPOINT_BYTES) {
+          return fail('节点过大', 413);
+        }
+        const chunks = splitUtf8Chunks(snapshotJson);
+        if (chunks.length > CP_MAX_CHUNKS) {
+          return fail('节点过大', 413);
+        }
+        for (let i = 0; i < chunks.length; i++) {
+          await this.ctx.storage.put(`cp_fb_chunk:${userId}:${slot}:${i}`, chunks[i]);
+        }
+        if (existing && existing.chunks > chunks.length) {
+          const extra: string[] = [];
+          for (let i = chunks.length; i < existing.chunks; i++) {
+            extra.push(`cp_fb_chunk:${userId}:${slot}:${i}`);
+          }
+          if (extra.length) await this.ctx.storage.delete(extra);
+        }
+        const meta: CheckpointFallbackMeta = {
+          userId,
+          slot,
+          op: 'put',
+          savedAt: effectiveSavedAt,
+          expected,
+          summary: storedSummary,
+          chunks: chunks.length,
+          rev: (existing?.rev ?? 0) + 1,
+          updatedAt: now,
+        };
+        await this.ctx.storage.put(metaKey, meta);
+        return Response.json({ meta, summary: storedSummary });
+      }
+
+      // op === 'delete'
+      if (expected <= 0) return fail('无效操作', 400);
+      if (existing) {
+        if (existing.op === 'delete') return fail('stale', 409);
+        if (existing.op === 'put' && existing.savedAt !== expected) return fail('stale', 409);
+      }
+      if (existing && existing.chunks > 0) {
+        const oldChunks: string[] = [];
+        for (let i = 0; i < existing.chunks; i++) oldChunks.push(`cp_fb_chunk:${userId}:${slot}:${i}`);
+        await this.ctx.storage.delete(oldChunks);
+      }
+      const tombstone: CheckpointFallbackMeta = {
+        userId,
+        slot,
+        op: 'delete',
+        savedAt: expected,
+        expected,
+        chunks: 0,
+        rev: (existing?.rev ?? 0) + 1,
+        updatedAt: now,
+      };
+      await this.ctx.storage.put(metaKey, tombstone);
+      return Response.json({ ok: true, meta: tombstone });
+    }
+
+    if (request.method === 'DELETE') {
+      const userId = Number(url.searchParams.get('userId'));
+      const slotParam = url.searchParams.get('slot') ?? '';
+      if (!Number.isSafeInteger(userId) || userId <= 0 || !/^[123]$/.test(slotParam)) {
+        return fail('无效操作', 400);
+      }
+      const slot = Number(slotParam);
+      const metaKey = `cp_fb_meta:${userId}:${slot}`;
+      const expectedRevRaw = url.searchParams.get('expectedRev');
+      const existing = await this.ctx.storage.get<CheckpointFallbackMeta>(metaKey);
+      if (expectedRevRaw !== null && existing && existing.rev !== Number(expectedRevRaw)) {
+        return Response.json({ ok: true, skipped: true });
+      }
+      const chunkMap = await this.ctx.storage.list({ prefix: `cp_fb_chunk:${userId}:${slot}:` });
+      const keys = [metaKey, ...chunkMap.keys()];
+      await this.ctx.storage.delete(keys);
+      return Response.json({ ok: true });
+    }
+    return fail('无效操作', 400);
+  }
+
+  // 重置用户学习进度时同步清理该用户在 DO 内的备用题态与节点，不触碰登录镜像与会话。
+  private async fallbackUserData(request: Request, url: URL): Promise<Response> {
+    if (request.method !== 'DELETE') return fail('无效操作', 400);
+    const userId = Number(url.searchParams.get('userId'));
+    if (!Number.isSafeInteger(userId) || userId <= 0) return fail('无效操作', 400);
+    const [metas, chunks] = await Promise.all([
+      this.ctx.storage.list({ prefix: `cp_fb_meta:${userId}:` }),
+      this.ctx.storage.list({ prefix: `cp_fb_chunk:${userId}:` }),
+    ]);
+    const keys = [`admin_fallback:${userId}`, ...metas.keys(), ...chunks.keys()];
+    await this.ctx.storage.delete(keys);
+    return Response.json({ ok: true });
+  }
+
+  // 只读巡检接口：汇总备用通道积压、活跃会话与自动排空状态，绝不写 storage。
+  private async fallbackStatus(request: Request): Promise<Response> {
+    if (request.method !== 'GET') return fail('无效操作', 400);
+    const now = Date.now();
+    const [syncs, checkpoints, sessions, devices, mirrors, activeDrain, lastDrainStatus] = await Promise.all([
+      this.ctx.storage.list<AdminFallbackState>({ prefix: 'admin_fallback:' }),
+      this.ctx.storage.list<CheckpointFallbackMeta>({ prefix: 'cp_fb_meta:' }),
+      this.ctx.storage.list<StoredFallbackSession>({ prefix: 'admin_session:' }),
+      this.ctx.storage.list<StoredFallbackSession>({ prefix: 'admin_device:' }),
+      this.ctx.storage.list<string>({ prefix: 'fallback_uid:' }),
+      this.ctx.storage.get<DrainState>('drain'),
+      this.ctx.storage.get<AutoDrainStatus>('drain_status'),
+    ]);
+    let pendingSyncUsers = 0;
+    let pendingSyncChanges = 0;
+    for (const v of syncs.values()) {
+      if (v.changes.length > 0 || v.settings) {
+        pendingSyncUsers++;
+        pendingSyncChanges += v.changes.length;
+      }
+    }
+    let activeSessions = 0;
+    for (const v of sessions.values()) {
+      if (v.expiresAt > now) activeSessions++;
+    }
+    let activeDevices = 0;
+    for (const v of devices.values()) {
+      if (v.expiresAt > now) activeDevices++;
+    }
+    const drain: AutoDrainStatus = activeDrain
+      ? {
+          pending: activeDrain.pending,
+          nextAlarmAt: activeDrain.nextAlarmAt,
+          backoffStep: activeDrain.backoffStep,
+          lastAttemptAt: activeDrain.lastAttemptAt,
+          lastSuccessAt: activeDrain.lastSuccessAt,
+          lastError: activeDrain.lastError,
+          lastSummary: activeDrain.lastSummary,
+        }
+      : lastDrainStatus ?? { ...DEFAULT_DRAIN_STATUS };
+
+    const snapshot: FallbackStatusSnapshot = {
+      pendingSyncUsers,
+      pendingSyncChanges,
+      pendingCheckpoints: checkpoints.size,
+      activeSessions,
+      activeDevices,
+      mirrorUsers: mirrors.size,
+      drain,
+    };
+    return Response.json(snapshot);
+  }
+
+  private async drainArm(request: Request): Promise<Response> {
+    if (request.method !== 'POST') return fail('无效操作', 400);
+    const now = Date.now();
+    const existing = await this.ctx.storage.get<DrainState>('drain');
+    if (existing?.pending && existing.nextAlarmAt !== null && existing.nextAlarmAt > now) {
+      return Response.json({ ok: true, scheduled: false });
+    }
+    const lastStatus = await this.ctx.storage.get<AutoDrainStatus>('drain_status');
+    const nextAlarmAt = now + DRAIN_ARM_DELAY_MS;
+    const next: DrainState = {
+      pending: true,
+      nextAlarmAt,
+      backoffStep: existing?.backoffStep ?? 0,
+      kvCursor: existing?.kvCursor ?? null,
+      lastAttemptAt: existing?.lastAttemptAt ?? lastStatus?.lastAttemptAt ?? null,
+      lastSuccessAt: existing?.lastSuccessAt ?? lastStatus?.lastSuccessAt ?? null,
+      lastError: existing?.lastError ?? lastStatus?.lastError ?? null,
+      lastSummary: existing?.lastSummary ?? lastStatus?.lastSummary ?? null,
+    };
+    await this.ctx.storage.put('drain', next);
+    await this.ctx.storage.setAlarm(nextAlarmAt);
+    return Response.json({ ok: true, scheduled: true });
+  }
+
+  private async drainKick(request: Request): Promise<Response> {
+    if (request.method !== 'POST') return fail('无效操作', 400);
+    const [syncs, checkpoints, existing] = await Promise.all([
+      this.ctx.storage.list<AdminFallbackState>({ prefix: 'admin_fallback:', limit: 1 }),
+      this.ctx.storage.list<CheckpointFallbackMeta>({ prefix: 'cp_fb_meta:', limit: 1 }),
+      this.ctx.storage.get<DrainState>('drain'),
+    ]);
+    let hasKvStash = false;
+    if (syncs.size === 0 && checkpoints.size === 0 && this.env.OPS_KV) {
+      const page = await this.env.OPS_KV.list({ prefix: 'backup_stash:', limit: 1 }).catch(() => null);
+      hasKvStash = Boolean(page && page.keys.length > 0);
+    }
+    // 没有任何待排空数据且未武装时，直接返回，不写任何 DO key、不设 alarm（保证全量备份测试存储干净）。
+    if (syncs.size === 0 && checkpoints.size === 0 && !hasKvStash && !existing?.pending) {
+      return Response.json({ ok: true, scheduled: false });
+    }
+    const now = Date.now();
+    const lastStatus = await this.ctx.storage.get<AutoDrainStatus>('drain_status');
+    const next: DrainState = {
+      pending: true,
+      nextAlarmAt: now,
+      backoffStep: 0,
+      kvCursor: null,
+      lastAttemptAt: existing?.lastAttemptAt ?? lastStatus?.lastAttemptAt ?? null,
+      lastSuccessAt: existing?.lastSuccessAt ?? lastStatus?.lastSuccessAt ?? null,
+      lastError: null,
+      lastSummary: existing?.lastSummary ?? lastStatus?.lastSummary ?? null,
+    };
+    await this.ctx.storage.put('drain', next);
+    await this.ctx.storage.setAlarm(now);
+    return Response.json({ ok: true, scheduled: true });
   }
 
   // 同一事件内不插入其他 await，让 DO 同时持久化进度和下一次唤醒。
@@ -252,33 +771,380 @@ export class BackupCoordinator extends DurableObject<WorkerBindings> {
   }
 
   async alarm(info?: { retryCount: number }) {
-    const state = await this.state();
-    const { job } = state;
-    if (!job) return this.cleanup(state);
-    try {
-      // 强制终止（如 CPU 超限）不会进入 catch，平台重投数次后主动收尾，避免永远显示运行中。
-      if ((info?.retryCount ?? 0) >= 3 || Date.now() - job.file.at > 45 * 60_000) throw new Error('任务超时');
-      if (job.table < backupTables.length) {
-        const bytes = await exportBatch(this.env.DB, job);
-        for (let i = 0; i < bytes.length; i += TEMP_BYTES) {
-          await this.ctx.storage.put(tempKey(job.chunks++), bytes.slice(i, i + TEMP_BYTES));
+    const existingState = await this.ctx.storage.get<State>('state');
+    if (existingState && (existingState.job || existingState.clearTemp || existingState.garbage.length)) {
+      const state = existingState;
+      const { job } = state;
+      if (!job) return this.cleanup(state);
+      try {
+        // 强制终止（如 CPU 超限）不会进入 catch，平台重投数次后主动收尾，避免永远显示运行中。
+        if ((info?.retryCount ?? 0) >= 3 || Date.now() - job.file.at > 45 * 60_000) throw new Error('任务超时');
+        if (job.table < backupTables.length) {
+          const bytes = await exportBatch(this.env.DB, job);
+          for (let i = 0; i < bytes.length; i += TEMP_BYTES) {
+            await this.ctx.storage.put(tempKey(job.chunks++), bytes.slice(i, i + TEMP_BYTES));
+          }
+        } else {
+          await this.publish(job, state);
         }
-      } else {
-        await this.publish(job, state);
+      } catch (err) {
+        logWorkerError('full-backup', err);
+        for (const provider of job.providers.slice(job.results.length)) {
+          job.results.push({ name: provider.name, ok: false, error: '导出中断，请检查 D1、账号变动或存储额度' });
+          if (provider.type === 'kv' && job.hashes.length) state.garbage.push({ id: job.file.id, parts: job.hashes.length });
+        }
       }
-    } catch (err) {
-      logWorkerError('full-backup', err);
-      for (const provider of job.providers.slice(job.results.length)) {
-        job.results.push({ name: provider.name, ok: false, error: '导出中断，请检查 D1、账号变动或存储额度' });
-        if (provider.type === 'kv' && job.hashes.length) state.garbage.push({ id: job.file.id, parts: job.hashes.length });
+      if (job.results.length === job.providers.length) {
+        state.last = { ...job.file, trigger: job.trigger, results: job.results };
+        delete state.job;
+        state.clearTemp = true;
+      }
+      await this.save(state);
+      return;
+    }
+
+    const drain = await this.ctx.storage.get<DrainState>('drain');
+    if (drain?.pending) {
+      await this.runDrainTick(drain);
+      return;
+    }
+
+    if (existingState) {
+      await this.cleanup(existingState);
+    }
+  }
+
+  /**
+   * 小批幂等自动排空（admin-fallback-v1）：
+   * - Phase A: DO 同步备用（单轮 <= 5 用户 / <= 500 变更），LWW 合并，绝不覆盖更新的 D1 行/设置。
+   * - Phase B: DO 节点备用（单轮 <= 3 槽位），按 saved_at 条件写/条件删。
+   * - Phase C: 普通用户 KV 暂存（单轮 <= 5 条），持久化 kvCursor 跳过永久性冲突，遇瞬时故障退避。
+   */
+  private async runDrainTick(drain: DrainState): Promise<void> {
+    const now = Date.now();
+    const budget = await getD1BudgetState(this.env, { fresh: true });
+    if (budget.level >= 2) {
+      const delay = budget.level >= 3 ? 15 * 60_000 : 10 * 60_000;
+      const next: DrainState = {
+        ...drain,
+        pending: true,
+        nextAlarmAt: now + delay,
+        lastAttemptAt: now,
+        lastError: 'D1 额度紧张，延迟排空',
+      };
+      await this.ctx.storage.put('drain', next);
+      await this.ctx.storage.put('drain_status', toPublicDrainStatus(next));
+      await this.ctx.storage.setAlarm(next.nextAlarmAt!);
+      return;
+    }
+
+    const summary: AutoDrainSummary = {
+      syncedUsers: 0,
+      syncedChanges: 0,
+      syncedCheckpoints: 0,
+      kvReplayed: 0,
+      kvObsolete: 0,
+      kvSkipped: 0,
+    };
+    let hitTransientError = false;
+    let transientErrorMsg: string | null = null;
+    let moreWork = false;
+    let nextKvCursor = drain.kvCursor;
+
+    const db = drizzle(this.env.DB);
+
+    // Phase A — DO Sync Fallback (`admin_fallback:*`)
+    const syncEntries = await this.ctx.storage.list<AdminFallbackState>({
+      prefix: 'admin_fallback:',
+      limit: DRAIN_MAX_SYNC_USERS + 1,
+    });
+    if (syncEntries.size > DRAIN_MAX_SYNC_USERS) moreWork = true;
+
+    let processedUsers = 0;
+    let processedChanges = 0;
+    for (const [key, stored] of syncEntries.entries()) {
+      if (processedUsers >= DRAIN_MAX_SYNC_USERS) {
+        moreWork = true;
+        break;
+      }
+      const userId = Number(key.slice('admin_fallback:'.length));
+      const drainedRev = stored.rev ?? 0;
+      if (!Number.isSafeInteger(userId) || userId <= 0 || (!stored.changes.length && !stored.settings)) {
+        const cur = await this.ctx.storage.get<AdminFallbackState>(key);
+        if (cur && (cur.rev ?? 0) === drainedRev) await this.ctx.storage.delete([key]);
+        continue;
+      }
+      if (processedUsers > 0 && processedChanges + stored.changes.length > DRAIN_MAX_SYNC_CHANGES) {
+        moreWork = true;
+        break;
+      }
+      try {
+        const syncRow = await db
+          .select({ resetGeneration: userSync.resetGeneration })
+          .from(userSync)
+          .where(eq(userSync.userId, userId))
+          .get();
+
+        if (syncRow && syncRow.resetGeneration > stored.resetGeneration) {
+          // D1 已清空到更新代次，旧备用数据作废。
+          const cur = await this.ctx.storage.get<AdminFallbackState>(key);
+          if (cur && (cur.rev ?? 0) === drainedRev) await this.ctx.storage.delete([key]);
+          else if (cur) moreWork = true;
+          processedUsers++;
+          continue;
+        }
+        if (syncRow && syncRow.resetGeneration < stored.resetGeneration) {
+          // D1 代次低于备用数据（异常回滚场景），暂跳过不误删。
+          continue;
+        }
+
+        const remainingBudget = Math.max(1, DRAIN_MAX_SYNC_CHANGES - processedChanges);
+        if (stored.changes.length <= remainingBudget) {
+          await applySyncWrites(db, userId, {
+            since: 0,
+            resetGeneration: stored.resetGeneration,
+            changes: stored.changes.map((c) => ({ ...c })),
+            ...(stored.settings ? { settings: { ...stored.settings } } : {}),
+          });
+          const cur = await this.ctx.storage.get<AdminFallbackState>(key);
+          if (cur && (cur.rev ?? 0) === drainedRev) {
+            await this.ctx.storage.delete([key]);
+          } else if (cur) {
+            moreWork = true;
+          }
+          summary.syncedUsers++;
+          summary.syncedChanges += stored.changes.length;
+          processedUsers++;
+          processedChanges += stored.changes.length;
+        } else {
+          // 单用户变更超过 500 条时分片回写，不阻塞也绝不丢剩余或并发新写入。
+          const batchChanges = stored.changes.slice(0, remainingBudget);
+          await applySyncWrites(db, userId, {
+            since: 0,
+            resetGeneration: stored.resetGeneration,
+            changes: batchChanges.map((c) => ({ ...c })),
+          });
+          const drainedMap = new Map(
+            batchChanges.map((c) => [JSON.stringify([c.examId, c.qid]), c.updatedAt])
+          );
+          const cur = await this.ctx.storage.get<AdminFallbackState>(key);
+          if (cur && cur.resetGeneration === stored.resetGeneration) {
+            const left = cur.changes.filter((c) => {
+              const drainedAt = drainedMap.get(JSON.stringify([c.examId, c.qid]));
+              return drainedAt === undefined || c.updatedAt > drainedAt;
+            });
+            if (left.length === 0 && !cur.settings) {
+              await this.ctx.storage.delete([key]);
+            } else {
+              await this.ctx.storage.put(key, {
+                ...cur,
+                changes: left,
+                rev: (cur.rev ?? 0) + 1,
+              });
+            }
+          }
+          summary.syncedUsers++;
+          summary.syncedChanges += batchChanges.length;
+          processedUsers++;
+          processedChanges += batchChanges.length;
+          moreWork = true;
+          break;
+        }
+      } catch (err) {
+        hitTransientError = true;
+        transientErrorMsg = 'D1 同步备用回写失败';
+        logWorkerError('backup-replay', err);
+        break;
       }
     }
-    if (job.results.length === job.providers.length) {
-      state.last = { ...job.file, trigger: job.trigger, results: job.results };
-      delete state.job;
-      state.clearTemp = true;
+
+    // Phase B — DO Checkpoint Fallback (`cp_fb_meta:*`)
+    if (!hitTransientError) {
+      const cpEntries = await this.ctx.storage.list<CheckpointFallbackMeta>({
+        prefix: 'cp_fb_meta:',
+        limit: DRAIN_MAX_CHECKPOINTS + 1,
+      });
+      if (cpEntries.size > DRAIN_MAX_CHECKPOINTS) moreWork = true;
+
+      let processedCp = 0;
+      if (cpEntries.size > 0) {
+        try {
+          await ensureCheckpointsTableForDrain(this.env.DB);
+        } catch (err) {
+          hitTransientError = true;
+          transientErrorMsg = 'D1 节点表初始化失败';
+          logWorkerError('backup-replay', err);
+        }
+      }
+      if (!hitTransientError) {
+        for (const [metaKey, meta] of cpEntries.entries()) {
+          if (processedCp >= DRAIN_MAX_CHECKPOINTS) {
+            moreWork = true;
+            break;
+          }
+          try {
+            if (meta.op === 'put') {
+              const parts: string[] = [];
+              let missingChunk = false;
+              for (let i = 0; i < meta.chunks; i++) {
+                const chunk = await this.ctx.storage.get<string>(`cp_fb_chunk:${meta.userId}:${meta.slot}:${i}`);
+                if (typeof chunk !== 'string') {
+                  missingChunk = true;
+                  break;
+                }
+                parts.push(chunk);
+              }
+              if (missingChunk || !meta.summary) {
+                const cur = await this.ctx.storage.get<CheckpointFallbackMeta>(metaKey);
+                if (cur && cur.rev === meta.rev) {
+                  const chunkMap = await this.ctx.storage.list({
+                    prefix: `cp_fb_chunk:${meta.userId}:${meta.slot}:`,
+                  });
+                  await this.ctx.storage.delete([metaKey, ...chunkMap.keys()]);
+                }
+                continue;
+              }
+              const snapshotJson = parts.join('');
+              const summaryJson = JSON.stringify(meta.summary);
+              await this.env.DB.prepare(
+                `INSERT INTO quiz_checkpoints (user_id, slot, saved_at, summary_json, snapshot_json)
+                 VALUES (?, ?, ?, ?, ?)
+                 ON CONFLICT(user_id, slot) DO UPDATE SET
+                   saved_at = excluded.saved_at,
+                   summary_json = excluded.summary_json,
+                   snapshot_json = excluded.snapshot_json
+                 WHERE excluded.saved_at > quiz_checkpoints.saved_at`
+              )
+                .bind(meta.userId, meta.slot, meta.savedAt, summaryJson, snapshotJson)
+                .run();
+
+              const cur = await this.ctx.storage.get<CheckpointFallbackMeta>(metaKey);
+              if (cur && cur.rev === meta.rev) {
+                const chunkKeys = Array.from(
+                  { length: meta.chunks },
+                  (_, i) => `cp_fb_chunk:${meta.userId}:${meta.slot}:${i}`
+                );
+                await this.ctx.storage.delete([metaKey, ...chunkKeys]);
+              } else if (cur) {
+                moreWork = true;
+              }
+              summary.syncedCheckpoints++;
+              processedCp++;
+            } else {
+              // Tombstone delete: never removes a newer checkpoint written directly to D1.
+              await this.env.DB.prepare(
+                'DELETE FROM quiz_checkpoints WHERE user_id = ? AND slot = ? AND saved_at <= ?'
+              )
+                .bind(meta.userId, meta.slot, meta.savedAt)
+                .run();
+              const cur = await this.ctx.storage.get<CheckpointFallbackMeta>(metaKey);
+              if (cur && cur.rev === meta.rev) {
+                await this.ctx.storage.delete([metaKey]);
+              } else if (cur) {
+                moreWork = true;
+              }
+              summary.syncedCheckpoints++;
+              processedCp++;
+            }
+          } catch (err) {
+            hitTransientError = true;
+            transientErrorMsg = 'D1 节点备用回写失败';
+            logWorkerError('backup-replay', err);
+            break;
+          }
+        }
+      }
     }
-    await this.save(state);
+
+    // Phase C — Normal-User KV Staging (`OPS_KV` `backup_stash:*`)
+    if (!hitTransientError && this.env.OPS_KV) {
+      try {
+        const page = await this.env.OPS_KV.list({
+          prefix: 'backup_stash:',
+          limit: DRAIN_MAX_KV_ENTRIES,
+          cursor: nextKvCursor ?? undefined,
+        });
+        for (const { name } of page.keys) {
+          try {
+            const outcome = await restoreStashedEntry(db, this.env.OPS_KV, name);
+            if (outcome === 'succeeded') summary.kvReplayed++;
+            else if (outcome === 'obsolete') summary.kvObsolete++;
+          } catch (err) {
+            if (err instanceof StashPermanentError) {
+              // 损坏或设置基版冲突条目保留在 KV 供人工核查，推进游标避免饿死后续正常条目。
+              summary.kvSkipped++;
+              logWorkerError('backup-replay', err);
+            } else {
+              hitTransientError = true;
+              transientErrorMsg = 'D1 暂存回写失败';
+              logWorkerError('backup-replay', err);
+              break;
+            }
+          }
+        }
+        if (!hitTransientError) {
+          if (!page.list_complete && page.cursor) {
+            nextKvCursor = page.cursor;
+            moreWork = true;
+          } else {
+            nextKvCursor = null;
+          }
+        }
+      } catch (err) {
+        hitTransientError = true;
+        transientErrorMsg = 'KV 暂存列表读取失败';
+        logWorkerError('backup-replay', err);
+      }
+    }
+
+    if (hitTransientError) {
+      const step = Math.min(drain.backoffStep, DRAIN_BACKOFF_MS.length - 1);
+      const delay = DRAIN_BACKOFF_MS[step];
+      const next: DrainState = {
+        pending: true,
+        nextAlarmAt: now + delay,
+        backoffStep: Math.min(drain.backoffStep + 1, DRAIN_BACKOFF_MS.length - 1),
+        kvCursor: nextKvCursor,
+        lastAttemptAt: now,
+        lastSuccessAt: drain.lastSuccessAt,
+        lastError: transientErrorMsg,
+        lastSummary: summary,
+      };
+      await this.ctx.storage.put('drain', next);
+      await this.ctx.storage.put('drain_status', toPublicDrainStatus(next));
+      await this.ctx.storage.setAlarm(next.nextAlarmAt!);
+      return;
+    }
+
+    if (moreWork) {
+      const next: DrainState = {
+        pending: true,
+        nextAlarmAt: now + DRAIN_NEXT_BATCH_DELAY_MS,
+        backoffStep: 0,
+        kvCursor: nextKvCursor,
+        lastAttemptAt: now,
+        lastSuccessAt: now,
+        lastError: null,
+        lastSummary: summary,
+      };
+      await this.ctx.storage.put('drain', next);
+      await this.ctx.storage.put('drain_status', toPublicDrainStatus(next));
+      await this.ctx.storage.setAlarm(next.nextAlarmAt!);
+      return;
+    }
+
+    // 全部排空（或仅剩永久跳过的冲突条目）：停下 alarm 避免空转，待每小时 cron 兜底复查。
+    const finished: AutoDrainStatus = {
+      pending: false,
+      nextAlarmAt: null,
+      backoffStep: 0,
+      lastAttemptAt: now,
+      lastSuccessAt: now,
+      lastError: null,
+      lastSummary: summary,
+    };
+    await this.ctx.storage.put('drain_status', finished);
+    await this.ctx.storage.delete(['drain']);
   }
 
   private stream(start: number, end: number) {
@@ -386,4 +1252,16 @@ export class BackupCoordinator extends DurableObject<WorkerBindings> {
       'X-Content-Type-Options': 'nosniff',
     } });
   }
+}
+
+function toPublicDrainStatus(drain: DrainState): AutoDrainStatus {
+  return {
+    pending: drain.pending,
+    nextAlarmAt: drain.nextAlarmAt,
+    backoffStep: drain.backoffStep,
+    lastAttemptAt: drain.lastAttemptAt,
+    lastSuccessAt: drain.lastSuccessAt,
+    lastError: drain.lastError,
+    lastSummary: drain.lastSummary,
+  };
 }
