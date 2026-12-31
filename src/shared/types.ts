@@ -212,6 +212,10 @@ export interface BankCatalog {
   defaultMockSources?: Record<string, MockSourceConfig>;
   /** Optional admin-configured fallback bank ID for P1 preloading when a visitor has no last_exam_id. */
   preloadBankId?: string | null;
+  /** Published shared banks summary (isolated from official banks). */
+  sharedBanks?: SharedBankSummary[];
+  /** L3 static UI copy overrides (publicly cacheable with catalog). */
+  siteCopyOverrides?: Record<string, string>;
 }
 
 export interface MockSourceConfig {
@@ -239,6 +243,12 @@ export interface AdminGlobalConfig {
   preloadBankId?: string | null;
   /** 管理员改的科目显示名，key=subjectId；缺省用 catalog 原名。 */
   subjectNames?: Record<string, string>;
+  /** L2 轻量覆盖：科目简介，不改动静态题库 JSON 也不降级静态直连。 */
+  subjectDescriptions?: Record<string, string>;
+  /** L2 轻量覆盖：题库标题，key=bankId，保持 static 通道。 */
+  bankTitles?: Record<string, string>;
+  /** L2 轻量覆盖：预设卷标题/说明，key=`${bankId}:${presetId}`。 */
+  presetMeta?: Record<string, { title?: string; description?: string }>;
 }
 
 export type QuestionHiddenReason = 'question' | 'topic' | 'bank' | 'subject';
@@ -795,7 +805,11 @@ export type FeatureFlagKey =
   | 'pk_duel'
   | 'pk_sfx'
   | 'pk_bgm'
-  | 'feedback_enabled';
+  | 'feedback_enabled'
+  | 'local_import_enabled'
+  | 'shared_banks_enabled'
+  | 'ai_bank_convert_enabled'
+  | 'inline_edit_enabled';
 
 export type FeatureFlags = Record<FeatureFlagKey, boolean>;
 
@@ -847,6 +861,30 @@ export const FEATURE_FLAG_DEFS: readonly FeatureFlagDef[] = [
     description: '对战背景音乐总闸（用户自己也能关）',
     defaultEnabled: false,
     pendingNote: '三期接入后生效',
+  },
+  {
+    key: 'local_import_enabled',
+    label: '书架本地导入',
+    description: '各级书架末尾显示虚框「+」书卡，支持本地导入题库',
+    defaultEnabled: true,
+  },
+  {
+    key: 'shared_banks_enabled',
+    label: '共享题库文件夹',
+    description: '允许用户将题库勾选共享并进入专门的「共享题库」文件夹',
+    defaultEnabled: true,
+  },
+  {
+    key: 'ai_bank_convert_enabled',
+    label: '站内 AI 整理题库',
+    description: '导入弹窗内调用站内已配置 AI 将原题文本分块转换为规范 JSON',
+    defaultEnabled: true,
+  },
+  {
+    key: 'inline_edit_enabled',
+    label: '全站 Shift+左键 编辑',
+    description: '允许授权角色及用户通过 Shift+左键 提交 L1/L2/L3 就地修改（超管不受关闭影响）',
+    defaultEnabled: true,
   },
 ];
 
@@ -1300,6 +1338,7 @@ export const ADMIN_PERMISSIONS = [
   'invite:create',
   'privilege:grant',
   'ops:refresh',
+  'edit:review',
 ] as const;
 
 export type AdminPermission = (typeof ADMIN_PERMISSIONS)[number];
@@ -1340,17 +1379,29 @@ export const ADMIN_ROLE_PRESETS: readonly AdminRolePreset[] = [
     description: '可触发全站强制刷新并查看 D1 额度与暂存状态',
     permissions: ['ops:refresh'],
   },
+  {
+    id: 'content-reviewer',
+    label: '共创审核员',
+    description: '可审核非私有科目的共享题库与全民纠错，并支持单题精准回滚',
+    permissions: ['edit:review'],
+  },
 ];
 
 export interface AuthPolicyConfig {
   registrationMode: RegistrationMode;
   privilegeMaxUsers: number;
+  /** 开启后，未登录访客无法读取任何题库目录/题目/共享库，前端展示登录墙。 */
+  requireLoginToAccess?: boolean;
+  /** 登录墙与暂停注册公告文案。 */
+  accessNotice?: string;
   updatedAt: number;
   updatedBy: string;
 }
 
 export interface PublicAuthPolicy {
   registrationMode: RegistrationMode;
+  requireLoginToAccess?: boolean;
+  accessNotice?: string;
 }
 
 export interface AccessCodeView {
@@ -1475,4 +1526,104 @@ export interface AdminQuotaInspectionResponse {
     privilegeMaxUsers: number;
     drain: AutoDrainStatus | null;
   };
+}
+
+// ---------------------------------------------------------------------------
+// Local / Shared Banks, 4-Tier Inline Editing & Moderation Governance (0025)
+// ---------------------------------------------------------------------------
+
+export type SharedBankPlacement = 'home' | 'subject' | 'lowWeight';
+export type SharedBankStatus = 'pending' | 'published' | 'rejected' | 'hidden';
+
+export interface SharedBankSummary {
+  id: string;
+  sharedTitle: string;
+  subjectId: string;
+  placement: SharedBankPlacement;
+  contributorUserId: number;
+  contributorName: string;
+  questionCount: number;
+  typeCounts: Partial<Record<FilterQuestionType, number>>;
+  status: SharedBankStatus;
+  reviewNote: string;
+  aiConfidence: number | null;
+  reviewedBy: string;
+  version: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface SharedBankItem extends SharedBankSummary {
+  bank: ExamBank;
+}
+
+export type EditLevel = 'L1' | 'L2' | 'L3';
+export type EditPermissionMode = 'off' | 'review' | 'direct';
+export type EditTargetType = 'question' | 'shared_question' | 'subject' | 'bank' | 'preset' | 'shared_bank' | 'site_copy';
+export type ContentEditStatus = 'pending' | 'applied' | 'rejected' | 'reverted';
+export type ReviewRoutingMode = 'three_way' | 'binary_ai' | 'manual_only';
+export type SharedReviewRoutingMode = 'three_way' | 'binary_ai' | 'manual_only' | 'sensitive_only';
+export type EditTrustMode = 'default' | 'trusted_direct' | 'banned';
+
+export interface RoleEditMatrix {
+  admin: Record<EditLevel, EditPermissionMode>;
+  user: Record<EditLevel, EditPermissionMode>;
+}
+
+export interface GovernanceConfig {
+  sharedReviewMode: SharedReviewRoutingMode;
+  editReviewMode: ReviewRoutingMode;
+  aiAutoApproveThreshold: number;
+  allowUserEditSharedBanks: boolean;
+  allowUserEditPrivateSubjects: boolean;
+  sharedBankMaxPerUser: number;
+  sharedBankMaxQuestionsForAutoAi: number;
+  dailySharedUploads: number;
+  dailyAiConverts: number;
+  dailyInlineEdits: number;
+  roleMatrix: RoleEditMatrix;
+  customSensitiveWords: string[];
+  whitelistWords: string[];
+  updatedAt: number;
+  updatedBy: string;
+}
+
+export interface UserEditCapabilities {
+  enabled: boolean;
+  trustMode: EditTrustMode;
+  L1: EditPermissionMode;
+  L2: EditPermissionMode;
+  L3: EditPermissionMode;
+}
+
+export interface ContentEditRecord {
+  id: number;
+  level: EditLevel;
+  targetType: EditTargetType;
+  targetKey: string;
+  field: string;
+  beforeJson: string;
+  afterJson: string;
+  reason: string;
+  submitterUserId: number | null;
+  submitterName: string;
+  submitterRole: string;
+  status: ContentEditStatus;
+  moderationDecision: string;
+  moderationReason: string;
+  aiConfidence: number | null;
+  baseVersion: string;
+  reviewedBy: string;
+  isPrivateSubject: boolean;
+  createdAt: number;
+  reviewedAt: number | null;
+  revertedAt: number | null;
+}
+
+export interface SiteCopyOverrideRecord {
+  copyKey: string;
+  defaultText: string;
+  overrideText: string;
+  updatedBy: string;
+  updatedAt: number;
 }

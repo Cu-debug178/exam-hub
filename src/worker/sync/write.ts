@@ -51,6 +51,14 @@ async function filterChanges(db: DrizzleD1Database, userId: number, body: Increm
     } catch {
       // admin_banks 不可用时只认静态题库，宁可丢弃也不放行灌行。
     }
+    try {
+      const rows = await db.all<{ id: string }>(
+        sql`SELECT id FROM shared_banks WHERE status = 'published' AND id IN (${sql.join(unknown.map((id) => sql`${id}`), sql`, `)})`
+      );
+      for (const row of rows) allowed.add(row.id);
+    } catch {
+      // shared_banks 尚未迁移时静默跳过。
+    }
   }
   let changes = body.changes.filter(c => allowed.has(c.examId));
   if (!changes.length) {

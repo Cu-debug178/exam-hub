@@ -18,6 +18,7 @@ import type {
   ShortcutAction,
   ShortcutMap,
   StudyMode,
+  UserEditCapabilities,
   UserRole,
   UserSettingsRecord,
 } from '../../shared/types';
@@ -49,6 +50,7 @@ export interface AuthUser {
   role: UserRole;
   permissions?: AdminPermission[];
   fallbackEnabled?: boolean;
+  editCapabilities?: UserEditCapabilities;
 }
 
 export interface RemoteResumeAnchor {
@@ -780,7 +782,10 @@ export class SyncStore {
 
     delete this.#checkpointStates[key];
     this.questionStates[key] = record;
-    this.#pendingChanges.set(key, record);
+    // 本地私密库（local_*）进度仅留本机，不推送云端 D1 也不污染跨设备续做。
+    if (!examId.startsWith('local_')) {
+      this.#pendingChanges.set(key, record);
+    }
     return record;
   }
 
@@ -930,6 +935,8 @@ export class SyncStore {
     mode: StudyMode | null,
     qid: string | null
   ): void {
+    // 纯本地库（local_*）绝不写入云端跨设备续做锚点，避免其他设备提示打开不存在的库。
+    if (examId?.startsWith('local_')) return;
     if (this.#checkpointFilter) {
       this.#checkpointAnchor = { lastExamId: examId, lastMode: mode, lastQid: qid };
       this.settings = { ...this.settings, lastExamId: examId, lastMode: mode, lastQid: qid };
@@ -1080,18 +1087,22 @@ export class SyncStore {
         cache: 'no-store',
         headers: { Accept: 'application/json' },
       });
-      if (!res.ok) return { registrationMode: 'open' };
+      if (!res.ok) return { registrationMode: 'open', requireLoginToAccess: false, accessNotice: '' };
       const data: unknown = await res.json().catch(() => null);
       if (
         isPlainObject(data) &&
         typeof data.registrationMode === 'string' &&
         VALID_REGISTRATION_MODES.has(data.registrationMode as RegistrationMode)
       ) {
-        return { registrationMode: data.registrationMode as RegistrationMode };
+        return {
+          registrationMode: data.registrationMode as RegistrationMode,
+          requireLoginToAccess: data.requireLoginToAccess === true,
+          accessNotice: typeof data.accessNotice === 'string' ? data.accessNotice : '',
+        };
       }
-      return { registrationMode: 'open' };
+      return { registrationMode: 'open', requireLoginToAccess: false, accessNotice: '' };
     } catch {
-      return { registrationMode: 'open' };
+      return { registrationMode: 'open', requireLoginToAccess: false, accessNotice: '' };
     }
   }
 

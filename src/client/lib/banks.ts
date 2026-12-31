@@ -15,6 +15,7 @@ import { ACTIVE_USER_KEY, LEGACY_SYNC_KEY, PREVIEW_PREFIX } from './sync-storage
 import { normalizeOptionKey, toDisplayKeys, type OptionKeys } from '../../shared/option-mapping';
 import { FILTER_QUESTION_TYPES, normalizeQuestionType, questionFilterType } from './question-types';
 import { deleteCachedBank, readCachedBank, writeCachedBank } from './bank-cache';
+import { loadLocalAsExamBank, LOCAL_EXAM_PREFIX } from './local-library';
 import { activationHeaders, applyRenewedActivations, readSubjectActivations } from './subject-activation';
 import { correctOptionKeys, normalizeObjectiveQuestions } from '../../shared/judge';
 
@@ -716,6 +717,52 @@ export async function loadExamBankWithMeta(
   const start = nowPerf();
   const isPreload = Boolean(options.isPreload);
   const forceRefresh = Boolean(options.forceRefresh);
+
+  // 本地私密库：直接从 IndexedDB 加载完整题库对象，绕过云端目录与缓存。
+  if (examId.startsWith(LOCAL_EXAM_PREFIX)) {
+    const localBank = await loadLocalAsExamBank(examId);
+    if (!localBank) throw new Error('本地题库不存在或已被移除');
+    return {
+      bank: localBank,
+      loadSource: 'idb',
+      waitMs: Math.round(nowPerf() - start),
+      preloadHit: false,
+    };
+  }
+
+  // 已发布共享题库（sh_<12hex>）：走专用隔离接口 /api/shared-banks/:id。
+  if (/^sh_[a-f0-9]{12}$/.test(examId)) {
+    if (!forceRefresh) {
+      const mem = cachedBanks.get(examId);
+      if (mem) {
+        return {
+          bank: mem.bank,
+          loadSource: 'memory',
+          waitMs: Math.round(nowPerf() - start),
+          preloadHit: false,
+        };
+      }
+    }
+    const resp = await fetch(`/api/shared-banks/${encodeURIComponent(examId)}`, {
+      method: 'GET',
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' },
+      signal,
+    });
+    if (!resp.ok) {
+      const errBody = (await resp.json().catch(() => null)) as { error?: string } | null;
+      throw new Error(errBody?.error || '共享题库加载失败');
+    }
+    const raw = (await resp.json()) as ExamBank;
+    const normalized: ExamBank = normalizeObjectiveQuestions(raw);
+    cachedBanks.set(examId, { bank: normalized, contentVersion: String(normalized.version ?? 1) });
+    return {
+      bank: normalized,
+      loadSource: 'api',
+      waitMs: Math.round(nowPerf() - start),
+      preloadHit: false,
+    };
+  }
 
   let catalog = cachedCatalog;
   if (!catalog) {

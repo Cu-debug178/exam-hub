@@ -27,9 +27,15 @@ export function parseFenluAnswers(correctAnswer: Question['correctAnswer']): str
 
 type FenluCandidate = Pick<Question, 'type' | 'stem' | 'correctAnswer'> & { tags?: string[] };
 
-// 兼容已下载的旧题库和历史回滚版本。
-export function fenluAnswersFor(subjectId: string | undefined, question: FenluCandidate): string[] | null {
-  if (!['javaee', 'javaee-ai'].includes(subjectId ?? '') || !['application', 'fenlu'].includes(question.type) || typeof question.stem !== 'string') return null;
+// 兼容已下载的旧题库和历史回滚版本。本地/共享题库显式传 allowAnySubject 时放行。
+export function fenluAnswersFor(
+  subjectId: string | undefined,
+  question: FenluCandidate,
+  options?: { allowAnySubject?: boolean }
+): string[] | null {
+  const allowedSubject =
+    options?.allowAnySubject === true || ['javaee', 'javaee-ai'].includes(subjectId ?? '');
+  if (!allowedSubject || !['application', 'fenlu'].includes(question.type) || typeof question.stem !== 'string') return null;
   const numbers = fenluBlankNumbers(question.stem);
   if (numbers.length < 2 || numbers.some((n, i) => n !== i + 1)) return null;
   const answers = parseFenluAnswers(question.correctAnswer);
@@ -37,17 +43,25 @@ export function fenluAnswersFor(subjectId: string | undefined, question: FenluCa
 }
 
 /** 新数据必须把空位放在代码块中，并保存按序排列的单行片段。 */
-export function validFenluPayload(subjectId: string | undefined, question: FenluCandidate): boolean {
+export function validFenluPayload(
+  subjectId: string | undefined,
+  question: FenluCandidate,
+  options?: { allowAnySubject?: boolean }
+): boolean {
   if (question.type !== 'fenlu' || !Array.isArray(question.correctAnswer)) return false;
   if (!question.correctAnswer.every(a => typeof a === 'string' && a.trim() && !/[\r\n]|^\s*[（(]\d+[）)]/.test(a))) return false;
-  if (!fenluAnswersFor(subjectId, question)) return false;
+  if (!fenluAnswersFor(subjectId, question, options)) return false;
   const codeFences = /\x60{3}([a-zA-Z0-9_+#.-]*)[ \t]*\r?\n([\s\S]*?)\x60{3}/g;
   const count = [...question.stem.matchAll(codeFences)].reduce((total, m) => total + fenluBlankNumbers(m[2]).length, 0);
   return count === question.correctAnswer.length;
 }
 
-export function isFenluQuestion(subjectId: string | undefined, question: FenluCandidate): boolean {
-  return fenluAnswersFor(subjectId, question) !== null;
+export function isFenluQuestion(
+  subjectId: string | undefined,
+  question: FenluCandidate,
+  options?: { allowAnySubject?: boolean }
+): boolean {
+  return fenluAnswersFor(subjectId, question, options) !== null;
 }
 
 function normalizeCode(value: string): string {

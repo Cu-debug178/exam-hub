@@ -3,8 +3,15 @@ import type {
   AccessCodeKind,
   AdminFeedbackItem,
   BankCatalogSummary,
+  ContentEditStatus,
+  EditLevel,
+  EditTargetType,
+  EditTrustMode,
   FeedbackStatus,
   FeedbackType,
+  SharedBankPlacement,
+  SharedBankStatus,
+  SharedBankSummary,
 } from '../../shared/types';
 
 // 保留现有 users 表，确保旧账号密码哈希无缝兼容
@@ -502,3 +509,97 @@ export const accessCodeRedemptions = sqliteTable(
     index('idx_access_code_redemptions_kind_time').on(table.kind, table.redeemedAt),
   ]
 );
+
+// 0025：用户共享题库（独立于 admin_banks，单本 <= 800 KiB / 1000 题）
+export const sharedBanks = sqliteTable(
+  'shared_banks',
+  {
+    id: text('id').primaryKey(),
+    sharedTitle: text('shared_title').notNull(),
+    subjectId: text('subject_id').notNull().default(''),
+    placement: text('placement').$type<SharedBankPlacement>().notNull().default('home'),
+    contributorUserId: integer('contributor_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    contributorName: text('contributor_name').notNull(),
+    bankJson: text('bank_json').notNull(),
+    summaryJson: text('summary_json', { mode: 'json' }).$type<SharedBankSummary>().notNull(),
+    status: text('status').$type<SharedBankStatus>().notNull().default('pending'),
+    reviewNote: text('review_note').notNull().default(''),
+    aiConfidence: integer('ai_confidence', { mode: 'number' }),
+    reviewedBy: text('reviewed_by').notNull().default(''),
+    version: integer('version').notNull().default(1),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    index('idx_shared_banks_status_subject').on(table.status, table.subjectId, table.updatedAt),
+    index('idx_shared_banks_contributor').on(table.contributorUserId, table.createdAt),
+  ]
+);
+
+// 0025：全站 L1/L2/L3 就地编辑审计与待复核队列
+export const contentEdits = sqliteTable(
+  'content_edits',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    level: text('level').$type<EditLevel>().notNull(),
+    targetType: text('target_type').$type<EditTargetType>().notNull(),
+    targetKey: text('target_key').notNull(),
+    field: text('field').notNull(),
+    beforeJson: text('before_json').notNull(),
+    afterJson: text('after_json').notNull(),
+    reason: text('reason').notNull().default(''),
+    submitterUserId: integer('submitter_user_id').references(() => users.id, { onDelete: 'set null' }),
+    submitterName: text('submitter_name').notNull(),
+    submitterRole: text('submitter_role').notNull(),
+    status: text('status').$type<ContentEditStatus>().notNull().default('pending'),
+    moderationDecision: text('moderation_decision').notNull().default(''),
+    moderationReason: text('moderation_reason').notNull().default(''),
+    aiConfidence: integer('ai_confidence', { mode: 'number' }),
+    baseVersion: text('base_version').notNull().default(''),
+    reviewedBy: text('reviewed_by').notNull().default(''),
+    isPrivateSubject: integer('is_private_subject').notNull().default(0),
+    createdAt: integer('created_at').notNull(),
+    reviewedAt: integer('reviewed_at'),
+    revertedAt: integer('reverted_at'),
+  },
+  (table) => [
+    index('idx_content_edits_status_created').on(table.status, table.createdAt),
+    index('idx_content_edits_target').on(table.targetType, table.targetKey),
+    index('idx_content_edits_submitter').on(table.submitterUserId, table.createdAt),
+  ]
+);
+
+// 0025：L3 界面固定文案覆写表（随 /api/catalog 公共下发）
+export const siteCopyOverrides = sqliteTable('site_copy_overrides', {
+  copyKey: text('copy_key').primaryKey(),
+  defaultText: text('default_text').notNull(),
+  overrideText: text('override_text').notNull(),
+  updatedBy: text('updated_by').notNull().default(''),
+  updatedAt: integer('updated_at').notNull(),
+});
+
+// 0025：共享题库上传 / AI 转题 / 就地纠错独立每日计数（UTC+8）
+export const governanceDailyUsage = sqliteTable(
+  'governance_daily_usage',
+  {
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    day: text('day').notNull(),
+    kind: text('kind').notNull(), // 'shared_upload' | 'ai_convert' | 'inline_edit'
+    count: integer('count').notNull().default(0),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.day, table.kind] })]
+);
+
+// 0025：单用户就地编辑信任覆盖（default | trusted_direct | banned）
+export const userEditOverrides = sqliteTable('user_edit_overrides', {
+  userId: integer('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  trustMode: text('trust_mode').$type<EditTrustMode>().notNull().default('default'),
+  updatedAt: integer('updated_at').notNull(),
+  updatedBy: text('updated_by').notNull().default(''),
+});

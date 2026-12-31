@@ -46,6 +46,12 @@
 
   let qType = $derived(normalizeQuestionType(question.type));
   let fenlu = $derived(!!quizStore.getFenluReferenceAnswers(question));
+  let currentBankId = $derived(quizStore.bank?.id ?? '');
+  let safeMode = $derived(currentBankId.startsWith('local_') || currentBankId.startsWith('sh_'));
+  let editTargetType = $derived(
+    currentBankId.startsWith('sh_') ? 'shared_question' : currentBankId.startsWith('local_') ? '' : 'question'
+  );
+  let editTargetKey = $derived(editTargetType ? `${quizStore.getOwnerBankId(question.id)}:${question.id}` : '');
   // Both short-answer and application questions share the 分点/速记/完整 toggle.
   let isSubjective = $derived(isSubjectiveType(qType));
   let showAnalysis = $derived(syncStore.showAnalysis);
@@ -253,7 +259,15 @@
     {#if !isSubjective}
       <!-- 客观题（单选 / 多选 / 判断 / 填空）：统一展示标准答案 + 解析 -->
       {#if refKey}
-        <div class="ans-section">
+        <div
+          class="ans-section"
+          data-eh-edit={editTargetType ? 'L1' : undefined}
+          data-eh-target-type={editTargetType || undefined}
+          data-eh-target-key={editTargetKey || undefined}
+          data-eh-field={editTargetType ? 'correctAnswer' : undefined}
+          data-eh-label="修改标准答案"
+          data-eh-default={editTargetType ? (Array.isArray(question.correctAnswer) ? JSON.stringify(question.correctAnswer) : question.correctAnswer) : undefined}
+        >
           {#if mode !== 'recite' && lastSubmissionCorrect !== null}
             <div class="ans-section-label">标准答案</div>
           {/if}
@@ -267,14 +281,30 @@
       {/if}
 
       {#if objectiveAnalysis}
-        <div class="ans-section ans-section-analysis">
+        <div
+          class="ans-section ans-section-analysis"
+          data-eh-edit={editTargetType ? 'L1' : undefined}
+          data-eh-target-type={editTargetType || undefined}
+          data-eh-target-key={editTargetKey || undefined}
+          data-eh-field={editTargetType ? 'detail' : undefined}
+          data-eh-label="修改解析"
+          data-eh-default={editTargetType ? (question.answerFormats?.detail ?? '') : undefined}
+        >
           <div class="ans-section-label">解析</div>
-          <RichText text={objectiveAnalysis} widgets={effectiveWidgets} class="ans-detail-text" />
+          <RichText text={objectiveAnalysis} widgets={effectiveWidgets} {safeMode} class="ans-detail-text" />
         </div>
       {/if}
     {:else if activeFormat === 'points'}
       <!-- 简答 / 应用题 · 分点模式：只渲染提炼后的得分要点，避免下方重复堆砌整段原文 -->
-      <div class="ans-section">
+      <div
+        class="ans-section"
+        data-eh-edit={editTargetType ? 'L1' : undefined}
+        data-eh-target-type={editTargetType || undefined}
+        data-eh-target-key={editTargetKey || undefined}
+        data-eh-field={editTargetType ? 'points' : undefined}
+        data-eh-label="修改分点要点"
+        data-eh-default={editTargetType ? (question.answerFormats?.points ?? []).join('\n') : undefined}
+      >
         <div class="ans-section-label">分点要点</div>
         {#if pointsList.length > 0}
           <ul class="eh-points-list">
@@ -282,13 +312,13 @@
               <li class="eh-point-item">
                 <span class="eh-point-bullet" aria-hidden="true"></span>
                 <div class="min-w-0 flex-1">
-                  <RichText text={point} widgets={effectiveWidgets} />
+                  <RichText text={point} widgets={effectiveWidgets} {safeMode} />
                 </div>
               </li>
             {/each}
           </ul>
         {:else}
-          <RichText text={subjectiveContent.primary} widgets={effectiveWidgets} class="ans-detail-text" />
+          <RichText text={subjectiveContent.primary} widgets={effectiveWidgets} {safeMode} class="ans-detail-text" />
         {/if}
       </div>
 
@@ -302,9 +332,17 @@
       {/if}
     {:else if activeFormat === 'brief'}
       <!-- 简答 / 应用题 · 速记模式：仅保留高密度核心速记；含交互图解时支持按需展开 -->
-      <div class="ans-section">
+      <div
+        class="ans-section"
+        data-eh-edit={editTargetType ? 'L1' : undefined}
+        data-eh-target-type={editTargetType || undefined}
+        data-eh-target-key={editTargetKey || undefined}
+        data-eh-field={editTargetType ? 'brief' : undefined}
+        data-eh-label="修改核心速记"
+        data-eh-default={editTargetType ? (question.answerFormats?.brief ?? '') : undefined}
+      >
         <div class="ans-section-label">核心速记</div>
-        <RichText text={briefText} widgets={effectiveWidgets} class="ans-brief-text" />
+        <RichText text={briefText} widgets={effectiveWidgets} {safeMode} class="ans-brief-text" />
       </div>
 
       {#if detailWidgets.length > 0}
@@ -328,15 +366,23 @@
       {/if}
     {:else}
       <!-- 简答 / 应用题 · 完整模式：展示原题完整作答，并去重避免与标准答案重复堆砌 -->
-      <div class="ans-section">
+      <div
+        class="ans-section"
+        data-eh-edit={editTargetType ? 'L1' : undefined}
+        data-eh-target-type={editTargetType || undefined}
+        data-eh-target-key={editTargetKey || undefined}
+        data-eh-field={editTargetType ? 'detail' : undefined}
+        data-eh-label="修改完整答案"
+        data-eh-default={editTargetType ? (question.answerFormats?.detail ?? '') : undefined}
+      >
         <div class="ans-section-label">完整答案</div>
-        <RichText text={subjectiveContent.primary} widgets={effectiveWidgets} class="ans-detail-text" />
+        <RichText text={subjectiveContent.primary} widgets={effectiveWidgets} {safeMode} class="ans-detail-text" />
       </div>
 
       {#if subjectiveContent.analysis}
         <div class="ans-section ans-section-analysis">
           <div class="ans-section-label">补充解析</div>
-          <RichText text={subjectiveContent.analysis} widgets={effectiveWidgets} class="ans-detail-text" />
+          <RichText text={subjectiveContent.analysis} widgets={effectiveWidgets} {safeMode} class="ans-detail-text" />
         </div>
       {/if}
     {/if}

@@ -57,6 +57,8 @@
   let policyError = $state<string | null>(null);
   let draftMode = $state<RegistrationMode>('open');
   let draftMaxUsers = $state(20);
+  let draftRequireLogin = $state(false);
+  let draftAccessNotice = $state('');
   let savingPolicy = $state(false);
 
   // 仅拥单一权限的子管理员，筛选和请求自动收窄到本人被授权的类型，避免触发 403。
@@ -118,7 +120,10 @@
 
   let policyDirty = $derived(
     policy !== null &&
-      (draftMode !== policy.registrationMode || Number(draftMaxUsers) !== policy.privilegeMaxUsers)
+      (draftMode !== policy.registrationMode ||
+        Number(draftMaxUsers) !== policy.privilegeMaxUsers ||
+        draftRequireLogin !== Boolean(policy.requireLoginToAccess) ||
+        draftAccessNotice.trim() !== (policy.accessNotice ?? '').trim())
   );
 
   function codePrefix(kind: AccessCodeKind): string {
@@ -137,6 +142,8 @@
       policy = res;
       draftMode = res.registrationMode;
       draftMaxUsers = res.privilegeMaxUsers;
+      draftRequireLogin = Boolean(res.requireLoginToAccess);
+      draftAccessNotice = res.accessNotice ?? '';
     } catch (err) {
       policyError = err instanceof Error ? err.message : '加载注册与特权策略失败';
     } finally {
@@ -247,10 +254,14 @@
       const res = await updateAuthPolicy({
         registrationMode: draftMode,
         privilegeMaxUsers: cap,
+        requireLoginToAccess: draftRequireLogin,
+        accessNotice: draftAccessNotice.trim(),
       });
       policy = res.policy;
       draftMode = res.policy.registrationMode;
       draftMaxUsers = res.policy.privilegeMaxUsers;
+      draftRequireLogin = Boolean(res.policy.requireLoginToAccess);
+      draftAccessNotice = res.policy.accessNotice ?? '';
       privilegeMaxUsers = res.policy.privilegeMaxUsers;
       showToast('注册与特权策略已保存');
     } catch (err) {
@@ -518,6 +529,25 @@
               />
               <span class="adm-muted">人（0–500）</span>
             </div>
+          </label>
+
+          <label class="adm-field">
+            <span class="adm-field-label">访问门禁（关闭后人人可看，开启后仅限已注册用户登录访问）</span>
+            <span class="adm-inline-gap">
+              <input type="checkbox" bind:checked={draftRequireLogin} disabled={savingPolicy} />
+              <span>仅限已注册用户访问</span>
+            </span>
+          </label>
+
+          <label class="adm-field" style="grid-column: 1 / -1;">
+            <span class="adm-field-label">登录墙 / 暂停注册公告文案（可包含云资源征集说明）</span>
+            <textarea
+              class="adm-input"
+              rows="2"
+              maxlength="400"
+              bind:value={draftAccessNotice}
+              disabled={savingPolicy}
+            ></textarea>
           </label>
 
           <div class="adm-policy-submit">

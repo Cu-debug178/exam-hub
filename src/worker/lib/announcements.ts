@@ -318,10 +318,29 @@ export async function listActivePublicAnnouncements(
         .all(),
     ]);
     // 合并后按原排序键重排，未来公告到点时在缓存内的位置与单查询口径一致。
-    return [...liveRows, ...futureRows]
-      .sort((a, b) =>
-        Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt || b.id - a.id)
-      .map(mapRow);
+    const mergedMap = new Map<number, AnnouncementRecord>();
+    for (const row of [...liveRows, ...futureRows]) {
+      const mapped = mapRow(row);
+      mergedMap.set(mapped.id, mapped);
+    }
+    // 支持 OPS_KV 兜底公告叠加（ops:announcements_kv_v1），在 D1 写入达到免费上限时仍可立即下发公告。
+    if (env.OPS_KV) {
+      try {
+        const kvList = await env.OPS_KV.get<AnnouncementRecord[]>('ops:announcements_kv_v1', 'json');
+        if (Array.isArray(kvList)) {
+          for (const item of kvList) {
+            if (item && typeof item.id === 'number' && typeof item.title === 'string' && item.status === 'published') {
+              mergedMap.set(item.id, item);
+            }
+          }
+        }
+      } catch {
+        // Ignore transient KV errors; D1 announcements remain intact.
+      }
+    }
+    return [...mergedMap.values()].sort(
+      (a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt || b.id - a.id
+    );
   })();
   publicAnnouncementsInflight = { gen: genAtStart, load };
   try {

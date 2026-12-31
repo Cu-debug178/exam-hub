@@ -734,6 +734,8 @@ export function fetchAuthPolicy(): Promise<AdminAuthPolicyResponse> {
 export function updateAuthPolicy(payload: {
   registrationMode?: RegistrationMode;
   privilegeMaxUsers?: number;
+  requireLoginToAccess?: boolean;
+  accessNotice?: string;
 }): Promise<{ ok: boolean; policy: AdminAuthPolicyResponse }> {
   return requestJson<{ ok: boolean; policy: AdminAuthPolicyResponse }>(
     '/api/admin/registration-policy',

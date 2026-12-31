@@ -108,6 +108,7 @@ import { claimSlot, KeyRateLimitError, withKeyStore } from '../lib/key-store';
 import { clientIp, rateLimitAll } from '../lib/rate-limit';
 import type { AdminPrincipal, WorkerAppEnv, WorkerBindings } from '../types';
 import { adminCodesRoutes } from './admin-codes';
+import { adminGovernanceRoutes } from './admin-governance';
 import { adminOpsRoutes } from './admin-ops';
 import { adminVisibilityRoutes, validateSubAdminVisibilityMutation } from './admin-visibility';
 import { adminBackupRoutes } from './backup';
@@ -217,6 +218,7 @@ function presetPaperTitlesReferencing(bank: ExamBank, qids: ReadonlySet<string>)
 const protectedAdminRoutes = new Hono<WorkerAppEnv>()
   .use('*', requireAdminAuth)
   .route('/', adminCodesRoutes)
+  .route('/governance', adminGovernanceRoutes)
   .route('/', adminOpsRoutes)
   .route('/', adminVisibilityRoutes)
   .use('/backup', requireSuperAdmin)

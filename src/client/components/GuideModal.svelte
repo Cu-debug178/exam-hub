@@ -107,6 +107,14 @@
           <code>{optRangeText}</code>（兼容 <code>1–6</code>）选答案，<code>{formatShortcutKey(shortcuts.submitOrNext)}</code> 提交/下一题，<code>{formatShortcutKey(shortcuts.prev)}</code> <code>{formatShortcutKey(shortcuts.next)}</code> 切题，<code>{formatShortcutKey(shortcuts.toggleAnswer)}</code> 翻面 / 看答案，<code>{formatShortcutKey(shortcuts.toggleMistake)}</code> 错题，<code>{formatShortcutKey(shortcuts.toggleMastered)}</code> 掌握，<code>{formatShortcutKey(shortcuts.search)}</code> 搜索。首次按错题/掌握键只会提示、不会落账，再按一次才执行。
         </span>
       </li>
+      <li>
+        <strong>书架「+」本地导入与共享题库文件夹</strong>
+        <span>各级书架末尾虚框「+」可导入本地 JSON、复制规范提示词或调用站内 AI 自动整理；默认仅保存在本机浏览器，勾选共享经审核后进入「共享题库」文件夹。</span>
+      </li>
+      <li>
+        <strong>Shift + 鼠标左键 全站分级编辑与纠错</strong>
+        <span>按住 <code>Shift</code> + 左键点击题干、选项、答案或解析即可提交纠错（经敏感词筛选与站内 AI 核验上线）；超级管理员可直接在后台「共创与策略」调整审核与权限策略。</span>
+      </li>
     </ul>
 
     <div class="eh-guide-foot">

@@ -43,6 +43,9 @@ import {
 import { normalizeOptionKey } from '../../shared/option-mapping';
 import { isSuperAdminRequest } from './admin-auth';
 import { readHiddenItemsMirror, syncHiddenItemsMirror } from './hidden-mirror';
+import { isFeatureEnabled } from './feature-flags';
+import { listSiteCopyOverrides } from './governance';
+import { listPublishedSharedBankSummaries } from './shared-banks-store';
 
 export const AUTHORITATIVE_MOCK_ID = 'llm-mock-01';
 export const GLOBAL_CONFIG_KEY = 'global';
@@ -155,6 +158,9 @@ export function emptyAdminConfig(): AdminGlobalConfig {
     defaultMockSources: {},
     preloadBankId: DEFAULT_PRELOAD_BANK_ID,
     subjectNames: {},
+    subjectDescriptions: {},
+    bankTitles: {},
+    presetMeta: {},
   };
 }
 
@@ -173,7 +179,13 @@ export function isAdminConfigWrite(raw: unknown): raw is AdminGlobalConfig {
     ) &&
     (raw.preloadBankId === undefined || raw.preloadBankId === null || typeof raw.preloadBankId === 'string') &&
     (raw.subjectNames === undefined || (isPlainObject(raw.subjectNames) &&
-      Object.values(raw.subjectNames).every((name) => typeof name === 'string')));
+      Object.values(raw.subjectNames).every((name) => typeof name === 'string'))) &&
+    (raw.subjectDescriptions === undefined || (isPlainObject(raw.subjectDescriptions) &&
+      Object.values(raw.subjectDescriptions).every((d) => typeof d === 'string'))) &&
+    (raw.bankTitles === undefined || (isPlainObject(raw.bankTitles) &&
+      Object.values(raw.bankTitles).every((t) => typeof t === 'string'))) &&
+    (raw.presetMeta === undefined || (isPlainObject(raw.presetMeta) &&
+      Object.values(raw.presetMeta).every((m) => isPlainObject(m))));
 }
 
 export function sanitizeAdminConfig(raw: unknown): AdminGlobalConfig {
@@ -274,6 +286,37 @@ export function sanitizeAdminConfig(raw: unknown): AdminGlobalConfig {
       if (cleanId && cleanName) subjectNames[cleanId] = cleanName;
     }
   }
+  const subjectDescriptions: Record<string, string> = {};
+  if (isPlainObject(raw.subjectDescriptions)) {
+    for (const [id, desc] of Object.entries(raw.subjectDescriptions)) {
+      const cleanId = id.trim();
+      const cleanDesc = typeof desc === 'string' ? desc.trim().slice(0, 200) : '';
+      if (cleanId && cleanDesc) subjectDescriptions[cleanId] = cleanDesc;
+    }
+  }
+  const bankTitles: Record<string, string> = {};
+  if (isPlainObject(raw.bankTitles)) {
+    for (const [id, title] of Object.entries(raw.bankTitles)) {
+      const cleanId = id.trim();
+      const cleanTitle = typeof title === 'string' ? title.trim().slice(0, 120) : '';
+      if (cleanId && cleanTitle) bankTitles[cleanId] = cleanTitle;
+    }
+  }
+  const presetMeta: Record<string, { title?: string; description?: string }> = {};
+  if (isPlainObject(raw.presetMeta)) {
+    for (const [key, meta] of Object.entries(raw.presetMeta)) {
+      const cleanKey = key.trim();
+      if (!cleanKey || !isPlainObject(meta)) continue;
+      const title = typeof meta.title === 'string' ? meta.title.trim().slice(0, 120) : '';
+      const description = typeof meta.description === 'string' ? meta.description.trim().slice(0, 200) : '';
+      if (title || description) {
+        presetMeta[cleanKey] = {
+          ...(title ? { title } : {}),
+          ...(description ? { description } : {}),
+        };
+      }
+    }
+  }
   return {
     hiddenSubjects,
     hiddenBanks,
@@ -283,6 +326,9 @@ export function sanitizeAdminConfig(raw: unknown): AdminGlobalConfig {
     defaultMockSources,
     preloadBankId,
     subjectNames,
+    subjectDescriptions,
+    bankTitles,
+    presetMeta,
   };
 }
 
@@ -2056,8 +2102,9 @@ export async function resolvePublicCatalog(
       subjectOrder.push(subj.id);
       subjectMap.set(subj.id, {
         ...subj,
-        // 管理员 Shift+点击改的显示名覆盖 catalog 原名，全站统一。
+        // 管理员 Shift+点击改的显示名与简介覆盖 catalog 原值，全站统一且不降级静态通道。
         name: config.subjectNames?.[subj.id] || subj.name,
+        description: config.subjectDescriptions?.[subj.id] || subj.description,
         banks: [],
       });
     }
@@ -2120,7 +2167,7 @@ export async function resolvePublicCatalog(
         targetSubj.banks.push({
           ...staticEntry,
           ...channel,
-          title: override?.title ?? staticEntry.title,
+          title: config.bankTitles?.[staticEntry.id] || override?.title || staticEntry.title,
           ...countsPatch,
         });
       }
@@ -2236,6 +2283,12 @@ export async function resolvePublicCatalog(
       options.meta.isPrivate = hasPrivateOrHidden;
     }
 
+    const [siteCopyOverrides, sharedEnabled] = await Promise.all([
+      budget.level < 2 ? listSiteCopyOverrides(env).catch(() => ({})) : Promise.resolve({}),
+      budget.level < 2 ? isFeatureEnabled(env, 'shared_banks_enabled').catch(() => true) : Promise.resolve(false),
+    ]);
+    const sharedBanks = sharedEnabled ? await listPublishedSharedBankSummaries(env).catch(() => []) : [];
+
     return {
       version: staticCatalog.version,
       subjects,
@@ -2246,6 +2299,8 @@ export async function resolvePublicCatalog(
         ? { activeSubjectIds: [...unlockedSubjects] }
         : {}),
       ...(preloadBankId ? { preloadBankId } : {}),
+      ...(Object.keys(siteCopyOverrides).length ? { siteCopyOverrides } : {}),
+      ...(sharedBanks.length ? { sharedBanks } : {}),
       degradedLevel: budget.level,
     };
   } catch (err) {

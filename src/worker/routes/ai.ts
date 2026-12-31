@@ -8,6 +8,9 @@ import { requireAuth } from '../lib/auth';
 import { resolvePublicBank } from '../lib/bank-store';
 import { AiUnavailableError, aiChat, aiChatStream, hasAiProvider, type AiChatMessage } from '../lib/ai-provider';
 import { consumeAiQuota, getAiLimits, getAiUsageToday, refundAiQuota } from '../lib/ai-quota';
+import { isFeatureEnabled } from '../lib/feature-flags';
+import { consumeGovernanceQuota, refundGovernanceQuota } from '../lib/governance';
+import { getSharedBankById, SHARED_BANK_ID_RE, validateSharedQuestion } from '../lib/shared-banks-store';
 import { ipRateLimit, rateLimitAll } from '../lib/rate-limit';
 import type { WorkerAppEnv } from '../types';
 import type { AiGradeResult, AiQuotaInfo, Question } from '../../shared/types';
@@ -30,6 +33,11 @@ async function loadQuestion(
   bankId: string,
   questionId: string
 ): Promise<Question | null> {
+  if (SHARED_BANK_ID_RE.test(bankId)) {
+    const shared = await getSharedBankById(env, bankId);
+    if (!shared || shared.status !== 'published') return null;
+    return shared.bank.questions.find((q) => q.id === questionId) ?? null;
+  }
   const bank = await resolvePublicBank(request, env, bankId);
   if (!bank) return null;
   return bank.questions.find((q) => q.id === questionId) ?? null;
@@ -284,6 +292,75 @@ export const aiRoutes = new Hono<WorkerAppEnv>()
     } catch (err) {
       // 流尚未开始就失败：退回本次配额；已开始输出的中途断流无法在此退。
       await refundAiQuota(c.env, user.id, 'ask').catch(() => {});
+      if (err instanceof AiUnavailableError) return c.json({ error: err.message }, 503);
+      throw err;
+    }
+  })
+  .post('/convert-bank-chunk', async (c) => {
+    const user = c.get('authUser');
+    const isSuper = user.role === 'super_admin';
+    if (!isSuper && !(await isFeatureEnabled(c.env, 'ai_bank_convert_enabled').catch(() => true))) {
+      return c.json({ error: '站内 AI 整理题库功能暂未开启' }, 403);
+    }
+    const body = (await c.req.json().catch(() => null)) as {
+      text?: unknown;
+      chunkIndex?: unknown;
+      subjectHint?: unknown;
+    } | null;
+    if (typeof body?.text !== 'string' || !body.text.trim()) {
+      return c.json({ error: '请提供待整理的题目文本' }, 400);
+    }
+    const chunkText = body.text.trim();
+    if (chunkText.length > 12_000) {
+      return c.json({ error: '单块文本不超过 12000 字，请拆分后再转' }, 400);
+    }
+    if (!hasAiProvider(c.env)) return c.json({ error: 'AI 服务未配置' }, 503);
+    const quota = await consumeGovernanceQuota(c.env, user.id, 'ai_convert', isSuper);
+    if (!quota.ok) {
+      return c.json({ error: `今日 AI 整理题库次数已用完（上限 ${quota.limit} 次）` }, 429);
+    }
+    const subjectHint = typeof body.subjectHint === 'string' ? body.subjectHint.trim().slice(0, 60) : '';
+    const messages: AiChatMessage[] = [
+      {
+        role: 'system',
+        content:
+          '你是专业题库结构化清洗助手。把用户给出的原始题目文本整理成严格 JSON 数组，不要输出任何 markdown 代码围栏或多余说明。' +
+          '每题结构：{"type":"single|multi|judge|blank|fenlu|short|application","topic":"章节(可选)","stem":"题干","options":[{"key":"A","text":"选项"}],"correctAnswer":"单选A/多选[\\"A\\",\\"B\\"]/判断T或F/填空数组或字符串/分录数组","answerFormats":{"points":["分点要点"],"brief":"一句话速记","detail":"完整解析"}}。' +
+          '规则：1) 保留题干代码为 ```lang\\n...\\n```；2) 分录代码挖空用 ______1______ 连续编号且 correctAnswer 为同长单行字符串数组；3) 缺少答案时从文本尽力推断并放进 answerFormats.detail 标注；4) 无法辨认的碎片忽略。',
+      },
+      {
+        role: 'user',
+        content: `${subjectHint ? `科目提示：${subjectHint}\n` : ''}待整理文本：\n${chunkText}`,
+      },
+    ];
+    try {
+      const { text, provider } = await aiChat(c.env, messages, { maxTokens: 2800 });
+      const start = text.indexOf('[');
+      const end = text.lastIndexOf(']');
+      if (start === -1 || end <= start) {
+        await refundGovernanceQuota(c.env, user.id, 'ai_convert').catch(() => {});
+        return c.json({ error: 'AI 输出不是有效的题目 JSON 数组，请缩小分块后重试' }, 502);
+      }
+      const rawArr = JSON.parse(text.slice(start, end + 1)) as unknown[];
+      if (!Array.isArray(rawArr)) {
+        await refundGovernanceQuota(c.env, user.id, 'ai_convert').catch(() => {});
+        return c.json({ error: 'AI 输出解析失败' }, 502);
+      }
+      const questions: Question[] = [];
+      const warnings: string[] = [];
+      const offset = typeof body.chunkIndex === 'number' && Number.isFinite(body.chunkIndex) ? Math.floor(body.chunkIndex) : 0;
+      for (let i = 0; i < rawArr.length; i++) {
+        const res = validateSharedQuestion(rawArr[i], i);
+        if (res.ok) {
+          res.q.id = `ai-${offset + 1}-${i + 1}`;
+          questions.push(res.q);
+        } else {
+          warnings.push(res.error);
+        }
+      }
+      return c.json({ questions, warnings, provider, remaining: Math.max(0, quota.limit - quota.used) }, 200);
+    } catch (err) {
+      await refundGovernanceQuota(c.env, user.id, 'ai_convert').catch(() => {});
       if (err instanceof AiUnavailableError) return c.json({ error: err.message }, 503);
       throw err;
     }

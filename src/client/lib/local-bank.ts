@@ -1,10 +1,67 @@
-import { STANDARD_QUESTION_TYPES, type Question, type QuestionType } from '../../shared/types';
+import { STANDARD_QUESTION_TYPES, type FilterQuestionType, type Question, type QuestionType } from '../../shared/types';
+import { validFenluPayload } from '../../shared/fenlu';
 import { normalizeOptionKey } from '../../shared/option-mapping';
 import { correctOptionKeys, isCorrectChoice, normalizeJudgeQuestion } from '../../shared/judge';
 import { getExpectedBlanks, isBlankAnswerCorrect, isSubjectiveType, normalizeBlankText } from './question-types';
 
 export const MAX_BYTES = 5 * 1024 * 1024;
 export const MAX_QUESTIONS = 3000;
+export const SHARED_MAX_BYTES = 800 * 1024;
+export const SHARED_MAX_QUESTIONS = 1000;
+
+export const LOCAL_BANK_PROMPT_TEMPLATE = `请把下面提供的原始题目资料，严格转换为 Exam Hub 规范 JSON。
+只输出纯 JSON 对象（不要加解释文字）：
+{
+  "title": "题库标题（建议 4-24 字）",
+  "questions": [
+    {
+      "id": "q-1",
+      "type": "single | multi | judge | blank | fenlu | short | application",
+      "topic": "章节/专题（可选）",
+      "examTag": "考点标签（可选）",
+      "tags": ["知识点1"],
+      "stem": "题干（代码用 \`\`\`lang ... \`\`\` 包裹）",
+      "options": [{"key": "A", "text": "选项A"}, {"key": "B", "text": "选项B"}],
+      "correctAnswer": "单选填A；多选填[\\"A\\",\\"B\\"]；判断填T或F；填空填字符串或数组；分录填与空位等长的单行代码字符串数组",
+      "answerFormats": {
+        "points": ["分点要点1", "分点要点2"],
+        "brief": "一句话速记",
+        "detail": "完整解析"
+      }
+    }
+  ]
+}
+规范要求：
+1. 客观题（single/multi/judge）的 options 不可重复且答案 key 必须存在；judge 也可省略 options。
+2. 填空题（blank）多空用数组按空号顺序排列；连线题用 blank + 题干含【连线匹配】。
+3. 分录代码挖空题（fenlu）：空位放在代码块内，标记为 ______1______、______2______（连续编号），correctAnswer 必须是同长单行字符串数组。
+4. 不要输出任何外部 http(s) 图片链接或脚本。
+
+以下是我的原始题目资料：
+（在此粘贴你的题目）`;
+
+function stripRemoteImages(input: string): string {
+  if (!input || (!input.includes('![') && !/javascript:/i.test(input))) return input;
+  return input
+    .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (match, _alt, src: string) => {
+      const trimmed = src.trim();
+      if (/^(?:https?:)?\/\//i.test(trimmed) || trimmed.includes('\\') || /^javascript:/i.test(trimmed)) {
+        return '';
+      }
+      return match;
+    })
+    .replace(/javascript\s*:/gi, '');
+}
+
+export function buildLocalBankTypeCounts(questions: readonly Question[]): Partial<Record<FilterQuestionType, number>> {
+  const counts: Partial<Record<FilterQuestionType, number>> = {};
+  for (const q of questions) {
+    const key: FilterQuestionType =
+      q.type === 'blank' && q.stem.includes('【连线匹配】') ? 'matching' : q.type;
+    counts[key] = (counts[key] ?? 0) + 1;
+  }
+  return counts;
+}
 export interface LocalBank {
   id?: string;
   title: string;
@@ -33,27 +90,42 @@ function text(value: unknown, name: string, max: number, optional = false): stri
 function parseQuestion(input: unknown, index: number): Question {
   const raw = record(input);
   const type = raw.type as QuestionType;
-  check(STANDARD_QUESTION_TYPES.includes(type) && type !== 'fenlu', '不支持的题型');
+  check(STANDARD_QUESTION_TYPES.includes(type), '不支持的题型');
   const formats = raw.answerFormats === undefined ? {} : record(raw.answerFormats);
   const points = formats.points === undefined ? [] : formats.points;
   check(Array.isArray(points) && points.length <= 100, '分点答案应为数组，最多 100 项');
   const answerFormats = {
-    points: points.map(p => text(p, '分点答案', 8000)),
-    brief: text(formats.brief, '简答', 8000, true),
-    detail: text(formats.detail, '解析', 32000, true),
+    points: points.map(p => stripRemoteImages(text(p, '分点答案', 8000))),
+    brief: stripRemoteImages(text(formats.brief, '简答', 8000, true)),
+    detail: stripRemoteImages(text(formats.detail, '解析', 32000, true)),
   };
   const answer = raw.correctAnswer;
   const subjective = isSubjectiveType(type);
   if (Array.isArray(answer)) check(answer.length > 0 && answer.length <= 64, '答案数量应为 1 至 64');
   const correctAnswer = Array.isArray(answer)
-    ? answer.map(a => text(a, '答案', 8000))
-    : text(answer, '答案', 32000, subjective);
+    ? answer.map(a => stripRemoteImages(text(a, '答案', 8000)))
+    : stripRemoteImages(text(answer, '答案', 32000, subjective));
+  const examTag = raw.examTag === undefined ? undefined : stripRemoteImages(text(raw.examTag, '考点标签', 64, true)) || undefined;
+  const source = raw.source === undefined ? undefined : stripRemoteImages(text(raw.source, '来源', 128, true)) || undefined;
+  const tags = Array.isArray(raw.tags)
+    ? [...new Set(raw.tags.filter((t): t is string => typeof t === 'string').map(t => stripRemoteImages(t.trim()).slice(0, 40)).filter(Boolean))].slice(0, 12)
+    : undefined;
   // 只取练习需要的字段，忽略远端资源、组件模板和组卷配置。
   const question: Question = {
     id: raw.id === undefined ? String(index + 1) : text(raw.id, '题号', 128),
-    type, topic: text(raw.topic, '章节', 256, true), stem: text(raw.stem, '题干', 100000),
-    correctAnswer, answerFormats,
+    type,
+    topic: stripRemoteImages(text(raw.topic, '章节', 256, true)),
+    ...(examTag ? { examTag } : {}),
+    ...(source ? { source } : {}),
+    ...(tags?.length ? { tags } : {}),
+    stem: stripRemoteImages(text(raw.stem, '题干', 100000)),
+    correctAnswer,
+    answerFormats,
   };
+  if (type === 'fenlu') {
+    check(validFenluPayload('local', question, { allowAnySubject: true }), '分录题格式无效（需代码块内 ______1______ 连续编号及同长单行答案数组）');
+    return question;
+  }
   const options = raw.options === undefined ? [] : raw.options;
   check(Array.isArray(options) && options.length <= 12, '选项应为数组，最多 12 项');
   if (subjective || type === 'blank') {

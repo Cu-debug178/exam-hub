@@ -7,6 +7,7 @@
   import AdminCodesTab from '../components/admin/AdminCodesTab.svelte';
   import AdminFeaturesTab from '../components/admin/AdminFeaturesTab.svelte';
   import AdminFeedbackTab from '../components/admin/AdminFeedbackTab.svelte';
+  import AdminGovernanceTab from '../components/admin/AdminGovernanceTab.svelte';
   import AdminIcon, { type AdminIconName } from '../components/admin/AdminIcon.svelte';
   import AdminKeysTab from '../components/admin/AdminKeysTab.svelte';
   import AdminOverviewTab from '../components/admin/AdminOverviewTab.svelte';
@@ -50,7 +51,8 @@
     | 'ai'
     | 'features'
     | 'backup'
-    | 'feedback';
+    | 'feedback'
+    | 'governance';
 
   const NAV_ITEMS: Array<{ id: AdminTab; label: string; icon: AdminIconName; key: string }> = [
     { id: 'overview', label: '概览仪表盘', icon: 'dashboard', key: '1' },
@@ -64,6 +66,7 @@
     { id: 'telemetry', label: '访客与加载统计', icon: 'activity', key: '7' },
     { id: 'ai', label: 'AI 用量', icon: 'sparkles', key: '8' },
     { id: 'features', label: '功能开关', icon: 'sliders', key: '9' },
+    { id: 'governance', label: '共创与策略', icon: 'sliders', key: 'g' },
     { id: 'backup', label: '运维与备份', icon: 'layers', key: 'b' },
     { id: 'feedback', label: '反馈', icon: 'send', key: '0' },
   ];
@@ -99,6 +102,7 @@
     if (tab === 'banks' || tab === 'questions') return has('bank:edit') || has('bank:hide');
     if (tab === 'blueprint') return has('bank:edit');
     if (tab === 'codes') return has('invite:create') || has('privilege:grant');
+    if (tab === 'governance') return has('edit:review');
     if (tab === 'backup') return has('ops:refresh');
     return false;
   }
@@ -624,6 +628,8 @@
             <AdminBackupTab {isSuperAdmin} canOpsRefresh={hasPerm('ops:refresh')} />
           {:else if activeTab === 'feedback' && isSuperAdmin}
             <AdminFeedbackTab />
+          {:else if activeTab === 'governance' && canAccessTab('governance')}
+            <AdminGovernanceTab {isSuperAdmin} />
           {:else}
             <p class="adm-empty">当前账号暂无可访问的管理模块权限，请联系超级管理员分配。</p>
           {/if}

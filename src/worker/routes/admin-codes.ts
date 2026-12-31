@@ -85,6 +85,8 @@ export const adminCodesRoutes = new Hono<WorkerAppEnv>()
       {
         registrationMode: policy.registrationMode,
         privilegeMaxUsers: policy.privilegeMaxUsers,
+        requireLoginToAccess: Boolean(policy.requireLoginToAccess),
+        accessNotice: policy.accessNotice ?? '',
         privilegeUsersCount,
         updatedAt: policy.updatedAt,
         updatedBy: policy.updatedBy,
@@ -103,6 +105,8 @@ export const adminCodesRoutes = new Hono<WorkerAppEnv>()
       {
         registrationMode: body.registrationMode,
         privilegeMaxUsers: body.privilegeMaxUsers,
+        requireLoginToAccess: body.requireLoginToAccess,
+        accessNotice: body.accessNotice,
       },
       principal.label
     );

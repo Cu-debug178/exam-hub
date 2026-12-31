@@ -48,6 +48,11 @@
   } from '../stores/mock-papers.svelte';
   import { syncStore } from '../stores/sync.svelte';
   import { studyLabelStore } from '../stores/study-labels.svelte';
+  import { localLibraryStore } from '../stores/local-library.svelte';
+  import { featureStore } from '../lib/features.svelte';
+  import type { SharedBankSummary } from '../../shared/types';
+  import type { LocalBook } from '../lib/local-library';
+  import { onMount } from 'svelte';
 
   export interface GenerateMockPayload {
     blueprintBankId: string;
@@ -58,9 +63,13 @@
   interface Props {
     subject: CatalogSubject;
     serverDefaultMockSource?: MockSourceConfig | null;
+    sharedBanks?: SharedBankSummary[];
     onOpenFullBank: (bankId: string, mode?: StudyMode) => void;
     onOpenTypeBook: (bankId: string, type: FilterQuestionType) => void;
     onOpenStudyLabel: (bankId: string, labelId: string) => void;
+    onOpenLocalBank?: (localExamId: string, title: string) => void;
+    onOpenSharedBank?: (bankId: string, subjectId: string) => void;
+    onOpenImport?: (placement: 'subject' | 'lowWeight', subjectId: string) => void;
     onGenerateMockPaper: (payload: GenerateMockPayload) => void;
     onOpenSavedMockPaper: (paper: SavedMockPaper) => void;
     onStartPresetPaper: (bankId: string, presetId: string) => void;
@@ -72,9 +81,13 @@
   let {
     subject,
     serverDefaultMockSource = null,
+    sharedBanks = [],
     onOpenFullBank,
     onOpenTypeBook,
     onOpenStudyLabel,
+    onOpenLocalBank,
+    onOpenSharedBank,
+    onOpenImport,
     onGenerateMockPaper,
     onOpenSavedMockPaper,
     onStartPresetPaper,
@@ -82,6 +95,18 @@
     onOpenPk,
     onOpenContextMenu,
   }: Props = $props();
+
+  const subjectLocalBooks = $derived(localLibraryStore.forPlacement('subject', subject.id));
+  const lowWeightLocalBooks = $derived(localLibraryStore.forPlacement('lowWeight', subject.id));
+  const subjectSharedBanks = $derived(sharedBanks.filter((b) => b.subjectId === subject.id));
+  async function removeSubjectLocal(book: LocalBook) {
+    if (!confirm(`确定从本机移除「${book.title}」吗？`)) return;
+    await localLibraryStore.remove(book.key);
+    showToast(`已移除本地题库「${book.title}」`);
+  }
+  onMount(() => {
+    if (!localLibraryStore.loaded) void localLibraryStore.refresh();
+  });
 
   const modKey = getModKeyLabel();
 
@@ -527,7 +552,15 @@
   <!-- 科目顶部精炼信息头（零嵌套卡片，纯粹排版层级与留白） -->
   <header class="subject-hero">
     <div class="subject-hero-top">
-      <h1 class="subject-hero-title">{subject.name}</h1>
+      <h1
+        class="subject-hero-title"
+        data-eh-edit="L2"
+        data-eh-target-type="subject"
+        data-eh-target-key={subject.id}
+        data-eh-field="name"
+        data-eh-label="修改科目名称"
+        data-eh-default={subject.name}
+      >{subject.name}</h1>
 
       <div class="subject-hero-actions">
         {#if subjectResumeAnchor && subjectResumeAnchor.mode !== 'mock'}
@@ -816,8 +849,65 @@
           </div>
         </div>
       {/if}
+
+      {#each subjectLocalBooks as lbook, lIdx (lbook.key)}
+        <div class={`book-slot book-stagger book-c-${pickBookColor(lIdx)}`} style={`--stagger-i: ${Math.min(lIdx + 4, 12)};`}>
+          <button type="button" class="book-cover" onclick={() => onOpenLocalBank?.(localLibraryStore.examIdFor(lbook), lbook.title)}>
+            <span class="book-ribbon">{lbook.sharedBankId ? '本地 · 已共享' : '本地'}</span>
+            <span class="book-cover-rule" aria-hidden="true"></span>
+            <span class="book-cover-title">{lbook.title}</span>
+            <span class="book-cover-meta">{lbook.count} 题</span>
+          </button>
+          <button type="button" class="book-delete-btn" aria-label={`移除 ${lbook.title}`} title="移除" onclick={() => void removeSubjectLocal(lbook)}>×</button>
+        </div>
+      {/each}
+
+      {#if featureStore.flags.local_import_enabled && onOpenImport}
+        <div class="book-slot book-stagger" style="--stagger-i: 8;">
+          <button type="button" class="book-cover book-cover-create eh-glow-surface" onclick={() => onOpenImport('subject', subject.id)}>
+            <span class="book-create-plus" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22">
+                <path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+              </svg>
+            </span>
+            <span class="book-cover-title">添加题库</span>
+            <span class="book-cover-meta">本地导入到本科目</span>
+          </button>
+        </div>
+      {/if}
     </div>
   </section>
+
+  {#if featureStore.flags.shared_banks_enabled && subjectSharedBanks.length > 0}
+    <section class="shelf-group" aria-labelledby="shelf-shared-heading">
+      <div class="shelf-group-head">
+        <h2 id="shelf-shared-heading" class="shelf-group-title">共享题库</h2>
+        <span class="shelf-sub">{subjectSharedBanks.length} 本</span>
+      </div>
+      <div class="bookshelf-grid">
+        {#each subjectSharedBanks as sb, sIdx (sb.id)}
+          <div class={`book-slot book-stagger book-c-${pickBookColor(sIdx + 2)}`} style={`--stagger-i: ${sIdx};`}>
+            <button
+              type="button"
+              class="book-cover"
+              data-eh-edit="L2"
+              data-eh-target-type="shared_bank"
+              data-eh-target-key={sb.id}
+              data-eh-field="sharedTitle"
+              data-eh-label="修改共享书名"
+              data-eh-default={sb.sharedTitle}
+              onclick={() => onOpenSharedBank?.(sb.id, subject.id)}
+            >
+              <span class="book-ribbon">共享</span>
+              <span class="book-cover-rule" aria-hidden="true"></span>
+              <span class="book-cover-title">{sb.sharedTitle}</span>
+              <span class="book-cover-meta">{sb.questionCount} 题 · {sb.contributorName}</span>
+            </button>
+          </div>
+        {/each}
+      </div>
+    </section>
+  {/if}
 
   {#if subject.id === 'maogai'}
     <section class="shelf-group" aria-labelledby="shelf-resource-heading">
@@ -1032,7 +1122,7 @@
       <span class="shelf-sub">可能考 · 可能不考</span>
     </div>
 
-    {#if lowWeightBanks.length > 0}
+    {#if lowWeightBanks.length > 0 || lowWeightLocalBooks.length > 0 || (featureStore.flags.local_import_enabled && onOpenImport)}
       <div class="bookshelf-grid">
         {#each lowWeightBanks as b, idx (b.id)}
           {@const stats = syncStore.getExamStats(b.id)}
@@ -1076,6 +1166,30 @@
             </div>
           </div>
         {/each}
+        {#each lowWeightLocalBooks as lbook, lIdx (lbook.key)}
+          <div class={`book-slot book-stagger book-c-${pickBookColor(lIdx, 'plum')}`} style={`--stagger-i: ${lowWeightBanks.length + lIdx};`}>
+            <button type="button" class="book-cover" onclick={() => onOpenLocalBank?.(localLibraryStore.examIdFor(lbook), lbook.title)}>
+              <span class="book-ribbon">本地 · 低权重</span>
+              <span class="book-cover-rule" aria-hidden="true"></span>
+              <span class="book-cover-title">{lbook.title}</span>
+              <span class="book-cover-meta">{lbook.count} 题</span>
+            </button>
+            <button type="button" class="book-delete-btn" aria-label={`移除 ${lbook.title}`} title="移除" onclick={() => void removeSubjectLocal(lbook)}>×</button>
+          </div>
+        {/each}
+        {#if featureStore.flags.local_import_enabled && onOpenImport}
+          <div class="book-slot book-stagger" style={`--stagger-i: ${lowWeightBanks.length + lowWeightLocalBooks.length};`}>
+            <button type="button" class="book-cover book-cover-create eh-glow-surface" onclick={() => onOpenImport('lowWeight', subject.id)}>
+              <span class="book-create-plus" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22">
+                  <path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+                </svg>
+              </span>
+              <span class="book-cover-title">添加题库</span>
+              <span class="book-cover-meta">放入低权重栏目</span>
+            </button>
+          </div>
+        {/if}
       </div>
     {:else}
       <p class="shelf-low-empty">暂无低权重题库，可能考可能不考的内容以后放这里，考完再清理。</p>

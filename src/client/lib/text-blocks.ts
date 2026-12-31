@@ -122,7 +122,7 @@ function pushProseBlocks(chunk: string, blocks: RichBlock[]): void {
  * Only allow relative static paths or explicit http(s) URLs so untrusted bank edits
  * cannot smuggle `javascript:` or arbitrary data URIs into rendered `<img>` tags.
  */
-function isSafeImageSrc(src: string): boolean {
+function isSafeImageSrc(src: string, safeMode = false): boolean {
   const trimmed = src.trim();
   if (!trimmed) return false;
   // 浏览器 URL 解析把反斜杠当斜杠：`/\evil.example/x.png` 会被解析成
@@ -133,6 +133,8 @@ function isSafeImageSrc(src: string): boolean {
   if (trimmed.startsWith('./') || trimmed.startsWith('../')) return true;
   // Bank-embedded images (binary upload unavailable): only raster data URIs.
   if (/^data:image\/(webp|png|jpeg|gif);base64,[a-z0-9+/=]+$/i.test(trimmed)) return true;
+  // 本地/共享题库启用 safeMode 时禁止外部 http(s) 图片，防止外链追踪或违背零外部依赖约束。
+  if (safeMode) return false;
   return /^https?:\/\//i.test(trimmed);
 }
 
@@ -140,7 +142,7 @@ function isSafeImageSrc(src: string): boolean {
  * Splits a non-code prose chunk on Markdown image syntax `![alt](url)` (either on its
  * own line or embedded within a paragraph) into safe text and image blocks.
  */
-function pushTextAndImageBlocks(rawChunk: string, blocks: RichBlock[], trimEdges: boolean): void {
+function pushTextAndImageBlocks(rawChunk: string, blocks: RichBlock[], trimEdges: boolean, safeMode = false): void {
   if (!rawChunk) return;
 
   if (!rawChunk.includes('![')) {
@@ -159,7 +161,7 @@ function pushTextAndImageBlocks(rawChunk: string, blocks: RichBlock[], trimEdges
   while ((match = IMAGE_TOKEN_RE.exec(rawChunk)) !== null) {
     const alt = (match[1] ?? '').trim();
     const src = (match[2] ?? '').trim();
-    if (!isSafeImageSrc(src)) continue;
+    if (!isSafeImageSrc(src, safeMode)) continue;
 
     if (match.index > cursor) {
       const before = rawChunk.slice(cursor, match.index).replace(/^\n+|\n+$/g, '').trim();
@@ -190,14 +192,17 @@ function pushTextAndImageBlocks(rawChunk: string, blocks: RichBlock[], trimEdges
  */
 export function parseRichBlocks(
   raw: string,
-  bankWidgets?: Record<string, unknown>
+  bankWidgets?: Record<string, unknown>,
+  options?: { safeMode?: boolean }
 ): RichBlock[] {
   if (!raw) return [];
+  const safeMode = Boolean(options?.safeMode);
   if (!raw.includes('```') && !raw.includes('![')) {
     return splitTableBlocks(raw);
   }
+  const cacheKey = safeMode ? `\u0000safe\u0000${raw}` : raw;
   const cache = getBlockCache(bankWidgets);
-  const cached = cache.get(raw);
+  const cached = cache.get(cacheKey);
   if (cached) return cached;
 
   const blocks: RichBlock[] = [];
@@ -211,17 +216,21 @@ export function parseRichBlocks(
         cursor === 0 ? '' : m.length > 1 ? '\n' : ''
       );
       if (textChunk.trim().length > 0) {
-        pushTextAndImageBlocks(textChunk, blocks, true);
+        pushTextAndImageBlocks(textChunk, blocks, true, safeMode);
       }
     }
     const lang = (match[1] ?? '').trim();
     const code = (match[2] ?? '').replace(/\r\n/g, '\n').replace(/^\n+|\n+$/g, '');
     if (lang.toLowerCase() === WIDGET_FENCE_LANG) {
-      const parsed = parseWidgetSpec(code, bankWidgets);
-      if (parsed.ok) {
-        blocks.push({ kind: 'widget', type: 'widget', raw: code, spec: parsed.spec, error: null });
+      if (safeMode) {
+        blocks.push({ kind: 'code', type: 'code', lang: 'text', code });
       } else {
-        blocks.push({ kind: 'widget', type: 'widget', raw: code, spec: null, error: parsed.error });
+        const parsed = parseWidgetSpec(code, bankWidgets);
+        if (parsed.ok) {
+          blocks.push({ kind: 'widget', type: 'widget', raw: code, spec: parsed.spec, error: null });
+        } else {
+          blocks.push({ kind: 'widget', type: 'widget', raw: code, spec: null, error: parsed.error });
+        }
       }
     } else {
       blocks.push({ kind: 'code', type: 'code', lang, code });
@@ -231,12 +240,12 @@ export function parseRichBlocks(
 
   if (cursor < raw.length) {
     const tail = raw.slice(cursor);
-    pushTextAndImageBlocks(tail, blocks, blocks.length > 0);
+    pushTextAndImageBlocks(tail, blocks, blocks.length > 0, safeMode);
   }
 
   const result: RichBlock[] =
     blocks.length > 0 ? blocks : [{ kind: 'text', type: 'text', text: raw }];
-  setBoundedCache(cache, raw, result);
+  setBoundedCache(cache, cacheKey, result);
   return result;
 }
 

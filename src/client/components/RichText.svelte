@@ -10,11 +10,13 @@
     class?: string;
     /** Optional bank-level widget dictionary (`bank.widgets`) for resolving `{ "use": key }` blocks. */
     widgets?: Record<string, unknown>;
+    /** Restricts external http(s) images and interactive widgets for untrusted local/shared banks. */
+    safeMode?: boolean;
   }
 
-  let { text, fenluBlank, class: className = '', widgets }: Props = $props();
+  let { text, fenluBlank, class: className = '', widgets, safeMode = false }: Props = $props();
 
-  let blocks = $derived(parseRichBlocks(text, widgets));
+  let blocks = $derived(parseRichBlocks(text, widgets, { safeMode }));
   let failedImages = $state<Record<string, boolean>>({});
 
   // Clear image load error flags whenever the rendered text updates (e.g. live admin preview or next question).

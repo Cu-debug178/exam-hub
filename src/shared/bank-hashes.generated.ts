@@ -5,7 +5,7 @@ export const STATIC_BANK_HASHES: Readonly<Record<string, string>> = {
   "cloud-exam": "5e9226eb",
   "coa-exam": "b8c9cb19",
   "dip-exam": "8aec4ee5",
-  "javaee-ai-exam": "ecd9376e",
+  "javaee-ai-exam": "7f18d599",
   "javaee-exam": "126a4db9",
   "maogai-exam": "40a53c2e",
   "sqt-401": "4722de2b",

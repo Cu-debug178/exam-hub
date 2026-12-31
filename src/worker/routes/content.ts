@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
+import { checkAccessGate } from '../lib/access-gate';
 import { listActivePublicAnnouncements } from '../lib/announcements';
 import {
   resolveBanksManifest,
@@ -45,6 +46,11 @@ export const contentRoutes = new Hono<WorkerAppEnv>()
     return c.json(payload, 200);
   })
   .get('/catalog', async (c) => {
+    const gate = await checkAccessGate(c.req.raw, c.env);
+    if (!gate.allowed) {
+      c.header('Cache-Control', 'no-store');
+      return c.json({ error: gate.error, code: 'auth_required', registrationMode: gate.registrationMode }, 401);
+    }
     const meta: PublicResolveMeta = {};
     const catalog = await resolvePublicCatalog(c.req.raw, c.env, { meta });
     c.header('Cache-Control', meta.isPrivate ? 'private, no-store' : 'no-cache');
@@ -52,6 +58,11 @@ export const contentRoutes = new Hono<WorkerAppEnv>()
     return c.json(catalog, 200);
   })
   .get('/banks-manifest', async (c) => {
+    const gate = await checkAccessGate(c.req.raw, c.env);
+    if (!gate.allowed) {
+      c.header('Cache-Control', 'no-store');
+      return c.json({ error: gate.error, code: 'auth_required', registrationMode: gate.registrationMode }, 401);
+    }
     c.header('Vary', 'Cookie, X-Subject-Activations');
     try {
       const { manifest, etag, isPrivate } = await resolveBanksManifest(c.req.raw, c.env);
@@ -90,6 +101,11 @@ export const contentRoutes = new Hono<WorkerAppEnv>()
     return c.json({ serverTime: now, announcements }, 200);
   })
   .get('/banks/:id', async (c) => {
+    const gate = await checkAccessGate(c.req.raw, c.env);
+    if (!gate.allowed) {
+      c.header('Cache-Control', 'no-store');
+      return c.json({ error: gate.error, code: 'auth_required', registrationMode: gate.registrationMode }, 401);
+    }
     const bankId = c.req.param('id').trim();
     const meta: PublicResolveMeta = {};
     const bank = await resolvePublicBank(c.req.raw, c.env, bankId, { meta });

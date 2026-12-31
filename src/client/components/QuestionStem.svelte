@@ -19,6 +19,13 @@
   let graded = $derived(view === 'drill' && quizStore.mode !== 'mock' && quizStore.hasAnswered);
   // 预览只替换显示内容，不写入草稿。判过分的题始终保留学生的代码供对照。
   let peek = $derived(reveal && !graded && quizStore.mode !== 'mock');
+  let currentBankId = $derived(quizStore.bank?.id ?? '');
+  let safeMode = $derived(
+    currentBankId.startsWith('local_') || currentBankId.startsWith('sh_')
+  );
+  let editTargetType = $derived(
+    currentBankId.startsWith('sh_') ? 'shared_question' : currentBankId.startsWith('local_') ? '' : 'question'
+  );
 </script>
 
 {#snippet blank(index: number)}
@@ -53,9 +60,20 @@
   {/if}
 {/snippet}
 
-<RichText
-  text={question.stem}
-  widgets={quizStore.getWidgetsForQuestion(question.id)}
-  class={view === 'drill' ? 'drill-stem' : 'q-stem'}
-  fenluBlank={answers ? blank : undefined}
-/>
+<div
+  class="quiz-question-content"
+  data-eh-edit={editTargetType ? 'L1' : undefined}
+  data-eh-target-type={editTargetType || undefined}
+  data-eh-target-key={editTargetType ? `${quizStore.getOwnerBankId(question.id)}:${question.id}` : undefined}
+  data-eh-field={editTargetType ? 'stem' : undefined}
+  data-eh-label="修改题干"
+  data-eh-default={editTargetType ? question.stem : undefined}
+>
+  <RichText
+    text={question.stem}
+    widgets={quizStore.getWidgetsForQuestion(question.id)}
+    {safeMode}
+    class={view === 'drill' ? 'drill-stem' : 'q-stem'}
+    fenluBlank={answers ? blank : undefined}
+  />
+</div>

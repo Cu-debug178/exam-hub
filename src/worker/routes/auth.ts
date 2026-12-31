@@ -40,6 +40,7 @@ import {
 } from '../lib/auth';
 import { hashPassword, randomHex, verifyPassword } from '../lib/crypto';
 import { changeDisplayName, readDisplayName } from '../lib/display-name';
+import { resolveUserEditCapabilities } from '../lib/governance';
 import { sha256 } from '../lib/key-store';
 import {
   ensurePasswordResetTable,
@@ -234,8 +235,12 @@ async function verifyLogin(c: Context<WorkerAppEnv>, { username, password }: Log
 export const authRoutes = new Hono<WorkerAppEnv>()
   .get('/policy', async (c) => {
     const policy = await getAuthPolicy(c.env, { kvFirst: true });
-    // 公开策略仅暴露注册模式，绝不泄露特权上限或操作人信息。
-    return c.json({ registrationMode: policy.registrationMode }, 200);
+    // 公开策略暴露注册模式、登录墙开关与公告文案，绝不泄露特权上限或操作人信息。
+    return c.json({
+      registrationMode: policy.registrationMode,
+      requireLoginToAccess: Boolean(policy.requireLoginToAccess),
+      accessNotice: policy.accessNotice ?? '',
+    }, 200);
   })
   .post(
     '/register',
@@ -736,5 +741,8 @@ export const authRoutes = new Hono<WorkerAppEnv>()
   })
   .get('/me', async (c) => {
     const user = await resolveAuthUser(c.req.raw, c.env);
-    return c.json({ user: user ? toPublicUser(user) : null }, 200);
+    if (!user) return c.json({ user: null }, 200);
+    const publicUser = toPublicUser(user);
+    publicUser.editCapabilities = await resolveUserEditCapabilities(c.env, publicUser).catch(() => undefined);
+    return c.json({ user: publicUser }, 200);
   });

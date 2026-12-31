@@ -47,7 +47,7 @@ export function normalizeQuestionType(rawType: string): QuestionType {
  */
 export function questionFilterType(question: Question, subjectId?: string): FilterQuestionType {
   if (subjectId === 'javaee' && question.tags?.includes('AI补充')) return 'ai-supplement';
-  if (isFenluQuestion(subjectId, question)) return 'fenlu';
+  if (isFenluQuestion(subjectId, question, { allowAnySubject: question.type === 'fenlu' && Boolean(subjectId?.startsWith('local_') || subjectId?.startsWith('sh_')) })) return 'fenlu';
   if (normalizeQuestionType(question.type) === 'blank' && question.stem.includes('【连线匹配】')) {
     return 'matching';
   }

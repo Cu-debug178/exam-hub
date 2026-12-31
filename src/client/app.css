@@ -13183,3 +13183,17 @@
     }
   }
 }
+
+@layer overrides {
+  /* Shift+左键就地编辑提示框（水墨屏保持纯黑白虚线，无阴影无动画） */
+  @media (hover: hover) and (pointer: fine) {
+    html.eh-shift-edit-active [data-eh-edit]:not([data-eh-edit="locked"]):hover {
+      outline: 2px dashed var(--primary);
+      outline-offset: 2px;
+      cursor: text;
+    }
+    html[data-eink="on"].eh-shift-edit-active [data-eh-edit]:not([data-eh-edit="locked"]):hover {
+      outline: 2px dashed #000;
+    }
+  }
+}

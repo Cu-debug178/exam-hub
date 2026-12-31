@@ -5,12 +5,18 @@
   import { isStudyLabelId } from '../shared/study-labels';
   import type { AnnouncementRecord, FeedbackContext, FilterQuestionType, StudyMode, UserSettingsRecord } from '../shared/types';
   import AnnouncementModals from './components/AnnouncementModals.svelte';
+  import BankImportModal from './components/BankImportModal.svelte';
   import CommandPaletteModal from './components/CommandPaletteModal.svelte';
   import ExportContextMenu from './components/export/ExportContextMenu.svelte';
+  import InlineEditModal from './components/InlineEditModal.svelte';
   import KeyboardHelpModal from './components/KeyboardHelpModal.svelte';
   import LazyView from './components/LazyView.svelte';
+  import LoginGate from './components/LoginGate.svelte';
   import SettingsModal, { type SettingsSection } from './components/SettingsModal.svelte';
   import type ExportModalType from './components/ExportModal.svelte';
+  import { inlineEditController, type InlineEditRequest } from './lib/inline-edit.svelte';
+  import { siteCopyStore } from './lib/site-copy.svelte';
+  import type { PublicAuthPolicy, SharedBankPlacement } from '../shared/types';
   import {
     ANNOUNCEMENT_LEVEL_LABELS,
     formatAnnouncementExcerpt,
@@ -77,7 +83,35 @@
   import { syncStore, type RemoteResumeAnchor } from './stores/sync.svelte';
   import { studyLabelStore } from './stores/study-labels.svelte';
 
-  type ActiveView = 'home' | 'subject' | 'quiz' | 'pk' | 'pk-lobby' | 'admin' | 'guide';
+  type ActiveView = 'home' | 'subject' | 'quiz' | 'pk' | 'pk-lobby' | 'admin' | 'guide' | 'shared-folder';
+
+  let authPolicy = $state<PublicAuthPolicy | null>(null);
+  let importOpen = $state(false);
+  let importPlacement = $state<SharedBankPlacement>('home');
+  let importSubjectId = $state<string | null>(null);
+  let importDefaultShare = $state(false);
+
+  function openImportModal(
+    placement: SharedBankPlacement,
+    subjectId: string | null,
+    defaultShare = false
+  ) {
+    importPlacement = placement;
+    importSubjectId = subjectId;
+    importDefaultShare = defaultShare;
+    importOpen = true;
+  }
+
+  function handleInlineEditApplied(req: InlineEditRequest, nextValue: string) {
+    if (req.level === 'L1' || req.level === 'L2') {
+      invalidateBankCache();
+      void fetchCatalog(true, true);
+      if (view === 'quiz' && activeExamId && req.level === 'L1') {
+        void applyRouteFromUrl(false);
+      }
+    }
+    void nextValue;
+  }
 
   let view = $state<ActiveView>(
     isAdminPathname() ? 'admin' : isGuidePathname() ? 'guide' : 'home'
@@ -176,7 +210,11 @@
     catalogLoading = true;
     catalogError = null;
     try {
-      catalog = await loadCatalog(undefined, { forceRefresh, direct: direct || syncStore.isAdmin });
+      catalog = await loadCatalog(undefined, {
+        forceRefresh,
+        direct: direct || syncStore.isAdmin || Boolean(authPolicy?.requireLoginToAccess),
+      });
+      siteCopyStore.hydrate(catalog?.siteCopyOverrides);
       catalogDegraded = isCatalogDegraded();
       catalogBudgetLevel = getCatalogBudgetLevel();
       if (!catalogDegraded && degradedBannerDismissed) {
@@ -1257,6 +1295,17 @@
       guideOpen = true;
     }
 
+    // Attach Shift+Left-Click inline edit listener & keep capabilities reactive.
+    inlineEditController.attach();
+    void syncStore.fetchAuthPolicy().then((p) => {
+      authPolicy = p;
+      if (!p.requireLoginToAccess || syncStore.isAuthenticated) {
+        if (!catalog && !catalogLoading && !isAdminPathname()) {
+          void fetchCatalog(false, Boolean(p.requireLoginToAccess));
+        }
+      }
+    });
+
     // Boot only: this effect must not re-apply the URL if it ever reruns,
     // because reopening the current bank writes state that can retrigger it.
     if (!bootRouteApplied) {
@@ -1276,22 +1325,28 @@
           }
         })();
       } else {
-        void fetchCatalog().then((loadedCatalog) => {
-          // If deep-linked to an exam without `?subject=`, resolve its parent subject cleanly.
+        void syncStore.ready.then(async () => {
+          await sessionReady;
+          const policy = authPolicy ?? (await syncStore.fetchAuthPolicy());
+          authPolicy = policy;
+          if (policy.requireLoginToAccess && !syncStore.isAuthenticated && !isAdminPathname()) {
+            return;
+          }
+          const loadedCatalog = await fetchCatalog(false, Boolean(policy.requireLoginToAccess));
           if (activeExamId && !activeSubjectId) {
             const parent = findSubjectForBank(activeExamId, catalog);
             if (parent) activeSubjectId = parent.id;
           }
-          // Boot preload (P0 last_exam_id -> P1 admin preloadBankId) when browsing home/subject.
           if (loadedCatalog && !isAdminPathname() && !activeExamId) {
             scheduleBootPreload(loadedCatalog, syncStore.settings.lastExamId);
           }
+          void applyRouteFromUrl(false);
         });
-        void applyRouteFromUrl(false);
       }
     }
 
     return () => {
+      inlineEditController.detach();
       forceRefreshController?.stop();
       forceRefreshController = null;
       stopGlow();
@@ -1340,8 +1395,23 @@
   let quizBackLabel = $derived(activeSubject?.name ?? '书架');
 
   // Scope-matched active announcements for current page view.
+  let gateBlocked = $derived(
+    view !== 'admin' &&
+      syncStore.authReady &&
+      Boolean(authPolicy?.requireLoginToAccess) &&
+      !syncStore.isAuthenticated
+  );
+
+  $effect(() => {
+    inlineEditController.configure(
+      syncStore.user?.editCapabilities,
+      syncStore.isSuperAdmin,
+      view
+    );
+  });
+
   let scopedAnnouncements = $derived(
-    announcements.filter((a) => view !== 'guide' && matchesAnnouncementScope(a, view, activeSubjectId))
+    announcements.filter((a) => view !== 'guide' && view !== 'shared-folder' && matchesAnnouncementScope(a, view, activeSubjectId))
   );
   let visibleBannerAnnouncement = $derived(
     scopedAnnouncements.find(
@@ -1738,13 +1808,23 @@
       </main>
     {/await}
   {/if}
+{:else if gateBlocked}
+  <LoginGate
+    registrationMode={authPolicy?.registrationMode ?? 'closed'}
+    accessNotice={authPolicy?.accessNotice ?? ''}
+    onAuthenticated={() => {
+      void fetchCatalog(true, true).then(() => void applyRouteFromUrl(false));
+      void fetchAnnouncements(true);
+    }}
+    onOpenAdmin={openAdminPortal}
+  />
 {:else if view === 'home'}
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand-group">
         <button type="button" class="brand-title-link" onclick={() => void backToHome()}>
           <span class="brand-mark" aria-hidden="true"></span>
-          <span class="brand-title-text">个人学习图书馆</span>
+          <span class="brand-title-text">{siteCopyStore.copy('brand.title', '个人学习图书馆')}</span>
         </button>
       </div>
       {@render topbarRightNav()}
@@ -1759,8 +1839,32 @@
     {catalogError}
     onRetryCatalog={() => void fetchCatalog(true)}
     onOpenSubject={(subjectId) => void openSubject(subjectId)}
+    onOpenLocalBank={(localExamId) => void openBank(localExamId, 'practice', { subjectId: localExamId })}
+    onOpenSharedFolder={() => { view = 'shared-folder'; }}
+    onOpenImport={(placement, subjectId) => openImportModal(placement, subjectId, false)}
     onOpenContextMenu={openExportMenu}
   />
+{:else if view === 'shared-folder'}
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-group">
+        <button type="button" class="btn btn-sm" onclick={() => void backToHome()}>← 书架</button>
+        <span class="topbar-crumb">共享题库</span>
+      </div>
+      {@render topbarRightNav()}
+    </div>
+  </header>
+
+  <LazyView label="共享题库" load={() => import('./pages/SharedFolder.svelte')} onBack={() => void backToHome()}>
+    {#snippet children(SharedFolder)}
+      <SharedFolder
+        subjects={catalog?.subjects ?? []}
+        onOpenBank={(bankId, subjectId) => void openBank(bankId, 'practice', { subjectId })}
+        onOpenImport={() => openImportModal('home', null, true)}
+        onBack={() => void backToHome()}
+      />
+    {/snippet}
+  </LazyView>
 {:else if view === 'guide'}
   <header class="topbar" bind:offsetHeight={guideTopbarHeight}>
     <div class="topbar-inner">
@@ -1817,9 +1921,13 @@
     <SubjectSpace
       subject={activeSubject}
       serverDefaultMockSource={catalog?.defaultMockSources?.[activeSubject.id] ?? null}
+      sharedBanks={catalog?.sharedBanks ?? []}
       onOpenFullBank={handleOpenFullBank}
       onOpenTypeBook={handleOpenTypeBook}
       onOpenStudyLabel={handleOpenStudyLabel}
+      onOpenLocalBank={(localExamId) => void openBank(localExamId, 'practice', { subjectId: activeSubject?.id ?? localExamId })}
+      onOpenSharedBank={(bankId, subjectId) => void openBank(bankId, 'practice', { subjectId })}
+      onOpenImport={(placement, subjectId) => openImportModal(placement, subjectId, false)}
       onGenerateMockPaper={handleGenerateMockPaper}
       onOpenSavedMockPaper={handleOpenSavedMockPaper}
       onStartPresetPaper={handleStartPresetPaper}
@@ -1932,6 +2040,24 @@
   open={kbdHelpOpen}
   onClose={() => (kbdHelpOpen = false)}
   onCustomize={() => openSettings('shortcuts')}
+/>
+
+<BankImportModal
+  open={importOpen}
+  placement={importPlacement}
+  subjectId={importSubjectId}
+  subjects={catalog?.subjects ?? []}
+  defaultShare={importDefaultShare}
+  onClose={() => (importOpen = false)}
+  onImported={(res) => {
+    if (res.sharedStatus === 'published') void fetchCatalog(true, true);
+  }}
+/>
+
+<InlineEditModal
+  request={inlineEditController.activeRequest}
+  onClose={() => inlineEditController.close()}
+  onApplied={handleInlineEditApplied}
 />
 
 {#if pkLobbyStore.incomingRequests.length > 0}

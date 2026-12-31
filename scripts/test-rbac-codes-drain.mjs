@@ -315,9 +315,11 @@ async function createFixture(t) {
 test('Registration 3-state (open / invite_only / closed) & atomic invite lifecycle + rate limit', async (t) => {
   const fx = await createFixture(t);
 
-  // Default policy is open; public endpoint only exposes registrationMode
+  // Default policy is open; public endpoint exposes registrationMode, requireLoginToAccess, and accessNotice
   const pub0 = await (await fx.req('/api/auth/policy')).json();
-  assert.deepEqual(pub0, { registrationMode: 'open' });
+  assert.equal(pub0.registrationMode, 'open');
+  assert.equal(pub0.requireLoginToAccess, false);
+  assert.equal(typeof pub0.accessNotice, 'string');
 
   // Create invite code (maxUses = 2)
   const createInv = await fx.req('/api/admin/codes', {
@@ -351,7 +353,7 @@ test('Registration 3-state (open / invite_only / closed) & atomic invite lifecyc
     body: { registrationMode: 'closed' },
   });
   assert.equal(setClosed.status, 200);
-  assert.deepEqual(await (await fx.req('/api/auth/policy')).json(), { registrationMode: 'closed' });
+  assert.equal((await (await fx.req('/api/auth/policy')).json()).registrationMode, 'closed');
   const closedTry = await fx.register('closed-u1', 'pass1234', { inviteCode: invPlain });
   assert.equal(closedTry.status, 403);
   assert.equal(closedTry.json.code, 'registration_closed');
@@ -360,7 +362,7 @@ test('Registration 3-state (open / invite_only / closed) & atomic invite lifecyc
   fx.setD1Broken(true);
   const policyDuringOutage = await fx.req('/api/auth/policy');
   assert.equal(policyDuringOutage.status, 200);
-  assert.deepEqual(await policyDuringOutage.json(), { registrationMode: 'closed' });
+  assert.equal((await policyDuringOutage.json()).registrationMode, 'closed');
   fx.setD1Broken(false);
 
   // Switch to 'invite_only'
@@ -637,7 +639,7 @@ test('Full RBAC permission matrix: super_admin immutability, sub-admin scoping, 
   const meSuper = await (await fx.req('/api/admin/me', { cookie: fx.superAdmin.cookie })).json();
   assert.equal(meSuper.authenticated, true);
   assert.equal(meSuper.role, 'super_admin');
-  assert.equal(meSuper.permissions.length, 5);
+  assert.equal(meSuper.permissions.length, 6);
 
   const meEditor = await (await fx.req('/api/admin/me', { cookie: bankEditor.cookie })).json();
   assert.equal(meEditor.authenticated, true);

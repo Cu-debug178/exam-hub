@@ -1,6 +1,9 @@
 <script lang="ts">
-  import LocalShelf from '../components/LocalShelf.svelte';
   import VersionConflictDialog from '../components/admin/VersionConflictDialog.svelte';
+  import { featureStore } from '../lib/features.svelte';
+  import { localLibraryStore } from '../stores/local-library.svelte';
+  import type { LocalBook } from '../lib/local-library';
+  import { onMount } from 'svelte';
   import {
     cancelSubjectIntentPrefetch,
     computeSubjectStats,
@@ -26,21 +29,10 @@
   import { showToast } from '../lib/modern-ui';
   import { fetchAdminCatalog, saveAdminConfig } from '../lib/admin-api';
 
-  // 管理员 Shift+点击科目名 inline 改显示名；普通用户无此入口，接口另有管理员校验。
+  // 管理员/授权用户 Shift+左键科目名统一走 data-eh-edit="L2" 与 InlineEditModal。
   let editingSubjectId = $state<string | null>(null);
   let editingName = $state('');
   let renameBase: Awaited<ReturnType<typeof fetchAdminCatalog>> | null = null;
-  async function startRename(subject: CatalogSubject) {
-    if (renameSaving) return;
-    try {
-      renameBase = await fetchAdminCatalog();
-      editingSubjectId = subject.id;
-      editingName = renameBase.config.subjectNames?.[subject.id] ?? subject.name;
-      renameError = '';
-    } catch {
-      showToast('读取配置失败，请稍后重试');
-    }
-  }
   let renameSaving = $state(false);
   let renameError = $state('');
 
@@ -66,6 +58,9 @@
     catalogError: string | null;
     onRetryCatalog: () => void;
     onOpenSubject: (subjectId: string) => void;
+    onOpenLocalBank: (localExamId: string, title: string) => void;
+    onOpenSharedFolder: () => void;
+    onOpenImport: (placement: 'home' | 'subject' | 'lowWeight', subjectId: string | null) => void;
     onOpenContextMenu?: (req: ExportContextMenuRequest) => void;
   }
 
@@ -75,8 +70,30 @@
     catalogError,
     onRetryCatalog,
     onOpenSubject,
+    onOpenLocalBank,
+    onOpenSharedFolder,
+    onOpenImport,
     onOpenContextMenu,
   }: Props = $props();
+
+  const homeLocalBooks = $derived(localLibraryStore.forPlacement('home', null));
+  const sharedBankCount = $derived(catalog?.sharedBanks?.length ?? 0);
+  const IMPORT_HINT_KEY = 'eh-import-guide-seen-v1';
+  let showImportHint = $state(
+    typeof localStorage !== 'undefined' && localStorage.getItem(IMPORT_HINT_KEY) !== '1'
+  );
+  function dismissImportHint() {
+    showImportHint = false;
+    try { localStorage.setItem(IMPORT_HINT_KEY, '1'); } catch { /* ignore */ }
+  }
+  async function handleRemoveLocalBook(book: LocalBook) {
+    if (!confirm(`确定从本机移除「${book.title}」吗？`)) return;
+    await localLibraryStore.remove(book.key);
+    showToast(`已移除本地题库「${book.title}」`);
+  }
+  onMount(() => {
+    if (!localLibraryStore.loaded) void localLibraryStore.refresh();
+  });
 
   const modKey = getModKeyLabel();
 
@@ -196,8 +213,13 @@
   {:else if catalog}
     <section class="home-shelf-section" aria-label="考试科目书架">
       {#if syncStore.isAdmin && showAdminHint}
-        <p class="home-admin-hint">管理员：Shift+点击科目可改名；隐藏题库在后台「题库」页开关。
+        <p class="home-admin-hint">管理员：Shift+点击任意文字或书名可就地修改；审核与权限策略在后台「共创与策略」页调整。
           <button type="button" class="shelf-hint-close" onclick={dismissAdminHint}>知道了</button>
+        </p>
+      {/if}
+      {#if featureStore.flags.local_import_enabled && showImportHint}
+        <p class="home-admin-hint">新功能：书架末尾虚框「+」可导入本地题库（支持提示词 / 站内 AI 自动整理），勾选共享可进入「共享题库」文件夹。
+          <button type="button" class="shelf-hint-close" onclick={dismissImportHint}>知道了</button>
         </p>
       {/if}
       {#if shelfMode === 'custom'}
@@ -232,14 +254,13 @@
               onpointerdown={() => prefetchSubjectOnIntent(subject, 'press')}
               onfocus={() => prefetchSubjectOnIntent(subject, 'hover')}
               onblur={() => cancelSubjectIntentPrefetch(subject)}
-              onclick={(e) => {
-                if (e.shiftKey && syncStore.isAdmin) {
-                  e.preventDefault();
-                  void startRename(subject);
-                  return;
-                }
-                onOpenSubject(subject.id);
-              }}
+              onclick={() => onOpenSubject(subject.id)}
+              data-eh-edit="L2"
+              data-eh-target-type="subject"
+              data-eh-target-key={subject.id}
+              data-eh-field="name"
+              data-eh-label="修改科目名称"
+              data-eh-default={subject.name}
               oncontextmenu={(e) => handleSubjectContextMenu(e, subject, stats.mistakes)}
             >
               <span class="book-cover-rule" aria-hidden="true"></span>
@@ -262,7 +283,15 @@
                 />
                 {#if renameError}<span class="book-cover-meta">{renameError}</span>{/if}
               {:else}
-                <span class="book-cover-title">{subject.name}</span>
+                <span
+                  class="book-cover-title"
+                  data-eh-edit="L2"
+                  data-eh-target-type="subject"
+                  data-eh-target-key={subject.id}
+                  data-eh-field="name"
+                  data-eh-label="修改科目名称"
+                  data-eh-default={subject.name}
+                >{subject.name}</span>
               {/if}
               <span class="book-cover-meta">
                 {stats.total} 题
@@ -292,11 +321,60 @@
             {/if}
           </div>
         {/each}
+
+        {#each homeLocalBooks as lbook, lIdx (lbook.key)}
+          <div class={`book-slot book-stagger book-c-${pickBookColor(orderedSubjects.length + lIdx)}`} style={`--stagger-i: ${Math.min(orderedSubjects.length + lIdx, 12)};`}>
+            <button
+              type="button"
+              class="book-cover book-cover-subject"
+              onclick={() => onOpenLocalBank(localLibraryStore.examIdFor(lbook), lbook.title)}
+            >
+              <span class="book-ribbon">{lbook.sharedBankId ? '本地 · 已共享' : '本地'}</span>
+              <span class="book-cover-rule" aria-hidden="true"></span>
+              <span class="book-cover-title">{lbook.title}</span>
+              <span class="book-cover-meta">{lbook.count} 题</span>
+            </button>
+            <button
+              type="button"
+              class="book-delete-btn"
+              aria-label={`移除 ${lbook.title}`}
+              title="移除本地题库"
+              onclick={() => void handleRemoveLocalBook(lbook)}
+            >×</button>
+          </div>
+        {/each}
+
+        {#if featureStore.flags.shared_banks_enabled}
+          <div class="book-slot book-stagger book-c-teal" style={`--stagger-i: ${Math.min(orderedSubjects.length + homeLocalBooks.length, 12)};`}>
+            <button type="button" class="book-cover book-cover-subject" onclick={onOpenSharedFolder}>
+              <span class="book-ribbon">文件夹</span>
+              <span class="book-cover-rule" aria-hidden="true"></span>
+              <span class="book-cover-title">共享题库</span>
+              <span class="book-cover-meta">{sharedBankCount} 本</span>
+            </button>
+          </div>
+        {/if}
+
+        {#if featureStore.flags.local_import_enabled}
+          <div class="book-slot book-stagger" style={`--stagger-i: ${Math.min(orderedSubjects.length + homeLocalBooks.length + 1, 12)};`}>
+            <button
+              type="button"
+              class="book-cover book-cover-create eh-glow-surface"
+              onclick={() => onOpenImport('home', null)}
+            >
+              <span class="book-create-plus" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22">
+                  <path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+                </svg>
+              </span>
+              <span class="book-cover-title">添加题库</span>
+              <span class="book-cover-meta">本地导入 / AI 整理</span>
+            </button>
+          </div>
+        {/if}
       </div>
     </section>
   {/if}
-
-  <LocalShelf />
 
   {#if catalog}
     <footer class="eh-subtle-footer" aria-label="快捷操作提示">

@@ -50,6 +50,8 @@ export const AUTH_POLICY_CONFIG_KEY = 'auth_policy';
 export const AUTH_POLICY_KV_KEY = 'ops:auth_policy_v1';
 export const DEFAULT_PRIVILEGE_MAX_USERS = 20;
 export const MAX_PRIVILEGE_MAX_USERS = 500;
+export const DEFAULT_ACCESS_NOTICE =
+  '服务器资源有限，本站已暂停新增用户注册并仅限已注册用户登录访问，十分抱歉。如您有免费或闲置的云服务器资源愿意提供支持，欢迎联系管理员；扩容后若能接纳更多人，将第一时间恢复开放注册。';
 
 const VALID_REG_MODES = new Set<RegistrationMode>(['open', 'invite_only', 'closed']);
 const VALID_PERMISSIONS = new Set<string>(ADMIN_PERMISSIONS);
@@ -66,6 +68,8 @@ function defaultAuthPolicy(): AuthPolicyConfig {
   return {
     registrationMode: 'open',
     privilegeMaxUsers: DEFAULT_PRIVILEGE_MAX_USERS,
+    requireLoginToAccess: false,
+    accessNotice: DEFAULT_ACCESS_NOTICE,
     updatedAt: 0,
     updatedBy: '',
   };
@@ -95,7 +99,12 @@ export function sanitizeAuthPolicy(raw: unknown): AuthPolicyConfig {
       ? Math.floor(raw.updatedAt)
       : 0;
   const updatedBy = typeof raw.updatedBy === 'string' ? raw.updatedBy.slice(0, 64) : '';
-  return { registrationMode, privilegeMaxUsers, updatedAt, updatedBy };
+  const requireLoginToAccess = raw.requireLoginToAccess === true;
+  const accessNotice =
+    typeof raw.accessNotice === 'string' && raw.accessNotice.trim()
+      ? raw.accessNotice.trim().slice(0, 400)
+      : base.accessNotice;
+  return { registrationMode, privilegeMaxUsers, requireLoginToAccess, accessNotice, updatedAt, updatedBy };
 }
 
 function policyCacheKey(env: WorkerBindings): object | null {
@@ -181,11 +190,18 @@ export async function getAuthPolicy(
 
 export async function saveAuthPolicy(
   env: WorkerBindings,
-  patch: { registrationMode?: unknown; privilegeMaxUsers?: unknown },
+  patch: {
+    registrationMode?: unknown;
+    privilegeMaxUsers?: unknown;
+    requireLoginToAccess?: unknown;
+    accessNotice?: unknown;
+  },
   updatedBy: string
 ): Promise<{ ok: true; policy: AuthPolicyConfig } | { ok: false; error: string }> {
   let nextMode: RegistrationMode | undefined;
   let nextMax: number | undefined;
+  let nextRequireLogin: boolean | undefined;
+  let nextNotice: string | undefined;
 
   if (patch.registrationMode !== undefined) {
     if (
@@ -209,7 +225,30 @@ export async function saveAuthPolicy(
     nextMax = patch.privilegeMaxUsers;
   }
 
-  if (nextMode === undefined && nextMax === undefined) {
+  if (patch.requireLoginToAccess !== undefined) {
+    if (typeof patch.requireLoginToAccess !== 'boolean') {
+      return { ok: false, error: 'requireLoginToAccess 必须为布尔值' };
+    }
+    nextRequireLogin = patch.requireLoginToAccess;
+  }
+
+  if (patch.accessNotice !== undefined) {
+    if (typeof patch.accessNotice !== 'string') {
+      return { ok: false, error: 'accessNotice 必须为字符串' };
+    }
+    const trimmed = patch.accessNotice.trim();
+    if (trimmed.length > 400) {
+      return { ok: false, error: '公告文案不能超过 400 字' };
+    }
+    nextNotice = trimmed || DEFAULT_ACCESS_NOTICE;
+  }
+
+  if (
+    nextMode === undefined &&
+    nextMax === undefined &&
+    nextRequireLogin === undefined &&
+    nextNotice === undefined
+  ) {
     return { ok: false, error: '请至少提供一项需要更新的策略字段' };
   }
 
@@ -226,6 +265,8 @@ export async function saveAuthPolicy(
   const next: AuthPolicyConfig = {
     registrationMode: nextMode ?? current.registrationMode,
     privilegeMaxUsers: nextMax ?? current.privilegeMaxUsers,
+    requireLoginToAccess: nextRequireLogin ?? Boolean(current.requireLoginToAccess),
+    accessNotice: nextNotice ?? current.accessNotice ?? DEFAULT_ACCESS_NOTICE,
     updatedAt,
     updatedBy: updatedBy.slice(0, 64),
   };

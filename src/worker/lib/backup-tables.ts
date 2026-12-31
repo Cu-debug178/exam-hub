@@ -15,6 +15,8 @@ const tables = [
   schema.studyLabels, schema.studyLabelLinks,
   // 0024 权限扩展与统一码表：追加到底部保持游标稳定，核销日志在码表后恢复。
   schema.userAccessGrants, schema.accessCodes, schema.accessCodeRedemptions,
+  // 0025 共享题库、共创编辑审计、文案覆写与信任设置。
+  schema.sharedBanks, schema.contentEdits, schema.siteCopyOverrides, schema.userEditOverrides,
 ];
 
 export const backupTables = tables.map(table => ({
@@ -22,7 +24,7 @@ export const backupTables = tables.map(table => ({
   columns: Object.values(getTableColumns(table)).map(column => column.name),
   // 题库和旧整卷可能单行就接近 D1 上限。小行大量读取时按 rowid 续页，避免 OFFSET 反复扫表。
   limit: table === schema.questionStates ? 3000
-    : table === schema.adminBanks || table === schema.adminBankHistory || table === schema.legacyProgress ? 1
+    : table === schema.adminBanks || table === schema.adminBankHistory || table === schema.legacyProgress || table === schema.sharedBanks ? 1
     : table === schema.quizCheckpoints ? 4
-    : table === schema.adminConfig || table === schema.feedback || table === schema.userSettings ? 32 : 500,
+    : table === schema.adminConfig || table === schema.feedback || table === schema.userSettings || table === schema.contentEdits ? 32 : 500,
 }));

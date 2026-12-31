@@ -58,6 +58,10 @@
       label: '运维刷新与巡检',
       desc: '触发全员强制刷新并查看 D1 额度与暂存状态',
     },
+    'edit:review': {
+      label: '共创审核',
+      desc: '可审核非私有科目的共享题库与全民纠错，并支持单题精准回滚',
+    },
   };
 
   function isSuperAdminRow(user: Pick<AdminUserRow, 'role' | 'username'>): boolean {

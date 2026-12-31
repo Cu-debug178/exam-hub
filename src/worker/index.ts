@@ -12,9 +12,12 @@ import { getD1BudgetState } from './lib/d1-budget';
 import { PRIVATE_STATIC_PATHS } from './lib/private-banks';
 import { checkpointRoutes } from './routes/checkpoints';
 import { studyLabelRoutes } from './routes/study-labels';
+import { checkAccessGate } from './lib/access-gate';
 import { contentRoutes } from './routes/content';
+import { editsRoutes } from './routes/edits';
 import { feedbackNotifyRoutes, feedbackRoutes } from './routes/feedback';
 import { pkRoutes } from './routes/pk';
+import { sharedBankRoutes } from './routes/shared-banks';
 import { syncRoutes } from './routes/sync';
 import { telemetryRoutes } from './routes/telemetry';
 import { timetableRoutes } from './routes/timetable';
@@ -135,6 +138,8 @@ const api = app
   .route('/telemetry', telemetryRoutes)
   .route('/timetable', timetableRoutes)
   .route('/ai', aiRoutes)
+  .route('/shared-banks', sharedBankRoutes)
+  .route('/edits', editsRoutes)
   .route('/feedback', feedbackRoutes)
   .route('/feedback-notify', feedbackNotifyRoutes)
   .route('/pk', pkRoutes)
@@ -152,6 +157,12 @@ for (const path of PRIVATE_STATIC_PATHS) {
 
 // 静态目录直链恒经 Worker 返回严格匿名过滤后的公开目录，绝不直出未过滤静态 catalog.json。
 app.get('/banks/catalog.json', async (c) => {
+  const gate = await checkAccessGate(c.req.raw, c.env);
+  if (!gate.allowed) {
+    return c.json({ error: gate.error, code: 'auth_required', registrationMode: gate.registrationMode }, 401, {
+      'Cache-Control': 'no-store',
+    });
+  }
   const catalog = await resolvePublicCatalog(c.req.raw, c.env, {
     ignoreAdminBypass: true,
     ignoreActivations: true,
@@ -175,6 +186,12 @@ app.get('/banks/*', async (c) => {
   const pathname = new URL(c.req.url).pathname;
   if (!pathname.endsWith('.json')) {
     return c.env.ASSETS.fetch(c.req.raw);
+  }
+  const gate = await checkAccessGate(c.req.raw, c.env);
+  if (!gate.allowed) {
+    return c.json({ error: gate.error, code: 'auth_required', registrationMode: gate.registrationMode }, 401, {
+      'Cache-Control': 'no-store',
+    });
   }
   return resolveStaticBankRequest(c.req.raw, c.env, pathname);
 });

@@ -1,4 +1,4 @@
-import type { AdminPermission, UserRole } from '../shared/types';
+import type { AdminPermission, UserEditCapabilities, UserRole } from '../shared/types';
 
 export interface PublicUser {
   id: number;
@@ -7,6 +7,7 @@ export interface PublicUser {
   role: UserRole;
   permissions?: AdminPermission[];
   fallbackEnabled?: boolean;
+  editCapabilities?: UserEditCapabilities;
 }
 
 // 设备令牌不能用作 sessions.token，退出时只允许按所属设备 ID 吊销。
