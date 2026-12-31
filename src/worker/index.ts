@@ -1,9 +1,10 @@
-import { AdminStoreError } from './lib/bank-store';
+import { AdminStoreError, resolvePublicCatalog, resolveStaticBankRequest } from './lib/bank-store';
 import { routePath } from 'hono/route';
 import { logWorkerError } from './lib/error-log';
 import { Hono } from 'hono';
-import { scheduled } from './backup-coordinator';
+import { scheduled as scheduledBackup } from './backup-coordinator';
 import { HTTPException } from 'hono/http-exception';
+import { kickAutoDrain } from './lib/auto-drain';
 import { KeyRateLimitError, SubjectKeyStoreUnavailableError } from './lib/key-store';
 import { adminRoutes } from './routes/admin';
 import { aiRoutes } from './routes/ai';
@@ -18,7 +19,7 @@ import { pkRoutes } from './routes/pk';
 import { syncRoutes } from './routes/sync';
 import { telemetryRoutes } from './routes/telemetry';
 import { timetableRoutes } from './routes/timetable';
-import type { WorkerAppEnv } from './types';
+import type { WorkerAppEnv, WorkerBindings } from './types';
 
 /**
  * Exam Hub v2 Cloudflare Worker entrypoint.
@@ -150,19 +151,49 @@ for (const path of PRIVATE_STATIC_PATHS) {
   app.all(path, (c) => c.json({ error: '题库不存在或已隐藏' }, 404, { 'Cache-Control': 'no-store' }));
 }
 
-// javaee 公开库曾含现已密钥隐藏的 5 题，裸直链的 immutable 边缘缓存还留着旧版 480。
-// 经 Worker 从已部署资产下发绕开旧缓存；带 ?v=contentVersion 的请求仍可长缓存。
-app.get('/banks/javaee-exam.json', async (c) => {
-  const res = await c.env.ASSETS.fetch(c.req.raw);
-  const headers = new Headers(res.headers);
-  headers.set('Cache-Control', c.req.query('v')
-    ? 'public, max-age=31536000, immutable'
-    : 'no-cache');
-  return new Response(res.body, { status: res.status, headers });
+// 静态目录直链恒经 Worker 返回严格匿名过滤后的公开目录，绝不直出未过滤静态 catalog.json。
+app.get('/banks/catalog.json', async (c) => {
+  const catalog = await resolvePublicCatalog(c.req.raw, c.env, {
+    ignoreAdminBypass: true,
+    ignoreActivations: true,
+  });
+  return c.json(
+    {
+      version: catalog.version,
+      subjects: catalog.subjects,
+      ...(catalog.defaultMockSources ? { defaultMockSources: catalog.defaultMockSources } : {}),
+      ...(catalog.preloadBankId ? { preloadBankId: catalog.preloadBankId } : {}),
+    },
+    200,
+    { 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' }
+  );
+});
+
+// 全量拦截 /banks/* 静态直链（wrangler run_worker_first: ["/api/*", "/banks/*"]）：
+// 隐藏库/私有库/整科密钥库恒 404；受单题/章节隐藏或覆盖影响的库返回严格匿名过滤副本 (no-store)；
+// 纯公开未改动的库代理 ASSETS，用 max-age=300（带 ?v=）或 no-cache 替代 1 年 immutable。
+app.get('/banks/*', async (c) => {
+  const pathname = new URL(c.req.url).pathname;
+  if (!pathname.endsWith('.json')) {
+    return c.env.ASSETS.fetch(c.req.raw);
+  }
+  return resolveStaticBankRequest(c.req.raw, c.env, pathname);
 });
 
 // Fallback non-API requests to static assets when invoked directly on the Worker.
 app.all('*', (c) => c.env.ASSETS.fetch(c.req.raw));
+
+async function scheduled(event: { scheduledTime: number }, env: WorkerBindings) {
+  // 独立于全量备份 intervalHours：D1 额度恢复（level < 2）时每小时 cron 触发自动搬回安全网。
+  try {
+    if ((await getD1BudgetState(env)).level < 2) {
+      await kickAutoDrain(env);
+    }
+  } catch (err) {
+    logWorkerError('backup-replay', err, 'cron-auto-drain');
+  }
+  await scheduledBackup(event, env);
+}
 
 export { PkRoom } from './pk-room';
 export { PkLobby } from './pk-lobby';

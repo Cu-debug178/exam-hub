@@ -1,4 +1,9 @@
-import { validFenluPayload } from '../../shared/fenlu';
+import { isFenluQuestion, validFenluPayload } from '../../shared/fenlu';
+import {
+  isBankAffectedByHiddenRules,
+  normalizeHiddenQuestions,
+  normalizePartialKeySubjects,
+} from '../../shared/visibility';
 import { logWorkerError } from './error-log';
 import { and, desc, eq, inArray, max } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
@@ -28,7 +33,7 @@ import { adminBankCatalog, adminBankHistory, adminBanks, adminConfig } from '../
 import type { WorkerBindings } from '../types';
 import { budgetCacheTtlMs, getD1BudgetState, type D1BudgetLevel } from './d1-budget';
 import { signBanksManifest } from './manifest-signing';
-import { listSubjectKeys, resolveSubjectActivations, resolveUnlockedSubjects } from './subject-keys';
+import { ACTIVATIONS_HEADER, listSubjectKeys, resolveSubjectActivations, resolveUnlockedSubjects } from './subject-keys';
 import {
   getPrivateBank,
   PRIVATE_BANK_IDS,
@@ -36,19 +41,8 @@ import {
   PRIVATE_SUBJECT_IDS,
 } from './private-banks';
 import { normalizeOptionKey } from '../../shared/option-mapping';
-import { resolveAdminPrincipal } from './admin-auth';
-import { isAdminUser, resolveAuthUser } from './auth';
-
-/**
- * 管理员请求判定：后台密钥 cookie / 管理员网页会话 / 管理员 App 设备令牌
- * 任一成立。降级目录与私有题库下发共用，D1 额度用完时靠备用 DO 会话/
- * 设备令牌仍成立（2026-12-31 凌晨：管理员登进去却看不到 AI补充）。
- */
-async function isAdminRequest(request: Request, env: WorkerBindings): Promise<boolean> {
-  if (await resolveAdminPrincipal(request, env).catch(() => null)) return true;
-  const user = await resolveAuthUser(request, env, { readOnly: true }).catch(() => null);
-  return isAdminUser(user);
-}
+import { isSuperAdminRequest } from './admin-auth';
+import { readHiddenItemsMirror, syncHiddenItemsMirror } from './hidden-mirror';
 
 export const AUTHORITATIVE_MOCK_ID = 'llm-mock-01';
 export const GLOBAL_CONFIG_KEY = 'global';
@@ -156,6 +150,8 @@ export function emptyAdminConfig(): AdminGlobalConfig {
     hiddenSubjects: [],
     hiddenBanks: [],
     hiddenTopics: {},
+    hiddenQuestions: {},
+    partialKeySubjects: [],
     defaultMockSources: {},
     preloadBankId: DEFAULT_PRELOAD_BANK_ID,
     subjectNames: {},
@@ -167,6 +163,9 @@ export function isAdminConfigWrite(raw: unknown): raw is AdminGlobalConfig {
   const strings = (v: unknown) => Array.isArray(v) && v.every((s) => typeof s === 'string');
   return isPlainObject(raw) && strings(raw.hiddenSubjects) && strings(raw.hiddenBanks) &&
     isPlainObject(raw.hiddenTopics) && Object.values(raw.hiddenTopics).every(strings) &&
+    (raw.hiddenQuestions === undefined || (isPlainObject(raw.hiddenQuestions) &&
+      Object.values(raw.hiddenQuestions).every(strings))) &&
+    (raw.partialKeySubjects === undefined || strings(raw.partialKeySubjects)) &&
     isPlainObject(raw.defaultMockSources) && Object.values(raw.defaultMockSources).every((source) =>
       isPlainObject(source) &&
       (source.enabledBankIds === undefined || strings(source.enabledBankIds)) &&
@@ -264,6 +263,9 @@ export function sanitizeAdminConfig(raw: unknown): AdminGlobalConfig {
   const preloadBankId =
     rawPreload && SAFE_ID_RE.test(rawPreload) ? rawPreload : DEFAULT_PRELOAD_BANK_ID;
 
+  const hiddenQuestions = normalizeHiddenQuestions(raw.hiddenQuestions);
+  const partialKeySubjects = normalizePartialKeySubjects(raw.partialKeySubjects);
+
   const subjectNames: Record<string, string> = {};
   if (isPlainObject(raw.subjectNames)) {
     for (const [id, name] of Object.entries(raw.subjectNames)) {
@@ -272,7 +274,16 @@ export function sanitizeAdminConfig(raw: unknown): AdminGlobalConfig {
       if (cleanId && cleanName) subjectNames[cleanId] = cleanName;
     }
   }
-  return { hiddenSubjects, hiddenBanks, hiddenTopics, defaultMockSources, preloadBankId, subjectNames };
+  return {
+    hiddenSubjects,
+    hiddenBanks,
+    hiddenTopics,
+    hiddenQuestions,
+    partialKeySubjects,
+    defaultMockSources,
+    preloadBankId,
+    subjectNames,
+  };
 }
 
 export function sortCatalogBanks<T extends { id: string }>(banks: readonly T[]): T[] {
@@ -295,18 +306,46 @@ function catalogCounts(summary: BankCatalogSummary, hidden?: ReadonlySet<string>
   return { questionCount, typeCounts, hasExamBlueprint: summary.hasExamBlueprint };
 }
 
-export function getHiddenTopicSetForBank(config: AdminGlobalConfig, bankId: string): Set<string> {
+export function getHiddenTopicSetForBank(
+  config: Pick<AdminGlobalConfig, 'hiddenTopics'>,
+  bankId: string
+): Set<string> {
   const set = new Set<string>();
   for (const t of config.hiddenTopics['*'] ?? []) set.add(t);
   for (const t of config.hiddenTopics[bankId] ?? []) set.add(t);
   return set;
 }
 
-export function filterBankByHiddenTopics(bank: ExamBank, hiddenSet: ReadonlySet<string>): ExamBank {
-  if (hiddenSet.size === 0) return bank;
-  const questions = bank.questions.filter((q) => !hiddenSet.has((q.topic ?? '').trim()));
+export function getHiddenQuestionSetForBank(
+  config: Pick<AdminGlobalConfig, 'hiddenQuestions'>,
+  bankId: string
+): Set<string> {
+  return new Set(config.hiddenQuestions?.[bankId] ?? []);
+}
+
+const EMPTY_STRING_SET: ReadonlySet<string> = new Set();
+
+/** 与客户端 `questionFilterType` / 构建脚本同口径：连线、分录单列，绝不降级。 */
+function questionFilterType(question: Question, subjectId?: string): FilterQuestionType {
+  if (subjectId === 'javaee' && question.tags?.includes('AI补充')) return 'ai-supplement';
+  if (isFenluQuestion(subjectId, question)) return 'fenlu';
+  if (normalizeQuestionType(question.type) === 'blank' && question.stem.includes('【连线匹配】')) {
+    return 'matching';
+  }
+  return question.type === 'fenlu' ? 'application' : normalizeQuestionType(question.type);
+}
+
+export function filterBankByHiddenRules(
+  bank: ExamBank,
+  hiddenTopics: ReadonlySet<string>,
+  hiddenQuestions: ReadonlySet<string>
+): ExamBank {
+  if (hiddenTopics.size === 0 && hiddenQuestions.size === 0) return bank;
+  const questions = bank.questions.filter(
+    (q) => !hiddenTopics.has((q.topic ?? '').trim()) && !hiddenQuestions.has(q.id)
+  );
   if (questions.length === bank.questions.length) return bank;
-  // 固定卷引用了被隐藏章节的题时整套下线：只删题会让客户端静默少题、
+  // 固定卷引用了被隐藏章节或单题时整套下线：只删题会让客户端静默少题、
   // 满分仍按原卷计算，学生分数不可比。随机蓝图保留，题池不足在组卷页明示。
   const keptIds = new Set(questions.map((q) => q.id));
   const presetPapers = (bank.presetPapers ?? []).filter((paper) =>
@@ -318,6 +357,10 @@ export function filterBankByHiddenTopics(bank: ExamBank, hiddenSet: ReadonlySet<
     questions,
     ...(presetPapers.length > 0 ? { presetPapers } : {}),
   };
+}
+
+export function filterBankByHiddenTopics(bank: ExamBank, hiddenSet: ReadonlySet<string>): ExamBank {
+  return filterBankByHiddenRules(bank, hiddenSet, EMPTY_STRING_SET);
 }
 
 // ---------------------------------------------------------------------------
@@ -1219,9 +1262,93 @@ let adminBankMetaCache: {
   value: Map<string, AdminBankOverrideMeta>;
 } | null = null;
 
+interface FilteredCatalogCounts {
+  questionCount: number;
+  typeCounts: Partial<Record<FilterQuestionType, number>>;
+  hasExamBlueprint: boolean;
+}
+
+const MAX_FILTERED_COUNTS_CACHE = 200;
+const filteredCountsCache = new Map<string, FilteredCatalogCounts>();
+
 function invalidateBankCatalog() {
   adminBankMetaCache = null;
+  filteredCountsCache.clear();
   catalogGeneration++;
+}
+
+async function computeFilteredCatalogCounts(params: {
+  request: Request;
+  env: WorkerBindings;
+  bankId: string;
+  staticFile: string | null;
+  hasOverride: boolean;
+  baseVersion: string;
+  configUpdatedAt: number;
+  hiddenTopics: ReadonlySet<string>;
+  hiddenQuestions: ReadonlySet<string>;
+  fallbackSummary?: BankCatalogSummary;
+  skipD1?: boolean;
+}): Promise<FilteredCatalogCounts | null> {
+  const {
+    request,
+    env,
+    bankId,
+    staticFile,
+    hasOverride,
+    baseVersion,
+    configUpdatedAt,
+    hiddenTopics,
+    hiddenQuestions,
+    fallbackSummary,
+    skipD1,
+  } = params;
+  const stamp =
+    configUpdatedAt > 0
+      ? String(configUpdatedAt)
+      : JSON.stringify([[...hiddenTopics].sort(), [...hiddenQuestions].sort()]);
+  const cacheKey = `${bankId}:${baseVersion}:${stamp}`;
+  const cached = filteredCountsCache.get(cacheKey);
+  if (cached) {
+    return {
+      questionCount: cached.questionCount,
+      typeCounts: { ...cached.typeCounts },
+      hasExamBlueprint: cached.hasExamBlueprint,
+    };
+  }
+
+  let bank: ExamBank | null = null;
+  if (hasOverride && !skipD1) {
+    const meta = await loadAdminBankWithMetaFromD1(env, bankId);
+    bank = meta.record?.bank ?? null;
+  }
+  if (!bank) {
+    bank = await fetchStaticBank(request, env, bankId, staticFile ?? undefined);
+  }
+  if (!bank) {
+    return fallbackSummary ? catalogCounts(fallbackSummary, hiddenTopics) : null;
+  }
+
+  const filtered = filterBankByHiddenRules(bank, hiddenTopics, hiddenQuestions);
+  const typeCounts: Partial<Record<FilterQuestionType, number>> = {};
+  for (const q of filtered.questions) {
+    const qType = questionFilterType(q, bank.subjectId);
+    typeCounts[qType] = (typeCounts[qType] ?? 0) + 1;
+  }
+  const result: FilteredCatalogCounts = {
+    questionCount: filtered.questions.length,
+    typeCounts,
+    hasExamBlueprint: Boolean(filtered.examBlueprint),
+  };
+  if (filteredCountsCache.size >= MAX_FILTERED_COUNTS_CACHE) {
+    filteredCountsCache.clear();
+  }
+  filteredCountsCache.set(cacheKey, {
+    questionCount: result.questionCount,
+    typeCounts: { ...result.typeCounts },
+    hasExamBlueprint: result.hasExamBlueprint,
+  });
+  return result;
 }
 
 function cloneAdminConfig(config: AdminGlobalConfig): AdminGlobalConfig {
@@ -1233,30 +1360,132 @@ function isMissingTableError(err: unknown): boolean {
   return /no such table/i.test(msg);
 }
 
+// 清单只读且不能降级。保留这次目录读取的覆盖版本，防止正文缺失时误发同名静态库。
+interface ManifestSnapshot {
+  overrides?: ReadonlyMap<string, AdminBankOverrideMeta>;
+}
+
+export interface PublicResolveMeta {
+  isSuperAdmin?: boolean;
+  isPrivate?: boolean;
+}
+
+export interface PublicResolveOptions extends ManifestSnapshot {
+  ignoreAdminBypass?: boolean;
+  ignoreActivations?: boolean;
+  staticFileHint?: string;
+  meta?: PublicResolveMeta;
+}
+
 export async function buildDegradedPublicCatalog(
   request: Request,
   env: WorkerBindings,
   preloadedStatic?: BankCatalog,
-  degradedLevel?: D1BudgetLevel
+  degradedLevel?: D1BudgetLevel,
+  options?: PublicResolveOptions
 ): Promise<BankCatalog & { degraded: true; degradedLevel?: D1BudgetLevel }> {
-  const staticCatalog = preloadedStatic ?? (await fetchStaticCatalog(request, env));
-  // 降级只挡普通用户：管理员（免密钥口径）仍能看到私有科目，
-  // 否则 D1 额度用完期间管理员登录了也刷不到 AI补充。
-  const isAdmin = await isAdminRequest(request, env);
-  const subjects: CatalogSubject[] = staticCatalog.subjects
-    .filter((s) => DEGRADED_PUBLIC_SUBJECT_IDS.has(s.id) ||
-      (isAdmin && PRIVATE_SUBJECT_IDS.has(s.id)))
-    .map((s) => ({
-      ...s,
-      banks: sortCatalogBanks(
-        s.banks.map((b) => ({
-          ...b,
-          loadMode: (PRIVATE_BANK_IDS.has(b.id) ? 'api' : 'static') as BankLoadMode,
-          contentVersion: STATIC_BANK_HASHES[b.id] ?? '',
-        }))
-      ),
-    }))
-    .filter((s) => s.banks.length > 0);
+  const [staticCatalog, mirror, isSuperAdmin] = await Promise.all([
+    preloadedStatic ? Promise.resolve(preloadedStatic) : fetchStaticCatalog(request, env),
+    readHiddenItemsMirror(env),
+    options?.ignoreAdminBypass ? Promise.resolve(false) : isSuperAdminRequest(request, env),
+  ]);
+
+  const hiddenSubjects = new Set(mirror?.hiddenSubjects ?? []);
+  const hiddenBanks = new Set(mirror?.hiddenBanks ?? []);
+  const partialKeySubjects = new Set(mirror?.partialKeySubjects ?? []);
+  const keyLockedSubjects = new Set(mirror?.keyLockedSubjects ?? []);
+  const mirrorUpdatedAt = mirror?.updatedAt ?? 0;
+
+  // 降级期无法查 D1 校验 subject_activations：仅 super_admin 免密钥可见，
+  // 其余请求一律按未解锁处理并严格套用 OPS_KV 隐藏镜像，绝不泄漏隐藏题库/题目。
+  const isWholeSubjectKeyLocked = (subjectId: string) =>
+    PRIVATE_SUBJECT_IDS.has(subjectId) ||
+    (keyLockedSubjects.has(subjectId) && !partialKeySubjects.has(subjectId));
+
+  let hasPrivateOrHiddenEntry =
+    isSuperAdmin || request.headers.has(ACTIVATIONS_HEADER) || Boolean(mirror && (
+      mirror.hiddenSubjects.length > 0 ||
+      mirror.hiddenBanks.length > 0 ||
+      Object.keys(mirror.hiddenTopics).length > 0 ||
+      Object.keys(mirror.hiddenQuestions).length > 0 ||
+      mirror.keyLockedSubjects.length > 0
+    ));
+
+  const subjects: CatalogSubject[] = [];
+  for (const s of staticCatalog.subjects) {
+    const allowedSubject = isSuperAdmin
+      ? DEGRADED_PUBLIC_SUBJECT_IDS.has(s.id) || PRIVATE_SUBJECT_IDS.has(s.id)
+      : DEGRADED_PUBLIC_SUBJECT_IDS.has(s.id) &&
+        !hiddenSubjects.has(s.id) &&
+        !isWholeSubjectKeyLocked(s.id);
+    if (!allowedSubject) continue;
+
+    const banks: CatalogBankEntry[] = [];
+    for (const b of s.banks) {
+      if (!isSuperAdmin && hiddenBanks.has(b.id)) continue;
+
+      const hiddenTopics = mirror ? getHiddenTopicSetForBank(mirror, b.id) : EMPTY_STRING_SET;
+      const hiddenQuestions = mirror ? getHiddenQuestionSetForBank(mirror, b.id) : EMPTY_STRING_SET;
+      const affectedByHidden = isBankAffectedByHiddenRules(mirror, s.id, b.id);
+      const forceApi = PRIVATE_BANK_IDS.has(b.id) || isWholeSubjectKeyLocked(s.id);
+      if (affectedByHidden || forceApi) hasPrivateOrHiddenEntry = true;
+
+      const channel = resolveBankChannelMeta({
+        bankId: b.id,
+        staticFile: b.file,
+        override: null,
+        hasHiddenItems: hiddenTopics.size > 0 || hiddenQuestions.size > 0,
+        affectedByHiddenRules: affectedByHidden,
+        unlockedView: isSuperAdmin,
+        configUpdatedAt: mirrorUpdatedAt,
+        fallbackVersion: staticCatalog.version,
+        forceApi,
+        requiresActivation: forceApi,
+      });
+
+      let countsPatch: Partial<FilteredCatalogCounts> = {};
+      if (!isSuperAdmin) {
+        const summary = STATIC_BANK_SUMMARIES[b.id];
+        if (hiddenQuestions.size > 0) {
+          const computed = await computeFilteredCatalogCounts({
+            request,
+            env,
+            bankId: b.id,
+            staticFile: b.file,
+            hasOverride: false,
+            baseVersion: STATIC_BANK_HASHES[b.id] ?? `v${staticCatalog.version}`,
+            configUpdatedAt: mirrorUpdatedAt,
+            hiddenTopics,
+            hiddenQuestions,
+            fallbackSummary: summary,
+            skipD1: true,
+          });
+          if (computed) countsPatch = computed;
+        } else if (hiddenTopics.size > 0 && summary) {
+          countsPatch = catalogCounts(summary, hiddenTopics);
+        }
+      }
+
+      banks.push({
+        ...b,
+        ...channel,
+        ...countsPatch,
+      });
+    }
+
+    if (banks.length > 0) {
+      subjects.push({
+        ...s,
+        banks: sortCatalogBanks(banks),
+      });
+    }
+  }
+
+  if (options?.meta) {
+    options.meta.isSuperAdmin = isSuperAdmin;
+    options.meta.isPrivate = hasPrivateOrHiddenEntry;
+  }
+
   return {
     version: staticCatalog.version,
     subjects,
@@ -1268,18 +1497,54 @@ export async function buildDegradedPublicCatalog(
 async function buildDegradedPublicBank(
   request: Request,
   env: WorkerBindings,
-  bankId: string
+  bankId: string,
+  options?: PublicResolveOptions
 ): Promise<ExamBank | null> {
-  const staticBank = await fetchStaticBank(request, env, bankId);
+  const staticBank = await fetchStaticBank(request, env, bankId, options?.staticFileHint);
   if (!staticBank) return null;
-  if (PRIVATE_BANK_IDS.has(bankId)) {
-    // 私有题库降级时只对管理员下发，普通用户仍 404。
-    return await isAdminRequest(request, env)
-      ? normalizeObjectiveQuestions(staticBank)
-      : null;
+
+  const [mirror, isSuperAdmin] = await Promise.all([
+    readHiddenItemsMirror(env),
+    options?.ignoreAdminBypass ? Promise.resolve(false) : isSuperAdminRequest(request, env),
+  ]);
+
+  if (PRIVATE_BANK_IDS.has(bankId) || PRIVATE_SUBJECT_IDS.has(staticBank.subjectId)) {
+    if (options?.meta) {
+      options.meta.isSuperAdmin = isSuperAdmin;
+      options.meta.isPrivate = true;
+    }
+    return isSuperAdmin ? normalizeObjectiveQuestions(staticBank) : null;
   }
   if (!DEGRADED_PUBLIC_SUBJECT_IDS.has(staticBank.subjectId)) return null;
-  return normalizeObjectiveQuestions(staticBank);
+
+  const hiddenSubjects = new Set(mirror?.hiddenSubjects ?? []);
+  const hiddenBanks = new Set(mirror?.hiddenBanks ?? []);
+  const partialKeySubjects = new Set(mirror?.partialKeySubjects ?? []);
+  const keyLockedSubjects = new Set(mirror?.keyLockedSubjects ?? []);
+  const isWholeSubjectKeyLocked =
+    keyLockedSubjects.has(staticBank.subjectId) && !partialKeySubjects.has(staticBank.subjectId);
+  const affectedByHidden = isBankAffectedByHiddenRules(mirror, staticBank.subjectId, bankId);
+
+  if (options?.meta) {
+    options.meta.isSuperAdmin = isSuperAdmin;
+    options.meta.isPrivate =
+      isSuperAdmin ||
+      request.headers.has(ACTIVATIONS_HEADER) ||
+      affectedByHidden ||
+      keyLockedSubjects.has(staticBank.subjectId);
+  }
+
+  if (isSuperAdmin) {
+    return normalizeObjectiveQuestions(staticBank);
+  }
+
+  if (hiddenSubjects.has(staticBank.subjectId) || isWholeSubjectKeyLocked || hiddenBanks.has(bankId)) {
+    return null;
+  }
+
+  const hiddenTopics = mirror ? getHiddenTopicSetForBank(mirror, bankId) : EMPTY_STRING_SET;
+  const hiddenQuestions = mirror ? getHiddenQuestionSetForBank(mirror, bankId) : EMPTY_STRING_SET;
+  return normalizeObjectiveQuestions(filterBankByHiddenRules(staticBank, hiddenTopics, hiddenQuestions));
 }
 
 export async function ensureAdminTables(env: WorkerBindings): Promise<void> {
@@ -1389,7 +1654,15 @@ export async function saveAdminConfigToD1(
   const defaultMockSources = Object.fromEntries(Object.entries(config.defaultMockSources).map(([id, source]) => [
     id, Object.keys(source).length ? { ...current.config.defaultMockSources[id], ...source } : {},
   ]));
-  const clean = sanitizeAdminConfig({ ...current.config, ...config, defaultMockSources });
+  const clean = sanitizeAdminConfig({
+    ...current.config,
+    ...config,
+    hiddenQuestions:
+      config.hiddenQuestions !== undefined ? config.hiddenQuestions : current.config.hiddenQuestions,
+    partialKeySubjects:
+      config.partialKeySubjects !== undefined ? config.partialKeySubjects : current.config.partialKeySubjects,
+    defaultMockSources,
+  });
   const db = drizzle(env.DB);
   // 即使同一毫秒连续保存或时钟回拨，修订号也必须严格递增。
   const updatedAt = Math.max(Date.now(), baseVersion + 1);
@@ -1404,6 +1677,8 @@ export async function saveAdminConfigToD1(
   if (!saved) throw new AdminStoreError('config_version_conflict');
   configGeneration++;
   adminConfigCache = null;
+  filteredCountsCache.clear();
+  await syncHiddenItemsMirror(env).catch(() => {});
   return { config: clean, configVersion: updatedAt };
 }
 
@@ -1635,40 +1910,57 @@ export async function rollbackBankOverride(
 /**
  * Resolves the effective client loading channel (`static` vs `api`) and cache-busting
  * `contentVersion` for a bank:
- * - Only D1-overridden banks or banks filtered by `hiddenTopics` route through `/api/banks/:id`.
- * - Pure static banks route directly to `/banks/<file>` so Cloudflare Static Assets serves them
- *   with immutable caching at zero Worker invocation cost.
+ * - D1-overridden banks, banks affected by hidden rules (subject/bank/topic/question),
+ *   and key-locked/private banks route through `/api/banks/:id`.
+ * - Authorized unlocked views of hidden-affected banks carry `requiresActivation: true`
+ *   so client `banks.ts` skips IDB/memory cache & preload and never leaks hidden items
+ *   across logouts.
+ * - Pure static public banks route to `/banks/<file>`.
  */
 function resolveBankChannelMeta(params: {
   bankId: string;
   staticFile: string | null;
   override: Pick<AdminBankOverrideRecord, 'updatedAt'> | null;
-  hasHiddenTopics: boolean;
+  hasHiddenItems: boolean;
+  affectedByHiddenRules?: boolean;
+  unlockedView?: boolean;
   configUpdatedAt: number;
   fallbackVersion: number;
-  /** 密钥隐藏科目强制走 API 通道，服务端校验激活凭证后才下发题库。 */
+  /** 密钥隐藏科目或私有科目强制走 API 通道，服务端校验授权后才下发题库。 */
   forceApi?: boolean;
-}): { file: string; loadMode: BankLoadMode; contentVersion: string } {
-  const { bankId, staticFile, override, hasHiddenTopics, configUpdatedAt, fallbackVersion, forceApi } = params;
+  requiresActivation?: boolean;
+}): { file: string; loadMode: BankLoadMode; contentVersion: string; requiresActivation?: true } {
+  const {
+    bankId,
+    staticFile,
+    override,
+    hasHiddenItems,
+    affectedByHiddenRules,
+    unlockedView,
+    configUpdatedAt,
+    fallbackVersion,
+    forceApi,
+    requiresActivation,
+  } = params;
   const staticHash = STATIC_BANK_HASHES[bankId] ?? `v${fallbackVersion}`;
+  const isAffected = Boolean(hasHiddenItems || affectedByHiddenRules);
+  const baseVersion = override ? String(override.updatedAt) : staticHash;
 
-  if (override) {
-    const contentVersion =
-      hasHiddenTopics && configUpdatedAt > 0
-        ? `${override.updatedAt}-${configUpdatedAt}`
-        : String(override.updatedAt);
+  if (override || isAffected || forceApi) {
+    let contentVersion: string;
+    if (unlockedView && (isAffected || forceApi)) {
+      contentVersion = `${baseVersion}-unlk-${configUpdatedAt}`;
+    } else if ((isAffected || forceApi) && configUpdatedAt > 0) {
+      contentVersion = `${baseVersion}-${configUpdatedAt}`;
+    } else {
+      contentVersion = baseVersion;
+    }
+    const needActivation = Boolean(requiresActivation || (unlockedView && (isAffected || forceApi)));
     return {
       file: `/api/banks/${encodeURIComponent(bankId)}`,
       loadMode: 'api',
       contentVersion,
-    };
-  }
-
-  if (hasHiddenTopics || forceApi) {
-    return {
-      file: `/api/banks/${encodeURIComponent(bankId)}`,
-      loadMode: 'api',
-      contentVersion: configUpdatedAt > 0 ? `${staticHash}-${configUpdatedAt}` : staticHash,
+      ...(needActivation ? { requiresActivation: true as const } : {}),
     };
   }
 
@@ -1683,22 +1975,19 @@ function resolveBankChannelMeta(params: {
   };
 }
 
-// 清单只读且不能降级。保留这次目录读取的覆盖版本，防止正文缺失时误发同名静态库。
-interface ManifestSnapshot {
-  overrides?: ReadonlyMap<string, AdminBankOverrideMeta>;
-}
-
 /**
  * Resolves the public catalog for `/api/catalog`:
  * - Merges D1 `admin_banks` overrides on top of static `/banks/catalog.json`
- * - Applies global visibility rules (`hiddenSubjects`, `hiddenBanks`, `hiddenTopics`)
- * - Computes `loadMode` ('static' | 'api') and `contentVersion` per bank
- * - Exposes `defaultMockSources` and `preloadBankId` from `admin_config`
+ * - Applies generalized visibility rules (`hiddenSubjects`, `hiddenBanks`, `hiddenTopics`,
+ *   `hiddenQuestions`, `partialKeySubjects`) + subject key activations
+ * - `super_admin` sees hidden items keyless; sub-admins (`admin`), privilege users,
+ *   normal users, and guests see hidden items ONLY when activated via subject key
+ * - Computes `loadMode` ('static' | 'api'), `requiresActivation`, and `contentVersion`
  */
 export async function resolvePublicCatalog(
   request: Request,
   env: WorkerBindings,
-  manifest?: ManifestSnapshot
+  options?: PublicResolveOptions
 ): Promise<
   BankCatalog & {
     renewedActivations?: SubjectActivation[];
@@ -1707,45 +1996,63 @@ export async function resolvePublicCatalog(
     degradedLevel?: D1BudgetLevel;
   }
 > {
+  const isManifestMode = Boolean(options && 'overrides' in options);
   const budget = await getD1BudgetState(env);
   if (budget.level >= 2) {
-    return buildDegradedPublicCatalog(request, env, undefined, budget.level);
+    return buildDegradedPublicCatalog(request, env, undefined, budget.level, options);
   }
 
   let staticCatalog: BankCatalog | undefined;
   try {
-    const [fetchedStatic, configMeta, overrides, subjectKeyRecs] = await Promise.all([
-      fetchStaticCatalog(request, env, !!manifest),
+    const [fetchedStatic, configMeta, overrides, subjectKeyRecs, isSuperAdmin] = await Promise.all([
+      fetchStaticCatalog(request, env, isManifestMode),
       loadAdminConfigWithMetaFromD1(env),
       loadAllAdminBankMetasFromD1(env),
       listSubjectKeys(env),
+      options?.ignoreAdminBypass ? Promise.resolve(false) : isSuperAdminRequest(request, env),
     ]);
     staticCatalog = fetchedStatic;
-    if (manifest) manifest.overrides = overrides;
+    if (options && isManifestMode) options.overrides = overrides;
 
     if (configMeta.readFailed) {
       logWorkerError('catalog-fallback');
-      return buildDegradedPublicCatalog(request, env, staticCatalog);
+      return buildDegradedPublicCatalog(request, env, staticCatalog, undefined, options);
     }
 
     const { config, updatedAt: configUpdatedAt } = configMeta;
 
     const hiddenSubjects = new Set(config.hiddenSubjects);
     const hiddenBanks = new Set(config.hiddenBanks);
-    // 密钥隐藏：设了密钥且本机未激活（凭证校验不过）的科目，目录里直接不下发。
+    const partialKeySubjects = new Set(config.partialKeySubjects ?? []);
     const keyLockedSubjects = new Set(subjectKeyRecs.map((r) => r.subjectId));
-    const { unlocked: unlockedSubjects, renewed, activationIds } = await resolveSubjectActivations(request, env, subjectKeyRecs, !manifest);
-    // 管理员免密钥直接可见全部密钥隐藏科目（Cu 2026-12-30）；普通用户仍需激活凭证。
-    const isAdmin = await isAdminRequest(request, env);
-    // 私有科目恒需激活：管理员删掉密钥也不会自动公开，必须把题库移回 public 才算发布。
-    const isKeyHidden = (id: string) =>
-      !isAdmin && (keyLockedSubjects.has(id) || PRIVATE_SUBJECT_IDS.has(id)) && !unlockedSubjects.has(id);
+    const keyRecBySubject = new Map(subjectKeyRecs.map((r) => [r.subjectId, r]));
+
+    const { unlocked: unlockedSubjects, renewed, activationIds } = options?.ignoreActivations
+      ? { unlocked: new Set<string>(), renewed: [] as SubjectActivation[], activationIds: new Map<string, number>() }
+      : await resolveSubjectActivations(request, env, subjectKeyRecs, !isManifestMode);
+
+    const canSeeHidden = (subjectId: string) => isSuperAdmin || unlockedSubjects.has(subjectId);
+    // 私有科目恒为整科密钥保护：即便 partialKeySubjects 包含它或密钥被删，也绝不公开。
+    const isWholeSubjectKeyLocked = (subjectId: string) =>
+      PRIVATE_SUBJECT_IDS.has(subjectId) ||
+      (keyLockedSubjects.has(subjectId) && !partialKeySubjects.has(subjectId));
+    const isSubjectHiddenForCaller = (subjectId: string) =>
+      !canSeeHidden(subjectId) && (hiddenSubjects.has(subjectId) || isWholeSubjectKeyLocked(subjectId));
+
+    let hasPrivateOrHidden =
+      isSuperAdmin ||
+      (!options?.ignoreActivations && request.headers.has(ACTIVATIONS_HEADER)) ||
+      config.hiddenSubjects.length > 0 ||
+      config.hiddenBanks.length > 0 ||
+      Object.keys(config.hiddenTopics).length > 0 ||
+      Object.keys(config.hiddenQuestions ?? {}).length > 0 ||
+      keyLockedSubjects.size > 0;
 
     const subjectMap = new Map<string, CatalogSubject>();
     const subjectOrder: string[] = [];
 
     for (const subj of staticCatalog.subjects) {
-      if (hiddenSubjects.has(subj.id) || isKeyHidden(subj.id)) continue;
+      if (isSubjectHiddenForCaller(subj.id)) continue;
       subjectOrder.push(subj.id);
       subjectMap.set(subj.id, {
         ...subj,
@@ -1758,31 +2065,63 @@ export async function resolvePublicCatalog(
     const seenBankIds = new Set<string>();
 
     for (const staticSubj of staticCatalog.subjects) {
-      if (hiddenSubjects.has(staticSubj.id) || isKeyHidden(staticSubj.id)) continue;
+      if (isSubjectHiddenForCaller(staticSubj.id)) continue;
       const targetSubj = subjectMap.get(staticSubj.id)!;
+      const subjectUnlocked = canSeeHidden(staticSubj.id);
+      const subjectWholeKeyLocked = isWholeSubjectKeyLocked(staticSubj.id);
 
       for (const staticEntry of staticSubj.banks) {
-        if (hiddenBanks.has(staticEntry.id)) continue;
+        if (!subjectUnlocked && hiddenBanks.has(staticEntry.id)) continue;
         seenBankIds.add(staticEntry.id);
 
         const override = overrides.get(staticEntry.id) ?? null;
         const hiddenTopics = getHiddenTopicSetForBank(config, staticEntry.id);
+        const hiddenQuestions = getHiddenQuestionSetForBank(config, staticEntry.id);
+        const hasHiddenItems = hiddenTopics.size > 0 || hiddenQuestions.size > 0;
+        const affectedByHiddenRules = isBankAffectedByHiddenRules(config, staticSubj.id, staticEntry.id);
+        if (affectedByHiddenRules || subjectWholeKeyLocked) hasPrivateOrHidden = true;
+
         const channel = resolveBankChannelMeta({
           bankId: staticEntry.id,
           staticFile: staticEntry.file,
           override,
-          hasHiddenTopics: hiddenTopics.size > 0,
+          hasHiddenItems,
+          affectedByHiddenRules,
+          unlockedView: subjectUnlocked,
           configUpdatedAt,
           fallbackVersion: staticCatalog.version,
-          forceApi: keyLockedSubjects.has(staticSubj.id) || PRIVATE_SUBJECT_IDS.has(staticSubj.id),
+          forceApi: subjectWholeKeyLocked,
+          requiresActivation: subjectWholeKeyLocked,
         });
 
         const summary = override ?? STATIC_BANK_SUMMARIES[staticEntry.id];
+        let countsPatch: Partial<FilteredCatalogCounts> = {};
+        if (subjectUnlocked) {
+          // 授权视图看全量题目，不做隐藏裁剪。
+          if (override && summary) countsPatch = catalogCounts(summary);
+        } else if (hiddenQuestions.size > 0) {
+          const computed = await computeFilteredCatalogCounts({
+            request,
+            env,
+            bankId: staticEntry.id,
+            staticFile: staticEntry.file,
+            hasOverride: Boolean(override),
+            baseVersion: override ? String(override.updatedAt) : (STATIC_BANK_HASHES[staticEntry.id] ?? `v${staticCatalog.version}`),
+            configUpdatedAt,
+            hiddenTopics,
+            hiddenQuestions,
+            fallbackSummary: summary,
+          });
+          if (computed) countsPatch = computed;
+        } else if (summary && (override || hiddenTopics.size > 0)) {
+          countsPatch = catalogCounts(summary, hiddenTopics);
+        }
+
         targetSubj.banks.push({
           ...staticEntry,
           ...channel,
           title: override?.title ?? staticEntry.title,
-          ...(summary && (override || hiddenTopics.size) ? catalogCounts(summary, hiddenTopics) : {}),
+          ...countsPatch,
         });
       }
     }
@@ -1790,7 +2129,9 @@ export async function resolvePublicCatalog(
     // Append newly uploaded D1-only banks not present in static catalog.json.
     for (const override of overrides.values()) {
       if (seenBankIds.has(override.bankId)) continue;
-      if (hiddenBanks.has(override.bankId) || hiddenSubjects.has(override.subjectId) || isKeyHidden(override.subjectId)) continue;
+      if (isSubjectHiddenForCaller(override.subjectId)) continue;
+      const subjectUnlocked = canSeeHidden(override.subjectId);
+      if (!subjectUnlocked && hiddenBanks.has(override.bankId)) continue;
 
       let subj = subjectMap.get(override.subjectId);
       if (!subj) {
@@ -1806,21 +2147,63 @@ export async function resolvePublicCatalog(
       }
 
       const hiddenTopics = getHiddenTopicSetForBank(config, override.bankId);
+      const hiddenQuestions = getHiddenQuestionSetForBank(config, override.bankId);
+      const hasHiddenItems = hiddenTopics.size > 0 || hiddenQuestions.size > 0;
+      const affectedByHiddenRules = isBankAffectedByHiddenRules(config, override.subjectId, override.bankId);
+      const subjectWholeKeyLocked = isWholeSubjectKeyLocked(override.subjectId);
+      if (affectedByHiddenRules || subjectWholeKeyLocked) hasPrivateOrHidden = true;
+
       const channel = resolveBankChannelMeta({
         bankId: override.bankId,
         staticFile: null,
         override,
-        hasHiddenTopics: hiddenTopics.size > 0,
+        hasHiddenItems,
+        affectedByHiddenRules,
+        unlockedView: subjectUnlocked,
         configUpdatedAt,
         fallbackVersion: staticCatalog.version,
-        forceApi: keyLockedSubjects.has(override.subjectId) || PRIVATE_SUBJECT_IDS.has(override.subjectId),
+        forceApi: subjectWholeKeyLocked,
+        requiresActivation: subjectWholeKeyLocked,
       });
+
+      let countsPatch: FilteredCatalogCounts = catalogCounts(override, subjectUnlocked ? undefined : hiddenTopics);
+      if (!subjectUnlocked && hiddenQuestions.size > 0) {
+        const computed = await computeFilteredCatalogCounts({
+          request,
+          env,
+          bankId: override.bankId,
+          staticFile: null,
+          hasOverride: true,
+          baseVersion: String(override.updatedAt),
+          configUpdatedAt,
+          hiddenTopics,
+          hiddenQuestions,
+          fallbackSummary: override,
+        });
+        if (computed) countsPatch = computed;
+      }
+
       subj.banks.push({
         id: override.bankId,
         title: override.title,
         ...channel,
-        ...catalogCounts(override, hiddenTopics),
+        ...countsPatch,
       });
+    }
+
+    // 整科密钥保护或已解锁的隐藏受影响库，追加密钥版本指纹防止密钥轮换/撤销后命中旧缓存。
+    for (const [subjectId, subj] of subjectMap) {
+      const rec = keyRecBySubject.get(subjectId);
+      if (!rec) continue;
+      const wholeLocked = isWholeSubjectKeyLocked(subjectId);
+      const subjectUnlocked = canSeeHidden(subjectId);
+      for (const bank of subj.banks) {
+        const affected = isBankAffectedByHiddenRules(config, subjectId, bank.id);
+        if (wholeLocked || (subjectUnlocked && affected)) {
+          bank.contentVersion += '-locked-' + rec.updatedAt + '-' + rec.revokedAt;
+          bank.requiresActivation = true;
+        }
+      }
     }
 
     const subjects = subjectOrder
@@ -1832,101 +2215,284 @@ export async function resolvePublicCatalog(
         banks: sortCatalogBanks(s.banks),
       }));
 
-    const visibleBankIds = new Set<string>();
+    const visiblePreloadableBankIds = new Set<string>();
     for (const s of subjects) {
-      for (const b of s.banks) visibleBankIds.add(b.id);
+      for (const b of s.banks) {
+        if (!b.requiresActivation) visiblePreloadableBankIds.add(b.id);
+      }
     }
     const preloadBankId =
-      config.preloadBankId && visibleBankIds.has(config.preloadBankId)
+      config.preloadBankId && visiblePreloadableBankIds.has(config.preloadBankId)
         ? config.preloadBankId
         : null;
 
-    for (const rec of subjectKeyRecs) {
-      for (const bank of subjectMap.get(rec.subjectId)?.banks ?? []) {
-        bank.contentVersion += '-locked-' + rec.updatedAt + '-' + rec.revokedAt;
-        bank.requiresActivation = true;
-      }
-    }
-    const defaultMockSources = Object.fromEntries(Object.entries(config.defaultMockSources)
-      .filter(([id]) => !isKeyHidden(id)));
+    const defaultMockSources = Object.fromEntries(
+      Object.entries(config.defaultMockSources).filter(([id]) => !isSubjectHiddenForCaller(id))
+    );
     const hasDefaultMock = Object.keys(defaultMockSources).length > 0;
+
+    if (options?.meta) {
+      options.meta.isSuperAdmin = isSuperAdmin;
+      options.meta.isPrivate = hasPrivateOrHidden;
+    }
+
     return {
       version: staticCatalog.version,
       subjects,
       ...(hasDefaultMock ? { defaultMockSources } : {}),
       ...(renewed.length ? { renewedActivations: renewed } : {}),
       // 临时「全局隐藏」并不撤销有效凭证，客户端不能仅按目录中是否显示来清理。
-      ...(request.headers.has('x-subject-activations') ? { activeSubjectIds: [...unlockedSubjects] } : {}),
+      ...(!options?.ignoreActivations && request.headers.has(ACTIVATIONS_HEADER)
+        ? { activeSubjectIds: [...unlockedSubjects] }
+        : {}),
       ...(preloadBankId ? { preloadBankId } : {}),
       degradedLevel: budget.level,
     };
   } catch (err) {
     logWorkerError('catalog-fallback', err);
-    return buildDegradedPublicCatalog(request, env, staticCatalog);
+    return buildDegradedPublicCatalog(request, env, staticCatalog, undefined, options);
   }
 }
 
 /**
  * Resolves a single ExamBank for `/api/banks/:id`:
- * - Checks global visibility (`hiddenBanks` / `hiddenSubjects`)
- * - Prefers D1 `admin_banks` override, automatically falling back to static `/banks/:id.json`
- * - Applies `hiddenTopics` filtering
+ * - Checks generalized visibility (`hiddenSubjects`, `hiddenBanks`, `hiddenTopics`,
+ *   `hiddenQuestions`, `partialKeySubjects`, `subject_keys`, `PRIVATE_SUBJECT_IDS`)
+ * - `super_admin` sees hidden items keyless (unless `ignoreAdminBypass`); key-activated
+ *   users unlock their subject's hidden items (unless `ignoreActivations`)
+ * - Prefers D1 `admin_banks` override, falling back to static `/banks/:id.json`
+ * - Falls back to `OPS_KV` hidden mirror when D1 is degraded/unavailable
  */
 export async function resolvePublicBank(
   request: Request,
   env: WorkerBindings,
   bankId: string,
-  manifest?: ManifestSnapshot
+  options?: PublicResolveOptions
 ): Promise<ExamBank | null> {
   if (!SAFE_ID_RE.test(bankId)) return null;
+  const isManifestMode = Boolean(options && 'overrides' in options);
 
   try {
-    const [configMeta, overrideMeta] = await Promise.all([
+    const budget = await getD1BudgetState(env);
+    if (budget.level >= 2) {
+      if (isManifestMode) return null;
+      return buildDegradedPublicBank(request, env, bankId, options);
+    }
+
+    const [configMeta, overrideMeta, subjectKeyRecs] = await Promise.all([
       loadAdminConfigWithMetaFromD1(env),
-      loadAdminBankWithMetaFromD1(env, bankId, !!manifest),
+      loadAdminBankWithMetaFromD1(env, bankId, isManifestMode),
+      listSubjectKeys(env),
     ]);
 
     if (configMeta.readFailed || overrideMeta.readFailed) {
-      if (manifest) return null;
+      if (isManifestMode) return null;
       logWorkerError('bank-fallback');
-      return buildDegradedPublicBank(request, env, bankId);
+      return buildDegradedPublicBank(request, env, bankId, options);
     }
 
     const { config } = configMeta;
     const override = overrideMeta.record;
-    if (manifest && manifest.overrides?.get(bankId)?.version !== override?.version) return null;
-
-    if (config.hiddenBanks.includes(bankId)) {
-      return null;
-    }
+    if (isManifestMode && options?.overrides?.get(bankId)?.version !== override?.version) return null;
 
     let bank: ExamBank | null = override?.bank ?? null;
     if (!bank) {
-      bank = await fetchStaticBank(request, env, bankId);
+      bank = await fetchStaticBank(request, env, bankId, options?.staticFileHint);
     }
     if (!bank) return null;
 
-    if (config.hiddenSubjects.includes(bank.subjectId)) {
-      return null;
+    const subjectId = bank.subjectId;
+    const partialKeySubjects = new Set(config.partialKeySubjects ?? []);
+    const keyLockedSubjects = new Set(subjectKeyRecs.map((r) => r.subjectId));
+    const isWholeSubjectKeyLocked =
+      PRIVATE_SUBJECT_IDS.has(subjectId) ||
+      (keyLockedSubjects.has(subjectId) && !partialKeySubjects.has(subjectId));
+    const affectedByHidden = isBankAffectedByHiddenRules(config, subjectId, bankId);
+    const needsAuthCheck =
+      affectedByHidden || isWholeSubjectKeyLocked || keyLockedSubjects.has(subjectId);
+
+    const isSuperAdmin = options?.ignoreAdminBypass
+      ? false
+      : await isSuperAdminRequest(request, env);
+
+    let unlockedSubjects: ReadonlySet<string> = EMPTY_STRING_SET;
+    if (!isSuperAdmin && !options?.ignoreActivations && needsAuthCheck && keyLockedSubjects.has(subjectId)) {
+      unlockedSubjects = await resolveUnlockedSubjects(request, env, subjectKeyRecs);
     }
 
-    // 密钥隐藏科目：没有有效激活凭证不下发题库（与目录过滤同一口径）。
-    // 私有科目即使密钥记录被删也保持隐藏，绝不退回公开下发。
-    const subjectKeyRecs = await listSubjectKeys(env);
-    if (PRIVATE_SUBJECT_IDS.has(bank.subjectId) ||
-        subjectKeyRecs.some((r) => r.subjectId === bank.subjectId)) {
-      const unlocked = await resolveUnlockedSubjects(request, env, subjectKeyRecs);
-      // 管理员免密钥直接下发（与目录口径一致）。
-      if (!unlocked.has(bank.subjectId) &&
-          !(await isAdminRequest(request, env))) return null;
+    const canSeeHidden = isSuperAdmin || unlockedSubjects.has(subjectId);
+    if (options?.meta) {
+      options.meta.isSuperAdmin = isSuperAdmin;
+      options.meta.isPrivate =
+        isSuperAdmin ||
+        (!options?.ignoreActivations && request.headers.has(ACTIVATIONS_HEADER)) ||
+        affectedByHidden ||
+        isWholeSubjectKeyLocked ||
+        keyLockedSubjects.has(subjectId);
+    }
+
+    if (!canSeeHidden) {
+      if (
+        config.hiddenSubjects.includes(subjectId) ||
+        isWholeSubjectKeyLocked ||
+        config.hiddenBanks.includes(bankId)
+      ) {
+        return null;
+      }
+      const hiddenTopics = getHiddenTopicSetForBank(config, bankId);
+      const hiddenQuestions = getHiddenQuestionSetForBank(config, bankId);
+      return normalizeObjectiveQuestions(filterBankByHiddenRules(bank, hiddenTopics, hiddenQuestions));
+    }
+
+    return normalizeObjectiveQuestions(bank);
+  } catch (err) {
+    logWorkerError('bank-fallback', err);
+    if (isManifestMode) return null;
+    return buildDegradedPublicBank(request, env, bankId, options);
+  }
+}
+
+const STATIC_BANK_FILE_RE = /^\/banks\/([a-zA-Z0-9_-]+)\.json$/;
+
+/**
+ * Worker interceptor for direct `GET /banks/*.json` (excluding `/banks/catalog.json`
+ * and `PRIVATE_STATIC_PATHS`, handled separately in `src/worker/index.ts`):
+ * - Private, whole-hidden, or whole-key-locked banks -> `404` `no-store` (even for
+ *   `super_admin`, because authorized clients always use `/api/banks/:id`).
+ * - Banks affected by `hiddenTopics`, `hiddenQuestions`, or D1 override -> strictly
+ *   anonymous filtered public JSON with `Cache-Control: no-store`.
+ * - Pure untouched public static banks -> proxy `ASSETS.fetch` with
+ *   `public, max-age=300` (with `?v=`) or `no-cache` (without `?v=`).
+ */
+export async function resolveStaticBankRequest(
+  request: Request,
+  env: WorkerBindings,
+  pathname: string
+): Promise<Response> {
+  const notFound = () =>
+    Response.json(
+      { error: '题库不存在或已隐藏' },
+      { status: 404, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } }
+    );
+
+  const match = STATIC_BANK_FILE_RE.exec(pathname);
+  if (!match) return notFound();
+  const basename = match[1];
+  if (PRIVATE_BANK_IDS.has(basename)) return notFound();
+
+  const staticCatalog = await fetchStaticCatalog(request, env);
+  let bankId: string | null = null;
+  let subjectId: string | null = null;
+  for (const subj of staticCatalog.subjects) {
+    const found = subj.banks.find((b) => b.file === pathname);
+    if (found) {
+      bankId = found.id;
+      subjectId = subj.id;
+      break;
+    }
+  }
+  if (!bankId || !subjectId) {
+    // 兼容目录外遗留静态文件（如 coa-matching.json）：读静态元信息确定真实 id/subjectId。
+    const raw = await fetchStaticJson<ExamBank>(request, env, pathname);
+    if (!raw || typeof raw.id !== 'string' || typeof raw.subjectId !== 'string' || !Array.isArray(raw.questions)) {
+      return notFound();
+    }
+    bankId = raw.id;
+    subjectId = raw.subjectId;
+  }
+
+  if (PRIVATE_BANK_IDS.has(bankId) || PRIVATE_SUBJECT_IDS.has(subjectId)) {
+    return notFound();
+  }
+
+  const serveFiltered = async (degraded: boolean): Promise<Response> => {
+    const opts: PublicResolveOptions = {
+      ignoreAdminBypass: true,
+      ignoreActivations: true,
+      staticFileHint: pathname,
+    };
+    const filtered = degraded
+      ? await buildDegradedPublicBank(request, env, bankId!, opts)
+      : await resolvePublicBank(request, env, bankId!, opts);
+    if (!filtered) return notFound();
+    return Response.json(filtered, {
+      status: 200,
+      headers: {
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+      },
+    });
+  };
+
+  const proxyPureStatic = async (): Promise<Response> => {
+    const res = await env.ASSETS.fetch(request);
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    if (!res.ok || ct.includes('text/html') || !ct.includes('json')) {
+      return notFound();
+    }
+    const url = new URL(request.url);
+    const headers = new Headers(res.headers);
+    headers.set('Cache-Control', url.searchParams.has('v') ? 'public, max-age=300' : 'no-cache');
+    headers.set('X-Content-Type-Options', 'nosniff');
+    return new Response(res.body, { status: res.status, headers });
+  };
+
+  const handleDegraded = async (): Promise<Response> => {
+    if (!DEGRADED_PUBLIC_SUBJECT_IDS.has(subjectId!)) return notFound();
+    const mirror = await readHiddenItemsMirror(env);
+    const hiddenSubjects = new Set(mirror?.hiddenSubjects ?? []);
+    const hiddenBanks = new Set(mirror?.hiddenBanks ?? []);
+    const partialKeySubjects = new Set(mirror?.partialKeySubjects ?? []);
+    const keyLockedSubjects = new Set(mirror?.keyLockedSubjects ?? []);
+    const isWholeKeyLocked =
+      keyLockedSubjects.has(subjectId!) && !partialKeySubjects.has(subjectId!);
+    if (hiddenSubjects.has(subjectId!) || hiddenBanks.has(bankId!) || isWholeKeyLocked) {
+      return notFound();
+    }
+    const hiddenTopics = mirror ? getHiddenTopicSetForBank(mirror, bankId!) : EMPTY_STRING_SET;
+    const hiddenQuestions = mirror ? getHiddenQuestionSetForBank(mirror, bankId!) : EMPTY_STRING_SET;
+    if (hiddenTopics.size > 0 || hiddenQuestions.size > 0) {
+      return serveFiltered(true);
+    }
+    return proxyPureStatic();
+  };
+
+  try {
+    const budget = await getD1BudgetState(env);
+    if (budget.level >= 2) {
+      return handleDegraded();
+    }
+    const [configMeta, overrides, subjectKeyRecs] = await Promise.all([
+      loadAdminConfigWithMetaFromD1(env),
+      loadAllAdminBankMetasFromD1(env),
+      listSubjectKeys(env),
+    ]);
+    if (configMeta.readFailed) {
+      return handleDegraded();
+    }
+    const { config } = configMeta;
+    const partialKeySubjects = new Set(config.partialKeySubjects ?? []);
+    const keyLockedSubjects = new Set(subjectKeyRecs.map((r) => r.subjectId));
+    const isWholeKeyLocked =
+      keyLockedSubjects.has(subjectId) && !partialKeySubjects.has(subjectId);
+
+    if (
+      config.hiddenSubjects.includes(subjectId) ||
+      config.hiddenBanks.includes(bankId) ||
+      isWholeKeyLocked
+    ) {
+      return notFound();
     }
 
     const hiddenTopics = getHiddenTopicSetForBank(config, bankId);
-    return normalizeObjectiveQuestions(filterBankByHiddenTopics(bank, hiddenTopics));
+    const hiddenQuestions = getHiddenQuestionSetForBank(config, bankId);
+    if (hiddenTopics.size > 0 || hiddenQuestions.size > 0 || overrides.has(bankId)) {
+      return serveFiltered(false);
+    }
+    return proxyPureStatic();
   } catch (err) {
-    logWorkerError('bank-fallback', err);
-    if (manifest) return null;
-    return buildDegradedPublicBank(request, env, bankId);
+    logWorkerError('bank-fallback', err, '/banks/*.json');
+    return handleDegraded();
   }
 }
 
@@ -1943,8 +2509,10 @@ async function staticBaseVersion(bank: ExamBank): Promise<string> {
 export async function resolveBanksManifest(request: Request, env: WorkerBindings): Promise<{
   manifest: BankManifest;
   etag: string;
+  isPrivate: boolean;
 }> {
-  const snapshot: ManifestSnapshot = {};
+  const meta: PublicResolveMeta = {};
+  const snapshot: PublicResolveOptions = { overrides: undefined, meta };
   const catalog = await resolvePublicCatalog(request, env, snapshot);
   if (catalog.degraded || (catalog.degradedLevel ?? 0) >= 2) throw new AdminStoreError('admin_read_failed');
 
@@ -1990,7 +2558,7 @@ export async function resolveBanksManifest(request: Request, env: WorkerBindings
   const banks = Object.fromEntries(entries.map((e) => [e.id, e]));
   const manifest = await signBanksManifest({ schema: 1, generatedAt: new Date().toISOString(), catalogVersion, banks }, env);
   const etag = '"' + await sha256Hex(encoder.encode(JSON.stringify([manifest.signature?.keyId ?? '', entries]))) + '"';
-  return { manifest, etag };
+  return { manifest, etag, isPrivate: Boolean(meta.isPrivate) };
 }
 
 /**
@@ -2153,9 +2721,15 @@ export async function resolveAdminFullCatalog(request: Request, env: WorkerBindi
     const baseVersion = override?.version ?? STATIC_BANK_HASHES[id];
     if (!baseVersion) throw new AdminStoreError('admin_read_failed');
     const channel = resolveBankChannelMeta({
-      bankId: id, staticFile: entry?.file ?? null, override: override ?? null,
-      hasHiddenTopics: getHiddenTopicSetForBank(config, id).size > 0,
-      configUpdatedAt, fallbackVersion: index.catalog.version,
+      bankId: id,
+      staticFile: entry?.file ?? null,
+      override: override ?? null,
+      hasHiddenItems:
+        getHiddenTopicSetForBank(config, id).size > 0 ||
+        getHiddenQuestionSetForBank(config, id).size > 0,
+      affectedByHiddenRules: isBankAffectedByHiddenRules(config, subjectId, id),
+      configUpdatedAt,
+      fallbackVersion: index.catalog.version,
       forceApi: PRIVATE_SUBJECT_IDS.has(subjectId),
     });
     subject.banks.push({

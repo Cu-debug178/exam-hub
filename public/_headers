@@ -3,7 +3,7 @@
   Referrer-Policy: strict-origin-when-cross-origin
 
 /banks/*.json
-  Cache-Control: public, max-age=31536000, immutable
+  Cache-Control: no-cache
 
 /banks/catalog.json
   ! Cache-Control

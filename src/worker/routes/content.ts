@@ -1,10 +1,17 @@
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { listActivePublicAnnouncements } from '../lib/announcements';
-import { resolveBanksManifest, resolvePublicBank, resolvePublicCatalog } from '../lib/bank-store';
+import {
+  resolveBanksManifest,
+  resolvePublicBank,
+  resolvePublicCatalog,
+  type PublicResolveMeta,
+} from '../lib/bank-store';
 import { getD1BudgetState } from '../lib/d1-budget';
 import { getFeatureFlags } from '../lib/feature-flags';
-import { activateSubjectByKey, ACTIVATIONS_HEADER } from '../lib/subject-keys';
+import { getForceRefreshCommand } from '../lib/ops-refresh';
+import { activateSubjectByKey } from '../lib/subject-keys';
+import type { OpsStatusResponse } from '../../shared/types';
 import type { WorkerAppEnv } from '../types';
 
 /**
@@ -23,17 +30,32 @@ export const contentRoutes = new Hono<WorkerAppEnv>()
     c.header('Cache-Control', 'no-store');
     return c.json({ ok: true, d1Budget }, 200);
   })
+  .get('/ops/status', async (c) => {
+    // 公开轮询端点：只读 KV 内存缓存（D1 额度 + 全站强制刷新指令），零 D1 查询。
+    const [d1Budget, forceRefresh] = await Promise.all([
+      getD1BudgetState(c.env),
+      getForceRefreshCommand(c.env),
+    ]);
+    c.header('Cache-Control', 'no-store');
+    const payload: OpsStatusResponse = {
+      serverTime: Date.now(),
+      d1BudgetLevel: d1Budget.level,
+      forceRefresh,
+    };
+    return c.json(payload, 200);
+  })
   .get('/catalog', async (c) => {
-    const catalog = await resolvePublicCatalog(c.req.raw, c.env);
-    c.header('Cache-Control', c.req.header(ACTIVATIONS_HEADER) ? 'private, no-store' : 'no-cache');
-    c.header('Vary', ACTIVATIONS_HEADER);
+    const meta: PublicResolveMeta = {};
+    const catalog = await resolvePublicCatalog(c.req.raw, c.env, { meta });
+    c.header('Cache-Control', meta.isPrivate ? 'private, no-store' : 'no-cache');
+    c.header('Vary', 'Cookie, X-Subject-Activations');
     return c.json(catalog, 200);
   })
   .get('/banks-manifest', async (c) => {
-    c.header('Vary', 'X-Subject-Activations');
+    c.header('Vary', 'Cookie, X-Subject-Activations');
     try {
-      const { manifest, etag } = await resolveBanksManifest(c.req.raw, c.env);
-      c.header('Cache-Control', c.req.raw.headers.has(ACTIVATIONS_HEADER) ? 'private, no-store' : 'no-cache');
+      const { manifest, etag, isPrivate } = await resolveBanksManifest(c.req.raw, c.env);
+      c.header('Cache-Control', isPrivate ? 'private, no-store' : 'no-cache');
       c.header('ETag', etag);
       const validators = c.req.header('If-None-Match')?.split(',').map((v) => v.trim().replace(/^W\//, ''));
       if (validators?.some((v) => v === '*' || v === etag)) return c.body(null, 304);
@@ -69,11 +91,13 @@ export const contentRoutes = new Hono<WorkerAppEnv>()
   })
   .get('/banks/:id', async (c) => {
     const bankId = c.req.param('id').trim();
-    const bank = await resolvePublicBank(c.req.raw, c.env, bankId);
+    const meta: PublicResolveMeta = {};
+    const bank = await resolvePublicBank(c.req.raw, c.env, bankId, { meta });
+    c.header('Vary', 'Cookie, X-Subject-Activations');
     if (!bank) {
+      c.header('Cache-Control', 'no-store');
       return c.json({ error: '题库不存在或已隐藏' }, 404);
     }
-    c.header('Cache-Control', c.req.header(ACTIVATIONS_HEADER) ? 'private, no-store' : 'no-cache');
-    c.header('Vary', ACTIVATIONS_HEADER);
+    c.header('Cache-Control', meta.isPrivate ? 'private, no-store' : 'no-cache');
     return c.json(bank, 200);
   });

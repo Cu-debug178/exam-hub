@@ -183,7 +183,8 @@ export const pkRoutes = new Hono<WorkerAppEnv>()
       return c.json({ error: '决斗模式未开启' }, 403);
     }
 
-    const bank = await resolvePublicBank(c.req.raw, c.env, bankId);
+    // 禁止 super_admin 免密钥穿透把隐藏题目抽进游客可加入的 PK 房间。
+    const bank = await resolvePublicBank(c.req.raw, c.env, bankId, { ignoreAdminBypass: true });
     if (!bank) {
       return c.json({ error: '题库不存在或已隐藏' }, 404);
     }

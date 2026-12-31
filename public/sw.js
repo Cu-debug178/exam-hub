@@ -9,9 +9,10 @@
  * - 导航：network-first，成功时刷新缓存的 '/' 壳，离线回退缓存壳。
  *   index.html 绝不 cache-first，发版后在线用户必拿新壳。
  * - /assets/*（哈希文件名）、/images/*：cache-first，缺失时回源并入缓存。
- * - /banks/*.json（静态题库 + catalog）：stale-while-revalidate，
- *   先给缓存秒开，后台回源更新；离线可用上次题库。
- * - /api/*（鉴权/同步/PK/AI）与密钥隐藏库 /banks/dip-exam.json：
+ * - /banks/*.json（静态题库 + catalog）：network-first，
+ *   确保后台隐藏科目/题库/题目立即生效；遇到 404 或 Cache-Control: no-store
+ *   时立刻清除旧缓存副本且不写入缓存，离线才回退上次缓存。
+ * - /api/*（鉴权/同步/PK/AI）与密钥隐藏库 /banks/dip-exam.json、/banks/javaee-ai-exam.json：
  *   绝不拦截、绝不缓存，直接走网络。
  * - 非 GET、跨源、视频（Range 请求）一律不拦截。
  */
@@ -20,7 +21,7 @@ const SHELL_CACHE = `exam-hub-shell-${CACHE_VERSION}`;
 const BANK_CACHE = `exam-hub-banks-${CACHE_VERSION}`;
 const KNOWN_CACHES = [SHELL_CACHE, BANK_CACHE];
 // 隐藏题库经 Worker 鉴权下发（wrangler run_worker_first），与 /api 同级禁缓存。
-const NEVER_CACHE_PATHS = new Set(['/banks/dip-exam.json']);
+const NEVER_CACHE_PATHS = new Set(['/banks/dip-exam.json', '/banks/javaee-ai-exam.json']);
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -80,30 +81,29 @@ async function cacheFirst(request, cacheName) {
   return response;
 }
 
-function staleWhileRevalidate(event, request, cacheName) {
-  event.respondWith(
-    (async () => {
-      const cache = await caches.open(cacheName);
-      const cached = await cache.match(request);
-      const network = fetch(request)
-        .then(async (response) => {
-          if (isCacheableResponse(response)) {
-            await cache.put(request, response.clone()).catch(() => {});
-          }
-          return response;
-        })
-        .catch((error) => {
-          if (cached) return cached;
-          throw error;
-        });
-      // 有缓存先返回，后台刷新不阻塞刷题；无缓存等网络。
-      if (cached) {
-        event.waitUntil(network.catch(() => {}));
-        return cached;
-      }
-      return network;
-    })()
-  );
+function hasNoStoreCacheControl(response) {
+  const cc = response.headers.get('Cache-Control') || '';
+  return /\bno-store\b/i.test(cc);
+}
+
+async function bankNetworkFirst(request, cacheName) {
+  const cache = await caches.open(cacheName);
+  try {
+    const response = await fetch(request);
+    if (!response.ok || hasNoStoreCacheControl(response)) {
+      // 404 / no-store 表示题库已隐藏、受限或由后端过滤：立即清除同路径旧缓存，防止越权残留。
+      await cache.delete(request, { ignoreSearch: true }).catch(() => {});
+      return response;
+    }
+    if (isCacheableResponse(response)) {
+      await cache.put(request, response.clone()).catch(() => {});
+    }
+    return response;
+  } catch (error) {
+    const cached = await cache.match(request);
+    if (cached) return cached;
+    throw error;
+  }
 }
 
 self.addEventListener('fetch', (event) => {
@@ -126,7 +126,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   if (url.pathname.startsWith('/banks/') && url.pathname.endsWith('.json')) {
-    staleWhileRevalidate(event, request, BANK_CACHE);
+    event.respondWith(bankNetworkFirst(request, BANK_CACHE));
     return;
   }
   if (

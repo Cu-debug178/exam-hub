@@ -3,6 +3,7 @@ import type { ActivationView, LimitedKeyView, SubjectKeyOverview } from '../../s
 import type { WorkerBindings } from '../types';
 import { fetchStaticCatalog, loadAdminConfigFromD1 } from './bank-store';
 import { hashPassword, verifyPassword } from './crypto';
+import { syncHiddenItemsMirror } from './hidden-mirror';
 import { withKeyStore } from './key-store';
 import { limitedStatus, listSubjectKeys } from './subject-keys';
 
@@ -112,6 +113,7 @@ export async function setSubjectKey(
   ).bind(subject, keep ? 0 : now, subject, subject, hashHex));
   const [result] = await db.batch(statements);
   if (!result.meta.changes) return { ok: false, error: '密钥已在其他设备更改，请刷新后重试' } as const;
+  await syncHiddenItemsMirror(env).catch(() => {});
   return { ok: true, subjectId: subject, hasKey: true, keyWeak: false, keyUpdatedAt: now, keptActivations: keep !== false } as const;
 }
 
@@ -132,6 +134,7 @@ export async function resetSubjectAccess(env: WorkerBindings, subject: string, a
       ).bind(action === 'retire' ? 0 : now, subject));
     }
     await db.batch(statements);
+    await syncHiddenItemsMirror(env).catch(() => {});
     return now;
   });
 }
@@ -165,6 +168,7 @@ export async function createLimitedSubjectKey(env: WorkerBindings, subject: stri
     const limitedKey: LimitedKeyView = {
       id, label, maxUses, useCount: 0, expiresAt, createdAt, lastUsedAt: null, revokedAt: null, status: 'active',
     };
+    await syncHiddenItemsMirror(env).catch(() => {});
     return { ok: true, plaintext: 'OTK-' + id + '-' + secret, limitedKey } as const;
   }
   return { ok: false, error: '生成失败，请刷新后重试' } as const;
@@ -177,6 +181,8 @@ export function revokeLimitedSubjectKey(env: WorkerBindings, subject: string, id
         WHERE subject_id = ? AND id = ?`).bind(Date.now(), subject, id),
       db.prepare('DELETE FROM subject_activations WHERE subject_id = ? AND limited_key_id = ?').bind(subject, id),
     ]);
-    return !!result.meta.changes;
+    const changed = !!result.meta.changes;
+    if (changed) await syncHiddenItemsMirror(env).catch(() => {});
+    return changed;
   });
 }
