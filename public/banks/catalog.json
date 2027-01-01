@@ -107,6 +107,48 @@
       "id": "cloud",
       "name": "云计算技术",
       "shortName": "云计算"
+    },
+    {
+      "banks": [
+        {
+          "file": "/banks/mobile-internet-exam.json",
+          "hasExamBlueprint": false,
+          "id": "mobile-internet-exam",
+          "questionCount": 160,
+          "title": "移动互联网开发技术 · 学习通测试题（160题）",
+          "typeCounts": {
+            "judge": 53,
+            "multi": 3,
+            "single": 104
+          }
+        }
+      ],
+      "description": "主库 160 题（学习通线上学习测试1～5 + 网络请求随堂测试，单选104 / 判断53 / 多选3，已补解析）",
+      "id": "mobile-internet",
+      "name": "移动互联网开发技术",
+      "shortName": "移动开发"
+    },
+    {
+      "banks": [
+        {
+          "file": "/banks/ids-exam.json",
+          "hasExamBlueprint": false,
+          "id": "ids-exam",
+          "questionCount": 99,
+          "title": "入侵检测与网络防护技术 · 学习通测试题（99题）",
+          "typeCounts": {
+            "application": 2,
+            "judge": 35,
+            "multi": 3,
+            "short": 2,
+            "single": 57
+          }
+        }
+      ],
+      "description": "主库 99 题（学习通随堂作业/测试 + 实验题2，单选57 / 判断35 / 多选3 / 简答2 / 应用2，已补解析，实验题仅题面）",
+      "id": "ids",
+      "name": "入侵检测与网络防护技术",
+      "shortName": "入侵检测"
     }
   ],
   "version": 3

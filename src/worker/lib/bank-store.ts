@@ -57,6 +57,8 @@ export const DEGRADED_PUBLIC_SUBJECT_IDS: ReadonlySet<string> = new Set([
   'javaee',
   'maogai',
   'cloud',
+  'mobile-internet',
+  'ids',
 ]);
 
 const VALID_QUESTION_TYPES = new Set<string>([

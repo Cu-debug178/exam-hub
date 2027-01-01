@@ -5,9 +5,13 @@ export const STATIC_BANK_HASHES: Readonly<Record<string, string>> = {
   "cloud-exam": "5e9226eb",
   "coa-exam": "b8c9cb19",
   "dip-exam": "8aec4ee5",
+  "ids-exam": "8a7e7ad8",
+  "ids-exam": {"title":"入侵检测与网络防护技术 · 学习通测试题（99题）","questionCount":99,"hasExamBlueprint":false,"widgetKeys":[],"topicCounts":[["实验2","application",1],["实验1","application",1],["测试作业6","single",15],["测试作业6","judge",10],["随堂作业5","short",2],["随堂测试4","single",10],["随堂测试4","judge",10],["随堂测试3","single",15],["随堂测试3","judge",5],["随堂作业2","single",10],["随堂作业2","judge",10],["随堂作业1","single",7],["随堂作业1","multi",3]]},
   "javaee-ai-exam": "7f18d599",
   "javaee-exam": "126a4db9",
   "maogai-exam": "40a53c2e",
+  "mobile-internet-exam": "73c11624",
+  "mobile-internet-exam": {"title":"移动互联网开发技术 · 学习通测试题（160题）","questionCount":160,"hasExamBlueprint":false,"widgetKeys":[],"topicCounts":[["网络请求随堂测试","single",4],["网络请求随堂测试","judge",3],["网络请求随堂测试","multi",3],["线上学习测试5","single",20],["线上学习测试5","judge",10],["线上学习测试4","single",20],["线上学习测试4","judge",10],["线上学习测试3","single",20],["线上学习测试3","judge",10],["线上学习测试2","single",20],["线上学习测试2","judge",10],["线上学习测试1","single",20],["线上学习测试1","judge",10]]},
   "sqt-401": "4722de2b",
 };
 
@@ -26,7 +30,9 @@ export interface StaticBankManifestEntry { file: string; sha256: string; bytes: 
 export const STATIC_BANK_MANIFEST: Readonly<Record<string, StaticBankManifestEntry>> = {
   "cloud-exam": {"file":"/banks/cloud-exam.json","sha256":"5e9226eb71f70766bc7396008060021740000aee3041bc0400f65a133271e87e","bytes":650849,"questionCount":206},
   "coa-exam": {"file":"/banks/coa-exam.json","sha256":"b8c9cb19179fa94518d2718c3a01fb4018d34692a2d0f40ae36506bdaac9c274","bytes":2151629,"questionCount":656},
+  "ids-exam": {"file":"/banks/ids-exam.json","sha256":"8a7e7ad87bc82e2158e1a722bc5f4789b4902f11801b1696ec288cb1bf649d43","bytes":146124,"questionCount":99},
   "javaee-exam": {"file":"/banks/javaee-exam.json","sha256":"126a4db9a7b68a8748af513e6f7bc48696dd8f2ab3e7c281dc920d9340979bb2","bytes":568201,"questionCount":475},
   "maogai-exam": {"file":"/banks/maogai-exam.json","sha256":"40a53c2ecfc2ccbc4239824cbfe4e31c551e2aac5c83e7d13c3c75bc2e22ae0a","bytes":739001,"questionCount":486},
+  "mobile-internet-exam": {"file":"/banks/mobile-internet-exam.json","sha256":"73c116242485cebc04aad52b71945800995dbddb5af8fb646c2a930bfc3393a0","bytes":237015,"questionCount":160},
   "sqt-401": {"file":"/banks/sqt-401.json","sha256":"4722de2b4da6e056c8a1aa3778bc13822aada5b2958ee98804e2c8b2770c7c65","bytes":755566,"questionCount":489},
 };

@@ -1,0 +1,5184 @@
+{
+ "id": "mobile-internet-exam",
+ "subjectId": "mobile-internet",
+ "title": "移动互联网开发技术 · 学习通测试题（160题）",
+ "version": 1,
+ "questions": [
+  {
+   "id": "mobile-internet-1",
+   "type": "single",
+   "topic": "网络请求随堂测试",
+   "examTag": "网络请求随堂测试",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通网络请求随堂测试（2027-01-01导出）",
+   "stem": "使用http模块发起网络请求，需要以下哪种权限？",
+   "options": [
+    {
+     "key": "A",
+     "text": "ohos.permission.USE_BLUETOOTH"
+    },
+    {
+     "key": "B",
+     "text": "ohos.permission.INTERNET"
+    },
+    {
+     "key": "C",
+     "text": "ohos.permission.LOCATION"
+    },
+    {
+     "key": "D",
+     "text": "ohos.permission.REQUIRE_FORM"
+    }
+   ],
+   "correctAnswer": "B",
+   "answerFormats": {
+    "points": [],
+    "brief": "使用http模块发起网络请求必须申请 ohos.permission.INTERNET 权限（B）。",
+    "detail": "一、纠错分析\n- A项（ohos.permission.USE_BLUETOOTH）错误，该权限用于使用蓝牙设备，不是网络访问权限；\n- C项（ohos.permission.LOCATION）错误，该权限用于获取设备位置信息；\n- D项（ohos.permission.REQUIRE_FORM）错误，该权限与卡片服务相关，与网络请求无关；\n- 正确为B项（ohos.permission.INTERNET）。\n\n二、知识点解析\n1. 权限配置位置：在模块配置文件 `module.json5` 的 `requestPermissions` 数组中声明 `ohos.permission.INTERNET`。\n2. 权限级别：INTERNET 属于 `system_grant`（系统授权）权限，声明后安装即授予，无需弹窗向用户动态申请。\n3. 适用范围：无论使用 Network Kit 的 `http` 模块还是 Remote Communication Kit 的 `rcp` 模块发起网络请求，都需要此权限。"
+   }
+  },
+  {
+   "id": "mobile-internet-2",
+   "type": "single",
+   "topic": "网络请求随堂测试",
+   "examTag": "网络请求随堂测试",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通网络请求随堂测试（2027-01-01导出）",
+   "stem": "以下关于rcp模块开发流程的描述，正确的是：",
+   "options": [
+    {
+     "key": "A",
+     "text": "rcp模块请求完成后无需关闭会话，会自动释放资源"
+    },
+    {
+     "key": "B",
+     "text": "导入rcp模块前需先配置专属的网络权限，与http模块配置不同"
+    },
+    {
+     "key": "C",
+     "text": "创建Session对象是rcp模块发起请求的核心前置操作"
+    },
+    {
+     "key": "D",
+     "text": "使用rcp模块发起请求的核心步骤为：创建会话->处理响应->发送请求->关闭会话"
+    }
+   ],
+   "correctAnswer": "C",
+   "answerFormats": {
+    "points": [],
+    "brief": "创建Session对象是rcp模块发起请求的核心前置操作（C），使用完毕后须手动调用session.close()释放资源。",
+    "detail": "一、纠错分析\n- A项错误：rcp模块请求完成后不会自动释放会话资源，不再使用时须手动调用 `session.close()` 关闭会话；\n- B项错误：rcp模块与http模块配置的网络权限相同，都是 `ohos.permission.INTERNET`，并不需要单独的专属网络权限；\n- D项错误：核心步骤顺序写反了，正确顺序是“创建会话 → 发送请求 → 处理响应 → 关闭会话”，不能在发送请求前先处理响应；\n- 正确为C项（创建Session对象是rcp模块发起请求的核心前置操作）。\n\n二、知识点解析\n1. rcp标准开发四步：导入 `@kit.RemoteCommunicationKit` → `rcp.createSession()` 创建会话 → `session.get/post/fetch()` 发送请求并处理响应 → `session.close()` 关闭释放。\n2. 资源管理：长期不关闭 Session 会导致底层连接与内存句柄泄漏。"
+   }
+  },
+  {
+   "id": "mobile-internet-3",
+   "type": "single",
+   "topic": "网络请求随堂测试",
+   "examTag": "网络请求随堂测试",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通网络请求随堂测试（2027-01-01导出）",
+   "stem": "服务端告诉客户端“返回的数据是什么类型”的字段是：",
+   "options": [
+    {
+     "key": "A",
+     "text": "Content-Type"
+    },
+    {
+     "key": "B",
+     "text": "Server"
+    },
+    {
+     "key": "C",
+     "text": "Date"
+    },
+    {
+     "key": "D",
+     "text": "Cache-Control"
+    }
+   ],
+   "correctAnswer": "A",
+   "answerFormats": {
+    "points": [],
+    "brief": "HTTP响应头中用于告知客户端返回数据类型的字段是 Content-Type（A）。",
+    "detail": "一、纠错分析\n- B项（Server）错误，Server 字段用于标识服务端软件名称及版本信息（如 Nginx）；\n- C项（Date）错误，Date 字段用于表示服务端生成该响应报文的日期时间；\n- D项（Cache-Control）错误，Cache-Control 用于控制客户端或代理的缓存策略（如 max-age、no-cache）；\n- 正确为A项（Content-Type）。\n\n二、知识点解析\n1. Content-Type 作用：标明报文主体的 MIME 类型及字符编码，常见值如 `application/json; charset=utf-8`、`text/html`、`image/png`。\n2. 双向使用：服务端在响应头中通过 Content-Type 告诉客户端如何解析响应体；客户端在 POST/PUT 请求头中也通过它告诉服务端请求体格式。"
+   }
+  },
+  {
+   "id": "mobile-internet-4",
+   "type": "single",
+   "topic": "网络请求随堂测试",
+   "examTag": "网络请求随堂测试",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通网络请求随堂测试（2027-01-01导出）",
+   "stem": "以下关于rcp模块和Network Kit中http模块的对比，描述正确的是",
+   "options": [
+    {
+     "key": "A",
+     "text": "rcp模块仅提供基础HTTP能力，无额外功能"
+    },
+    {
+     "key": "B",
+     "text": "http模块支持创建可复用的客户端会话，无需反复重建连接"
+    },
+    {
+     "key": "C",
+     "text": "http模块自带“取消请求”、“设置缓存”等场景化功能，无需额外编码"
+    },
+    {
+     "key": "D",
+     "text": "rcp模块底层自动维护连接池和持久连接，可提升效率"
+    }
+   ],
+   "correctAnswer": "D",
+   "answerFormats": {
+    "points": [],
+    "brief": "rcp模块底层自动维护连接池和持久连接以提升效率（D），而http模块每次请求需重建连接且缺少内置高级会话功能。",
+    "detail": "一、纠错分析\n- A项错误：rcp除基础HTTP能力外，还内置响应缓存、取消请求、安全校验、拦截器等丰富场景化功能，并非“仅提供基础能力”；\n- B项错误：支持创建可复用客户端会话的是 rcp 模块，http 模块每次请求通常需要重新创建与建立连接；\n- C项错误：自带“取消请求”“设置缓存”等开箱即用场景化功能的是 rcp 模块，http 模块需开发者自行编写额外代码实现；\n- 正确为D项（rcp模块底层自动维护连接池和持久连接，可提升效率）。\n\n二、知识点解析\n1. rcp vs http 核心对比：\n   - http（Network Kit）：轻量基础，单次请求模型，用完调 `destroy()`；\n   - rcp（Remote Communication Kit）：基于持久会话（Session）和连接池复用，内置拦截器、缓存、取消请求、证书校验等高级特性。\n2. 选型建议：简单偶发请求可用 http，高频并发或复杂业务推荐 rcp。"
+   }
+  },
+  {
+   "id": "mobile-internet-5",
+   "type": "judge",
+   "topic": "网络请求随堂测试",
+   "examTag": "网络请求随堂测试",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通网络请求随堂测试（2027-01-01导出）",
+   "stem": "GET请求通常会把参数放在URL里，POST请求一般把参数放在请求体中。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "T",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干表述正确（T）：GET请求通常将参数拼接在URL查询串中，POST请求一般将参数放在请求体（Body）中。",
+    "detail": "一、纠错分析\n- 题干表述准确无误，判断为正确（T）。\n- 常见误区：不要把 GET 与 POST 参数位置记反；注意 POST 放在请求体里只是避免直接暴露在地址栏和浏览器历史中，真正传输加密仍需依赖 HTTPS。\n\n二、知识点解析\n1. GET 特点：参数通过 `?k1=v1&k2=v2` 附在 URL 后，受 URL 长度限制，适合幂等的数据查询。\n2. POST 特点：参数放在 HTTP Body 中，支持 JSON、表单、二进制文件等大容量数据，适合提交或修改数据。"
+   }
+  },
+  {
+   "id": "mobile-internet-6",
+   "type": "judge",
+   "topic": "网络请求随堂测试",
+   "examTag": "网络请求随堂测试",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通网络请求随堂测试（2027-01-01导出）",
+   "stem": "rcp模块的核心区别于http模块的特征是客户端持久会话管理",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "T",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干表述正确（T）：客户端持久会话管理（Session复用）是rcp模块区别于http模块的核心特征。",
+    "detail": "一、纠错分析\n- 题干表述准确无误，判断为正确（T）。\n- 常见误区：容易误以为两者只是包名不同，实则架构设计上最大的差异就在于 rcp 具备可复用的持久会话与连接池管理。\n\n二、知识点解析\n1. Session 复用优势：同一 Session 内可共享基地址、公共请求头、超时配置与底层 TCP 连接池，大幅降低高频请求的握手开销。\n2. http 模块局限：每个 `HttpRequest` 对象针对单次请求设计，用完即 `destroy()` 销毁。"
+   }
+  },
+  {
+   "id": "mobile-internet-7",
+   "type": "judge",
+   "topic": "网络请求随堂测试",
+   "examTag": "网络请求随堂测试",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通网络请求随堂测试（2027-01-01导出）",
+   "stem": "使用http模块发起网络请求后，须调用destroy()方法主动销毁HttpRequest对象",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "T",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干表述正确（T）：使用http模块完成请求后须调用 destroy() 主动销毁 HttpRequest 对象释放资源。",
+    "detail": "一、纠错分析\n- 题干表述准确无误，判断为正确（T）。\n- 常见误区：注意区分两个模块的释放方法名——http 模块调用 `httpRequest.destroy()`，rcp 模块调用 `session.close()`。\n\n二、知识点解析\n1. http 完整生命周期：`http.createHttp()` 创建对象 → 订阅事件（可选） → `request()` 发起请求 → 取消订阅 `off()` → `destroy()` 主动销毁。\n2. 不销毁后果：长期累积未释放的 HttpRequest 实例可能引发内存与系统句柄泄漏。"
+   }
+  },
+  {
+   "id": "mobile-internet-8",
+   "type": "multi",
+   "topic": "网络请求随堂测试",
+   "examTag": "网络请求随堂测试",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通网络请求随堂测试（2027-01-01导出）",
+   "stem": "关于HTTP响应码，描述正确的有？",
+   "options": [
+    {
+     "key": "A",
+     "text": "500：服务端内部错误"
+    },
+    {
+     "key": "B",
+     "text": "404：资源未找到"
+    },
+    {
+     "key": "C",
+     "text": "400：请求参数有误"
+    },
+    {
+     "key": "D",
+     "text": "200：请求成功"
+    }
+   ],
+   "correctAnswer": "ABCD",
+   "answerFormats": {
+    "points": [],
+    "brief": "200表示请求成功、400表示请求参数有误、404表示资源未找到、500表示服务端内部错误，四项全对（ABCD）。",
+    "detail": "一、纠错分析\n- 本题四个选项对 HTTP 状态码的解释均准确无误，无错误项，故全选 ABCD。\n- 常见误区：容易混淆 4xx 与 5xx 归责——4xx 是客户端请求问题，5xx 是服务端自身处理异常。\n\n二、知识点解析\n1. HTTP 状态码五大分段：\n   - 2xx（成功）：200 OK 请求成功；\n   - 3xx（重定向）：301 永久重定向、302 临时重定向、304 协商缓存未修改；\n   - 4xx（客户端错误）：400 参数/语法有误、401 未认证、403 无权限、404 资源未找到；\n   - 5xx（服务端错误）：500 服务器内部错误、502 网关错误、503 服务不可用。"
+   }
+  },
+  {
+   "id": "mobile-internet-9",
+   "type": "multi",
+   "topic": "网络请求随堂测试",
+   "examTag": "网络请求随堂测试",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通网络请求随堂测试（2027-01-01导出）",
+   "stem": "关于http模块，以下说法正确的有：",
+   "options": [
+    {
+     "key": "A",
+     "text": "请求返回的响应中，可以通过responseCode字段，判断请求是否成功"
+    },
+    {
+     "key": "B",
+     "text": "request()方法用于发起请求，其中method字段表示请求方式，默认为POST"
+    },
+    {
+     "key": "C",
+     "text": "在使用http模块发起HTTP请求时，需要先调用createHttp方法创建HttpRequest对象"
+    },
+    {
+     "key": "D",
+     "text": "可以使用on()方法和off()方法完成事件的订阅与取消。"
+    }
+   ],
+   "correctAnswer": "ACD",
+   "answerFormats": {
+    "points": [],
+    "brief": "http模块中 request() 的 method 默认为 GET 而非 POST，因此B项错误，正确为 ACD。",
+    "detail": "一、纠错分析\n- B项错误：`request()` 方法的 `method` 字段默认请求方式是 `http.RequestMethod.GET`，而不是 POST；\n- A、C、D三项表述均正确，故正确答案为 ACD。\n\n二、知识点解析\n1. 对象创建：先调用 `http.createHttp()` 获取 `HttpRequest` 实例。\n2. 响应判断：通过回调或 Promise 返回对象中的 `responseCode`（如 `http.ResponseCode.OK` 即 200）判断请求是否成功。\n3. 事件监听：可通过 `on('headersReceive', ...)` 订阅响应头事件，用完通过 `off()` 取消订阅。"
+   }
+  },
+  {
+   "id": "mobile-internet-10",
+   "type": "multi",
+   "topic": "网络请求随堂测试",
+   "examTag": "网络请求随堂测试",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通网络请求随堂测试（2027-01-01导出）",
+   "stem": "关于rcp的Session对象，以下描述正确的有：",
+   "options": [
+    {
+     "key": "A",
+     "text": "使用完毕后需调用session.close() 方法关闭，释放资源"
+    },
+    {
+     "key": "B",
+     "text": "可通过rcp.createSession()方法创建"
+    },
+    {
+     "key": "C",
+     "text": "可通过SessionConfiguration参数自定义URL基地址、请求头等配置"
+    },
+    {
+     "key": "D",
+     "text": "接收到的response对象包含statusCode、header、body等字段，可从中提取响应数据"
+    }
+   ],
+   "correctAnswer": "ABCD",
+   "answerFormats": {
+    "points": [],
+    "brief": "rcp的Session由rcp.createSession()创建、支持SessionConfiguration配置、响应含statusCode/header/body、用完须session.close()，四项全对（ABCD）。",
+    "detail": "一、纠错分析\n- 本题四个选项关于 rcp Session 的创建、配置、响应解析和资源关闭描述全部准确无误，无错误项，故全选 ABCD。\n- 常见误区：不要把 rcp 的 `session.close()` 与 http 模块的 `destroy()` 混用。\n\n二、知识点解析\n1. 创建与配置：`rcp.createSession(sessionConfig)` 可通过 `SessionConfiguration` 统一设置 `baseAddress`、默认 `headers`、拦截器与超时。\n2. 响应结构：`Response` 对象包含 `statusCode`（状态码）、`headers`（响应头）、`body`（ArrayBuffer响应体，也可调用 `toJSON()`/`toString()`）。\n3. 资源回收：不再发送请求时务必调用 `session.close()` 释放底层连接池。"
+   }
+  },
+  {
+   "id": "mobile-internet-11",
+   "type": "single",
+   "topic": "线上学习测试5",
+   "examTag": "线上学习测试5",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试5（2027-01-01导出）",
+   "stem": "下列关于ArkUI中Navigation组件menus属性支持的配置形式，说法正确的是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "仅支持传入Array<NavigationMenuItem>类型的菜单数组"
+    },
+    {
+     "key": "B",
+     "text": "仅支持传入CustomBuilder自定义构建函数"
+    },
+    {
+     "key": "C",
+     "text": "仅支持传入资源引用类型的图标数组"
+    },
+    {
+     "key": "D",
+     "text": "支持传入Array<NavigationMenuItem>菜单数组或CustomBuilder自定义构建内容"
+    }
+   ],
+   "correctAnswer": "D",
+   "answerFormats": {
+    "points": [],
+    "brief": "Navigation的menus属性同时支持传入 Array<NavigationMenuItem> 菜单数组或 CustomBuilder 自定义构建内容（D）。",
+    "detail": "一、纠错分析\n- A项（仅支持菜单数组）、B项（仅支持CustomBuilder）、C项（仅支持图标数组）均错在“仅支持”以偏概全；\n- 正确为D项（支持传入 Array<NavigationMenuItem> 菜单数组或 CustomBuilder 自定义构建内容）。\n\n二、知识点解析\n1. `menus` 两种配置方式：\n   - 数组形式：`Array<NavigationMenuItem>`，快速配置图标、文字和点击事件；\n   - 自定义形式：`CustomBuilder`（`@Builder` 函数），用于完全定制右上角菜单布局与交互。\n2. 显示位置：固定呈现在 Navigation 标题栏右上角区域。"
+   }
+  },
+  {
+   "id": "mobile-internet-12",
+   "type": "single",
+   "topic": "线上学习测试5",
+   "examTag": "线上学习测试5",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试5（2027-01-01导出）",
+   "stem": "使用NavPathStack管理Navigation导航栈时，调用pop()方法后，导航栈会发生什么变化？",
+   "options": [
+    {
+     "key": "A",
+     "text": "清空整个导航栈"
+    },
+    {
+     "key": "B",
+     "text": "新页面压入栈顶"
+    },
+    {
+     "key": "C",
+     "text": "栈底页面出栈"
+    },
+    {
+     "key": "D",
+     "text": "栈顶页面出栈，显示栈内上一个页面"
+    }
+   ],
+   "correctAnswer": "D",
+   "answerFormats": {
+    "points": [],
+    "brief": "调用 NavPathStack.pop() 会将栈顶页面出栈，页面回退显示栈内上一个页面（D）。",
+    "detail": "一、纠错分析\n- A项（清空整个导航栈）错误，清空整个栈应调用 `clear()`；\n- B项（新页面压入栈顶）错误，入栈应调用 `pushPath()` 或 `pushPathByName()`；\n- C项（栈底页面出栈）错误，栈遵循“后进先出（LIFO）”，`pop()` 弹出的是栈顶而非栈底；\n- 正确为D项（栈顶页面出栈，显示栈内上一个页面）。\n\n二、知识点解析\n1. `NavPathStack` 核心栈操作：\n   - `pushPath()` / `pushPathByName()`：新页面入栈；\n   - `pop()`：栈顶页面出栈返回上一页；\n   - `replacePath()`：替换当前栈顶页面；\n   - `clear()`：清空全部路由栈。"
+   }
+  },
+  {
+   "id": "mobile-internet-13",
+   "type": "single",
+   "topic": "线上学习测试5",
+   "examTag": "线上学习测试5",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试5（2027-01-01导出）",
+   "stem": "在ArkUI Navigation路由表模式下，被跳转的目标页面通过哪个系统提供的装饰器来接收路由跳转传递的参数？",
+   "options": [
+    {
+     "key": "A",
+     "text": "@Param"
+    },
+    {
+     "key": "B",
+     "text": "@StorageLink"
+    },
+    {
+     "key": "C",
+     "text": "@BuilderParam"
+    },
+    {
+     "key": "D",
+     "text": "@State"
+    }
+   ],
+   "correctAnswer": "A",
+   "answerFormats": {
+    "points": [],
+    "brief": "按课程题库口径，Navigation路由表模式下目标页面通过 @Param 接收路由跳转参数（A）。",
+    "detail": "一、纠错分析\n- B项（@StorageLink）错误，用于与全局 AppStorage 双向同步状态；\n- C项（@BuilderParam）错误，用于声明组件UI插槽接收外部构建函数；\n- D项（@State）错误，用于声明组件内部私有响应式状态；\n- 正确为A项（@Param）。\n\n二、知识点解析\n1. 装饰器职责区分：\n   - `@Param`：接收外部传入的参数（题库中用于对应路由/组件外部传参）；\n   - `@State`：组件内部状态；`@StorageLink`：全局存储双向绑定；`@BuilderParam`：UI插槽。\n2. 开发补充：在实际 ArkUI Navigation 开发中，也常在 `NavDestination` 的 `onReady(ctx)` 回调中通过 `ctx.pathInfo.param` 获取路由参数。"
+   }
+  },
+  {
+   "id": "mobile-internet-14",
+   "type": "single",
+   "topic": "线上学习测试5",
+   "examTag": "线上学习测试5",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试5（2027-01-01导出）",
+   "stem": "在Navigation组件中，若要通过NavPathStack将一个新的NavDestination页面压入导航栈，应使用哪个方法？",
+   "options": [
+    {
+     "key": "A",
+     "text": "replacePath()"
+    },
+    {
+     "key": "B",
+     "text": "clear()"
+    },
+    {
+     "key": "C",
+     "text": "pop()"
+    },
+    {
+     "key": "D",
+     "text": "pushPath()"
+    }
+   ],
+   "correctAnswer": "D",
+   "answerFormats": {
+    "points": [],
+    "brief": "通过 NavPathStack 将新 NavDestination 页面压入导航栈应使用 pushPath() 方法（D）。",
+    "detail": "一、纠错分析\n- A项（replacePath()）错误，用于替换当前栈顶页面而非压入新页面保留原栈顶；\n- B项（clear()）错误，用于清空整个导航栈；\n- C项（pop()）错误，用于弹出栈顶页面返回上一页；\n- 正确为D项（pushPath()）。\n\n二、知识点解析\n1. 入栈方法：`pushPath({ name: 'PageName', param: ... })` 将指定路由信息压入 `NavPathStack` 栈顶并触发跳转。\n2. 区别记忆：push=压栈前进，pop=出栈返回，replace=原地替换，clear=全栈清空。"
+   }
+  },
+  {
+   "id": "mobile-internet-15",
+   "type": "single",
+   "topic": "线上学习测试5",
+   "examTag": "线上学习测试5",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试5（2027-01-01导出）",
+   "stem": "在平板等大屏设备上，若希望Navigation组件同时显示侧边导航栏和内容区，实现分栏效果，应设置导航模式为？",
+   "options": [
+    {
+     "key": "A",
+     "text": "Stack模式"
+    },
+    {
+     "key": "B",
+     "text": "Auto模式"
+    },
+    {
+     "key": "C",
+     "text": "Full模式"
+    },
+    {
+     "key": "D",
+     "text": "Split模式"
+    }
+   ],
+   "correctAnswer": "D",
+   "answerFormats": {
+    "points": [],
+    "brief": "大屏设备上希望 Navigation 同时显示侧边导航栏和内容区（分栏效果），应设置为 Split 模式（D）。",
+    "detail": "一、纠错分析\n- A项（Stack模式）错误，Stack 强制单栏堆叠显示，内容区会覆盖导航栏，不产生分栏；\n- B项（Auto模式）错误，Auto 是根据窗口宽度自适应切换（窄屏Stack、宽屏Split），而非固定强制分栏；\n- C项（Full模式）错误，NavigationMode 枚举中并无 Full 模式；\n- 正确为D项（Split模式）。\n\n二、知识点解析\n1. `NavigationMode` 三大枚举值：\n   - `NavigationMode.Stack`：单栏模式（适合手机竖屏）；\n   - `NavigationMode.Split`：双栏分栏模式（左侧导航栏 + 右侧内容区，适合平板/折叠屏展开态）；\n   - `NavigationMode.Auto`：默认模式，窗口宽度 ≥ 600vp 自动分栏，< 600vp 自动单栏。"
+   }
+  },
+  {
+   "id": "mobile-internet-16",
+   "type": "single",
+   "topic": "线上学习测试5",
+   "examTag": "线上学习测试5",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试5（2027-01-01导出）",
+   "stem": "在module.json5中配置Navigation路由表项时，以下哪个字段是用来唯一标识一个路由页面，作为跳转时的匹配依据？",
+   "options": [
+    {
+     "key": "A",
+     "text": "buildFunction"
+    },
+    {
+     "key": "B",
+     "text": "name"
+    },
+    {
+     "key": "C",
+     "text": "pageSourceFile"
+    },
+    {
+     "key": "D",
+     "text": "data"
+    }
+   ],
+   "correctAnswer": "B",
+   "answerFormats": {
+    "points": [],
+    "brief": "Navigation路由表配置中，name 字段用于唯一标识一个路由页面，作为跳转时的匹配依据（B）。",
+    "detail": "一、纠错分析\n- A项（buildFunction）错误，`buildFunction` 指定目标页面的 `@Builder` 构建函数名称，不是路由匹配标识；\n- C项（pageSourceFile）错误，`pageSourceFile` 指定目标页面源码文件在模块内的相对路径；\n- D项（data）错误，`data` 用于存放自定义扩展元数据；\n- 正确为B项（name）。\n\n二、知识点解析\n1. 系统路由表项四大字段（`route_map.json` 由 `module.json5` 的 `routerMap` 指向）：\n   - `name`：路由唯一名称（跳转匹配键）；\n   - `pageSourceFile`：页面文件路径；\n   - `buildFunction`：被 `@Builder` 修饰的入口构建函数名；\n   - `data`：可选自定义配置数据。"
+   }
+  },
+  {
+   "id": "mobile-internet-17",
+   "type": "single",
+   "topic": "线上学习测试5",
+   "examTag": "线上学习测试5",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试5（2027-01-01导出）",
+   "stem": "在HarmonyOS应用开发中，若要使用router模块实现从当前页面跳转到应用内的另一个页面，且需要保留当前页面实例在路由栈中，应使用以下哪个方法？",
+   "options": [
+    {
+     "key": "A",
+     "text": "router.replaceUrl()"
+    },
+    {
+     "key": "B",
+     "text": "router.pushUrl()"
+    },
+    {
+     "key": "C",
+     "text": "router.back()"
+    },
+    {
+     "key": "D",
+     "text": "router.clear()"
+    }
+   ],
+   "correctAnswer": "B",
+   "answerFormats": {
+    "points": [],
+    "brief": "使用 router 跳转且保留当前页面在路由栈中，应调用 router.pushUrl()（B）。",
+    "detail": "一、纠错分析\n- A项（router.replaceUrl()）错误，`replaceUrl` 会用目标页替换当前页并销毁当前页，无法按返回键回到原页面；\n- C项（router.back()）错误，`back` 用于返回上一页或指定历史页，不是正向跳转；\n- D项（router.clear()）错误，`clear` 用于清空页面栈中所有历史页面；\n- 正确为B项（router.pushUrl()）。\n\n二、知识点解析\n1. `router` 常用跳转对比：\n   - `pushUrl()`：目标页入栈，保留当前页（支持返回）；\n   - `replaceUrl()`：替换并销毁当前页（常用于启动页/登录页跳首页）；\n   - `back()`：出栈返回；`clear()`：清空历史栈。"
+   }
+  },
+  {
+   "id": "mobile-internet-18",
+   "type": "single",
+   "topic": "线上学习测试5",
+   "examTag": "线上学习测试5",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试5（2027-01-01导出）",
+   "stem": "在ArkUI的Navigation组件中，toolbarConfiguration属性的核心作用是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "配置页面底部工具栏的内容及相关属性"
+    },
+    {
+     "key": "B",
+     "text": "配置标题栏的菜单内容"
+    },
+    {
+     "key": "C",
+     "text": "配置页面路由栈的缓存策略"
+    },
+    {
+     "key": "D",
+     "text": "配置页面顶部导航栏的标题样式"
+    }
+   ],
+   "correctAnswer": "A",
+   "answerFormats": {
+    "points": [],
+    "brief": "Navigation的 toolbarConfiguration 属性用于配置页面底部工具栏的内容及相关属性（A）。",
+    "detail": "一、纠错分析\n- B项（配置标题栏的菜单内容）错误，标题栏右上角菜单由 `menus` 属性配置；\n- C项（配置页面路由栈的缓存策略）错误，工具栏属性不涉及路由缓存；\n- D项（配置页面顶部导航栏的标题样式）错误，顶部标题由 `title` 和 `titleMode` 属性配置；\n- 正确为A项（配置页面底部工具栏的内容及相关属性）。\n\n二、知识点解析\n1. Navigation 三大区域配置对照：\n   - 顶部标题：`title`、`titleMode`；\n   - 顶部右上角菜单：`menus`；\n   - 底部工具栏：`toolbarConfiguration`（支持 `Array<ToolbarItem>` 或 `CustomBuilder`，配合 `hideToolBar` 控制显隐）。"
+   }
+  },
+  {
+   "id": "mobile-internet-19",
+   "type": "single",
+   "topic": "线上学习测试5",
+   "examTag": "线上学习测试5",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试5（2027-01-01导出）",
+   "stem": "在ArkUI基于Navigation组件实现路由拦截时，若需要在用户跳转目标页面前校验登录状态，未登录则拦截跳转并跳转至登录页，应在以下哪个回调方法中实现拦截逻辑？",
+   "options": [
+    {
+     "key": "A",
+     "text": "onPageShow"
+    },
+    {
+     "key": "B",
+     "text": "beforeNavPathStack"
+    },
+    {
+     "key": "C",
+     "text": "interception"
+    },
+    {
+     "key": "D",
+     "text": "onNavigationTypeChange"
+    }
+   ],
+   "correctAnswer": "C",
+   "answerFormats": {
+    "points": [],
+    "brief": "在 ArkUI Navigation 路由拦截中，通过 interception 回调（setInterception）在页面跳转前校验登录状态并执行拦截（C）。",
+    "detail": "一、纠错分析\n- A项（onPageShow）错误，`onPageShow` 是页面已经显示后触发的生命周期回调，无法在跳转前拦截；\n- B项（beforeNavPathStack）错误，ArkUI 中不存在该回调名称；\n- D项（onNavigationTypeChange）错误，用于监听导航模式变化，不用于路由权限拦截；\n- 正确为C项（interception）。\n\n二、知识点解析\n1. 路由拦截机制：通过 `navPathStack.setInterception({ willShow: (from, to, operation, isAnimated) => ... })` 在目标页显示前拦截。\n2. 登录守卫流程：在 `willShow` 中检查目标页是否需要登录权限，若未登录则先 `pop()` 移除未授权目标页，再 `pushPath` 跳转至登录页。"
+   }
+  },
+  {
+   "id": "mobile-internet-20",
+   "type": "single",
+   "topic": "线上学习测试5",
+   "examTag": "线上学习测试5",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试5（2027-01-01导出）",
+   "stem": "下列关于HarmonyOS中router和Navigation导航能力的描述，符合开发实践的是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "router是HarmonyOS主推的新一代导航方案，将完全替代Navigation"
+    },
+    {
+     "key": "B",
+     "text": "Navigation只能实现单页面导航，无法进行参数传递"
+    },
+    {
+     "key": "C",
+     "text": "router和Navigation完全等价，可以在项目中随意替换使用"
+    },
+    {
+     "key": "D",
+     "text": "router是页面级路由，Navigation是组件内导航，Navigation更适合单模块内的多页面切换场景"
+    }
+   ],
+   "correctAnswer": "D",
+   "answerFormats": {
+    "points": [],
+    "brief": "router是页面级路由，Navigation是组件内导航容器，更适合单模块内的多页面切换与分栏管理（D）。",
+    "detail": "一、纠错分析\n- A项错误：说反了，HarmonyOS 官方主推的是 Navigation 而不是 router，不存在“router替代Navigation”；\n- B项错误：Navigation 通过 NavPathStack 支持多页面栈管理与 `param` 参数传递，并非“只能单页面、不能传参”；\n- C项错误：二者定位、路由栈机制和分栏能力不同，并非完全等价可随意替换；\n- 正确为D项。\n\n二、知识点解析\n1. 定位区别：router 属于页面级路由（依赖 `main_pages.json`，页面栈深度受限）；Navigation 属于组件级导航容器，自带标题栏、工具栏、分栏适配（Split/Auto）及更灵活的路由栈控制。\n2. 工程实践：单 Ability/单模块内的多页面切换与一多（一次开发多端部署）适配优先使用 Navigation。"
+   }
+  },
+  {
+   "id": "mobile-internet-21",
+   "type": "single",
+   "topic": "线上学习测试5",
+   "examTag": "线上学习测试5",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试5（2027-01-01导出）",
+   "stem": "在ArkUI开发中，已经完成Navigation路由表配置后，通过NavPathStack发起路由表模式的页面跳转，需要调用以下哪个方法？",
+   "options": [
+    {
+     "key": "A",
+     "text": "pushDestination"
+    },
+    {
+     "key": "B",
+     "text": "pushPath"
+    },
+    {
+     "key": "C",
+     "text": "pushPathByName"
+    },
+    {
+     "key": "D",
+     "text": "navigateTo"
+    }
+   ],
+   "correctAnswer": "C",
+   "answerFormats": {
+    "points": [],
+    "brief": "完成Navigation路由表配置后，按路由名称发起路由表模式跳转可调用 pushPathByName 方法（C）。",
+    "detail": "一、纠错分析\n- A项（pushDestination）和B项（pushPath）虽也是入栈方法，但入参需构造 `NavPathInfo` 对象；路由表模式下直接按注册路由名跳转最典型的方法是 `pushPathByName(name, param)`；\n- D项（navigateTo）错误，这是小程序/Web等其他框架的常见路由方法名，非 ArkUI NavPathStack 方法；\n- 正确为C项（pushPathByName）。\n\n二、知识点解析\n1. `pushPathByName(name: string, param: unknown, animated?: boolean)`：直接传入路由表中注册的 `name` 字符串和自定义参数即可触发跳转。\n2. 解耦优势：调用方无需显式 `import` 目标页面组件，系统自动根据路由表按需加载目标页构建函数。"
+   }
+  },
+  {
+   "id": "mobile-internet-22",
+   "type": "single",
+   "topic": "线上学习测试5",
+   "examTag": "线上学习测试5",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试5（2027-01-01导出）",
+   "stem": "某ArkUI应用在路由跳转时会通过NavPathStack携带用户身份参数，在路由拦截逻辑中需要获取本次跳转的目标页面路径与携带参数，用于权限校验，应从以下哪个对象中获取该信息？",
+   "options": [
+    {
+     "key": "A",
+     "text": "目标页面的getParameter方法读取"
+    },
+    {
+     "key": "B",
+     "text": "Navigation组件的navPathStack属性直接读取"
+    },
+    {
+     "key": "C",
+     "text": "拦截回调传入的InterceptionEvent对象中的to属性"
+    },
+    {
+     "key": "D",
+     "text": "AppStorage全局存储中读取"
+    }
+   ],
+   "correctAnswer": "C",
+   "answerFormats": {
+    "points": [],
+    "brief": "在Navigation路由拦截回调中，应从拦截回调传入的 InterceptionEvent 对象的 to 属性获取目标页面路径与参数（C）。",
+    "detail": "一、纠错分析\n- A项（目标页面的getParameter方法）错误，拦截发生在目标页展示前，且无此方法；\n- B项（直接读取Navigation的navPathStack属性）错误，直接读栈无法像拦截上下文那样精准区分本次跳转的来源页 `from` 与目标页 `to`；\n- D项（AppStorage全局存储读取）错误，路由携带的临时跳转参数位于导航信息对象而非 AppStorage；\n- 正确为C项（拦截回调传入的 InterceptionEvent 对象中的 to 属性）。\n\n二、知识点解析\n1. 拦截上下文关键属性：\n   - `from`：跳转前的源页面信息；\n   - `to`：即将跳转的目标页面信息（包含 `pathInfo.name` 目标路由名与 `pathInfo.param` 携带参数）。\n2. 权限校验逻辑：读取 `to` 中的目标名和参数，校验通过放行，不通过则拦截重定向。"
+   }
+  },
+  {
+   "id": "mobile-internet-23",
+   "type": "single",
+   "topic": "线上学习测试5",
+   "examTag": "线上学习测试5",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试5（2027-01-01导出）",
+   "stem": "在移动应用路由开发中，执行this.navPathStack.clear()方法后，下列关于导航栈状态的描述正确的是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "导航栈仅保留栈底的初始页面，其余页面全部移除"
+    },
+    {
+     "key": "B",
+     "text": "导航栈中所有路由页面记录被完全清空，栈长度变为0"
+    },
+    {
+     "key": "C",
+     "text": "导航栈仅移除栈顶的当前页面，其余页面保持不变"
+    },
+    {
+     "key": "D",
+     "text": "导航栈中所有带参数的页面被移除，无参数页面保留"
+    }
+   ],
+   "correctAnswer": "B",
+   "answerFormats": {
+    "points": [],
+    "brief": "执行 this.navPathStack.clear() 会清空导航栈中的所有页面记录，使栈长度变为 0（B）。",
+    "detail": "一、纠错分析\n- A项（仅保留栈底初始页面）错误，`clear()` 会移除栈内所有 `NavDestination` 记录（回到 Navigation 根首页视图），栈内记录数为 0，而非保留栈底某条路由记录；\n- C项（仅移除栈顶当前页面）错误，仅移除栈顶是 `pop()`；\n- D项（仅移除带参数页面）错误，`clear()` 不区分是否带参数，全部清空；\n- 正确为B项（导航栈中所有路由页面记录被完全清空，栈长度变为0）。\n\n二、知识点解析\n1. `clear()` 效果：清除 `NavPathStack` 中的所有页面记录，使 `size()` 归零。\n2. 典型场景：退出登录、支付完成后重置路由历史，防止用户按返回键退回到敏感中间流程页。"
+   }
+  },
+  {
+   "id": "mobile-internet-24",
+   "type": "single",
+   "topic": "线上学习测试5",
+   "examTag": "线上学习测试5",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试5（2027-01-01导出）",
+   "stem": "在Navigation的导航体系中，NavDestination组件的作用是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "配置页面转场动画参数"
+    },
+    {
+     "key": "B",
+     "text": "实现导航栏的返回按钮功能"
+    },
+    {
+     "key": "C",
+     "text": "作为导航容器的根节点，管理整个导航栈"
+    },
+    {
+     "key": "D",
+     "text": "作为导航栈中的具体页面承载容器，存放每个页面的内容"
+    }
+   ],
+   "correctAnswer": "D",
+   "answerFormats": {
+    "points": [],
+    "brief": "NavDestination 是 Navigation 导航栈中的具体子页面承载容器，用于存放每个子页面的内容（D）。",
+    "detail": "一、纠错分析\n- A项（配置页面转场动画参数）错误，不是 NavDestination 的核心定位；\n- B项（仅实现返回按钮功能）错误，返回按钮只是其标题栏附带交互之一；\n- C项（作为导航容器根节点管理整个导航栈）错误，根节点和管理栈是 `Navigation`（配合 `NavPathStack`）的职责，不是 `NavDestination`；\n- 正确为D项（作为导航栈中的具体页面承载容器，存放每个页面的内容）。\n\n二、知识点解析\n1. 层级关系：`Navigation`（根容器 + 导航首页）管理 `NavPathStack`，栈内压入的每一个具体子页面都必须由 `NavDestination` 包裹。\n2. 专属能力：`NavDestination` 拥有独立的 `title`、`menus`、以及 `onShown`/`onHidden`/`onBackPressed` 等页面级生命周期回调。"
+   }
+  },
+  {
+   "id": "mobile-internet-25",
+   "type": "single",
+   "topic": "线上学习测试5",
+   "examTag": "线上学习测试5",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试5（2027-01-01导出）",
+   "stem": "以下关于HarmonyOS中router和Navigation的说法，正确的是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "二者功能完全一致，可以随意替换使用"
+    },
+    {
+     "key": "B",
+     "text": "router是页面级路由，Navigation是组件内的模块导航"
+    },
+    {
+     "key": "C",
+     "text": "Navigation只能实现单页面导航，不能管理页面栈"
+    },
+    {
+     "key": "D",
+     "text": "router不支持页面间参数传递"
+    }
+   ],
+   "correctAnswer": "B",
+   "answerFormats": {
+    "points": [],
+    "brief": "router是页面级路由，Navigation是组件内的模块导航容器（B）。",
+    "detail": "一、纠错分析\n- A项错误：二者定位和能力存在明显差异，不能说“功能完全一致、随意替换”；\n- C项错误：Navigation 通过 `NavPathStack` 具备强大的多页面栈管理能力，并非只能单页面导航；\n- D项错误：router 支持通过 `params` 字段在页面间传递参数；\n- 正确为B项（router是页面级路由，Navigation是组件内的模块导航）。\n\n二、知识点解析\n1. router：面向传统多页面（需在 `main_pages.json` 注册），通过 `router.pushUrl({ url, params })` 传参跳转。\n2. Navigation：面向组件化/模块化导航，支持一多自适应分栏、动效定制与灵活的页面栈管理。"
+   }
+  },
+  {
+   "id": "mobile-internet-26",
+   "type": "single",
+   "topic": "线上学习测试5",
+   "examTag": "线上学习测试5",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试5（2027-01-01导出）",
+   "stem": "HarmonyOS中的Navigation组件作为容器组件，其核心作用是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "用于替代所有页面路由能力，无需配合其他组件即可实现全应用导航"
+    },
+    {
+     "key": "B",
+     "text": "专门用于实现页面间的跨应用跳转"
+    },
+    {
+     "key": "C",
+     "text": "仅用于实现应用的全局底部导航栏"
+    },
+    {
+     "key": "D",
+     "text": "作为导航根容器，承载NavDestination页面，实现应用内的组件级导航"
+    }
+   ],
+   "correctAnswer": "D",
+   "answerFormats": {
+    "points": [],
+    "brief": "Navigation 作为导航根容器，承载 NavDestination 子页面，实现应用内的组件级导航（D）。",
+    "detail": "一、纠错分析\n- A项（无需配合其他组件）错误，Navigation 必须配合 `NavPathStack` 和 `NavDestination` 等共同完成页面栈导航；\n- B项（专门用于跨应用跳转）错误，跨应用/跨Ability跳转使用 Want 和 `startAbility`，不是 Navigation；\n- C项（仅用于全局底部导航栏）错误，底部 Tab 切换通常用 `Tabs`，Navigation 是完整导航容器；\n- 正确为D项。\n\n二、知识点解析\n1. 核心结构：`Navigation(this.pageStack)` 作为根容器，内部包含首页内容，并通过 `.navDestination()` 或系统路由表承载入栈的 `NavDestination` 子页。\n2. 导航优势：统一管理标题栏、返回栈、工具栏与大屏分栏布局。"
+   }
+  },
+  {
+   "id": "mobile-internet-27",
+   "type": "single",
+   "topic": "线上学习测试5",
+   "examTag": "线上学习测试5",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试5（2027-01-01导出）",
+   "stem": "使用Navigation的NavPathStack传递参数时，pushPath方法的参数对象中，哪个字段用于携带自定义传递数据？",
+   "options": [
+    {
+     "key": "A",
+     "text": "name"
+    },
+    {
+     "key": "B",
+     "text": "builder"
+    },
+    {
+     "key": "C",
+     "text": "param"
+    },
+    {
+     "key": "D",
+     "text": "url"
+    }
+   ],
+   "correctAnswer": "C",
+   "answerFormats": {
+    "points": [],
+    "brief": "NavPathStack.pushPath() 的参数对象（NavPathInfo）中，param 字段用于携带自定义传递数据（C）。",
+    "detail": "一、纠错分析\n- A项（name）错误，`name` 指定目标页面的路由名称；\n- B项（builder）错误，不是 `NavPathInfo` 传参字段；\n- D项（url）错误，`url` 是 `router.pushUrl()` 中使用的页面路径字段，不是 Navigation 的传参字段；\n- 正确为C项（param）。\n\n二、知识点解析\n1. `NavPathInfo` 常用字段：\n   - `name`：目标页面名称；\n   - `param`：向目标页传递的自定义参数（任意类型）；\n   - `onPop`：目标页出栈返回时接收回传结果的回调。"
+   }
+  },
+  {
+   "id": "mobile-internet-28",
+   "type": "single",
+   "topic": "线上学习测试5",
+   "examTag": "线上学习测试5",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试5（2027-01-01导出）",
+   "stem": "在ArkUI的Navigation组件中，menus属性的主要作用是以下哪一项？",
+   "options": [
+    {
+     "key": "A",
+     "text": "配置页面侧边抽屉的导航菜单项"
+    },
+    {
+     "key": "B",
+     "text": "配置页面返回按钮的点击菜单选项"
+    },
+    {
+     "key": "C",
+     "text": "配置页面标题栏右上角的菜单区域内容"
+    },
+    {
+     "key": "D",
+     "text": "配置页面底部工具栏的菜单项"
+    }
+   ],
+   "correctAnswer": "C",
+   "answerFormats": {
+    "points": [],
+    "brief": "Navigation 的 menus 属性用于配置页面标题栏右上角的菜单区域内容（C）。",
+    "detail": "一、纠错分析\n- A项（侧边抽屉菜单项）错误，侧边抽屉通常由 `SideBarContainer` 实现，非 `menus`；\n- B项（返回按钮的点击菜单）错误，返回按钮默认触发 `pop()`，不由 `menus` 配置；\n- D项（底部工具栏菜单项）错误，底部工具栏由 `toolbarConfiguration` 配置；\n- 正确为C项（配置页面标题栏右上角的菜单区域内容）。\n\n二、知识点解析\n1. 位置记忆：`menus` 在顶部右上角（如搜索、分享、更多）；`toolbarConfiguration` 在页面最底部。\n2. 超出折叠：当 `menus` 传入的菜单项过多时，超出数量限制的项会自动折叠进“更多”溢出菜单中。"
+   }
+  },
+  {
+   "id": "mobile-internet-29",
+   "type": "single",
+   "topic": "线上学习测试5",
+   "examTag": "线上学习测试5",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试5（2027-01-01导出）",
+   "stem": "在鸿蒙ArkTS开发中，某电商App完成支付流程后需要从支付成功页直接返回首页，且清空之前所有的商品详情、确认订单、支付页面的路由记录，避免用户按返回键回到支付流程页面，下列代码中能正确实现该需求的是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "this.navPathStack.clear()后再pushPath首页路由"
+    },
+    {
+     "key": "B",
+     "text": "this.navPathStack.popToName('HomePage')"
+    },
+    {
+     "key": "C",
+     "text": "this.navPathStack.pop()"
+    },
+    {
+     "key": "D",
+     "text": "this.navPathStack.replacePath({name:'HomePage'})"
+    }
+   ],
+   "correctAnswer": "A",
+   "answerFormats": {
+    "points": [],
+    "brief": "支付完成后要回到首页并清空之前所有流程页记录，应先 clear() 清空导航栈再 pushPath 首页路由（A）。",
+    "detail": "一、纠错分析\n- B项（popToName('HomePage')）错误，若首页不在当前栈内或存在残留状态，单靠 `popToName` 无法像 `clear()+pushPath` 那样彻底重置全部历史栈；\n- C项（pop()）错误，只弹出当前支付成功页，会退回到上一页（支付页），违背需求；\n- D项（replacePath({name:'HomePage'})）错误，只替换栈顶一页，底下的商品详情、确认订单页仍留在栈中，按返回键仍会回去；\n- 正确为A项（`this.navPathStack.clear()` 后再 `pushPath` 首页路由）。\n\n二、知识点解析\n1. 电商支付闭环路由处理：必须彻底销毁中间交易链路（商品详情 → 确认订单 → 收银台），防止重复提交订单。\n2. 栈方法精准选型：`pop()` 退一步，`replacePath()` 换栈顶，`clear()` 清全栈。"
+   }
+  },
+  {
+   "id": "mobile-internet-30",
+   "type": "single",
+   "topic": "线上学习测试5",
+   "examTag": "线上学习测试5",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试5（2027-01-01导出）",
+   "stem": "在开发NavDestination页面时，若要设置该页面在导航栏上显示的标题内容，应配置以下哪个属性？",
+   "options": [
+    {
+     "key": "A",
+     "text": "name"
+    },
+    {
+     "key": "B",
+     "text": "title"
+    },
+    {
+     "key": "C",
+     "text": "content"
+    },
+    {
+     "key": "D",
+     "text": "id"
+    }
+   ],
+   "correctAnswer": "B",
+   "answerFormats": {
+    "points": [],
+    "brief": "在 NavDestination 中设置导航栏显示的标题内容应配置 title 属性（B）。",
+    "detail": "一、纠错分析\n- A项（name）错误，`name` 是路由表标识名，不是界面标题显示属性；\n- C项（content）错误，不存在用 `content` 属性设置导航栏标题的用法；\n- D项（id）错误，`id` 是通用组件唯一标识，用于测试或定位，不显示为标题；\n- 正确为B项（title）。\n\n二、知识点解析\n1. `NavDestination().title(...)` 支持传入字符串、`Resource`、主副标题对象或 `CustomBuilder` 自定义标题栏。\n2. 如需完全隐藏自带标题栏，可配合 `.hideTitleBar(true)` 使用。"
+   }
+  },
+  {
+   "id": "mobile-internet-31",
+   "type": "judge",
+   "topic": "线上学习测试5",
+   "examTag": "线上学习测试5",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试5（2027-01-01导出）",
+   "stem": "NavDestination组件可以脱离Navigation容器单独使用，实现独立的页面导航效果。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "F",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干错误（F）：NavDestination 不能脱离 Navigation 容器单独使用，必须作为 Navigation 的子页面承载容器。",
+    "detail": "一、纠错分析\n- 题干说“NavDestination可以脱离Navigation容器单独使用”是错误的：NavDestination 依赖外层 Navigation 容器及其 NavPathStack 路由栈来驱动入栈、出栈与导航栏管理，不能独立实现页面导航，因此判断为错误（F）。\n\n二、知识点解析\n1. 强依赖关系：`Navigation`（根容器）与 `NavDestination`（子页容器）是成对配合使用的。\n2. 生命周期依赖：脱离 Navigation 栈上下文时，NavDestination 的路由跳转与 `onReady`/`onBackPressed` 等导航能力均无法正常工作。"
+   }
+  },
+  {
+   "id": "mobile-internet-32",
+   "type": "judge",
+   "topic": "线上学习测试5",
+   "examTag": "线上学习测试5",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试5（2027-01-01导出）",
+   "stem": "在Navigation的导航体系中，通过NavPathStack来管理导航的页面栈，可以调用pushPath方法跳转到指定的NavDestination页面。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "T",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干表述正确（T）：Navigation 体系通过 NavPathStack 管理页面栈，可调用 pushPath 跳转到指定 NavDestination 页面。",
+    "detail": "一、纠错分析\n- 题干表述准确无误，判断为正确（T）。\n- 常见误区：注意区分 `NavPathStack`（用于 Navigation）和 `router`（传统页面级路由模块），不要混用两者的跳转 API。\n\n二、知识点解析\n1. 绑定方式：在组件中声明 `pageStack: NavPathStack = new NavPathStack()` 并传入 `Navigation(this.pageStack)`。\n2. 跳转执行：调用 `this.pageStack.pushPath({ name: 'TargetPage' })` 即可压栈展示对应的 `NavDestination`。"
+   }
+  },
+  {
+   "id": "mobile-internet-33",
+   "type": "judge",
+   "topic": "线上学习测试5",
+   "examTag": "线上学习测试5",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试5（2027-01-01导出）",
+   "stem": "在ArkUI Navigation路由表的跳转实践中，调用路由跳转方法时可以通过params字段向目标页面传递自定义参数，目标页面可通过对应的参数接收接口获取传递的数据。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "T",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干表述正确（T）：Navigation 路由表跳转支持通过参数字段传递自定义数据，并在目标页面接收。",
+    "detail": "一、纠错分析\n- 题干表述准确无误，判断为正确（T）。\n- 常见误区：注意实际 API 字段名在 `NavPathInfo` 中为 `param`（部分教学题干泛称为 params 字段），核心考查的是“支持传参与接收”这一机制。\n\n二、知识点解析\n1. 传参方式：`pushPath({ name, param })` 或 `pushPathByName(name, param)`。\n2. 收参方式：目标页通过对应的参数接收接口（如 `onReady` 上下文的 `pathInfo.param` 或 `getParamByName`）读取传递的数据。"
+   }
+  },
+  {
+   "id": "mobile-internet-34",
+   "type": "judge",
+   "topic": "线上学习测试5",
+   "examTag": "线上学习测试5",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试5（2027-01-01导出）",
+   "stem": "在ArkUI开发中，利用组件导航的路由拦截能力，可以实现登录状态校验：当用户尝试访问需要登录的页面时，若检测到未登录，可在拦截逻辑中终止目标页面跳转，转而跳转至登录页面。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "T",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干表述正确（T）：利用 Navigation 的路由拦截能力可在未登录时终止原跳转并重定向至登录页。",
+    "detail": "一、纠错分析\n- 题干表述准确无误，判断为正确（T）。\n- 常见误区：无需在每个受保护页面的 `aboutToAppear` 里重复写登录判断，集中式路由拦截才是规范做法。\n\n二、知识点解析\n1. 实现方式：给 `NavPathStack` 注册 `setInterception` 的 `willShow` 回调。\n2. 典型用途：统一登录鉴权、会员权限校验、页面埋点统计与非法路由兜底跳转。"
+   }
+  },
+  {
+   "id": "mobile-internet-35",
+   "type": "judge",
+   "topic": "线上学习测试5",
+   "examTag": "线上学习测试5",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试5（2027-01-01导出）",
+   "stem": "在基于ArkUI的HarmonyOS应用开发中，使用Navigation路由表模式时，需要先在路由配置文件中注册目标页面的名称和对应的页面组件构建函数，才能通过路由路径完成页面跳转。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "T",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干表述正确（T）：使用 Navigation 系统路由表模式前，需在路由配置文件中注册页面名称与构建函数。",
+    "detail": "一、纠错分析\n- 题干表述准确无误，判断为正确（T）。\n- 常见误区：若未在 `route_map.json` 注册或未在 `module.json5` 中通过 `routerMap` 指向该文件，按名称跳转会找不到目标页面。\n\n二、知识点解析\n1. 配置两步走：\n   - 在 `module.json5` 添加 `\"routerMap\": \"$profile:route_map\"`；\n   - 在 `resources/base/profile/route_map.json` 中登记每页的 `name`、`pageSourceFile` 和 `buildFunction`。"
+   }
+  },
+  {
+   "id": "mobile-internet-36",
+   "type": "judge",
+   "topic": "线上学习测试5",
+   "examTag": "线上学习测试5",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试5（2027-01-01导出）",
+   "stem": "在HarmonyOS开发实践中，router更适合实现模块间、跨Ability的页面跳转，而Navigation更适合实现单模块内部的页面切换与导航栏统一管理。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "T",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干表述正确（T）：router适合跨模块/跨页面级跳转，Navigation更适合单模块内部多页面切换与导航栏统一管理。",
+    "detail": "一、纠错分析\n- 题干表述准确无误，判断为正确（T）。\n- 常见误区：切忌把两者理解成“只能二选一且完全等价”，二者定位与适用粒度不同。\n\n二、知识点解析\n1. router：基于页面 URL 注册，适合传统独立页面间跳转。\n2. Navigation：基于组件容器与 `NavPathStack`，内置统一标题栏、工具栏、分栏自适应，是单模块内多页面切换的首选。"
+   }
+  },
+  {
+   "id": "mobile-internet-37",
+   "type": "judge",
+   "topic": "线上学习测试5",
+   "examTag": "线上学习测试5",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试5（2027-01-01导出）",
+   "stem": "某开发者在开发新闻阅读页时，希望在页面最底部固定放置“评论”“点赞”“收藏”“转发”四个操作入口，且需要在页面滚动时始终保持可见，这种场景下使用toolbarConfiguration属性实现是合适的。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "T",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干表述正确（T）：在页面底部固定展示评论、点赞、收藏、转发等常驻操作入口，适合用 toolbarConfiguration 实现。",
+    "detail": "一、纠错分析\n- 题干表述准确无误，判断为正确（T）。\n- 常见误区：顶部右上角操作放 `menus`，底部固定操作栏放 `toolbarConfiguration`，不要弄混。\n\n二、知识点解析\n1. `toolbarConfiguration` 特性：固定停靠在 Navigation/NavDestination 底部，不随主体滚动内容滑出视口。\n2. 适用场景：新闻/文章详情页底部的互动栏（评论/点赞/收藏/转发）、文档编辑器的底部快捷操作栏。"
+   }
+  },
+  {
+   "id": "mobile-internet-38",
+   "type": "judge",
+   "topic": "线上学习测试5",
+   "examTag": "线上学习测试5",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试5（2027-01-01导出）",
+   "stem": "在HarmonyOS应用开发中，使用router模块跳转到目标页面时，必须先在main_pages.json配置文件中注册目标页面的路径，否则跳转无法生效。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "T",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干表述正确（T）：使用 router 模块跳转前，目标页面路径必须先在 main_pages.json 中注册。",
+    "detail": "一、纠错分析\n- 题干表述准确无误，判断为正确（T）。\n- 常见误区：新建普通 ArkTS 文件如果不注册进 `main_pages.json`，调用 `router.pushUrl()` 会报错跳转失败。\n\n二、知识点解析\n1. 配置文件路径：`resources/base/profile/main_pages.json` 中的 `src` 数组列出所有可由 `router` 路由访问的页面路径。\n2. 对比记忆：router 靠 `main_pages.json` 注册页面；Navigation 系统路由表靠 `route_map.json` 注册子页。"
+   }
+  },
+  {
+   "id": "mobile-internet-39",
+   "type": "judge",
+   "topic": "线上学习测试5",
+   "examTag": "线上学习测试5",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试5（2027-01-01导出）",
+   "stem": "某开发者在ArkUI开发电商商品详情页时，希望在Navigation标题栏右上角放置“分享”“收藏”两个操作按钮，这种场景下使用menus属性实现是符合组件设计规范的。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "T",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干表述正确（T）：在 Navigation 标题栏右上角放置“分享”“收藏”等操作按钮，符合 menus 属性的设计规范。",
+    "detail": "一、纠错分析\n- 题干表述准确无误，判断为正确（T）。\n- 常见误区：注意右上角操作按钮用 `menus`，不要错用成底部工具栏属性 `toolbarConfiguration`。\n\n二、知识点解析\n1. `menus` 典型场景：商品详情页右上角的分享、收藏、客服或更多菜单按钮。\n2. 交互规范：每个菜单项可配置 `value`（文字）、`icon`（图标）与 `action`（点击回调），简洁直观。"
+   }
+  },
+  {
+   "id": "mobile-internet-40",
+   "type": "judge",
+   "topic": "线上学习测试5",
+   "examTag": "线上学习测试5",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试5（2027-01-01导出）",
+   "stem": "Navigation组件只能实现单栏的页面导航效果，不支持在大屏设备上自动分栏展示导航菜单和内容区。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "F",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干错误（F）：Navigation 支持 Stack、Split 和 Auto 三种模式，大屏设备上完全支持自动分栏展示导航菜单和内容区。",
+    "detail": "一、纠错分析\n- 题干说“Navigation只能实现单栏效果，不支持大屏自动分栏”是错误的：Navigation 默认的 `Auto` 模式就会在大屏（如平板、折叠屏展开态）上自动切换为左右分栏（Split）展示，因此判断为错误（F）。\n\n二、知识点解析\n1. 一多自适应能力：通过 `.mode(NavigationMode.Auto)`（默认）即可实现手机单栏、平板双栏的响应式布局。\n2. 强制模式：也可显式指定 `NavigationMode.Split` 强制分栏或 `NavigationMode.Stack` 强制单栏。"
+   }
+  },
+  {
+   "id": "mobile-internet-41",
+   "type": "single",
+   "topic": "线上学习测试4",
+   "examTag": "线上学习测试4",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试4（2027-01-01导出）",
+   "stem": "在HarmonyOS应用开发实践中，下列场景最适合使用私有自定义构建函数实现的是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "需要独立维护生命周期的独立功能模块"
+    },
+    {
+     "key": "B",
+     "text": "应用全局统一的弹窗样式，所有页面均可直接调用"
+    },
+    {
+     "key": "C",
+     "text": "多个不同页面都需要复用的统一风格按钮组件"
+    },
+    {
+     "key": "D",
+     "text": "当前商品列表组件内部重复使用的、带组件自身状态逻辑的商品卡片UI块"
+    }
+   ],
+   "correctAnswer": "D",
+   "answerFormats": {
+    "points": [],
+    "brief": "当前组件内部重复使用、且依赖组件自身状态逻辑的商品卡片UI块，最适合用私有自定义构建函数（组件内@Builder）（D）。",
+    "detail": "一、纠错分析\n- A项（需要独立维护生命周期的独立功能模块）错误，独立生命周期必须使用 `@Component` 自定义组件，`@Builder` 没有生命周期；\n- B项（应用全局统一弹窗样式）和C项（多页面复用的统一风格按钮）错误，跨页面/跨组件复用应使用全局 `@Builder` 或通用 `@Component`，而非私有 `@Builder`；\n- 正确为D项。\n\n二、知识点解析\n1. 私有 `@Builder` 选型特征：仅在当前组件内复用 + 需要通过 `this` 直接访问当前组件的状态变量和方法。\n2. 对比 `@Component`：`@Builder` 属于轻量级 UI 复用，没有独立生命周期，性能开销更小。"
+   }
+  },
+  {
+   "id": "mobile-internet-42",
+   "type": "single",
+   "topic": "线上学习测试4",
+   "examTag": "线上学习测试4",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试4（2027-01-01导出）",
+   "stem": "若ArkUI自定义组件中使用@BuilderParam装饰的属性未设置默认构建函数，以下哪种使用方式是合法的？",
+   "options": [
+    {
+     "key": "A",
+     "text": "必须在组件的aboutToAppear生命周期中动态赋值才能使用"
+    },
+    {
+     "key": "B",
+     "text": "只能通过全局自定义构建函数传入，不能使用组件内@Builder方法传入"
+    },
+    {
+     "key": "C",
+     "text": "父组件使用该子组件时必须通过尾随闭包或属性赋值传入对应UI结构"
+    },
+    {
+     "key": "D",
+     "text": "组件运行时会自动渲染空占位，无需传入任何内容"
+    }
+   ],
+   "correctAnswer": "C",
+   "answerFormats": {
+    "points": [],
+    "brief": "@BuilderParam 未设置默认构建函数时，父组件调用时必须通过尾随闭包或属性赋值传入对应UI结构（C）。",
+    "detail": "一、纠错分析\n- A项（在 aboutToAppear 动态赋值）错误，`@BuilderParam` 需在组件构造初始化阶段传入，不能靠生命周期事后补救；\n- B项（只能通过全局函数传入）错误，`@BuilderParam` 既可以接收全局 `@Builder`，也可以接收父组件内部的局部 `@Builder`；\n- D项（自动渲染空占位）错误，未设默认值且未传参会触发编译/运行错误，不会静默渲染空占位；\n- 正确为C项。\n\n二、知识点解析\n1. `@BuilderParam` 传参两种方式：\n   - 构造参数属性赋值：`Child({ customBuilder: this.myBuilder })`；\n   - 尾随闭包语法：`Child() { Text('插槽内容') }`（当存在唯一或最后一个 `@BuilderParam` 时）。"
+   }
+  },
+  {
+   "id": "mobile-internet-43",
+   "type": "single",
+   "topic": "线上学习测试4",
+   "examTag": "线上学习测试4",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试4（2027-01-01导出）",
+   "stem": "在HarmonyOS页面的build()方法中调用已定义的全局@Builder构建函数，下列写法正确的是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "必须通过this关键字调用全局构建函数"
+    },
+    {
+     "key": "B",
+     "text": "必须先导入Builder模块才能调用同文件内的全局构建函数"
+    },
+    {
+     "key": "C",
+     "text": "必须使用new关键字实例化后才能调用"
+    },
+    {
+     "key": "D",
+     "text": "直接通过函数名调用，无需this前缀"
+    }
+   ],
+   "correctAnswer": "D",
+   "answerFormats": {
+    "points": [],
+    "brief": "在页面的 build() 中调用全局 @Builder 构建函数，直接通过函数名调用即可，无需 this 前缀（D）。",
+    "detail": "一、纠错分析\n- A项（必须通过this调用）错误，`this.函数名()` 是调用组件内部“私有 `@Builder`”的写法，全局函数不属于组件实例，不能加 `this`；\n- B项（同文件也必须导入Builder模块）错误，`@Builder` 是内置装饰器，同文件内的全局构建函数可直接调用；\n- C项（必须用new实例化）错误，`@Builder` 是普通构建函数，不是类，不能 `new`；\n- 正确为D项（直接通过函数名调用，无需this前缀）。\n\n二、知识点解析\n1. 调用方式速记：\n   - 全局 `@Builder`：定义在组件外，用 `function` 关键字，调用写 `myGlobalBuilder()`；\n   - 私有 `@Builder`：定义在组件内，不写 `function`，调用写 `this.myLocalBuilder()`。"
+   }
+  },
+  {
+   "id": "mobile-internet-44",
+   "type": "single",
+   "topic": "线上学习测试4",
+   "examTag": "线上学习测试4",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试4（2027-01-01导出）",
+   "stem": "在ArkUI中，若希望@BuilderParam属性在父组件未传入内容时显示默认UI，下列做法正确的是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "为@BuilderParam属性直接赋值一个定义好的@Builder函数作为默认内容"
+    },
+    {
+     "key": "B",
+     "text": "@BuilderParam不支持设置默认值，必须由父组件传入"
+    },
+    {
+     "key": "C",
+     "text": "默认UI只能写在build()函数的固定位置，无法通过@BuilderParam设置"
+    },
+    {
+     "key": "D",
+     "text": "必须搭配@Required装饰器才能设置默认内容"
+    }
+   ],
+   "correctAnswer": "A",
+   "answerFormats": {
+    "points": [],
+    "brief": "为 @BuilderParam 属性直接赋值一个定义好的 @Builder 函数，即可在父组件未传入内容时显示默认UI（A）。",
+    "detail": "一、纠错分析\n- B项（不支持设置默认值）错误，`@BuilderParam` 完全支持通过赋值默认 `@Builder` 函数提供兜底 UI；\n- C项（默认UI只能写在build固定位置）错误，直接初始化 `@BuilderParam` 属性即可实现优雅的默认插槽；\n- D项（必须搭配@Required）错误，`@Required` 恰恰表示“父组件必须显式传参”，与默认兜底需求相反；\n- 正确为A项。\n\n二、知识点解析\n1. 默认值写法示例：`@BuilderParam content: () => void = this.defaultBuilder;`。\n2. 渲染行为：父组件传了就渲染父组件的内容，没传则自动渲染 `defaultBuilder` 定义的默认 UI。"
+   }
+  },
+  {
+   "id": "mobile-internet-45",
+   "type": "single",
+   "topic": "线上学习测试4",
+   "examTag": "线上学习测试4",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试4（2027-01-01导出）",
+   "stem": "在自定义组件内部调用当前组件定义的私有自定义构建函数时，下列写法正确的是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "不能在build()函数中调用"
+    },
+    {
+     "key": "B",
+     "text": "必须通过全局作用域调用"
+    },
+    {
+     "key": "C",
+     "text": "直接通过this.函数名()的方式调用"
+    },
+    {
+     "key": "D",
+     "text": "必须先导入才能调用"
+    }
+   ],
+   "correctAnswer": "C",
+   "answerFormats": {
+    "points": [],
+    "brief": "在自定义组件内部调用当前组件定义的私有自定义构建函数，应通过 this.函数名() 调用（C）。",
+    "detail": "一、纠错分析\n- A项（不能在build()中调用）错误，UI 构建函数核心就是在 `build()` 或其他 `@Builder` 中调用；\n- B项（必须通过全局作用域调用）错误，私有构建函数是组件成员方法，不在全局作用域；\n- D项（必须先导入才能调用）错误，当前组件内部成员方法无需导入；\n- 正确为C项（直接通过 `this.函数名()` 的方式调用）。\n\n二、知识点解析\n1. 私有 `@Builder` 定义语法：在 `@Component` 内写 `@Builder myItem() { ... }`（无 `function` 关键字）。\n2. 调用语法：在同组件 `build()` 中使用 `this.myItem()` 调用，并可访问组件内 `this.xxx` 状态变量。"
+   }
+  },
+  {
+   "id": "mobile-internet-46",
+   "type": "single",
+   "topic": "线上学习测试4",
+   "examTag": "线上学习测试4",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试4（2027-01-01导出）",
+   "stem": "下列关于HarmonyOS ArkUI中私有自定义构建函数（组件内@Builder）内部this指向的说法，正确的是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "this为undefined，必须通过bind方法手动绑定才能访问组件属性"
+    },
+    {
+     "key": "B",
+     "text": "this绑定到当前所属的自定义组件实例，可以直接访问组件内的状态变量和方法"
+    },
+    {
+     "key": "C",
+     "text": "this指向全局window对象，无法访问组件内部属性"
+    },
+    {
+     "key": "D",
+     "text": "this指向调用该构建函数的父组件实例"
+    }
+   ],
+   "correctAnswer": "B",
+   "answerFormats": {
+    "points": [],
+    "brief": "私有自定义构建函数（组件内@Builder）内部的 this 绑定到当前所属自定义组件实例，可直接访问组件状态和方法（B）。",
+    "detail": "一、纠错分析\n- A项（this为undefined）错误，`this` 为 `undefined` 是“全局 `@Builder`”的特点，不是私有 `@Builder`；\n- C项（指向全局window对象）错误，ArkTS 组件内私有方法绑定的是当前组件实例；\n- D项（指向父组件实例）错误，直接在本组件内调用时指向当前所属组件自身实例；\n- 正确为B项。\n\n二、知识点解析\n1. `this` 指向核心对比：\n   - 私有 `@Builder`：`this` 指向当前自定义组件实例，可直接读写 `@State` 等成员；\n   - 全局 `@Builder`：`this` 为 `undefined`，不绑定任何组件实例，所需数据必须通过参数传入。"
+   }
+  },
+  {
+   "id": "mobile-internet-47",
+   "type": "single",
+   "topic": "线上学习测试4",
+   "examTag": "线上学习测试4",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试4（2027-01-01导出）",
+   "stem": "若ArkUI自定义组件中某个@BuilderParam属性未设置默认构建函数，且父组件使用该组件时既未通过构造参数传入对应构建函数，也未使用尾随闭包传入内容，会出现什么情况？",
+   "options": [
+    {
+     "key": "A",
+     "text": "自动渲染一个默认的Text组件显示\"未定义内容\""
+    },
+    {
+     "key": "B",
+     "text": "自动使用父组件的build函数内容作为默认值"
+    },
+    {
+     "key": "C",
+     "text": "编译或运行阶段抛出错误，提示必须为该@BuilderParam传入对应的UI内容"
+    },
+    {
+     "key": "D",
+     "text": "组件正常渲染，该位置显示空白"
+    }
+   ],
+   "correctAnswer": "C",
+   "answerFormats": {
+    "points": [],
+    "brief": "@BuilderParam 未设默认值且父组件未通过构造参数或尾随闭包传入内容时，编译或运行阶段会抛出错误（C）。",
+    "detail": "一、纠错分析\n- A项（自动渲染Text显示未定义内容）、B项（自动使用父组件build函数）、D项（正常渲染显示空白）均错误，ArkTS 不会替未初始化的 `@BuilderParam` 伪造默认内容或静默忽略；\n- 正确为C项（编译或运行阶段抛出错误，提示必须为该@BuilderParam传入对应的UI内容）。\n\n二、知识点解析\n1. 安全实践：定义 `@BuilderParam` 时，若允许父组件不传，务必指定默认 `@Builder` 函数；若强制父组件必传，建议叠加 `@Required` 装饰器在编译期尽早暴露漏传问题。"
+   }
+  },
+  {
+   "id": "mobile-internet-48",
+   "type": "single",
+   "topic": "线上学习测试4",
+   "examTag": "线上学习测试4",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试4（2027-01-01导出）",
+   "stem": "若一个自定义组件定义了两个@BuilderParam属性：header和content，且都不是最后一个参数位置，关于尾随闭包的使用下列说法正确的是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "尾随闭包会同时给所有@BuilderParam属性赋值相同的内容"
+    },
+    {
+     "key": "B",
+     "text": "存在多个@BuilderParam时完全不能使用尾随闭包语法"
+    },
+    {
+     "key": "C",
+     "text": "尾随闭包只会自动赋值给参数列表中最后一个@BuilderParam属性，其他@BuilderParam需要在构造括号内显式传入"
+    },
+    {
+     "key": "D",
+     "text": "可以通过两个连续的尾随闭包分别给header和content赋值"
+    }
+   ],
+   "correctAnswer": "C",
+   "answerFormats": {
+    "points": [],
+    "brief": "自定义组件存在多个 @BuilderParam 时，尾随闭包只能赋值给参数列表最后一个 @BuilderParam，其余须在构造括号内显式传入（C）。",
+    "detail": "一、纠错分析\n- A项（同时给所有属性赋相同内容）错误，尾随闭包只对应单一目标插槽；\n- B项（完全不能使用尾随闭包）错误，只要最后一个 `@BuilderParam` 满足条件即可用尾随闭包（注：ArkUI 规范中通常在仅有一个 `@BuilderParam` 或作为尾随参数时使用，多插槽时其余必须在括号内显式传参）；\n- D项（用两个连续尾随闭包分别赋值）错误，ArkTS 语法不支持连续写多个尾随闭包；\n- 正确为C项。\n\n二、知识点解析\n1. 尾随闭包语法糖规则：一个组件调用后面最多只能跟一个 `{ ... }` 尾随闭包。\n2. 多插槽推荐写法：当组件有 `header`、`content` 等多个 `@BuilderParam` 时，最清晰的写法是在构造对象 `{ header: ..., content: ... }` 中逐一具名传入。"
+   }
+  },
+  {
+   "id": "mobile-internet-49",
+   "type": "single",
+   "topic": "线上学习测试4",
+   "examTag": "线上学习测试4",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试4（2027-01-01导出）",
+   "stem": "下列场景中，最适合使用HarmonyOS全局@Builder自定义构建函数实现的是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "封装应用内通用的统一样式按钮、空状态提示等跨页面复用UI片段"
+    },
+    {
+     "key": "B",
+     "text": "定义拥有独立生命周期的可复用页面模块"
+    },
+    {
+     "key": "C",
+     "text": "实现需要双向绑定状态的复杂表单项"
+    },
+    {
+     "key": "D",
+     "text": "实现需要绑定组件内部状态、和组件逻辑强耦合的UI片段"
+    }
+   ],
+   "correctAnswer": "A",
+   "answerFormats": {
+    "points": [],
+    "brief": "全局 @Builder 最适合封装应用内通用的统一样式按钮、空状态提示等跨页面复用的轻量UI片段（A）。",
+    "detail": "一、纠错分析\n- B项（拥有独立生命周期的页面模块）错误，需要生命周期必须用 `@Component`；\n- C项（双向绑定状态的复杂表单项）错误，复杂状态与双向绑定应封装为 `@Component`（配合 `@Link`）；\n- D项（和当前组件内部状态强耦合的UI片段）错误，强依赖当前组件内部状态应使用“私有 `@Builder`”；\n- 正确为A项。\n\n二、知识点解析\n1. 全局 `@Builder` 最佳场景：无独立状态、无生命周期需求、纯靠外部传参驱动、且需要在多个页面/组件间复用的公共 UI 片段（如空状态占位、统一标签、通用按钮样式）。\n2. 导出方式：使用 `export @Builder function MyCommonUI(...) { ... }` 即可跨文件导入复用。"
+   }
+  },
+  {
+   "id": "mobile-internet-50",
+   "type": "single",
+   "topic": "线上学习测试4",
+   "examTag": "线上学习测试4",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试4（2027-01-01导出）",
+   "stem": "ArkUI中@BuilderParam装饰器的主要用途是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "监听组件属性的变化并自动刷新UI"
+    },
+    {
+     "key": "B",
+     "text": "定义组件之间共享的全局状态"
+    },
+    {
+     "key": "C",
+     "text": "声明一个可接收外部传入UI构建函数的属性，实现组件内容插槽化"
+    },
+    {
+     "key": "D",
+     "text": "为组件添加持久化本地存储能力"
+    }
+   ],
+   "correctAnswer": "C",
+   "answerFormats": {
+    "points": [],
+    "brief": "ArkUI 中 @BuilderParam 装饰器的主要用途是声明可接收外部 UI 构建函数的属性，实现组件内容插槽化（C）。",
+    "detail": "一、纠错分析\n- A项（监听属性变化刷新UI）错误，监听变化是 `@Watch` 装饰器的作用；\n- B项（定义全局共享状态）错误，全局共享状态是 `AppStorage`/`@StorageLink` 的作用；\n- D项（持久化本地存储）错误，本地持久化是 `PersistentStorage` 或 Preferences 的作用；\n- 正确为C项。\n\n二、知识点解析\n1. 插槽思想：`@BuilderParam` 类似 Vue 的 `slot` 或 React 的 `children`/render prop，让子组件固定外框布局，把内部可变区域交由父组件传入自定义 UI。\n2. 配合使用：通常由父组件提供 `@Builder` 函数或尾随闭包，子组件用 `@BuilderParam` 接收并在 `build()` 中调用占位。"
+   }
+  },
+  {
+   "id": "mobile-internet-51",
+   "type": "single",
+   "topic": "线上学习测试4",
+   "examTag": "线上学习测试4",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试4（2027-01-01导出）",
+   "stem": "在HarmonyOS ArkTS开发中，@Builder装饰器的核心作用是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "给组件添加圆角、边框等样式"
+    },
+    {
+     "key": "B",
+     "text": "监听组件的状态变化"
+    },
+    {
+     "key": "C",
+     "text": "定义可复用的UI布局片段"
+    },
+    {
+     "key": "D",
+     "text": "实现组件的懒加载"
+    }
+   ],
+   "correctAnswer": "C",
+   "answerFormats": {
+    "points": [],
+    "brief": "ArkTS 中 @Builder 装饰器的核心作用是定义可复用的轻量级 UI 布局片段（C）。",
+    "detail": "一、纠错分析\n- A项（添加圆角边框样式）错误，复用样式属性应使用 `@Styles` 或 `@Extend`，不是 `@Builder`；\n- B项（监听状态变化）错误，监听状态变化是 `@Watch`；\n- D项（实现组件懒加载）错误，列表懒加载使用 `LazyForEach`；\n- 正确为C项（定义可复用的UI布局片段）。\n\n二、知识点解析\n1. ArkUI 复用装饰器三兄弟区分：\n   - `@Builder`：复用“组件结构/UI布局片段”；\n   - `@Styles`：复用“通用属性和事件”；\n   - `@Extend`：扩展“特定原生组件的私有样式”。"
+   }
+  },
+  {
+   "id": "mobile-internet-52",
+   "type": "single",
+   "topic": "线上学习测试4",
+   "examTag": "线上学习测试4",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试4（2027-01-01导出）",
+   "stem": "下列关于HarmonyOS全局@Builder自定义构建函数返回值的描述，正确的是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "返回值类型必须声明为BuilderType"
+    },
+    {
+     "key": "B",
+     "text": "不需要写返回值，函数体内直接声明UI描述即可"
+    },
+    {
+     "key": "C",
+     "text": "必须显式return一个组件对象"
+    },
+    {
+     "key": "D",
+     "text": "必须显式声明返回值类型为void"
+    }
+   ],
+   "correctAnswer": "B",
+   "answerFormats": {
+    "points": [],
+    "brief": "全局 @Builder 构建函数不需要写 return 返回值，在函数体内直接编写声明式 UI 描述即可（B）。",
+    "detail": "一、纠错分析\n- A项（必须声明为BuilderType）错误，ArkTS 中无此强制返回类型要求；\n- C项（必须显式return组件对象）错误，ArkUI 声明式语法禁止在 `@Builder` 函数体内 `return` 组件；\n- D项（必须显式声明void）错误，无需强制显式书写 `: void`；\n- 正确为B项（不需要写返回值，函数体内直接声明UI描述即可）。\n\n二、知识点解析\n1. 声明式语法特征：与组件的 `build()` 方法一样，`@Builder` 函数体内直接罗列 `Column() { Text(...) }` 等 UI 组件树，编译器会自动将其转换为渲染指令。"
+   }
+  },
+  {
+   "id": "mobile-internet-53",
+   "type": "single",
+   "topic": "线上学习测试4",
+   "examTag": "线上学习测试4",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试4（2027-01-01导出）",
+   "stem": "HarmonyOS中，全局@Builder自定义构建函数的正确定义位置是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "必须定义在build()方法内部"
+    },
+    {
+     "key": "B",
+     "text": "必须定义在@Entry修饰的页面组件内部"
+    },
+    {
+     "key": "C",
+     "text": "必须定义在@Component修饰的自定义组件内部"
+    },
+    {
+     "key": "D",
+     "text": "定义在任意@Component组件外部的全局作用域"
+    }
+   ],
+   "correctAnswer": "D",
+   "answerFormats": {
+    "points": [],
+    "brief": "全局 @Builder 自定义构建函数必须定义在任意 @Component 组件外部的全局作用域（D）。",
+    "detail": "一、纠错分析\n- A项（build()方法内部）错误，`build()` 内只能写 UI 描述，不能定义 `@Builder` 函数；\n- B项（@Entry页面组件内部）和C项（@Component自定义组件内部）错误，定义在组件内部的是“私有自定义构建函数”，不是“全局”的；\n- 正确为D项（定义在任意@Component组件外部的全局作用域）。\n\n二、知识点解析\n1. 语法差异：\n   - 全局 `@Builder`：写在组件 `struct` 外部，必须带 `function` 关键字：`@Builder function MyBuilder() {}`；\n   - 私有 `@Builder`：写在组件 `struct` 内部，不带 `function` 关键字：`@Builder myBuilder() {}`。"
+   }
+  },
+  {
+   "id": "mobile-internet-54",
+   "type": "single",
+   "topic": "线上学习测试4",
+   "examTag": "线上学习测试4",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试4（2027-01-01导出）",
+   "stem": "若自定义组件Card中定义了`@BuilderParam content: () => void`作为唯一的插槽参数，下列写法符合ArkUI尾随闭包语法的是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "Card(Text('内容'))"
+    },
+    {
+     "key": "B",
+     "text": "Card() { Text('内容') }"
+    },
+    {
+     "key": "C",
+     "text": "Card.content(Text('内容'))"
+    },
+    {
+     "key": "D",
+     "text": "{ Card() Text('内容') }"
+    }
+   ],
+   "correctAnswer": "B",
+   "answerFormats": {
+    "points": [],
+    "brief": "ArkUI 尾随闭包正确写法为在组件调用括号后紧跟花括号：Card() { Text('内容') }（B）。",
+    "detail": "一、纠错分析\n- A项（Card(Text('内容'))）错误，不能把组件直接作为位置实参放进圆括号内；\n- C项（Card.content(...)）错误，组件插槽不能通过点语法静态调用；\n- D项（{ Card() Text('内容') }）错误，花括号位置完全颠倒，不符合语法；\n- 正确为B项（`Card() { Text('内容') }`）。\n\n二、知识点解析\n1. 尾随闭包本质：当自定义组件有且仅有一个 `@BuilderParam`（或作为尾部插槽）时，紧跟在 `ComponentName()` 后面的 `{ ... }` 会被编译器自动转换为传入该 `@BuilderParam` 的匿名构建函数。"
+   }
+  },
+  {
+   "id": "mobile-internet-55",
+   "type": "single",
+   "topic": "线上学习测试4",
+   "examTag": "线上学习测试4",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试4（2027-01-01导出）",
+   "stem": "HarmonyOS全局@Builder自定义构建函数内部的this指向是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "AppStorage全局存储对象"
+    },
+    {
+     "key": "B",
+     "text": "调用该Builder的组件实例"
+    },
+    {
+     "key": "C",
+     "text": "undefined，全局Builder不绑定组件实例this"
+    },
+    {
+     "key": "D",
+     "text": "当前页面的Entry组件实例"
+    }
+   ],
+   "correctAnswer": "C",
+   "answerFormats": {
+    "points": [],
+    "brief": "全局 @Builder 自定义构建函数内部的 this 指向为 undefined，不绑定任何组件实例（C）。",
+    "detail": "一、纠错分析\n- A项（AppStorage）、B项（调用该Builder的组件实例）、D项（当前页面Entry组件实例）均错误，全局 `@Builder` 独立于组件实例之外，没有绑定的 `this` 上下文；\n- 正确为C项（undefined，全局Builder不绑定组件实例this）。\n\n二、知识点解析\n1. 数据传入规范：正因全局 `@Builder` 中 `this` 为 `undefined`，若需显示动态数据，必须通过函数参数传入（按值传递，或传入对象字面量按引用传递以触发状态刷新）。"
+   }
+  },
+  {
+   "id": "mobile-internet-56",
+   "type": "single",
+   "topic": "线上学习测试4",
+   "examTag": "线上学习测试4",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试4（2027-01-01导出）",
+   "stem": "下列关于@Builder和@BuilderParam的描述，错误的是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "@Builder定义的函数可以直接在UI描述中调用，@BuilderParam装饰的属性需要在组件内作为UI内容占位"
+    },
+    {
+     "key": "B",
+     "text": "@BuilderParam可以将@Builder定义的函数作为传入值"
+    },
+    {
+     "key": "C",
+     "text": "@Builder和@BuilderParam都可以直接定义在组件内部，也都可以定义为全局函数"
+    },
+    {
+     "key": "D",
+     "text": "@Builder用于定义可复用的UI片段，@BuilderParam用于接收外部传入的UI片段"
+    }
+   ],
+   "correctAnswer": "C",
+   "answerFormats": {
+    "points": [],
+    "brief": "@BuilderParam 只能定义在自定义组件内部作为属性，不能定义为全局函数，因此C项错误。",
+    "detail": "一、纠错分析\n- A、B、D三项关于 `@Builder` 与 `@BuilderParam` 的职责与配合方式均准确无误；\n- C项错误：`@Builder` 既可定义为组件内私有函数，也可定义为全局函数；但 `@BuilderParam` 是组件成员变量装饰器，只能定义在 `@Component` 内部，绝不能定义为全局函数；\n- 题目问“错误的是”，故正确为C项。\n\n二、知识点解析\n1. 作用域对比：\n   - `@Builder`：支持组件内（私有） + 组件外（全局）；\n   - `@BuilderParam`：仅支持组件内（声明插槽属性）。"
+   }
+  },
+  {
+   "id": "mobile-internet-57",
+   "type": "single",
+   "topic": "线上学习测试4",
+   "examTag": "线上学习测试4",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试4（2027-01-01导出）",
+   "stem": "当自定义组件的@BuilderParam属性被@Required标记后，下列哪种使用方式会产生错误？",
+   "options": [
+    {
+     "key": "A",
+     "text": "父组件显式在构造参数中传入定义好的@Builder函数"
+    },
+    {
+     "key": "B",
+     "text": "父组件通过尾随闭包传入对应的UI内容"
+    },
+    {
+     "key": "C",
+     "text": "父组件传入的闭包内包含多个嵌套组件"
+    },
+    {
+     "key": "D",
+     "text": "父组件使用该组件时不传递该@BuilderParam对应的内容"
+    }
+   ],
+   "correctAnswer": "D",
+   "answerFormats": {
+    "points": [],
+    "brief": "@BuilderParam 被 @Required 标记后表示必填插槽，父组件不传递对应内容会产生编译错误（D）。",
+    "detail": "一、纠错分析\n- A项（构造参数传入@Builder函数）、B项（尾随闭包传入UI内容）、C项（闭包内包含多个嵌套组件）均为合法传参方式；\n- D项错误（即本题要选的报错情况）：`@Required` 强制要求父组件实例化时必须为该 `@BuilderParam` 提供 UI 内容，漏传会直接报错；\n- 正确为D项。\n\n二、知识点解析\n1. `@Required` 作用：修饰 `@Prop` 或 `@BuilderParam` 等属性，在编译阶段强制校验调用方必须显式传参，提升组件接口健壮性。"
+   }
+  },
+  {
+   "id": "mobile-internet-58",
+   "type": "single",
+   "topic": "线上学习测试4",
+   "examTag": "线上学习测试4",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试4（2027-01-01导出）",
+   "stem": "关于HarmonyOS中私有自定义构建函数的访问范围，下列说法正确的是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "可以跨HAP包被其他组件调用"
+    },
+    {
+     "key": "B",
+     "text": "可以在整个应用的所有组件中被调用"
+    },
+    {
+     "key": "C",
+     "text": "仅能在定义该函数的当前自定义组件内部调用"
+    },
+    {
+     "key": "D",
+     "text": "可以被同一模块下的所有组件调用"
+    }
+   ],
+   "correctAnswer": "C",
+   "answerFormats": {
+    "points": [],
+    "brief": "私有自定义构建函数仅能在定义该函数的当前自定义组件内部调用（C）。",
+    "detail": "一、纠错分析\n- A项（跨HAP包调用）、B项（整个应用所有组件调用）、D项（同模块所有组件调用）均错误，私有 `@Builder` 属于当前组件的私有成员方法，外部组件无法直接调用；\n- 正确为C项（仅能在定义该函数的当前自定义组件内部调用）。\n\n二、知识点解析\n1. 跨组件复用策略：若需多个组件或跨文件复用同一 UI 片段，应将其提取为 `export @Builder function ...` 全局自定义构建函数，或封装为独立 `@Component`。"
+   }
+  },
+  {
+   "id": "mobile-internet-59",
+   "type": "single",
+   "topic": "线上学习测试4",
+   "examTag": "线上学习测试4",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试4（2027-01-01导出）",
+   "stem": "在HarmonyOS ArkUI开发中，使用@Builder装饰器定义私有自定义构建函数时，下列关于函数定义位置的描述正确的是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "必须定义在@Component装饰的自定义组件内部，仅可在当前组件内调用"
+    },
+    {
+     "key": "B",
+     "text": "必须定义在@Component装饰的自定义组件外部，可全局跨组件调用"
+    },
+    {
+     "key": "C",
+     "text": "必须定义在Entry入口文件的最外层，所有页面均可直接调用"
+    },
+    {
+     "key": "D",
+     "text": "可以定义在任意位置，调用时自动识别作用域"
+    }
+   ],
+   "correctAnswer": "A",
+   "answerFormats": {
+    "points": [],
+    "brief": "私有自定义构建函数必须定义在 @Component 装饰的自定义组件内部，且仅可在当前组件内调用（A）。",
+    "detail": "一、纠错分析\n- B项（定义在组件外部可全局跨组件调用）错误，这是“全局 `@Builder`”的定义位置与范围；\n- C项（必须定义在Entry文件最外层）错误，与私有构建函数定义规则不符；\n- D项（任意位置自动识别）错误，定义在组件内外决定了它是私有还是全局，语法和 `this` 指向完全不同；\n- 正确为A项。\n\n二、知识点解析\n1. 私有 vs 全局定义位置：\n   - 组件内部（`@Component struct { @Builder foo() {} }`）= 私有自定义构建函数；\n   - 组件外部（`@Builder function foo() {}`）= 全局自定义构建函数。"
+   }
+  },
+  {
+   "id": "mobile-internet-60",
+   "type": "single",
+   "topic": "线上学习测试4",
+   "examTag": "线上学习测试4",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试4（2027-01-01导出）",
+   "stem": "在HarmonyOS ArkTS开发中，若要定义一个可在多个页面、多个组件中复用的全局自定义构建函数，需要使用以下哪个装饰器进行修饰？",
+   "options": [
+    {
+     "key": "A",
+     "text": "@Component"
+    },
+    {
+     "key": "B",
+     "text": "@Builder"
+    },
+    {
+     "key": "C",
+     "text": "@Entry"
+    },
+    {
+     "key": "D",
+     "text": "@State"
+    }
+   ],
+   "correctAnswer": "B",
+   "answerFormats": {
+    "points": [],
+    "brief": "定义可在多页面、多组件复用的全局自定义构建函数，应使用 @Builder 装饰器（B）。",
+    "detail": "一、纠错分析\n- A项（@Component）错误，用于声明具备独立状态和生命周期的自定义组件结构体；\n- C项（@Entry）错误，用于标记页面的入口根组件；\n- D项（@State）错误，用于声明组件内部响应式状态变量；\n- 正确为B项（@Builder）。\n\n二、知识点解析\n1. 四个基础装饰器速记：`@Entry` 标入口页面、`@Component` 造自定义组件、`@State` 管组件状态、`@Builder` 抽轻量 UI 构建函数。"
+   }
+  },
+  {
+   "id": "mobile-internet-61",
+   "type": "judge",
+   "topic": "线上学习测试4",
+   "examTag": "线上学习测试4",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试4（2027-01-01导出）",
+   "stem": "一个自定义组件中如果声明了多个@BuilderParam属性，在调用时所有的@BuilderParam参数都可以通过尾随闭包的方式进行赋值。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "F",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干错误（F）：一个组件调用最多只能使用一个尾随闭包，无法通过尾随闭包给多个 @BuilderParam 全部赋值。",
+    "detail": "一、纠错分析\n- 题干说“所有@BuilderParam参数都可以通过尾随闭包赋值”是错误的：ArkTS 尾随闭包语法只能为单一目标 `@BuilderParam`（唯一或最后一个）传值，存在多个 `@BuilderParam` 时，其余插槽必须在构造参数括号内通过键值对显式传入，因此判断为错误（F）。\n\n二、知识点解析\n1. 多插槽传参规范：`MyCard({ header: this.headerUI, footer: this.footerUI })`。\n2. 单插槽简写：仅有一个 `@BuilderParam` 时才推荐用尾随闭包 `MyCard() { ... }`。"
+   }
+  },
+  {
+   "id": "mobile-internet-62",
+   "type": "judge",
+   "topic": "线上学习测试4",
+   "examTag": "线上学习测试4",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试4（2027-01-01导出）",
+   "stem": "@BuilderParam装饰器用于声明一个UI插槽类型的参数，用来接收外部传入的自定义构建函数或者UI描述内容。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "T",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干表述正确（T）：@BuilderParam 用于声明 UI 插槽类型属性，接收外部传入的构建函数或 UI 内容。",
+    "detail": "一、纠错分析\n- 题干表述准确无误，判断为正确（T）。\n- 常见误区：注意 `@Builder` 是“生产/定义 UI 片段”，`@BuilderParam` 是“接收/占用 UI 插槽”。\n\n二、知识点解析\n1. 典型应用：弹窗容器、卡片容器、自定义导航栏等需要将内部内容区域开放给调用方定制的通用组件。"
+   }
+  },
+  {
+   "id": "mobile-internet-63",
+   "type": "judge",
+   "topic": "线上学习测试4",
+   "examTag": "线上学习测试4",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试4（2027-01-01导出）",
+   "stem": "Harmony中私有自定义构建函数的参数如果是状态变量，按引用传递时，当状态变量发生变化，构建函数内对应的UI会自动触发刷新。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "T",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干表述正确（T）：@Builder 参数按引用传递（对象字面量形式）状态变量时，状态变化会自动触发 UI 刷新。",
+    "detail": "一、纠错分析\n- 题干表述准确无误，判断为正确（T）。\n- 常见误区：若改为“按值传递”（直接传基本类型值），状态变量更新时 `@Builder` 内部 UI 不会自动刷新。\n\n二、知识点解析\n1. 两种传参规则：\n   - 按值传递（默认）：传基础类型值，状态改变不触发 `@Builder` 内 UI 更新；\n   - 按引用传递：参数声明为对象接口且调用时按对象字面量 `{ paramA: this.stateVar }` 传入，状态改变会自动触发 UI 刷新。"
+   }
+  },
+  {
+   "id": "mobile-internet-64",
+   "type": "judge",
+   "topic": "线上学习测试4",
+   "examTag": "线上学习测试4",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试4（2027-01-01导出）",
+   "stem": "在ArkUI中，使用@Required装饰的@BuilderParam属性，在组件实例化时必须传入对应的UI内容，否则编译阶段会报错。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "T",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干表述正确（T）：被 @Required 装饰的 @BuilderParam 在实例化时必须传入 UI 内容，否则编译报错。",
+    "detail": "一、纠错分析\n- 题干表述准确无误，判断为正确（T）。\n- 常见误区：不要把 `@Required` 误解为“运行时可选校验”，它会在编译阶段直接拦截漏传。\n\n二、知识点解析\n1. `@Required` 常见搭配：与 `@Prop`、`@BuilderParam` 联用，明确告知调用方该参数为必填项。"
+   }
+  },
+  {
+   "id": "mobile-internet-65",
+   "type": "judge",
+   "topic": "线上学习测试4",
+   "examTag": "线上学习测试4",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试4（2027-01-01导出）",
+   "stem": "在ArkUI中，@BuilderParam装饰的属性只能接收全局定义的@Builder函数，不能接收组件内部定义的@Builder函数。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "F",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干错误（F）：@BuilderParam 既可以接收全局 @Builder 函数，也可以接收组件内部定义的私有 @Builder 函数。",
+    "detail": "一、纠错分析\n- 题干说“只能接收全局@Builder，不能接收组件内部@Builder”是错误的：`@BuilderParam` 两者都能接收，父组件传入自身私有 `@Builder` 时还可以按需绑定 `this` 上下文，因此判断为错误（F）。\n\n二、知识点解析\n1. 传参灵活性：父组件既可传全局函数 `globalBuilder`，也可传自身局部函数 `this.localBuilder`（必要时通过箭头函数 `() => { this.localBuilder() }` 保持父组件 `this` 指向）或直接使用尾随闭包。"
+   }
+  },
+  {
+   "id": "mobile-internet-66",
+   "type": "judge",
+   "topic": "线上学习测试4",
+   "examTag": "线上学习测试4",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试4（2027-01-01导出）",
+   "stem": "Harmony中私有自定义构建函数和全局自定义构建函数的核心区别之一是，私有构建函数可以直接访问所属组件内的状态变量与普通成员变量，而全局构建函数无法直接访问特定组件的内部成员。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "T",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干表述正确（T）：私有构建函数可直接访问所属组件状态与成员变量，而全局构建函数不能直接访问特定组件内部成员。",
+    "detail": "一、纠错分析\n- 题干表述准确无误，判断为正确（T）。\n- 常见误区：全局 `@Builder` 中写 `this.xxx` 会报错或取到 `undefined`，必须通过函数形参传值。\n\n二、知识点解析\n1. 核心差异总结：私有 `@Builder` 绑定当前组件实例 `this`，适合组件内强耦合 UI；全局 `@Builder` 无组件 `this`，适合跨页面纯参数驱动复用。"
+   }
+  },
+  {
+   "id": "mobile-internet-67",
+   "type": "judge",
+   "topic": "线上学习测试4",
+   "examTag": "线上学习测试4",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试4（2027-01-01导出）",
+   "stem": "在ArkUI中，全局自定义构建函数和组件内自定义构建函数都可以通过this访问组件的状态变量。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "F",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干错误（F）：只有组件内私有自定义构建函数可以通过 this 访问组件状态变量，全局构建函数中 this 为 undefined。",
+    "detail": "一、纠错分析\n- 题干错在“全局自定义构建函数也可以通过this访问组件状态变量”：全局 `@Builder` 定义在组件外部，不绑定任何组件实例，内部 `this` 为 `undefined`，无法通过 `this` 访问组件状态，因此判断为错误（F）。\n\n二、知识点解析\n1. 记忆锚点：组件内（私有）→ 有 `this`；组件外（全局）→ 无 `this`（靠传参）。"
+   }
+  },
+  {
+   "id": "mobile-internet-68",
+   "type": "judge",
+   "topic": "线上学习测试4",
+   "examTag": "线上学习测试4",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试4（2027-01-01导出）",
+   "stem": "在HarmonyOS ArkTS开发中，使用@Builder装饰的私有自定义构建函数，只能在当前所属的自定义组件内部被调用，无法被其他组件直接访问。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "T",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干表述正确（T）：组件内私有 @Builder 只能在当前所属自定义组件内部调用，其他组件无法直接访问。",
+    "detail": "一、纠错分析\n- 题干表述准确无误，判断为正确（T）。\n- 常见误区：虽然其他组件不能“直接调用”私有 `@Builder`，但父组件可以将其作为参数传给子组件的 `@BuilderParam` 插槽。\n\n二、知识点解析\n1. 封装边界：私有 `@Builder` 归属当前 `struct` 作用域，天然具备组件内私有访问隔离特性。"
+   }
+  },
+  {
+   "id": "mobile-internet-69",
+   "type": "judge",
+   "topic": "线上学习测试4",
+   "examTag": "线上学习测试4",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试4（2027-01-01导出）",
+   "stem": "在全局自定义构建函数内部，可以直接使用@State、@Prop等状态装饰器来声明函数内部的响应式状态变量。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "F",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干错误（F）：@State、@Prop 等状态装饰器只能在 @Component 组件结构体中声明，不能在全局 @Builder 函数内部声明。",
+    "detail": "一、纠错分析\n- 题干说“可以在全局自定义构建函数内部直接使用@State、@Prop”是错误的：`@Builder` 只是轻量级函数，没有组件实例与状态管理能力，不能在函数体内声明 `@State`/`@Prop` 状态变量，因此判断为错误（F）。\n\n二、知识点解析\n1. 状态归属原则：响应式状态变量必须定义在 `@Component` 结构体属性上；若复用块需要维护自身独立状态，应改为封装自定义 `@Component`。"
+   }
+  },
+  {
+   "id": "mobile-internet-70",
+   "type": "judge",
+   "topic": "线上学习测试4",
+   "examTag": "线上学习测试4",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试4（2027-01-01导出）",
+   "stem": "全局自定义构建函数和组件内定义的局部@Builder函数的核心区别之一是，全局函数无法直接访问所属组件内部的状态变量，而局部@Builder函数可以访问组件内的状态。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "T",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干表述正确（T）：全局构建函数无法直接访问组件内部状态变量，局部（私有）@Builder 函数可以访问所属组件状态。",
+    "detail": "一、纠错分析\n- 题干表述准确无误，判断为正确（T）。\n- 常见误区：与第66题考点呼应，牢记“局部有 `this` 能访问状态，全局无 `this` 需传参”。\n\n二、知识点解析\n1. 工程选型：若 UI 片段需频繁读写当前页面多个 `@State` 变量，写局部 `@Builder` 更简洁；若无状态依赖且多页共用，写全局 `@Builder` 更解耦。"
+   }
+  },
+  {
+   "id": "mobile-internet-71",
+   "type": "single",
+   "topic": "线上学习测试3",
+   "examTag": "线上学习测试3",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试3（2027-01-01导出）",
+   "stem": "使用ArkUI的List组件实现商品列表瀑布流，需要在用户滑动到列表底部时自动加载下一页商品数据，应该使用哪个事件实现分页加载逻辑？",
+   "options": [
+    {
+     "key": "A",
+     "text": "onChange"
+    },
+    {
+     "key": "B",
+     "text": "onError"
+    },
+    {
+     "key": "C",
+     "text": "onReachEnd"
+    },
+    {
+     "key": "D",
+     "text": "onCopy"
+    }
+   ],
+   "correctAnswer": "C",
+   "answerFormats": {
+    "points": [],
+    "brief": "List 组件滑动到底部触发自动分页加载下一页数据，应监听 onReachEnd 事件（C）。",
+    "detail": "一、纠错分析\n- A项（onChange）错误，常用于输入类或开关类组件（如 TextInput、Toggle）内容/状态变化回调；\n- B项（onError）错误，用于图片加载失败等异常处理回调；\n- D项（onCopy）错误，用于文本复制操作触发的回调；\n- 正确为C项（onReachEnd）。\n\n二、知识点解析\n1. List 常见滚动边界事件：\n   - `onReachStart`：列表滚动到达顶部起始位置时触发；\n   - `onReachEnd`：列表滚动到达底部末尾位置时触发（典型用于上拉加载更多/分页）。"
+   }
+  },
+  {
+   "id": "mobile-internet-72",
+   "type": "single",
+   "topic": "线上学习测试3",
+   "examTag": "线上学习测试3",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试3（2027-01-01导出）",
+   "stem": "在ArkUI中，设置translate属性的x参数为10、y参数为0，组件会发生什么变化？",
+   "options": [
+    {
+     "key": "A",
+     "text": "水平方向放大10倍"
+    },
+    {
+     "key": "B",
+     "text": "水平方向旋转10度"
+    },
+    {
+     "key": "C",
+     "text": "沿垂直方向向下平移10个单位"
+    },
+    {
+     "key": "D",
+     "text": "沿水平方向向右平移10个单位"
+    }
+   ],
+   "correctAnswer": "D",
+   "answerFormats": {
+    "points": [],
+    "brief": "设置 translate({ x: 10, y: 0 }) 会使组件沿水平方向向右平移 10 个单位（D）。",
+    "detail": "一、纠错分析\n- A项（水平方向放大10倍）错误，缩放由 `scale` 属性控制，不是 `translate`；\n- B项（水平方向旋转10度）错误，旋转由 `rotate` 属性控制；\n- C项（沿垂直方向向下平移10个单位）错误，垂直方向由 `y` 参数控制，题中 `y: 0` 表示垂直不动；\n- 正确为D项（沿水平方向向右平移10个单位）。\n\n二、知识点解析\n1. ArkUI 屏幕坐标系：左上角为原点，X 轴正方向向右，Y 轴正方向向下。\n2. 三大图形变换属性：`translate`（平移）、`scale`（缩放）、`rotate`（旋转）。"
+   }
+  },
+  {
+   "id": "mobile-internet-73",
+   "type": "single",
+   "topic": "线上学习测试3",
+   "examTag": "线上学习测试3",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试3（2027-01-01导出）",
+   "stem": "在ArkUI的Row或Column容器中，当布局空间不足以显示所有子组件时，以下哪个属性会决定子组件的隐藏顺序？",
+   "options": [
+    {
+     "key": "A",
+     "text": "border"
+    },
+    {
+     "key": "B",
+     "text": "displayPriority"
+    },
+    {
+     "key": "C",
+     "text": "opacity"
+    },
+    {
+     "key": "D",
+     "text": "zIndex"
+    }
+   ],
+   "correctAnswer": "B",
+   "answerFormats": {
+    "points": [],
+    "brief": "Row 或 Column 空间不足时，displayPriority 属性决定子组件的显示与隐藏优先级顺序（B）。",
+    "detail": "一、纠错分析\n- A项（border）错误，`border` 用于设置组件边框样式（宽度、颜色、圆角）；\n- C项（opacity）错误，`opacity` 控制组件不透明度，不决定空间不足时的布局隐藏顺序；\n- D项（zIndex）错误，`zIndex` 控制重叠兄弟组件的堆叠层级先后，不是空间不足时的隐藏优先级；\n- 正确为B项（displayPriority）。\n\n二、知识点解析\n1. `displayPriority(value)` 规则：数值越大显示优先级越高；当容器主轴空间不够时，系统优先隐藏 `displayPriority` 数值较小的子组件。\n2. 适用场景：响应式导航栏或卡片信息行，在窄屏下自动隐藏次要标签、保留核心标题与按钮。"
+   }
+  },
+  {
+   "id": "mobile-internet-74",
+   "type": "single",
+   "topic": "线上学习测试3",
+   "examTag": "线上学习测试3",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试3（2027-01-01导出）",
+   "stem": "在ArkUI中绘制一个圆形，需要设置圆形内部的填充颜色，应使用哪个属性？",
+   "options": [
+    {
+     "key": "A",
+     "text": "fontColor"
+    },
+    {
+     "key": "B",
+     "text": "fillColor"
+    },
+    {
+     "key": "C",
+     "text": "alt"
+    },
+    {
+     "key": "D",
+     "text": "textOverflow"
+    }
+   ],
+   "correctAnswer": "B",
+   "answerFormats": {
+    "points": [],
+    "brief": "在 ArkUI 中设置圆形等绘制组件的内部填充颜色应使用 fillColor（或 fill）属性（B）。",
+    "detail": "一、纠错分析\n- A项（fontColor）错误，`fontColor` 用于设置文本组件（Text 等）的字体颜色；\n- C项（alt）错误，`alt` 是 Image 组件加载过程中显示的占位图属性；\n- D项（textOverflow）错误，`textOverflow` 用于设置文本超长时的截断方式（如省略号）；\n- 正确为B项（fillColor）。\n\n二、知识点解析\n1. 颜色属性区分：`fontColor` 管文字颜色，`backgroundColor` 管组件背景色，`fill`/`fillColor` 管绘制图形内部填充色，`stroke` 管描边颜色。"
+   }
+  },
+  {
+   "id": "mobile-internet-75",
+   "type": "single",
+   "topic": "线上学习测试3",
+   "examTag": "线上学习测试3",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试3（2027-01-01导出）",
+   "stem": "在ArkUI中给Toggle开关组件绑定onChange事件，当用户切换开关状态时，事件回调默认会传入的核心参数是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "用户的触摸坐标信息"
+    },
+    {
+     "key": "B",
+     "text": "开关切换后的最新布尔值状态"
+    },
+    {
+     "key": "C",
+     "text": "异常错误码信息"
+    },
+    {
+     "key": "D",
+     "text": "组件的渲染尺寸信息"
+    }
+   ],
+   "correctAnswer": "B",
+   "answerFormats": {
+    "points": [],
+    "brief": "Toggle 开关组件的 onChange 事件回调默认传入开关切换后的最新布尔值状态 isOn（B）。",
+    "detail": "一、纠错分析\n- A项（触摸坐标信息）错误，触摸坐标位于 `onTouch` 的 TouchEvent 中；\n- C项（异常错误码信息）错误，错误码属于 `onError` 等异常回调；\n- D项（渲染尺寸信息）错误，尺寸位置信息位于 `onAreaChange` 回调中；\n- 正确为B项（开关切换后的最新布尔值状态）。\n\n二、知识点解析\n1. 典型用法：`Toggle({ type: ToggleType.Switch, isOn: false }).onChange((isOn: boolean) => { ... })`。\n2. 回调值含义：`true` 表示已打开，`false` 表示已关闭，可直接用来更新组件状态。"
+   }
+  },
+  {
+   "id": "mobile-internet-76",
+   "type": "single",
+   "topic": "线上学习测试3",
+   "examTag": "线上学习测试3",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试3（2027-01-01导出）",
+   "stem": "在ArkUI的TextInput输入框组件中，用户每输入一个字符就实时统计当前输入长度，该统计逻辑应该绑定在哪个事件中？",
+   "options": [
+    {
+     "key": "A",
+     "text": "onChange"
+    },
+    {
+     "key": "B",
+     "text": "onReachEnd"
+    },
+    {
+     "key": "C",
+     "text": "onError"
+    },
+    {
+     "key": "D",
+     "text": "onCopy"
+    }
+   ],
+   "correctAnswer": "A",
+   "answerFormats": {
+    "points": [],
+    "brief": "TextInput 输入框每输入一个字符实时触发的回调事件是 onChange（A）。",
+    "detail": "一、纠错分析\n- B项（onReachEnd）错误，是 List 等滚动容器滑到底部的事件；\n- C项（onError）错误，用于资源加载异常等错误回调；\n- D项（onCopy）错误，仅在用户执行复制操作时触发，不会随输入实时触发；\n- 正确为A项（onChange）。\n\n二、知识点解析\n1. `TextInput.onChange((value: string) => ...)`：输入文本内容每次发生变化时立即回调最新字符串 `value`，可通过 `value.length` 实时统计字数。\n2. 对比 `onSubmit`：`onSubmit` 仅在用户点击键盘回车/提交键时触发，不是逐字实时触发。"
+   }
+  },
+  {
+   "id": "mobile-internet-77",
+   "type": "single",
+   "topic": "线上学习测试3",
+   "examTag": "线上学习测试3",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试3（2027-01-01导出）",
+   "stem": "将ArkUI滚动组件的edgeEffect属性设置为Fade时，滚动到列表底部触发onReachEnd的同时，边缘会出现什么视觉效果？",
+   "options": [
+    {
+     "key": "A",
+     "text": "边缘内容渐隐的阴影效果"
+    },
+    {
+     "key": "B",
+     "text": "无任何视觉反馈"
+    },
+    {
+     "key": "C",
+     "text": "弹簧拉伸回弹效果"
+    },
+    {
+     "key": "D",
+     "text": "自动滚动到列表顶部"
+    }
+   ],
+   "correctAnswer": "A",
+   "answerFormats": {
+    "points": [],
+    "brief": "滚动组件设置 edgeEffect(EdgeEffect.Fade) 时，滑到边缘会出现边缘内容渐隐的阴影效果（A）。",
+    "detail": "一、纠错分析\n- B项（无任何视觉反馈）错误，无反馈对应的是 `EdgeEffect.None`；\n- C项（弹簧拉伸回弹效果）错误，弹簧回弹对应的是 `EdgeEffect.Spring`；\n- D项（自动滚动到列表顶部）错误，边缘效果不会自动把列表滚回顶部；\n- 正确为A项（边缘内容渐隐的阴影效果）。\n\n二、知识点解析\n1. `EdgeEffect` 三种取值对照：\n   - `Spring`：弹性物理回弹效果（默认常用）；\n   - `Fade`：边缘圆弧阴影渐隐效果；\n   - `None`：滑到边界直接停止，无特殊视觉动效。"
+   }
+  },
+  {
+   "id": "mobile-internet-78",
+   "type": "single",
+   "topic": "线上学习测试3",
+   "examTag": "线上学习测试3",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试3（2027-01-01导出）",
+   "stem": "在ArkUI的Image组件中，用于设置图片显示缩放类型，以适配组件尺寸的私有属性是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "fillColor"
+    },
+    {
+     "key": "B",
+     "text": "textOverflow"
+    },
+    {
+     "key": "C",
+     "text": "objectFit"
+    },
+    {
+     "key": "D",
+     "text": "alt"
+    }
+   ],
+   "correctAnswer": "C",
+   "answerFormats": {
+    "points": [],
+    "brief": "Image 组件中用于设置图片显示缩放类型以适配组件尺寸的私有属性是 objectFit（C）。",
+    "detail": "一、纠错分析\n- A项（fillColor）错误，用于设置 SVG 矢量图等填充颜色，不是缩放模式；\n- B项（textOverflow）错误，是 Text 组件文本溢出截断属性；\n- D项（alt）错误，用于设置图片加载期间的占位图，不是缩放模式；\n- 正确为C项（objectFit）。\n\n二、知识点解析\n1. `objectFit(ImageFit)` 常见枚举值：\n   - `Contain`：保持宽高比完整显示在边界内（可能留白）；\n   - `Cover`：保持宽高比填满容器（可能裁剪边缘）；\n   - `Fill`：不保持宽高比拉伸填满（可能变形）；\n   - `Auto` / `ScaleDown` / `None`。"
+   }
+  },
+  {
+   "id": "mobile-internet-79",
+   "type": "single",
+   "topic": "线上学习测试3",
+   "examTag": "线上学习测试3",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试3（2027-01-01导出）",
+   "stem": "在ArkUI中，当visibility属性设置为None时，组件的表现是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "组件不显示，但保留布局空间"
+    },
+    {
+     "key": "B",
+     "text": "组件半透明显示"
+    },
+    {
+     "key": "C",
+     "text": "组件不显示，且不占用布局空间"
+    },
+    {
+     "key": "D",
+     "text": "组件正常显示"
+    }
+   ],
+   "correctAnswer": "C",
+   "answerFormats": {
+    "points": [],
+    "brief": "visibility 设置为 Visibility.None 时，组件既不显示，也不占用布局空间（C）。",
+    "detail": "一、纠错分析\n- A项（不显示但保留布局空间）错误，这是 `Visibility.Hidden` 的表现，不是 `None`；\n- B项（半透明显示）错误，半透明由 `opacity` 控制；\n- D项（正常显示）错误，正常显示对应 `Visibility.Visible`；\n- 正确为C项（组件不显示，且不占用布局空间）。\n\n二、知识点解析\n1. `Visibility` 三态精准对比：\n   - `Visible`：可见且参与布局占位；\n   - `Hidden`：不可见，但仍占用原布局空间（“隐身占位”）；\n   - `None`：不可见且不占布局空间（“彻底腾出位置”）。"
+   }
+  },
+  {
+   "id": "mobile-internet-80",
+   "type": "single",
+   "topic": "线上学习测试3",
+   "examTag": "线上学习测试3",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试3（2027-01-01导出）",
+   "stem": "若ArkUI中某组件设置aspectRatio为2，且宽度确定为100vp，则组件高度为？",
+   "options": [
+    {
+     "key": "A",
+     "text": "25vp"
+    },
+    {
+     "key": "B",
+     "text": "50vp"
+    },
+    {
+     "key": "C",
+     "text": "200vp"
+    },
+    {
+     "key": "D",
+     "text": "100vp"
+    }
+   ],
+   "correctAnswer": "B",
+   "answerFormats": {
+    "points": [],
+    "brief": "aspectRatio 表示宽高比（宽/高），当 aspectRatio=2 且宽为 100vp 时，高度为 100 / 2 = 50vp（B）。",
+    "detail": "一、纠错分析\n- A项（25vp）错误，计算比例错误；\n- C项（200vp）错误，错把 `aspectRatio` 当成“高/宽”去乘以 2 了；\n- D项（100vp）错误，宽等于高对应的是 `aspectRatio = 1`；\n- 正确为B项（50vp）。\n\n二、知识点解析\n1. 计算公式：`aspectRatio = width / height`，因此 `height = width / aspectRatio = 100vp / 2 = 50vp`。\n2. 常见用途：固定 16:9 视频封面（`aspectRatio(16/9)`）或 1:1 正方形头像（`aspectRatio(1)`）。"
+   }
+  },
+  {
+   "id": "mobile-internet-81",
+   "type": "single",
+   "topic": "线上学习测试3",
+   "examTag": "线上学习测试3",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试3（2027-01-01导出）",
+   "stem": "在ArkUI中实现文本超长显示省略号效果，通常需要配合使用的两个属性是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "fillColor和objectFit"
+    },
+    {
+     "key": "B",
+     "text": "maxLines和textOverflow"
+    },
+    {
+     "key": "C",
+     "text": "fontSize和letterSpacing"
+    },
+    {
+     "key": "D",
+     "text": "textAlign和lineHeight"
+    }
+   ],
+   "correctAnswer": "B",
+   "answerFormats": {
+    "points": [],
+    "brief": "实现文本超长显示省略号需要同时配合 maxLines（限制最大行数）和 textOverflow（设置溢出为Ellipsis）（B）。",
+    "detail": "一、纠错分析\n- A项（fillColor和objectFit）错误，分别用于图形填充色与图片缩放模式，与文本省略号无关；\n- C项（fontSize和letterSpacing）错误，分别控制字号与字间距，不会产生溢出省略号；\n- D项（textAlign和lineHeight）错误，分别控制水平对齐与行高，不会截断文本；\n- 正确为B项（maxLines和textOverflow）。\n\n二、知识点解析\n1. 缺一不可：仅设 `.textOverflow({ overflow: TextOverflow.Ellipsis })` 而不设 `.maxLines(n)`，文本会默认自动换行，永远不会触发省略号。\n2. 常见枚举：`TextOverflow.Ellipsis`（省略号）、`Clip`（直接裁剪）、`MARQUEE`（跑马灯滚动）。"
+   }
+  },
+  {
+   "id": "mobile-internet-82",
+   "type": "single",
+   "topic": "线上学习测试3",
+   "examTag": "线上学习测试3",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试3（2027-01-01导出）",
+   "stem": "某ArkUI页面使用Image组件加载网络图片，需要在图片加载失败时自动替换为本地默认占位图，应该使用哪个事件实现该逻辑？",
+   "options": [
+    {
+     "key": "A",
+     "text": "onChange"
+    },
+    {
+     "key": "B",
+     "text": "onCopy"
+    },
+    {
+     "key": "C",
+     "text": "onReachEnd"
+    },
+    {
+     "key": "D",
+     "text": "onError"
+    }
+   ],
+   "correctAnswer": "D",
+   "answerFormats": {
+    "points": [],
+    "brief": "Image 组件加载网络图片失败时，应监听 onError 事件执行兜底替换逻辑（D）。",
+    "detail": "一、纠错分析\n- A项（onChange）错误，用于输入框或开关类组件值变化回调；\n- B项（onCopy）错误，用于文本复制操作回调；\n- C项（onReachEnd）错误，用于列表滑到底部触发分页加载；\n- 正确为D项（onError）。\n\n二、知识点解析\n1. `Image.onError()`：当网络断开、URL失效或图片解码失败时触发，可在回调中将状态变量切换为本地默认兜底图。\n2. 区分 `alt` 与 `onError`：`alt` 是加载过程中显示的占位图；`onError` 用于捕获加载失败后的自定义容错处理。"
+   }
+  },
+  {
+   "id": "mobile-internet-83",
+   "type": "single",
+   "topic": "线上学习测试3",
+   "examTag": "线上学习测试3",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试3（2027-01-01导出）",
+   "stem": "在ArkUI中，将letterSpacing属性设置为较大的正值时，会出现什么效果？",
+   "options": [
+    {
+     "key": "A",
+     "text": "文本行与行之间的距离变大"
+    },
+    {
+     "key": "B",
+     "text": "文本字符与字符之间的距离变大"
+    },
+    {
+     "key": "C",
+     "text": "文本的颜色变浅"
+    },
+    {
+     "key": "D",
+     "text": "文本的字体变粗"
+    }
+   ],
+   "correctAnswer": "B",
+   "answerFormats": {
+    "points": [],
+    "brief": "letterSpacing 控制字符间距，设置为较大正值时，文本字符与字符之间的距离会变大（B）。",
+    "detail": "一、纠错分析\n- A项（行与行之间距离变大）错误，行距由 `lineHeight` 控制，不是 `letterSpacing`；\n- C项（文本颜色变浅）错误，颜色与透明度由 `fontColor`/`opacity` 控制；\n- D项（字体变粗）错误，字重粗细由 `fontWeight` 控制；\n- 正确为B项（文本字符与字符之间的距离变大）。\n\n二、知识点解析\n1. 文本排版常用属性速记：\n   - `letterSpacing`：字间距（字符间水平空隙，正值变宽、负值变紧）；\n   - `lineHeight`：行高（行与行之间的垂直间距）；\n   - `fontWeight`：字体粗细；`fontSize`：字体大小。"
+   }
+  },
+  {
+   "id": "mobile-internet-84",
+   "type": "single",
+   "topic": "线上学习测试3",
+   "examTag": "线上学习测试3",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试3（2027-01-01导出）",
+   "stem": "下列ArkUI组件中，默认支持绑定onCopy私有事件实现复制回调的是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "List组件"
+    },
+    {
+     "key": "B",
+     "text": "可选中的Text组件"
+    },
+    {
+     "key": "C",
+     "text": "Column布局组件"
+    },
+    {
+     "key": "D",
+     "text": "Image组件"
+    }
+   ],
+   "correctAnswer": "B",
+   "answerFormats": {
+    "points": [],
+    "brief": "默认支持绑定 onCopy 私有事件实现文本复制回调的是可选中的 Text 组件（B）。",
+    "detail": "一、纠错分析\n- A项（List组件）、C项（Column布局组件）、D项（Image组件）错误，三者分别是列表容器、线性容器和图片组件，不支持文本复制回调 `onCopy`；\n- 正确为B项（可选中的Text组件）。\n\n二、知识点解析\n1. 启用条件：`Text` 组件需配合 `.copyOption(CopyOptions.LocalDevice)` 等选项开启文本可选复制能力后，用户执行复制即可触发 `.onCopy((value: string) => ...)`。\n2. 类似组件：`TextInput`、`TextArea` 等文本输入组件同样支持 `onCopy`。"
+   }
+  },
+  {
+   "id": "mobile-internet-85",
+   "type": "single",
+   "topic": "线上学习测试3",
+   "examTag": "线上学习测试3",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试3（2027-01-01导出）",
+   "stem": "在ArkUI中，下列关于clip属性的说法，正确的是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "clip属性默认值为true"
+    },
+    {
+     "key": "B",
+     "text": "clip属性用于设置组件的边框"
+    },
+    {
+     "key": "C",
+     "text": "clip为true时，组件超出自身边界的子内容不会显示"
+    },
+    {
+     "key": "D",
+     "text": "clip属性会改变组件的大小"
+    }
+   ],
+   "correctAnswer": "C",
+   "answerFormats": {
+    "points": [],
+    "brief": "clip 设置为 true 时，组件超出自身边界的子内容会被裁剪不显示（C），且 clip 默认值为 false。",
+    "detail": "一、纠错分析\n- A项（clip默认值为true）错误，ArkUI 中 `clip` 默认值为 `false`（默认不裁剪超出边界的子内容）；\n- B项（用于设置边框）错误，边框由 `border` 属性设置；\n- D项（会改变组件大小）错误，`clip` 只控制超出区域的视觉裁剪，不改变组件本身的布局尺寸；\n- 正确为C项（clip为true时，组件超出自身边界的子内容不会显示）。\n\n二、知识点解析\n1. 两种用法：`.clip(true)` 按组件自身边界（含 `borderRadius` 圆角）裁剪；`.clipShape(...)` 按自定义形状（如圆形、路径）裁剪。\n2. 常见场景：圆角卡片容器内放置大图时开启 `clip(true)`，防止图片直角溢出圆角边界。"
+   }
+  },
+  {
+   "id": "mobile-internet-86",
+   "type": "single",
+   "topic": "线上学习测试3",
+   "examTag": "线上学习测试3",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试3（2027-01-01导出）",
+   "stem": "在ArkUI的Row布局中，两个同层级子组件分别设置layoutWeight为1和2，主轴方向剩余总空间为300vp，不考虑其他间距时两个组件分配到的主轴尺寸分别为？",
+   "options": [
+    {
+     "key": "A",
+     "text": "75vp、225vp"
+    },
+    {
+     "key": "B",
+     "text": "150vp、150vp"
+    },
+    {
+     "key": "C",
+     "text": "100vp、200vp"
+    },
+    {
+     "key": "D",
+     "text": "200vp、100vp"
+    }
+   ],
+   "correctAnswer": "C",
+   "answerFormats": {
+    "points": [],
+    "brief": "Row 中两子组件 layoutWeight 分别为 1 和 2，总权重 3，按 1:2 瓜分 300vp 剩余空间，分别得 100vp 和 200vp（C）。",
+    "detail": "一、纠错分析\n- A项（75vp、225vp）错误，这是 1:3 的比例，不是 1:2；\n- B项（150vp、150vp）错误，这是 1:1 等分；\n- D项（200vp、100vp）错误，把两者的先后顺序写反了；\n- 正确为C项（100vp、200vp）。\n\n二、知识点解析\n1. 计算公式：子组件分配尺寸 = 剩余总空间 × (自身权重 / 总权重)。\n   - 组件1：`300 × (1 / (1 + 2)) = 100vp`；\n   - 组件2：`300 × (2 / (1 + 2)) = 200vp`。\n2. 生效前提：`layoutWeight` 仅在父容器为 `Row`、`Column` 或 `Flex` 时生效，且设置后将忽略组件自身主轴尺寸设置。"
+   }
+  },
+  {
+   "id": "mobile-internet-87",
+   "type": "single",
+   "topic": "线上学习测试3",
+   "examTag": "线上学习测试3",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试3（2027-01-01导出）",
+   "stem": "下列关于ArkUI中position和offset属性的区别，描述正确的是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "两者都不改变组件的布局占位"
+    },
+    {
+     "key": "B",
+     "text": "两者效果完全一致，没有区别"
+    },
+    {
+     "key": "C",
+     "text": "position是相对自身偏移，offset是相对父容器定位"
+    },
+    {
+     "key": "D",
+     "text": "position设置后组件脱离文档流，offset不脱离文档流"
+    }
+   ],
+   "correctAnswer": "D",
+   "answerFormats": {
+    "points": [],
+    "brief": "position 绝对定位会使组件脱离文档流（相对父容器左上角定位），offset 相对偏移不脱离文档流（保留原占位）（D）。",
+    "detail": "一、纠错分析\n- A项（两者都不改变布局占位）和B项（效果完全一致）错误，`position` 会脱离文档流不再占原位，而 `offset` 保留原布局占位；\n- C项错误，把参照系说反了：`position` 是相对“父容器”左上角定位，`offset` 是相对“组件自身原位置”偏移；\n- 正确为D项（position设置后组件脱离文档流，offset不脱离文档流）。\n\n二、知识点解析\n1. `position({ x, y })`：绝对定位，相对父容器左上角偏移，脱离正常文档流，后面的兄弟组件会补位。\n2. `offset({ x, y })`：相对偏移，仅在视觉上相对自身原位移动，不脱离文档流，原空间仍被占用，不影响兄弟组件排版。"
+   }
+  },
+  {
+   "id": "mobile-internet-88",
+   "type": "single",
+   "topic": "线上学习测试3",
+   "examTag": "线上学习测试3",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试3（2027-01-01导出）",
+   "stem": "在ArkUI中需要实现按钮按下时缩放、抬起时恢复的交互效果，应该绑定哪个通用事件来监听触摸全过程？",
+   "options": [
+    {
+     "key": "A",
+     "text": "onAreaChange"
+    },
+    {
+     "key": "B",
+     "text": "onFocus"
+    },
+    {
+     "key": "C",
+     "text": "onBlur"
+    },
+    {
+     "key": "D",
+     "text": "onTouch"
+    }
+   ],
+   "correctAnswer": "D",
+   "answerFormats": {
+    "points": [],
+    "brief": "要监听按钮按下（Down）、移动（Move）、抬起（Up）全过程实现按压缩放交互，应绑定 onTouch 通用事件（D）。",
+    "detail": "一、纠错分析\n- A项（onAreaChange）错误，用于监听组件区域尺寸或位置变化；\n- B项（onFocus）和C项（onBlur）错误，分别用于监听组件获得焦点与失去焦点，不是手指触摸按压全过程；\n- 正确为D项（onTouch）。\n\n二、知识点解析\n1. `onTouch((event: TouchEvent) => ...)` 的 `event.type` 包含完整触摸生命周期：\n   - `TouchType.Down`（按下，可触发缩小动画如 `scale = 0.95`）；\n   - `TouchType.Move`（滑动）；\n   - `TouchType.Up` / `TouchType.Cancel`（抬起或取消，恢复 `scale = 1.0`）。"
+   }
+  },
+  {
+   "id": "mobile-internet-89",
+   "type": "single",
+   "topic": "线上学习测试3",
+   "examTag": "线上学习测试3",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试3（2027-01-01导出）",
+   "stem": "在ArkUI中设置backgroundImage属性时，若不额外配置其他背景相关属性，背景图片默认的平铺方式是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "仅水平方向平铺"
+    },
+    {
+     "key": "B",
+     "text": "仅垂直方向平铺"
+    },
+    {
+     "key": "C",
+     "text": "不平铺，仅显示一次"
+    },
+    {
+     "key": "D",
+     "text": "在水平和垂直方向都平铺重复"
+    }
+   ],
+   "correctAnswer": "D",
+   "answerFormats": {
+    "points": [],
+    "brief": "按课程题库口径，设置 backgroundImage 若不额外配置平铺参数，默认在水平和垂直方向平铺重复（D）。",
+    "detail": "一、纠错分析\n- A项（仅水平平铺）、B项（仅垂直平铺）、C项（不平铺）均不符合本题题库设定；\n- 正确为D项（在水平和垂直方向都平铺重复）。\n\n二、知识点解析\n1. `backgroundImage(src, repeat?: ImageRepeat)` 常用重复枚举：\n   - `ImageRepeat.NoRepeat`：不重复；\n   - `ImageRepeat.X`：仅水平方向重复；\n   - `ImageRepeat.Y`：仅垂直方向重复；\n   - `ImageRepeat.XY`：水平和垂直双向平铺重复。\n2. 考试提示：本题按课程教材/Web CSS `background-repeat: repeat` 口径考查，记住对应选项 D；在 ArkUI 实际编码中如需防平铺建议显式传入 `ImageRepeat.NoRepeat`。"
+   }
+  },
+  {
+   "id": "mobile-internet-90",
+   "type": "single",
+   "topic": "线上学习测试3",
+   "examTag": "线上学习测试3",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试3（2027-01-01导出）",
+   "stem": "若希望ArkUI组件的背景图片等比缩放至完全覆盖整个组件背景区域，超出部分被裁剪，应将backgroundImageSize设置为？",
+   "options": [
+    {
+     "key": "A",
+     "text": "ImageSize.Cover"
+    },
+    {
+     "key": "B",
+     "text": "固定100%宽高"
+    },
+    {
+     "key": "C",
+     "text": "ImageSize.Contain"
+    },
+    {
+     "key": "D",
+     "text": "ImageSize.Auto"
+    }
+   ],
+   "correctAnswer": "A",
+   "answerFormats": {
+    "points": [],
+    "brief": "希望背景图等比缩放至完全覆盖组件区域且裁剪超出部分，应设置 backgroundImageSize(ImageSize.Cover)（A）。",
+    "detail": "一、纠错分析\n- B项（固定100%宽高）错误，强制拉伸至100%宽高会破坏原图宽高比导致变形；\n- C项（ImageSize.Contain）错误，`Contain` 是等比缩放至完整显示整张图片，容器可能留白而不会裁剪图片；\n- D项（ImageSize.Auto）错误，`Auto` 保持图片原尺寸渲染，不会自动缩放铺满；\n- 正确为A项（ImageSize.Cover）。\n\n二、知识点解析\n1. `Cover` vs `Contain` 核心对比：\n   - `Cover`（覆盖优先）：铺满容器不留白，保持比例，多余边缘被裁剪；\n   - `Contain`（完整优先）：整图完全可见不裁剪，保持比例，容器多余边留白。"
+   }
+  },
+  {
+   "id": "mobile-internet-91",
+   "type": "judge",
+   "topic": "线上学习测试3",
+   "examTag": "线上学习测试3",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试3（2027-01-01导出）",
+   "stem": "在ArkUI中，visibility属性可设置为Visible、Hidden、None三种常见状态，分别对应显示、隐藏保留占位、隐藏不保留占位。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "T",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干表述正确（T）：visibility 的 Visible、Hidden、None 分别对应显示、隐藏保留占位、隐藏不保留占位。",
+    "detail": "一、纠错分析\n- 题干表述准确无误，判断为正确（T）。\n- 常见误区：最容易把 `Hidden`（占位）和 `None`（不占位）记反，可联想 CSS 的 `visibility: hidden` 与 `display: none`。\n\n二、知识点解析\n1. 性能提示：频繁切换显隐且希望保留布局稳定时用 `Hidden`；彻底隐藏且避免占空间时用 `None`；彻底销毁重建组件树用 `if/else` 条件渲染。"
+   }
+  },
+  {
+   "id": "mobile-internet-92",
+   "type": "judge",
+   "topic": "线上学习测试3",
+   "examTag": "线上学习测试3",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试3（2027-01-01导出）",
+   "stem": "ArkUI中List组件的onReachEnd事件会在列表滑动到底部时触发，常用于实现列表数据的分页加载功能。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "T",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干表述正确（T）：List 的 onReachEnd 在滑到底部时触发，常用于实现上拉分页加载更多数据。",
+    "detail": "一、纠错分析\n- 题干表述准确无误，判断为正确（T）。\n- 常见误区：实际开发中注意在回调里做好“正在加载中”防抖锁和“已无更多数据”判断，避免到底部时重复发起请求。\n\n二、知识点解析\n1. 分页加载标准链路：监听 `onReachEnd()` → 校验 `!isLoading && hasMore` → 请求下一页数据并追加到数据源数组 → 更新状态驱动列表刷新。"
+   }
+  },
+  {
+   "id": "mobile-internet-93",
+   "type": "judge",
+   "topic": "线上学习测试3",
+   "examTag": "线上学习测试3",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试3（2027-01-01导出）",
+   "stem": "在ArkUI开发中，TextInput组件的onCopy事件会在用户对输入框内的文本执行复制操作时触发，可用于实现复制内容的自定义拦截或埋点统计。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "T",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干表述正确（T）：TextInput 的 onCopy 事件在用户复制输入框文本时触发，可用于审计拦截或埋点统计。",
+    "detail": "一、纠错分析\n- 题干表述准确无误，判断为正确（T）。\n- 常见误区：不要把 `onCopy`（复制触发）和 `onPaste`（粘贴触发）、`onCut`（剪切触发）混淆。\n\n二、知识点解析\n1. 剪贴板三事件：TextInput 支持 `onCopy`、`onCut`、`onPaste`，回调均可获取对应的文本内容，常用于脱敏提示、埋点统计或输入规范校验。"
+   }
+  },
+  {
+   "id": "mobile-internet-94",
+   "type": "judge",
+   "topic": "线上学习测试3",
+   "examTag": "线上学习测试3",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试3（2027-01-01导出）",
+   "stem": "在ArkUI中，textOverflow属性需要配合maxLines使用，用于设置文本超出最大行数时的溢出显示效果。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "T",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干表述正确（T）：textOverflow 需配合 maxLines 一起使用，才能在文本超出最大行数时触发省略号或裁剪。",
+    "detail": "一、纠错分析\n- 题干表述准确无误，判断为正确（T）。\n- 常见误区：单独写 `textOverflow` 忘了写 `maxLines`，结果文本无限自动换行看不到省略号。\n\n二、知识点解析\n1. 固定搭配写法：`Text(content).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })`。"
+   }
+  },
+  {
+   "id": "mobile-internet-95",
+   "type": "judge",
+   "topic": "线上学习测试3",
+   "examTag": "线上学习测试3",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试3（2027-01-01导出）",
+   "stem": "在ArkUI中，displayPriority属性用于设置组件在布局容器中的显示优先级，在空间不足时会优先隐藏优先级低的组件。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "T",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干表述正确（T）：displayPriority 控制组件在布局容器中的显示优先级，空间不足时优先隐藏数值更低的组件。",
+    "detail": "一、纠错分析\n- 题干表述准确无误，判断为正确（T）。\n- 常见误区：注意数值越大优先级越高（保留显示），数值越小越先被隐藏。\n\n二、知识点解析\n1. 适用容器：在 `Row`、`Column`、`Flex`（单行）中，当所有子组件总尺寸超出父容器主轴空间时，按 `displayPriority` 从低到高依次隐藏子组件。"
+   }
+  },
+  {
+   "id": "mobile-internet-96",
+   "type": "judge",
+   "topic": "线上学习测试3",
+   "examTag": "线上学习测试3",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试3（2027-01-01导出）",
+   "stem": "在ArkUI开发中，onTouch事件只能响应手指按下的动作，无法识别手指滑动、抬起等触摸阶段的动作。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "F",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干错误（F）：onTouch 能完整识别按下（Down）、滑动（Move）、抬起（Up）和取消（Cancel）等全部触摸阶段。",
+    "detail": "一、纠错分析\n- 题干说“onTouch只能响应手指按下，无法识别滑动、抬起”是错误的：`onTouch` 是全过程触摸事件，通过回调参数 `TouchEvent.type` 可以精确区分 `Down`、`Move`、`Up`、`Cancel` 四个阶段，因此判断为错误（F）。\n\n二、知识点解析\n1. 与 `onClick` 区别：`onClick` 只在完成一次点击后触发一次；`onTouch` 贯穿手指接触屏幕到离开屏幕的每一个瞬间，适合自定义拖拽、按压态动效等精细交互。"
+   }
+  },
+  {
+   "id": "mobile-internet-97",
+   "type": "judge",
+   "topic": "线上学习测试3",
+   "examTag": "线上学习测试3",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试3（2027-01-01导出）",
+   "stem": "在ArkUI开发中，若一个Column组件因内部子组件动态加载导致自身宽高发生变化，其绑定的onAreaChange事件回调会被触发。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "T",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干表述正确（T）：当 Column 因内部子组件动态加载导致自身宽高变化时，其绑定的 onAreaChange 事件会被触发。",
+    "detail": "一、纠错分析\n- 题干表述准确无误，判断为正确（T）。\n- 常见误区：`onAreaChange` 不仅在位置变化时触发，组件宽高尺寸发生变化时同样会触发。\n\n二、知识点解析\n1. 回调参数：`onAreaChange((oldValue: Area, newValue: Area) => ...)` 同时提供变化前后的宽、高与相对父容器/全局的坐标。\n2. 典型用途：动态测量内容高度、实现吸顶效果或根据容器实时宽度自适应调整子元素列数。"
+   }
+  },
+  {
+   "id": "mobile-internet-98",
+   "type": "judge",
+   "topic": "线上学习测试3",
+   "examTag": "线上学习测试3",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试3（2027-01-01导出）",
+   "stem": "在ArkUI中，若两个组件发生堆叠，zIndex值较小的组件一定会显示在zIndex值较大的组件上方。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "F",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干错误（F）：堆叠时 zIndex 值越大的组件显示在越上方，zIndex 值较小的反而被压在下方。",
+    "detail": "一、纠错分析\n- 题干把层叠顺序说反了：`zIndex` 数值越大，组件层级越高，越显示在最上方；`zIndex` 值较小的组件会被压在下方，而不是显示在上方，因此判断为错误（F）。\n\n二、知识点解析\n1. `zIndex` 规则：默认值为 0；同级组件重叠时，`zIndex` 大的盖住小的；`zIndex` 相同时，代码里后声明的组件盖住先声明的组件。"
+   }
+  },
+  {
+   "id": "mobile-internet-99",
+   "type": "judge",
+   "topic": "线上学习测试3",
+   "examTag": "线上学习测试3",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试3（2027-01-01导出）",
+   "stem": "ArkUI中的layoutWeight属性仅在父容器为Row、Column或者Flex这类线性布局容器时生效，用于按权重分配父容器的剩余空间。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "T",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干表述正确（T）：layoutWeight 仅在父容器为 Row、Column 或 Flex 时生效，用于按权重分配主轴剩余空间。",
+    "detail": "一、纠错分析\n- 题干表述准确无误，判断为正确（T）。\n- 常见误区：如果把 `layoutWeight` 写在 `Stack` 或 `RelativeContainer` 的子组件上，是不会生效的。\n\n二、知识点解析\n1. 分配机制：父容器先满足未设 `layoutWeight` 的固定尺寸子组件，再把剩余主轴空间按各子组件 `layoutWeight` 权重比例瓜分。"
+   }
+  },
+  {
+   "id": "mobile-internet-100",
+   "type": "judge",
+   "topic": "线上学习测试3",
+   "examTag": "线上学习测试3",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试3（2027-01-01导出）",
+   "stem": "在ArkUI中使用position属性定位组件时，x、y参数的坐标原点是屏幕的左上角位置，与父容器位置无关。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "F",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干错误（F）：position 属性的 x、y 坐标原点是父容器的左上角，而不是整个屏幕的左上角。",
+    "detail": "一、纠错分析\n- 题干错在“坐标原点是屏幕的左上角，与父容器位置无关”：ArkUI 中 `position({ x, y })` 是相对于“直接父容器”左上角进行绝对定位的，父容器移动时子组件也会随之移动，因此判断为错误（F）。\n\n二、知识点解析\n1. 三种定位参照系区分：\n   - `position`：相对父容器左上角定位（脱离文档流）；\n   - `offset`：相对自身原位置偏移（不脱离文档流）；\n   - `markAnchor`：调整组件自身的定位锚点偏移。"
+   }
+  },
+  {
+   "id": "mobile-internet-101",
+   "type": "single",
+   "topic": "线上学习测试2",
+   "examTag": "线上学习测试2",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试2（2027-01-01导出）",
+   "stem": "以下关于ArkUI通用属性的说法，正确的是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "每个组件的通用属性名称都不相同"
+    },
+    {
+     "key": "B",
+     "text": "通用属性仅支持Text、Button等基础组件，不支持容器组件"
+    },
+    {
+     "key": "C",
+     "text": "通用属性是ArkUI中几乎所有组件都可以使用的属性"
+    },
+    {
+     "key": "D",
+     "text": "通用属性只能设置组件的尺寸，不能设置外观样式"
+    }
+   ],
+   "correctAnswer": "C",
+   "answerFormats": {
+    "points": [],
+    "brief": "通用属性（如 width、height、padding、backgroundColor 等）是 ArkUI 中几乎所有组件都可以使用的属性（C）。",
+    "detail": "一、纠错分析\n- A项（每个组件通用属性名都不同）错误，通用属性正是统一命名、跨组件一致的；\n- B项（不支持容器组件）错误，容器组件（Column、Row、Stack等）和基础组件都支持通用属性；\n- D项（只能设尺寸不能设外观）错误，通用属性涵盖尺寸、内外边距、背景色、边框、圆角、透明度、显隐等众多维度；\n- 正确为C项。\n\n二、知识点解析\n1. 通用属性 vs 私有属性：通用属性（如 `width`、`margin`、`backgroundColor`、`opacity`）所有组件通用；私有属性（如 Text 的 `fontSize`、Image 的 `objectFit`）仅特定组件可用。"
+   }
+  },
+  {
+   "id": "mobile-internet-102",
+   "type": "single",
+   "topic": "线上学习测试2",
+   "examTag": "线上学习测试2",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试2（2027-01-01导出）",
+   "stem": "在ArkUI中，以下哪个组件是用于实现线性布局的？",
+   "options": [
+    {
+     "key": "A",
+     "text": "List"
+    },
+    {
+     "key": "B",
+     "text": "Stack"
+    },
+    {
+     "key": "C",
+     "text": "Column/Row"
+    },
+    {
+     "key": "D",
+     "text": "Flex"
+    }
+   ],
+   "correctAnswer": "C",
+   "answerFormats": {
+    "points": [],
+    "brief": "ArkUI 中用于实现线性布局的核心容器组件是 Column（垂直线性）和 Row（水平线性）（C）。",
+    "detail": "一、纠错分析\n- A项（List）错误，List 是列表滚动布局容器；\n- B项（Stack）错误，Stack 是层叠布局容器；\n- D项（Flex）错误，Flex 是弹性布局容器（支持换行、多维伸缩）；\n- 正确为C项（Column/Row）。\n\n二、知识点解析\n1. 线性布局两大组件：\n   - `Column`：主轴垂直向下，交叉轴水平；\n   - `Row`：主轴水平向右，交叉轴垂直。\n2. 性能建议：简单单行/单列排列优先使用 `Column`/`Row` 而非 `Flex`，因为线性布局只进行一次测量，渲染性能优于二次测量的 `Flex`。"
+   }
+  },
+  {
+   "id": "mobile-internet-103",
+   "type": "single",
+   "topic": "线上学习测试2",
+   "examTag": "线上学习测试2",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试2（2027-01-01导出）",
+   "stem": "若要在ArkUI的Image组件中加载本地resources目录下的图片资源，通常使用下列哪种资源引用格式？",
+   "options": [
+    {
+     "key": "A",
+     "text": "仅填写图片的文件名字符串"
+    },
+    {
+     "key": "B",
+     "text": "$r('app.media.图片文件名')"
+    },
+    {
+     "key": "C",
+     "text": "使用$rawfile()仅能加载网络图片"
+    },
+    {
+     "key": "D",
+     "text": "直接填写图片的网络URL地址"
+    }
+   ],
+   "correctAnswer": "B",
+   "answerFormats": {
+    "points": [],
+    "brief": "加载本地 resources/base/media 目录下的图片资源，应使用 $r('app.media.图片文件名') 格式（B）。",
+    "detail": "一、纠错分析\n- A项（仅填写文件名字符串）错误，纯文件名无法定位到 `resources` 资源索引；\n- C项（$rawfile仅能加载网络图片）错误，`$rawfile()` 用于加载本地 `resources/rawfile/` 目录下的原始文件，不是网络图片；\n- D项（填写网络URL）错误，网络URL用于加载远程图片，题干问的是“本地 resources 目录”；\n- 正确为B项（`$r('app.media.图片文件名')`）。\n\n二、知识点解析\n1. 本地资源两种标准引用：\n   - `$r('app.media.icon')`：引用 `media` 目录图片（不带文件后缀名）；\n   - `$rawfile('sub/pic.png')`：引用 `rawfile` 目录文件（需带相对路径和后缀名）。"
+   }
+  },
+  {
+   "id": "mobile-internet-104",
+   "type": "single",
+   "topic": "线上学习测试2",
+   "examTag": "线上学习测试2",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试2（2027-01-01导出）",
+   "stem": "在ArkUI中，用于实现栅格布局的核心容器组件是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "Flex"
+    },
+    {
+     "key": "B",
+     "text": "Column"
+    },
+    {
+     "key": "C",
+     "text": "Row"
+    },
+    {
+     "key": "D",
+     "text": "GridRow"
+    }
+   ],
+   "correctAnswer": "D",
+   "answerFormats": {
+    "points": [],
+    "brief": "ArkUI 中用于实现响应式栅格布局的核心容器组件是 GridRow（配合子组件 GridCol）（D）。",
+    "detail": "一、纠错分析\n- A项（Flex）错误，是弹性布局容器；\n- B项（Column）和C项（Row）错误，是线性布局容器；\n- 正确为D项（GridRow）。\n\n二、知识点解析\n1. 栅格布局体系：`GridRow`（定义断点 xs/sm/md/lg、总列数 columns、间距 gutter）+ `GridCol`（定义不同断点下占用的列数 `span`、偏移 `offset` 和排序 `order`）。\n2. 核心价值：HarmonyOS“一次开发、多端部署”实现手机/折叠屏/平板自适应排版的利器。"
+   }
+  },
+  {
+   "id": "mobile-internet-105",
+   "type": "single",
+   "topic": "线上学习测试2",
+   "examTag": "线上学习测试2",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试2（2027-01-01导出）",
+   "stem": "ArkUI开发中，用于描述页面UI结构的核心组成单元是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "线程"
+    },
+    {
+     "key": "B",
+     "text": "进程"
+    },
+    {
+     "key": "C",
+     "text": "组件"
+    },
+    {
+     "key": "D",
+     "text": "服务"
+    }
+   ],
+   "correctAnswer": "C",
+   "answerFormats": {
+    "points": [],
+    "brief": "ArkUI 开发中用于描述和构建页面 UI 结构的核心组成单元是组件（Component）（C）。",
+    "detail": "一、纠错分析\n- A项（线程）和B项（进程）错误，属于操作系统并发执行与资源分配单元，不是 UI 构建单元；\n- D项（服务）错误，属于后台能力或业务逻辑模块，不是页面 UI 结构单元；\n- 正确为C项（组件）。\n\n二、知识点解析\n1. ArkUI 组件分类：系统内置基础组件（Text、Image、Button）、容器组件（Column、Row、Stack、List）以及开发者使用 `@Component` 封装的自定义组件。\n2. 页面构建方式：通过组件树嵌套组合形成完整用户界面。"
+   }
+  },
+  {
+   "id": "mobile-internet-106",
+   "type": "single",
+   "topic": "线上学习测试2",
+   "examTag": "线上学习测试2",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试2（2027-01-01导出）",
+   "stem": "Flex弹性布局默认的主轴方向是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "水平方向"
+    },
+    {
+     "key": "B",
+     "text": "无默认方向"
+    },
+    {
+     "key": "C",
+     "text": "垂直方向"
+    },
+    {
+     "key": "D",
+     "text": "对角线方向"
+    }
+   ],
+   "correctAnswer": "A",
+   "answerFormats": {
+    "points": [],
+    "brief": "Flex 弹性布局默认的主轴方向是水平方向（FlexDirection.Row）（A）。",
+    "detail": "一、纠错分析\n- B项（无默认方向）错误，Flex 不传 direction 时有明确默认值 `FlexDirection.Row`；\n- C项（垂直方向）错误，垂直方向需显式设置 `FlexDirection.Column`；\n- D项（对角线方向）错误，Flex 不支持对角线主轴；\n- 正确为A项（水平方向）。\n\n二、知识点解析\n1. `Flex` 默认构造参数：`direction: FlexDirection.Row`（水平从左到右）、`wrap: FlexWrap.NoWrap`（默认不换行）。\n2. 主轴方向可选值：`Row`、`RowReverse`、`Column`、`ColumnReverse`。"
+   }
+  },
+  {
+   "id": "mobile-internet-107",
+   "type": "single",
+   "topic": "线上学习测试2",
+   "examTag": "线上学习测试2",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试2（2027-01-01导出）",
+   "stem": "若要将ArkUI选项卡的导航栏设置在页面底部，需要将barPosition属性设置为以下哪个值？",
+   "options": [
+    {
+     "key": "A",
+     "text": "BarPosition.End"
+    },
+    {
+     "key": "B",
+     "text": "BarPosition.Top"
+    },
+    {
+     "key": "C",
+     "text": "BarPosition.Bottom"
+    },
+    {
+     "key": "D",
+     "text": "BarPosition.Start"
+    }
+   ],
+   "correctAnswer": "A",
+   "answerFormats": {
+    "points": [],
+    "brief": "Tabs 组件中将选项卡导航栏设置在页面底部，应将 barPosition 设置为 BarPosition.End（A）。",
+    "detail": "一、纠错分析\n- B项（BarPosition.Top）和C项（BarPosition.Bottom）错误，`BarPosition` 枚举中不存在 `Top` 和 `Bottom`（这是初学者最常猜错的干扰项）；\n- D项（BarPosition.Start）错误，`Start` 表示将页签栏放在顶部（垂直Tab时在左侧）；\n- 正确为A项（BarPosition.End）。\n\n二、知识点解析\n1. `BarPosition` 仅有两个枚举值：\n   - `BarPosition.Start`：默认值，横向 Tabs 时位于顶部，纵向（`vertical(true)`）时位于左侧；\n   - `BarPosition.End`：横向 Tabs 时位于底部，纵向时位于右侧。"
+   }
+  },
+  {
+   "id": "mobile-internet-108",
+   "type": "single",
+   "topic": "线上学习测试2",
+   "examTag": "线上学习测试2",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试2（2027-01-01导出）",
+   "stem": "ArkUI的Tabs组件中，用于设置单个选项卡内容的子组件是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "TabContent"
+    },
+    {
+     "key": "B",
+     "text": "TabItem"
+    },
+    {
+     "key": "C",
+     "text": "TabBar"
+    },
+    {
+     "key": "D",
+     "text": "TabPage"
+    }
+   ],
+   "correctAnswer": "A",
+   "answerFormats": {
+    "points": [],
+    "brief": "Tabs 组件中用于包裹单个选项卡页面内容的唯一合法子组件是 TabContent（A）。",
+    "detail": "一、纠错分析\n- B项（TabItem）、C项（TabBar）、D项（TabPage）均错误，ArkUI 的 Tabs 容器中不存在这些子组件名称；\n- 正确为A项（TabContent）。\n\n二、知识点解析\n1. Tabs 标准结构：\n   `Tabs({ barPosition: BarPosition.End }) { TabContent() { ... }.tabBar('首页') }`。\n2. 关键规则：`Tabs` 的直接子组件只能是 `TabContent`，每个 `TabContent` 通过 `.tabBar()` 属性配置对应的页签标题或自定义图标布局。"
+   }
+  },
+  {
+   "id": "mobile-internet-109",
+   "type": "single",
+   "topic": "线上学习测试2",
+   "examTag": "线上学习测试2",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试2（2027-01-01导出）",
+   "stem": "关于ArkUI中Scroll组件的使用规范，下列说法正确的是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "Scroll组件内部可以放置多个直接子组件"
+    },
+    {
+     "key": "B",
+     "text": "Scroll组件作为滚动容器，通常仅支持一个直接子组件"
+    },
+    {
+     "key": "C",
+     "text": "Scroll组件仅支持垂直方向滚动，无法实现水平滚动"
+    },
+    {
+     "key": "D",
+     "text": "Scroll组件不能和List组件嵌套使用"
+    }
+   ],
+   "correctAnswer": "B",
+   "answerFormats": {
+    "points": [],
+    "brief": "Scroll 作为滚动容器，内部仅支持包含一个直接子组件（通常用 Column/Row 包裹多个子元素）（B）。",
+    "detail": "一、纠错分析\n- A项（可以放置多个直接子组件）错误，Scroll 直接放多个并列子组件会导致编译报错或布局异常；\n- C项（仅支持垂直滚动）错误，可通过 `.scrollable(ScrollDirection.Horizontal)` 实现水平滚动；\n- D项（不能和List嵌套）错误，Scroll 可与 List 配合嵌套滚动（`nestedScroll`）；\n- 正确为B项（Scroll组件作为滚动容器，通常仅支持一个直接子组件）。\n\n二、知识点解析\n1. 标准用法：在 `Scroll()` 内放一个 `Column()`（垂直滚动）或 `Row()`（水平滚动），再把多个业务组件放进该容器内。\n2. 触发滚动条件：内部单个子组件的尺寸超过 `Scroll` 自身的可见视口尺寸。"
+   }
+  },
+  {
+   "id": "mobile-internet-110",
+   "type": "single",
+   "topic": "线上学习测试2",
+   "examTag": "线上学习测试2",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试2（2027-01-01导出）",
+   "stem": "当Text组件内的文本内容过长超出组件宽度时，下列哪个属性可以设置文本超出部分显示省略号？",
+   "options": [
+    {
+     "key": "A",
+     "text": "lineHeight"
+    },
+    {
+     "key": "B",
+     "text": "textAlign"
+    },
+    {
+     "key": "C",
+     "text": "textOverflow"
+    },
+    {
+     "key": "D",
+     "text": "fontWeight"
+    }
+   ],
+   "correctAnswer": "C",
+   "answerFormats": {
+    "points": [],
+    "brief": "设置 Text 文本超长溢出时显示省略号的属性是 textOverflow（C）。",
+    "detail": "一、纠错分析\n- A项（lineHeight）错误，用于设置行高；\n- B项（textAlign）错误，用于设置文本水平对齐方式（左/中/右）；\n- D项（fontWeight）错误，用于设置字体粗细；\n- 正确为C项（textOverflow）。\n\n二、知识点解析\n1. 完整用法：`Text('长文本...').maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })`。\n2. 注意事项：必须配合 `maxLines` 限定行数才会出现省略号。"
+   }
+  },
+  {
+   "id": "mobile-internet-111",
+   "type": "single",
+   "topic": "线上学习测试2",
+   "examTag": "线上学习测试2",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试2（2027-01-01导出）",
+   "stem": "以下哪种场景最适合使用Stack层叠布局实现？",
+   "options": [
+    {
+     "key": "A",
+     "text": "图片上叠加显示文字标签"
+    },
+    {
+     "key": "B",
+     "text": "水平排列的按钮组"
+    },
+    {
+     "key": "C",
+     "text": "垂直排列的表单输入项"
+    },
+    {
+     "key": "D",
+     "text": "自适应拉伸的导航栏"
+    }
+   ],
+   "correctAnswer": "A",
+   "answerFormats": {
+    "points": [],
+    "brief": "图片上叠加显示文字标签属于元素重叠场景，最适合使用 Stack 层叠布局（A）。",
+    "detail": "一、纠错分析\n- B项（水平排列的按钮组）错误，适合用 `Row` 水平线性布局；\n- C项（垂直排列的表单输入项）错误，适合用 `Column` 垂直线性布局；\n- D项（自适应拉伸的导航栏）错误，适合用 `Row`（配合 `layoutWeight`/`Blank`）或 `Flex`；\n- 正确为A项（图片上叠加显示文字标签）。\n\n二、知识点解析\n1. `Stack` 核心特征：子组件按声明顺序依次向前堆叠（后写在上），可通过 `alignContent`（如 `Alignment.BottomStart`）控制叠加位置，通过 `zIndex` 调整上下层级。\n2. 典型场景：封面图+角标/水印、视频画面+播放按钮、卡片+悬浮徽章。"
+   }
+  },
+  {
+   "id": "mobile-internet-112",
+   "type": "single",
+   "topic": "线上学习测试2",
+   "examTag": "线上学习测试2",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试2（2027-01-01导出）",
+   "stem": "在ArkUI开发中，以下哪一项属于所有组件都支持的通用属性？",
+   "options": [
+    {
+     "key": "A",
+     "text": "textContent"
+    },
+    {
+     "key": "B",
+     "text": "fontSize"
+    },
+    {
+     "key": "C",
+     "text": "width"
+    },
+    {
+     "key": "D",
+     "text": "source"
+    }
+   ],
+   "correctAnswer": "C",
+   "answerFormats": {
+    "points": [],
+    "brief": "width 是所有 ArkUI 组件都支持的尺寸类通用属性（C）。",
+    "detail": "一、纠错分析\n- A项（textContent）错误，不是通用属性；\n- B项（fontSize）错误，属于 Text、Button 等文本类组件的私有/特定属性，Image、Divider 等组件无此属性；\n- D项（source）错误，不是通用属性；\n- 正确为C项（width）。\n\n二、知识点解析\n1. 常见高频通用属性：`width`、`height`、`padding`、`margin`、`backgroundColor`、`border`、`borderRadius`、`opacity`、`visibility`、`onClick`。"
+   }
+  },
+  {
+   "id": "mobile-internet-113",
+   "type": "single",
+   "topic": "线上学习测试2",
+   "examTag": "线上学习测试2",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试2（2027-01-01导出）",
+   "stem": "下列哪个事件是Button组件最常用的、用于绑定点击回调逻辑的事件？",
+   "options": [
+    {
+     "key": "A",
+     "text": "onClick"
+    },
+    {
+     "key": "B",
+     "text": "onAppear"
+    },
+    {
+     "key": "C",
+     "text": "onScroll"
+    },
+    {
+     "key": "D",
+     "text": "onChange"
+    }
+   ],
+   "correctAnswer": "A",
+   "answerFormats": {
+    "points": [],
+    "brief": "Button 组件最常用的点击事件回调是 onClick（A）。",
+    "detail": "一、纠错分析\n- B项（onAppear）错误，在组件挂载显示到界面树时触发，不是点击触发；\n- C项（onScroll）错误，是滚动容器滑动时触发的事件；\n- D项（onChange）错误，用于输入框、开关等值变更时触发；\n- 正确为A项（onClick）。\n\n二、知识点解析\n1. 通用点击事件：`onClick((event: ClickEvent) => { ... })` 不仅适用于 `Button`，也作为通用事件支持给 `Text`、`Image`、`Column` 等任意组件绑定点击交互。"
+   }
+  },
+  {
+   "id": "mobile-internet-114",
+   "type": "single",
+   "topic": "线上学习测试2",
+   "examTag": "线上学习测试2",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试2（2027-01-01导出）",
+   "stem": "ArkUI采用的主流开发范式是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "过程式开发"
+    },
+    {
+     "key": "B",
+     "text": "函数式开发"
+    },
+    {
+     "key": "C",
+     "text": "声明式开发"
+    },
+    {
+     "key": "D",
+     "text": "命令式开发"
+    }
+   ],
+   "correctAnswer": "C",
+   "answerFormats": {
+    "points": [],
+    "brief": "ArkUI 采用的主流开发范式是声明式开发范式（基于 ArkTS）（C）。",
+    "detail": "一、纠错分析\n- A项（过程式开发）、B项（函数式开发）、D项（命令式开发）均不是 ArkUI 主推的 UI 构建范式（传统逐个 `findViewById` 手动改属性属于命令式，已被声明式替代）；\n- 正确为C项（声明式开发）。\n\n二、知识点解析\n1. 声明式 UI 核心思想：`UI = f(State)`，开发者只需声明“在某种状态下界面应该长什么样”，当状态变量（如 `@State`）变化时，框架自动最小化刷新对应 UI，无需手动操作 DOM/视图节点。"
+   }
+  },
+  {
+   "id": "mobile-internet-115",
+   "type": "single",
+   "topic": "线上学习测试2",
+   "examTag": "线上学习测试2",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试2（2027-01-01导出）",
+   "stem": "在ArkUI栅格布局中，用于设置不同断点下GridCol占用列数的属性是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "gutter"
+    },
+    {
+     "key": "B",
+     "text": "offset"
+    },
+    {
+     "key": "C",
+     "text": "order"
+    },
+    {
+     "key": "D",
+     "text": "span"
+    }
+   ],
+   "correctAnswer": "D",
+   "answerFormats": {
+    "points": [],
+    "brief": "在 ArkUI 栅格布局中，设置不同断点下 GridCol 占用列数的属性是 span（D）。",
+    "detail": "一、纠错分析\n- A项（gutter）错误，`gutter` 是 `GridRow` 上用于设置栅格行/列间距的属性；\n- B项（offset）错误，`offset` 用于设置 `GridCol` 相对于前一个元素的向右偏移列数；\n- C项（order）错误，`order` 用于调整 `GridCol` 的排列先后顺序；\n- 正确为D项（span）。\n\n二、知识点解析\n1. `GridCol` 三大核心属性：\n   - `span`：占几列（如 `{ xs: 4, sm: 4, md: 6, lg: 12 }`）；\n   - `offset`：左侧空出几列偏移；\n   - `order`：元素排序权重（数值越小越靠前）。"
+   }
+  },
+  {
+   "id": "mobile-internet-116",
+   "type": "single",
+   "topic": "线上学习测试2",
+   "examTag": "线上学习测试2",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试2（2027-01-01导出）",
+   "stem": "以下哪个属性可以设置线性布局中子组件之间的间距？",
+   "options": [
+    {
+     "key": "A",
+     "text": "space"
+    },
+    {
+     "key": "B",
+     "text": "margin"
+    },
+    {
+     "key": "C",
+     "text": "padding"
+    },
+    {
+     "key": "D",
+     "text": "offset"
+    }
+   ],
+   "correctAnswer": "A",
+   "answerFormats": {
+    "points": [],
+    "brief": "在线性布局（Column/Row）中，构造参数 space 用于统一设置相邻子组件之间的间距（A）。",
+    "detail": "一、纠错分析\n- B项（margin）错误，`margin` 是单个组件的外边距，需要给每个子组件单独设置；\n- C项（padding）错误，`padding` 是容器自身边框与内部内容之间的内边距，不控制子组件彼此间隔；\n- D项（offset）错误，`offset` 用于相对自身位置视觉偏移；\n- 正确为A项（space）。\n\n二、知识点解析\n1. 简洁用法：`Column({ space: 12 }) { ... }` 或 `Row({ space: 8 }) { ... }`，只在相邻子元素之间插入间距，首尾两端不会多出多余空白。"
+   }
+  },
+  {
+   "id": "mobile-internet-117",
+   "type": "single",
+   "topic": "线上学习测试2",
+   "examTag": "线上学习测试2",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试2（2027-01-01导出）",
+   "stem": "在ArkUI RelativeContainer相对布局中，代表父容器本身的默认锚点id是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "__container__"
+    },
+    {
+     "key": "B",
+     "text": "container"
+    },
+    {
+     "key": "C",
+     "text": "root"
+    },
+    {
+     "key": "D",
+     "text": "parent"
+    }
+   ],
+   "correctAnswer": "A",
+   "answerFormats": {
+    "points": [],
+    "brief": "RelativeContainer 相对布局中，代表父容器本身的默认保留锚点 id 是 __container__（A）。",
+    "detail": "一、纠错分析\n- B项（container）、C项（root）、D项（parent）均错误，缺少前后双下划线或名称错误，无法被系统识别为父容器锚点；\n- 正确为A项（`__container__`）。\n\n二、知识点解析\n1. 相对定位锚点规则：\n   - 相对父容器对齐：anchor 填 `'__container__'`；\n   - 相对兄弟组件对齐：先给兄弟组件设置 `.id('box1')`，再将 anchor 设为 `'box1'`。\n2. 布局优势：可大幅减少多层 `Column`/`Row` 嵌套，降低视图树深度提升渲染性能。"
+   }
+  },
+  {
+   "id": "mobile-internet-118",
+   "type": "single",
+   "topic": "线上学习测试2",
+   "examTag": "线上学习测试2",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试2（2027-01-01导出）",
+   "stem": "ArkUI中Column组件默认的主轴方向是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "无固定方向"
+    },
+    {
+     "key": "B",
+     "text": "水平方向"
+    },
+    {
+     "key": "C",
+     "text": "对角线方向"
+    },
+    {
+     "key": "D",
+     "text": "垂直方向"
+    }
+   ],
+   "correctAnswer": "D",
+   "answerFormats": {
+    "points": [],
+    "brief": "ArkUI 中 Column 组件默认的主轴方向是垂直方向（从上到下）（D）。",
+    "detail": "一、纠错分析\n- A项（无固定方向）错误，Column 主轴固定为垂直方向；\n- B项（水平方向）错误，水平方向是 `Row` 的主轴方向；\n- C项（对角线方向）错误，线性布局无对角线主轴；\n- 正确为D项（垂直方向）。\n\n二、知识点解析\n1. 轴向与对齐属性对照：\n   - `Column`：主轴=垂直（用 `justifyContent` 控制上下分布），交叉轴=水平（用 `alignItems(HorizontalAlign.xxx)` 控制左右对齐）；\n   - `Row`：主轴=水平（`justifyContent`），交叉轴=垂直（`alignItems(VerticalAlign.xxx)`）。"
+   }
+  },
+  {
+   "id": "mobile-internet-119",
+   "type": "single",
+   "topic": "线上学习测试2",
+   "examTag": "线上学习测试2",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试2（2027-01-01导出）",
+   "stem": "在ArkUI中，Slider组件的主要功能是下列哪一项？",
+   "options": [
+    {
+     "key": "A",
+     "text": "通过滑动选择指定范围内的数值"
+    },
+    {
+     "key": "B",
+     "text": "展示多行滚动文本"
+    },
+    {
+     "key": "C",
+     "text": "展示静态图片"
+    },
+    {
+     "key": "D",
+     "text": "输入文本内容"
+    }
+   ],
+   "correctAnswer": "A",
+   "answerFormats": {
+    "points": [],
+    "brief": "Slider（滑动条）组件的主要功能是让用户通过拖动滑块在指定数值范围内选择数值（A）。",
+    "detail": "一、纠错分析\n- B项（展示多行滚动文本）错误，应使用 `Text` 配合 `Scroll`；\n- C项（展示静态图片）错误，应使用 `Image`；\n- D项（输入文本内容）错误，应使用 `TextInput` 或 `TextArea`；\n- 正确为A项（通过滑动选择指定范围内的数值）。\n\n二、知识点解析\n1. `Slider` 常用配置：`value`（当前值）、`min`（最小值）、`max`（最大值）、`step`（步长）、`direction`（水平或垂直方向），配合 `.onChange((value, mode) => ...)` 实时响应数值变化。\n2. 典型场景：音量调节、屏幕亮度调节、音频/视频进度条。"
+   }
+  },
+  {
+   "id": "mobile-internet-120",
+   "type": "single",
+   "topic": "线上学习测试2",
+   "examTag": "线上学习测试2",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试2（2027-01-01导出）",
+   "stem": "TextInput组件中，placeholder属性的作用是下列哪一项？",
+   "options": [
+    {
+     "key": "A",
+     "text": "设置输入框无内容时的提示文字"
+    },
+    {
+     "key": "B",
+     "text": "设置输入框的默认输入内容"
+    },
+    {
+     "key": "C",
+     "text": "设置输入内容的字体颜色"
+    },
+    {
+     "key": "D",
+     "text": "设置输入框的边框样式"
+    }
+   ],
+   "correctAnswer": "A",
+   "answerFormats": {
+    "points": [],
+    "brief": "TextInput 组件中 placeholder 属性用于设置输入框无内容时的灰色提示文字（A）。",
+    "detail": "一、纠错分析\n- B项（默认输入内容）错误，默认实际文本值通过 `text` 属性设置；\n- C项（输入内容字体颜色）错误，由 `fontColor` 设置（提示文字颜色由 `placeholderColor` 设置）；\n- D项（输入框边框样式）错误，由 `border` 设置；\n- 正确为A项（设置输入框无内容时的提示文字）。\n\n二、知识点解析\n1. 区分 `placeholder` 与 `text`：`placeholder` 仅在输入为空时作为引导占位提示，用户一输入即消失，不会作为实际提交值；`text` 是输入框中真实存在的文本内容。"
+   }
+  },
+  {
+   "id": "mobile-internet-121",
+   "type": "judge",
+   "topic": "线上学习测试2",
+   "examTag": "线上学习测试2",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试2（2027-01-01导出）",
+   "stem": "Stack层叠布局中，所有子组件只能堆叠在容器的中心位置，无法调整对齐方式。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "F",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干错误（F）：Stack 层叠布局默认居中对齐，但可以通过 alignContent 属性灵活设置九宫格任意对齐方式。",
+    "detail": "一、纠错分析\n- 题干说“Stack中所有子组件只能堆叠在中心位置，无法调整对齐方式”是错误的：`Stack({ alignContent: Alignment.TopStart })` 支持设置 TopStart、Top、BottomEnd 等九种对齐方式，并非只能居中，因此判断为错误（F）。\n\n二、知识点解析\n1. 对齐控制：容器级通过 `alignContent` 统一设置默认对齐；单个子组件还可通过自身 `.align(Alignment.xxx)` 单独覆盖对齐位置。"
+   }
+  },
+  {
+   "id": "mobile-internet-122",
+   "type": "judge",
+   "topic": "线上学习测试2",
+   "examTag": "线上学习测试2",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试2（2027-01-01导出）",
+   "stem": "在ArkUI中，Button组件只能显示文本内容，无法同时显示图标和文本。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "F",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干错误（F）：Button 可以作为容器组件嵌套 Row、Image 和 Text，完全支持同时显示图标和文本。",
+    "detail": "一、纠错分析\n- 题干说“Button只能显示文本，无法同时显示图标和文本”是错误的：ArkUI 的 `Button` 既是基础交互组件也可作为容器组件，内部可嵌套 `Row() { Image(...); Text(...) }` 实现图文混排按钮，因此判断为错误（F）。\n\n二、知识点解析\n1. 两种用法：\n   - 快捷文字按钮：`Button('确定')`；\n   - 自定义图文按钮：`Button() { Row({ space: 6 }) { Image($r(...)); Text('分享') } }`。"
+   }
+  },
+  {
+   "id": "mobile-internet-123",
+   "type": "judge",
+   "topic": "线上学习测试2",
+   "examTag": "线上学习测试2",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试2（2027-01-01导出）",
+   "stem": "ArkUI的Image组件只能显示本地存储的图片资源，无法加载网络地址的图片。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "F",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干错误（F）：Image 组件既支持本地资源（$r/$rawfile），也完全支持直接传入 HTTP/HTTPS 网络图片地址。",
+    "detail": "一、纠错分析\n- 题干说“Image只能显示本地存储图片，无法加载网络地址图片”是错误的：`Image('https://example.com/a.png')` 可直接加载网络图片（前提是在 `module.json5` 申请了 `ohos.permission.INTERNET` 权限），因此判断为错误（F）。\n\n二、知识点解析\n1. `Image` 支持的数据源类型：本地 media 资源（`$r`）、rawfile 资源（`$rawfile`）、网络图片 URL 字符串、PixelMap 对象、Base64 Data URI 及沙箱路径。"
+   }
+  },
+  {
+   "id": "mobile-internet-124",
+   "type": "judge",
+   "topic": "线上学习测试2",
+   "examTag": "线上学习测试2",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试2（2027-01-01导出）",
+   "stem": "ArkUI中的Flex弹性布局默认不支持子组件自动换行。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "T",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干表述正确（T）：Flex 弹性布局默认 wrap 属性为 FlexWrap.NoWrap，即默认不支持子组件自动换行。",
+    "detail": "一、纠错分析\n- 题干表述准确无误，判断为正确（T）。\n- 常见误区：默认单行不换行时，如果子组件总宽超出容器宽度，子组件会被默认压缩（`flexShrink`）以挤在同一行内。\n\n二、知识点解析\n1. 开启自动换行：显式配置 `Flex({ wrap: FlexWrap.Wrap })`，常用于搜索历史标签、商品筛选胶囊等流式换行布局。"
+   }
+  },
+  {
+   "id": "mobile-internet-125",
+   "type": "judge",
+   "topic": "线上学习测试2",
+   "examTag": "线上学习测试2",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试2（2027-01-01导出）",
+   "stem": "在ArkUI中，Scroll组件的scrollBar属性可以设置滚动条的显示状态，比如显示、隐藏、常显等。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "T",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干表述正确（T）：Scroll 的 scrollBar 属性可设置滚动条状态为 BarState.Auto（滑动显示）、On（常显）或 Off（隐藏）。",
+    "detail": "一、纠错分析\n- 题干表述准确无误，判断为正确（T）。\n- 常见误区：滚动条状态枚举名是 `BarState`（On / Auto / Off），不要误写成布尔值 `true/false`。\n\n二、知识点解析\n1. `BarState` 三态：`BarState.Auto`（默认，按需滑动时显示）、`BarState.On`（常驻显示）、`BarState.Off`（永久隐藏）。"
+   }
+  },
+  {
+   "id": "mobile-internet-126",
+   "type": "judge",
+   "topic": "线上学习测试2",
+   "examTag": "线上学习测试2",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试2（2027-01-01导出）",
+   "stem": "ArkUI中的TextInput组件是文本输入组件，用于接收用户输入的单行文本内容。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "T",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干表述正确（T）：TextInput 是单行文本输入组件，用于接收用户输入的单行文本内容。",
+    "detail": "一、纠错分析\n- 题干表述准确无误，判断为正确（T）。\n- 常见误区：注意区分单行与多行输入组件——单行输入用 `TextInput`，多行文本输入（如评论、留言）用 `TextArea`。\n\n二、知识点解析\n1. `TextInput` 常用输入类型（`type(InputType.xxx)`）：Normal（普通）、Password（密码）、Number（纯数字）、Email（邮箱）、PhoneNumber（手机号）。"
+   }
+  },
+  {
+   "id": "mobile-internet-127",
+   "type": "judge",
+   "topic": "线上学习测试2",
+   "examTag": "线上学习测试2",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试2（2027-01-01导出）",
+   "stem": "ArkUI的Text组件只能显示单行文本，无法实现多行文本的展示效果。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "F",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干错误（F）：Text 组件默认就支持根据容器宽度自动换行显示多行文本，并非只能显示单行。",
+    "detail": "一、纠错分析\n- 题干说“Text只能显示单行文本，无法实现多行展示”是错误的：`Text` 组件默认不限制行数，内容超宽时会自动折行展示多行文本（只有显式设置 `.maxLines(1)` 时才限制为单行），因此判断为错误（F）。\n\n二、知识点解析\n1. 多行排版控制：可通过 `.maxLines(n)` 限制最大行数，`.lineHeight()` 调节行距，`.textOverflow({ overflow: TextOverflow.Ellipsis })` 控制超出部分显示省略号。"
+   }
+  },
+  {
+   "id": "mobile-internet-128",
+   "type": "judge",
+   "topic": "线上学习测试2",
+   "examTag": "线上学习测试2",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试2（2027-01-01导出）",
+   "stem": "Slider组件只能设置水平方向的滑动条，无法实现垂直方向的滑动选择效果。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "F",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干错误（F）：Slider 组件通过 direction 属性既可以设置水平方向（Axis.Horizontal），也可以设置垂直方向（Axis.Vertical）。",
+    "detail": "一、纠错分析\n- 题干说“Slider只能设置水平方向，无法实现垂直方向滑动”是错误的：在构造参数中设置 `direction: Axis.Vertical` 即可实现垂直方向滑动条，因此判断为错误（F）。\n\n二、知识点解析\n1. 构造示例：`Slider({ value: 40, min: 0, max: 100, direction: Axis.Vertical })`，常用于竖向音量或均衡器推子控制。"
+   }
+  },
+  {
+   "id": "mobile-internet-129",
+   "type": "judge",
+   "topic": "线上学习测试2",
+   "examTag": "线上学习测试2",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试2（2027-01-01导出）",
+   "stem": "GridCol组件必须作为GridRow组件的子组件使用，才能正确生效栅格布局规则。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "T",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干表述正确（T）：GridCol 必须作为 GridRow 的直接子组件使用，栅格列数与断点规则才能正确生效。",
+    "detail": "一、纠错分析\n- 题干表述准确无误，判断为正确（T）。\n- 常见误区：与 `Navigation`/`NavDestination`、`Tabs`/`TabContent` 类似，`GridRow` 和 `GridCol` 也是强配对容器组件，不能脱离 `GridRow` 单独使用 `GridCol`。\n\n二、知识点解析\n1. 职责分工：`GridRow` 负责监听窗口宽度并计算当前断点（xs/sm/md/lg）和总列数；`GridCol` 根据父级断点决定自身占用的列宽 `span`。"
+   }
+  },
+  {
+   "id": "mobile-internet-130",
+   "type": "judge",
+   "topic": "线上学习测试2",
+   "examTag": "线上学习测试2",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试2（2027-01-01导出）",
+   "stem": "Tabs组件的选项卡栏只能固定显示在页面顶部，无法调整位置。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "F",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干错误（F）：Tabs 的选项卡栏可通过 barPosition 和 vertical 属性灵活放在顶部、底部、左侧或右侧。",
+    "detail": "一、纠错分析\n- 题干说“Tabs选项卡栏只能固定显示在页面顶部，无法调整位置”是错误的：设置 `barPosition: BarPosition.End` 可放到页面底部，配合 `.vertical(true)` 还可放到页面左侧或右侧，因此判断为错误（F）。\n\n二、知识点解析\n1. 四方位组合：\n   - `vertical(false)` + `BarPosition.Start` → 顶部；\n   - `vertical(false)` + `BarPosition.End` → 底部（最常见 App 底部导航栏）；\n   - `vertical(true)` + `BarPosition.Start` / `End` → 左侧 / 右侧（常见平板侧边导航）。"
+   }
+  },
+  {
+   "id": "mobile-internet-131",
+   "type": "single",
+   "topic": "线上学习测试1",
+   "examTag": "线上学习测试1",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试1（2027-01-01导出）",
+   "stem": "在ArkTS的空安全机制中，若要声明一个可以存储null值的字符串类型变量，下列写法正确的是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "let str: string? = null"
+    },
+    {
+     "key": "B",
+     "text": "let str: string = null"
+    },
+    {
+     "key": "C",
+     "text": "let str: string! = null"
+    },
+    {
+     "key": "D",
+     "text": "let str: *string = null"
+    }
+   ],
+   "correctAnswer": "A",
+   "answerFormats": {
+    "points": [],
+    "brief": "按课程题库 ArkTS 空安全语法口径，声明可存储 null 值的字符串变量写作 let str: string? = null（A）。",
+    "detail": "一、纠错分析\n- B项（let str: string = null）错误，开启空安全检查后，非可空类型 `string` 不允许直接赋值 `null`；\n- C项（string!）和D项（*string）错误，均不是合法的可空类型声明语法；\n- 正确为A项（`let str: string? = null`）。\n\n二、知识点解析\n1. 空安全核心理念：默认类型不可为空，必须在类型上显式标注可空（课程教材记为 `T?`，严格 TypeScript/ArkTS 编译器中也常写作联合类型 `string | null`），以此在编译期杜绝空指针异常。\n2. 配合运算符：访问可空变量属性或方法时，使用可选链 `?.` 和空值合并 `??` 安全兜底。"
+   }
+  },
+  {
+   "id": "mobile-internet-132",
+   "type": "single",
+   "topic": "线上学习测试1",
+   "examTag": "线上学习测试1",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试1（2027-01-01导出）",
+   "stem": "下列ArkTS代码执行后，变量num的最终数据类型是？\nlet num: number =10;\nnum =3.14;",
+   "options": [
+    {
+     "key": "A",
+     "text": "double"
+    },
+    {
+     "key": "B",
+     "text": "int"
+    },
+    {
+     "key": "C",
+     "text": "float"
+    },
+    {
+     "key": "D",
+     "text": "number"
+    }
+   ],
+   "correctAnswer": "D",
+   "answerFormats": {
+    "points": [],
+    "brief": "ArkTS 中整数与浮点数统一采用 number 类型，因此变量 num 赋值为 3.14 后数据类型仍为 number（D）。",
+    "detail": "一、纠错分析\n- A项（double）、B项（int）、C项（float）错误：这些是 C/Java 等语言的细分数类型，ArkTS 沿用 TypeScript 数值模型，不区分 int、float、double，统一归为 `number`；\n- 正确为D项（number）。\n\n二、知识点解析\n1. `number` 类型：基于 IEEE 754 双精度浮点表示，可同时表示整数（如 `10`）、小数（如 `3.14`）以及不同进制整数。\n2. 超大整数场景：超出安全整数范围时可使用 `bigint` 类型。"
+   }
+  },
+  {
+   "id": "mobile-internet-133",
+   "type": "single",
+   "topic": "线上学习测试1",
+   "examTag": "线上学习测试1",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试1（2027-01-01导出）",
+   "stem": "在ArkTS中，若定义了接口IPerson，包含属性name:string和方法sayHi():void，现在有类Student要实现该接口，下列写法正确的是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "class Student extends IPerson { name: string; sayHi() {} }"
+    },
+    {
+     "key": "B",
+     "text": "class Student implements IPerson { sayHi(): void { console.log('Hi') } }"
+    },
+    {
+     "key": "C",
+     "text": "class Student : IPerson { name: number; sayHi(): void {} }"
+    },
+    {
+     "key": "D",
+     "text": "class Student implements IPerson { name: string = ''; sayHi(): void { console.log('Hi') } }"
+    }
+   ],
+   "correctAnswer": "D",
+   "answerFormats": {
+    "points": [],
+    "brief": "类实现接口必须使用 implements 关键字，并完整实现接口中的所有属性和方法（D）。",
+    "detail": "一、纠错分析\n- A项错误：类实现接口应使用 `implements`，不能用 `extends`（`extends` 用于类继承类或接口继承接口），且 `name` 在严格初始化下未赋初值；\n- B项错误：漏掉了接口要求的属性 `name: string`，未完整实现接口；\n- C项错误：ArkTS 不用冒号 `:` 实现接口，且把 `name` 的类型改成了 `number`，与接口声明的 `string` 冲突；\n- 正确为D项（`class Student implements IPerson { name: string = ''; sayHi(): void { console.log('Hi') } }`）。\n\n二、知识点解析\n1. 关键字精准区分：类→类用 `extends`，接口→接口用 `extends`，类→接口用 `implements`。\n2. 严格契约要求：实现类必须补齐接口中所有必需属性和方法，且类型签名兼容、访问权限为 `public`。"
+   }
+  },
+  {
+   "id": "mobile-internet-134",
+   "type": "single",
+   "topic": "线上学习测试1",
+   "examTag": "线上学习测试1",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试1（2027-01-01导出）",
+   "stem": "在ArkTS中，下列关于箭头函数与普通函数this指向的说法，正确的是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "箭头函数和普通函数的this指向规则完全一致，没有区别"
+    },
+    {
+     "key": "B",
+     "text": "普通函数的this永远指向全局对象，和调用方式无关"
+    },
+    {
+     "key": "C",
+     "text": "箭头函数没有自己的this绑定，会捕获其定义位置所在上下文的this值"
+    },
+    {
+     "key": "D",
+     "text": "箭头函数有自己的this绑定，this指向调用该函数的对象"
+    }
+   ],
+   "correctAnswer": "C",
+   "answerFormats": {
+    "points": [],
+    "brief": "箭头函数没有自己的 this 绑定，而是词法捕获其定义位置所在外层上下文的 this 值（C）。",
+    "detail": "一、纠错分析\n- A项（规则完全一致）错误，二者 `this` 绑定机制有本质区别；\n- B项（普通函数this永远指向全局对象）错误，普通函数的 `this` 是动态的，取决于函数被谁调用；\n- D项（箭头函数有自己的this并指向调用者）错误，这恰恰把普通函数的规则安到了箭头函数头上；\n- 正确为C项。\n\n二、知识点解析\n1. ArkUI 实战价值：在 `Button().onClick(() => { this.count++ })` 等事件回调中必须优先使用箭头函数，这样 `this` 才能稳定指向当前自定义组件实例，避免普通函数导致的 `this` 丢失。"
+   }
+  },
+  {
+   "id": "mobile-internet-135",
+   "type": "single",
+   "topic": "线上学习测试1",
+   "examTag": "线上学习测试1",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试1（2027-01-01导出）",
+   "stem": "以下关于ArkTS中let和var声明变量的区别，说法正确的是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "let声明的变量是块级作用域，同一作用域内不允许重复声明"
+    },
+    {
+     "key": "B",
+     "text": "var和let的作用域规则完全一致，只是语法写法不同"
+    },
+    {
+     "key": "C",
+     "text": "var声明的变量是块级作用域，仅在声明所在的代码块内有效"
+    },
+    {
+     "key": "D",
+     "text": "let声明的变量存在变量提升，可在声明前访问"
+    }
+   ],
+   "correctAnswer": "A",
+   "answerFormats": {
+    "points": [],
+    "brief": "let 声明的变量具有块级作用域且同一作用域内不允许重复声明（A），而 ArkTS 推荐使用 let/const 并禁止 var。",
+    "detail": "一、纠错分析\n- B项（作用域规则完全一致）错误，`var` 是函数作用域且允许重复声明、存在变量提升，`let` 是块级作用域；\n- C项（var是块级作用域）错误，把 `let` 和 `var` 记反了，`var` 没有块级作用域；\n- D项（let存在变量提升可在声明前访问）错误，`let` 存在暂时性死区（TDZ），声明前访问会报错；\n- 正确为A项。\n\n二、知识点解析\n1. ArkTS 规范：出于静态安全与性能考虑，ArkTS 强制使用 `let`（可变）和 `const`（常量），不支持使用 `var`。"
+   }
+  },
+  {
+   "id": "mobile-internet-136",
+   "type": "single",
+   "topic": "线上学习测试1",
+   "examTag": "线上学习测试1",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试1（2027-01-01导出）",
+   "stem": "在ArkTS中，下列哪个选项不属于基本数据类型？",
+   "options": [
+    {
+     "key": "A",
+     "text": "boolean"
+    },
+    {
+     "key": "B",
+     "text": "number"
+    },
+    {
+     "key": "C",
+     "text": "Array"
+    },
+    {
+     "key": "D",
+     "text": "string"
+    }
+   ],
+   "correctAnswer": "C",
+   "answerFormats": {
+    "points": [],
+    "brief": "boolean、number、string 属于基本数据类型，Array（数组）属于引用/对象数据类型，不属于基本类型（C）。",
+    "detail": "一、纠错分析\n- A项（boolean）、B项（number）、D项（string）均为典型的基本（原始）数据类型；\n- C项（Array）错误，数组是对象/引用类型，存储在堆内存中，变量保存的是引用地址，不属于基本数据类型；\n- 题目问“不属于”，故正确为C项。\n\n二、知识点解析\n1. 基本类型 vs 引用类型：\n   - 基本类型：`number`、`string`、`boolean`、`undefined`、`null`、`bigint` 等（按值传递）；\n   - 引用类型：`Array`、`Object`、类实例、`Map`、`Set`、`Function` 等（按引用传递）。"
+   }
+  },
+  {
+   "id": "mobile-internet-137",
+   "type": "single",
+   "topic": "线上学习测试1",
+   "examTag": "线上学习测试1",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试1（2027-01-01导出）",
+   "stem": "下列关于ArkTS中接口继承特性的描述，正确的是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "接口只能继承类，不能继承其他接口"
+    },
+    {
+     "key": "B",
+     "text": "接口继承其他接口时，会覆盖父接口中的同名属性类型"
+    },
+    {
+     "key": "C",
+     "text": "一个接口可以继承多个接口，合并多个接口的属性和方法声明"
+    },
+    {
+     "key": "D",
+     "text": "接口不支持继承其他接口"
+    }
+   ],
+   "correctAnswer": "C",
+   "answerFormats": {
+    "points": [],
+    "brief": "ArkTS 中一个接口可以通过 extends 同时继承多个父接口，合并多个接口的属性和方法声明（C）。",
+    "detail": "一、纠错分析\n- A项（只能继承类，不能继承其他接口）错误，接口最常见就是继承其他接口；\n- B项（会覆盖父接口同名属性类型）错误，子接口若重声明父接口同名属性，类型必须兼容而不能随意覆盖成不兼容类型；\n- D项（不支持继承其他接口）错误，接口完全支持单继承和多继承；\n- 正确为C项。\n\n二、知识点解析\n1. 接口多继承语法：`interface C extends A, B { ... }`，实现接口 `C` 的类必须同时满足 `A`、`B`、`C` 的全部成员契约。\n2. 对比类继承：类在 ArkTS 中仅支持单继承（只能 `extends` 一个父类），但可以 `implements` 多个接口。"
+   }
+  },
+  {
+   "id": "mobile-internet-138",
+   "type": "single",
+   "topic": "线上学习测试1",
+   "examTag": "线上学习测试1",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试1（2027-01-01导出）",
+   "stem": "下列关于ArkTS中if条件判断语句的说法，正确的是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "if语句的代码块在只有一行语句时必须省略大括号"
+    },
+    {
+     "key": "B",
+     "text": "if语句的条件表达式必须是boolean类型，不支持非布尔值的隐式转换"
+    },
+    {
+     "key": "C",
+     "text": "if语句的条件表达式可以是任意类型的值，会自动做隐式布尔转换"
+    },
+    {
+     "key": "D",
+     "text": "if语句不支持else if多分支结构，只能通过嵌套if实现多分支"
+    }
+   ],
+   "correctAnswer": "B",
+   "answerFormats": {
+    "points": [],
+    "brief": "按课程题库口径，ArkTS 的 if 条件表达式要求为 boolean 类型，避免依赖非布尔值的隐式类型转换（B）。",
+    "detail": "一、纠错分析\n- A项（只有一行时必须省略大括号）错误，大括号是推荐保留而非“必须省略”；\n- C项（任意类型自动隐式布尔转换）错误，这是松散 JavaScript 的习惯，ArkTS 强调严格静态类型安全，不鼓励隐式转换；\n- D项（不支持else if）错误，ArkTS 完全支持 `if ... else if ... else` 多分支结构；\n- 正确为B项。\n\n二、知识点解析\n1. 编码规范：条件判断应显式写出返回 `boolean` 的比较表达式（如 `if (arr.length > 0)`、`if (str !== '')`、`if (obj !== null)`），可读性更高且避免真假值陷阱。"
+   }
+  },
+  {
+   "id": "mobile-internet-139",
+   "type": "single",
+   "topic": "线上学习测试1",
+   "examTag": "线上学习测试1",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试1（2027-01-01导出）",
+   "stem": "下列关于ArkTS中数组声明方式的写法，错误的是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "let arr: number[] = [1,'2',3]"
+    },
+    {
+     "key": "B",
+     "text": "let arr: boolean[] = [true, false]"
+    },
+    {
+     "key": "C",
+     "text": "let arr: string[] = ['a','b','c']"
+    },
+    {
+     "key": "D",
+     "text": "let arr: Array<number> = new Array(1,2,3)"
+    }
+   ],
+   "correctAnswer": "A",
+   "answerFormats": {
+    "points": [],
+    "brief": "number[] 数组只能存放数字元素，放入字符串 '2' 违反静态类型检查，因此A项写法错误。",
+    "detail": "一、纠错分析\n- A项错误：`let arr: number[] = [1, '2', 3]` 声明了纯数字数组 `number[]`，却混入了字符串 `'2'`，编译阶段会直接报类型不匹配错误；\n- B项（`boolean[]`）、C项（`string[]`）、D项（`Array<number>`）类型与元素完全匹配，均正确；\n- 题目问“错误的是”，故正确为A项。\n\n二、知识点解析\n1. 数组两种等价声明方式：`元素类型[]`（如 `number[]`）或泛型写法 `Array<元素类型>`（如 `Array<number>`）。\n2. 如确需同时存数字和字符串，应显式声明为联合类型数组：`let arr: (number | string)[] = [1, '2', 3]`。"
+   }
+  },
+  {
+   "id": "mobile-internet-140",
+   "type": "single",
+   "topic": "线上学习测试1",
+   "examTag": "线上学习测试1",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试1（2027-01-01导出）",
+   "stem": "已知ArkTS中变量let num: number? =10，若要安全访问num的toString方法，避免num为null时抛出空指针异常，下列运算符使用正确的是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "num*.toString()"
+    },
+    {
+     "key": "B",
+     "text": "num?.toString()"
+    },
+    {
+     "key": "C",
+     "text": "num!!.toString()"
+    },
+    {
+     "key": "D",
+     "text": "num?.toString()!"
+    }
+   ],
+   "correctAnswer": "B",
+   "answerFormats": {
+    "points": [],
+    "brief": "安全访问可能为 null 的变量的方法并避免空指针异常，应使用可选链运算符 ?.，即 num?.toString()（B）。",
+    "detail": "一、纠错分析\n- A项（num*.toString()）错误，ArkTS 中不存在 `*.` 运算符；\n- C项（num!!.toString()）错误，`!!` 在部分语言中表示非空断言（ArkTS/TS 中单个 `!` 为非空断言），若为 null 反而会直接抛异常，不具备安全保护作用；\n- D项（num?.toString()!）错误，末尾加非空断言 `!` 强行宣称结果非空，当 `num` 为 null 时可能埋下空值隐患；\n- 正确为B项（`num?.toString()`）。\n\n二、知识点解析\n1. 可选链 `?.` 行为：若左侧 `num` 为 `null` 或 `undefined`，表达式立即短路返回 `undefined` 而不会抛空指针异常；否则正常调用 `toString()`。\n2. 黄金搭档：常与空值合并 `??` 联用，如 `num?.toString() ?? '默认值'`。"
+   }
+  },
+  {
+   "id": "mobile-internet-141",
+   "type": "single",
+   "topic": "线上学习测试1",
+   "examTag": "线上学习测试1",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试1（2027-01-01导出）",
+   "stem": "在ArkTS中，执行语句let res = a ?? b时，res的取值规则是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "当a为false时取b，否则取a"
+    },
+    {
+     "key": "B",
+     "text": "当a为null或undefined时取b，否则取a"
+    },
+    {
+     "key": "C",
+     "text": "当a为空字符串时取b，否则取a"
+    },
+    {
+     "key": "D",
+     "text": "当a为0时取b，否则取a"
+    }
+   ],
+   "correctAnswer": "B",
+   "answerFormats": {
+    "points": [],
+    "brief": "空值合并运算符 ?? 仅在左侧操作数为 null 或 undefined 时返回右侧默认值，否则返回左侧值（B）。",
+    "detail": "一、纠错分析\n- A项（a为false时取b）、C项（a为空字符串时取b）、D项（a为0时取b）均错误：这些是逻辑或运算符 `||` 的“假值（falsy）”行为；而 `??` 对 `false`、`''`、`0` 都视为有效值，直接返回 `a`；\n- 正确为B项（当a为null或undefined时取b，否则取a）。\n\n二、知识点解析\n1. `??` vs `||` 经典易错对比：\n   - `0 ?? 10` 结果为 `0`，而 `0 || 10` 结果为 `10`；\n   - `'' ?? '默认'` 结果为 `''`，而 `'' || '默认'` 结果为 `'默认'`。\n2. 结论：设置默认值时优先使用 `??`，避免把合法的 `0`、`false` 或空字符串误覆盖。"
+   }
+  },
+  {
+   "id": "mobile-internet-142",
+   "type": "single",
+   "topic": "线上学习测试1",
+   "examTag": "线上学习测试1",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试1（2027-01-01导出）",
+   "stem": "对比标准TypeScript，以下哪项是ArkTS特有的、用于适配鸿蒙声明式UI开发的核心能力？",
+   "options": [
+    {
+     "key": "A",
+     "text": "接口(Interface)定义"
+    },
+    {
+     "key": "B",
+     "text": "@Entry、@Component等装饰器驱动的UI组件声明机制"
+    },
+    {
+     "key": "C",
+     "text": "静态类型检查"
+    },
+    {
+     "key": "D",
+     "text": "箭头函数语法"
+    }
+   ],
+   "correctAnswer": "B",
+   "answerFormats": {
+    "points": [],
+    "brief": "对比标准 TypeScript，@Entry、@Component 等装饰器驱动的声明式 UI 组件机制是 ArkTS 特有的鸿蒙扩展能力（B）。",
+    "detail": "一、纠错分析\n- A项（接口Interface定义）、C项（静态类型检查）、D项（箭头函数语法）均是标准 TypeScript 本身就具备的基础语言特性，并非 ArkTS 特有；\n- 正确为B项（@Entry、@Component等装饰器驱动的UI组件声明机制）。\n\n二、知识点解析\n1. ArkTS 三大核心扩展：\n   - 声明式 UI 描述与组件装饰器（`@Entry`、`@Component`、`@Builder`）；\n   - 多维响应式状态管理装饰器（`@State`、`@Prop`、`@Link`、`@Provide`/`@Consume`）；\n   - 更严格的静态类型约束（去除动态运行时开销，提升方舟编译器 AOT 性能）。"
+   }
+  },
+  {
+   "id": "mobile-internet-143",
+   "type": "single",
+   "topic": "线上学习测试1",
+   "examTag": "线上学习测试1",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试1（2027-01-01导出）",
+   "stem": "下列ArkTS函数定义，存在语法错误的是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "const multiply = (x: number, y: number =2): number => x * y"
+    },
+    {
+     "key": "B",
+     "text": "function greet(name: string, age?: number): string { return `Hi ${name}` }"
+    },
+    {
+     "key": "C",
+     "text": "function add(a: number =1, b: number): number { return a + b }"
+    },
+    {
+     "key": "D",
+     "text": "function log(msg: string, level: string = 'info'): void { console.log(msg) }"
+    }
+   ],
+   "correctAnswer": "C",
+   "answerFormats": {
+    "points": [],
+    "brief": "带默认值的参数（可选参数）必须放在必选参数之后，C项将默认参数 a=1 放在必选参数 b 前面导致语法错误。",
+    "detail": "一、纠错分析\n- C项错误：`function add(a: number = 1, b: number)` 把带默认值的参数 `a` 放在了必选参数 `b` 前面，在 ArkTS 中默认参数/可选参数不允许位于必选参数之前；\n- A项（默认参数 y 在末尾）、B项（可选参数 age? 在末尾）、D项（默认参数 level 在末尾）均符合参数顺序规则；\n- 题目问“存在语法错误的是”，故正确为C项。\n\n二、知识点解析\n1. 函数参数顺序规则：必选参数 → 可选参数（`?`）或默认参数（`=`） → 剩余参数（`...rest`）。"
+   }
+  },
+  {
+   "id": "mobile-internet-144",
+   "type": "single",
+   "topic": "线上学习测试1",
+   "examTag": "线上学习测试1",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试1（2027-01-01导出）",
+   "stem": "在ArkTS中定义函数function sum(...nums: number[]): number { return nums.reduce((a,b)=>a+b,0) }，调用sum(1,2,3,4)的返回结果是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "10"
+    },
+    {
+     "key": "B",
+     "text": "1"
+    },
+    {
+     "key": "C",
+     "text": "4"
+    },
+    {
+     "key": "D",
+     "text": "运行时报错，剩余参数不支持传入多个值"
+    }
+   ],
+   "correctAnswer": "A",
+   "answerFormats": {
+    "points": [],
+    "brief": "剩余参数 ...nums 将实参 (1, 2, 3, 4) 收集为数组 [1, 2, 3, 4]，reduce 累加求和结果为 10（A）。",
+    "detail": "一、纠错分析\n- B项（1）和C项（4）错误，误以为只取了首项或末项/数组长度；\n- D项（运行时报错）错误，剩余参数 `...nums: number[]` 的核心用途就是接收任意多个同类型实参；\n- 正确为A项（10）。\n\n二、知识点解析\n1. 执行过程：`nums = [1, 2, 3, 4]` → `reduce` 初始值 `0` → `0+1=1` → `1+2=3` → `3+3=6` → `6+4=10`。\n2. 剩余参数规则：一个函数最多只能有一个剩余参数，且必须位于参数列表最末尾。"
+   }
+  },
+  {
+   "id": "mobile-internet-145",
+   "type": "single",
+   "topic": "线上学习测试1",
+   "examTag": "线上学习测试1",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试1（2027-01-01导出）",
+   "stem": "下列ArkTS函数的返回值类型推断结果，正确的是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "function isEven(n: number) { return n %2 ===0 } 的返回值类型为number"
+    },
+    {
+     "key": "B",
+     "text": "const getVal = () => { if(Math.random()>0.5) return 'ok'; else return100 } 的返回值类型为string"
+    },
+    {
+     "key": "C",
+     "text": "function noReturn() { console.log('hello') } 的返回值类型为void"
+    },
+    {
+     "key": "D",
+     "text": "const fn = () => ({x:1, y:2}) 的返回值类型为Array"
+    }
+   ],
+   "correctAnswer": "C",
+   "answerFormats": {
+    "points": [],
+    "brief": "函数 noReturn 仅执行 console.log 无 return 语句，其返回值类型推断为 void（C）。",
+    "detail": "一、纠错分析\n- A项错误：`n % 2 === 0` 是比较表达式，返回类型为 `boolean`，不是 `number`；\n- B项错误：两个分支分别返回 `'ok'`（string）和 `100`（number），联合返回类型应为 `string | number`，不是单一 `string`；\n- D项错误：`({x: 1, y: 2})` 返回的是普通对象类型（含 x、y 属性），不是 `Array` 数组；\n- 正确为C项（`function noReturn() { console.log('hello') }` 的返回值类型为 `void`）。\n\n二、知识点解析\n1. 返回值类型推断：编译器根据函数体中所有 `return` 语句的表达式类型自动推导；无 `return`（或仅 `return;`）时推断为 `void`。"
+   }
+  },
+  {
+   "id": "mobile-internet-146",
+   "type": "single",
+   "topic": "线上学习测试1",
+   "examTag": "线上学习测试1",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试1（2027-01-01导出）",
+   "stem": "在ArkTS中，若需要声明一个在编译时即可确定值、后续不可修改的常量，应该使用以下哪个关键字？",
+   "options": [
+    {
+     "key": "A",
+     "text": "var"
+    },
+    {
+     "key": "B",
+     "text": "const"
+    },
+    {
+     "key": "C",
+     "text": "let"
+    },
+    {
+     "key": "D",
+     "text": "static"
+    }
+   ],
+   "correctAnswer": "B",
+   "answerFormats": {
+    "points": [],
+    "brief": "在 ArkTS 中声明不可重新赋值的常量应使用 const 关键字（B）。",
+    "detail": "一、纠错分析\n- A项（var）错误，`var` 是旧版 JS 变量声明且 ArkTS 不支持；\n- C项（let）错误，`let` 用于声明后续可重新赋值的普通变量；\n- D项（static）错误，`static` 是类的静态成员修饰符，不能单独用于声明局部常量；\n- 正确为B项（const）。\n\n二、知识点解析\n1. `const` 特性：声明时必须立即初始化，后续禁止重新赋值（绑定不可变）。\n2. 最佳实践：默认优先用 `const`，只有明确需要重新赋值时才改用 `let`。"
+   }
+  },
+  {
+   "id": "mobile-internet-147",
+   "type": "single",
+   "topic": "线上学习测试1",
+   "examTag": "线上学习测试1",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试1（2027-01-01导出）",
+   "stem": "在ArkTS中，关于类的访问修饰符与接口实现的关系，下列说法正确的是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "接口中可以为成员声明private、protected等访问修饰符"
+    },
+    {
+     "key": "B",
+     "text": "类实现接口时，对应接口的成员不能使用protected修饰，必须为public，保证对外符合接口约定"
+    },
+    {
+     "key": "C",
+     "text": "类实现接口时，可以选择性实现接口中的部分成员，不需要全部实现"
+    },
+    {
+     "key": "D",
+     "text": "类实现接口时，接口中声明的成员在类中必须设置为private访问权限"
+    }
+   ],
+   "correctAnswer": "B",
+   "answerFormats": {
+    "points": [],
+    "brief": "类实现接口时，接口成员在类中必须保持 public 访问权限，不能降级为 protected 或 private（B）。",
+    "detail": "一、纠错分析\n- A项（接口中可声明private/protected）错误，接口定义的是对外公开契约，成员默认全为公开，不能加 `private` 或 `protected`；\n- C项（可选择性实现部分成员）错误，非抽象类实现接口必须完整实现接口的所有必选成员；\n- D项（类中必须设为private）错误，与接口对外可见性冲突，设为 private 会直接编译报错；\n- 正确为B项。\n\n二、知识点解析\n1. 契约原则：接口代表“调用方可以通过该接口访问到的公共能力”，因此实现类只能以 `public`（默认即为 public）暴露对应属性与方法。"
+   }
+  },
+  {
+   "id": "mobile-internet-148",
+   "type": "single",
+   "topic": "线上学习测试1",
+   "examTag": "线上学习测试1",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试1（2027-01-01导出）",
+   "stem": "下列关于ArkTS与TS适用场景的对比，说法错误的是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "ArkTS主要用于鸿蒙生态下的应用开发，可高效构建跨端分布式应用"
+    },
+    {
+     "key": "B",
+     "text": "标准TS可用于Web前端、Node.js服务端等多种跨平台开发场景"
+    },
+    {
+     "key": "C",
+     "text": "所有合法的标准TS代码都可以不加修改直接在ArkTS开发环境中编译运行"
+    },
+    {
+     "key": "D",
+     "text": "ArkTS内置了鸿蒙系统能力的调用API，这是标准TS默认不具备的"
+    }
+   ],
+   "correctAnswer": "C",
+   "answerFormats": {
+    "points": [],
+    "brief": "ArkTS 出于性能与静态检查要求限制了部分动态 TS 写法（如 any、运行时动态增删属性等），并非所有合法 TS 代码都能不加修改直接运行，因此C项错误。",
+    "detail": "一、纠错分析\n- A、B、D三项关于 ArkTS 与标准 TS 生态定位及鸿蒙 API 能力的描述均准确无误；\n- C项错误：ArkTS 在保持 TS 基本语法的基础上引入了更严格的静态类型规则（如禁止 `any`/`unknown` 滥用、禁止 `var`、禁止动态修改对象布局等），很多合法的动态 TS 代码必须经过适配改造才能通过 ArkTS 编译；\n- 题目问“错误的是”，故正确为C项。\n\n二、知识点解析\n1. ArkTS 与 TS 关系：ArkTS 脱胎于 TypeScript，是面向鸿蒙高性能渲染优化的“严格静态子集 + 声明式 UI 扩展”，而非无条件兼容全部动态 TS 特性。"
+   }
+  },
+  {
+   "id": "mobile-internet-149",
+   "type": "single",
+   "topic": "线上学习测试1",
+   "examTag": "线上学习测试1",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试1（2027-01-01导出）",
+   "stem": "在ArkTS中，下列关于类与接口的区别，说法正确的是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "一个类只能实现一个接口，不能同时实现多个接口"
+    },
+    {
+     "key": "B",
+     "text": "接口中仅能定义方法和属性的类型声明，不能包含具体的实现逻辑，而类可以包含属性初始化和方法的具体实现"
+    },
+    {
+     "key": "C",
+     "text": "接口可以被实例化，类不能直接被实例化"
+    },
+    {
+     "key": "D",
+     "text": "接口可以包含构造函数，类不可以包含构造函数"
+    }
+   ],
+   "correctAnswer": "B",
+   "answerFormats": {
+    "points": [],
+    "brief": "接口只定义属性和方法的类型契约声明（不含具体实现），而类可以包含属性初始化与具体方法实现（B）。",
+    "detail": "一、纠错分析\n- A项（一个类只能实现一个接口）错误，一个类可以通过逗号分隔同时实现多个接口（`implements I1, I2`）；\n- C项（接口可实例化、类不能）错误，完全说反了——类可以通过 `new` 实例化，接口不能被直接实例化；\n- D项（接口有构造函数、类没有）错误，又说反了——类可以包含 `constructor` 构造函数，接口不能定义具体构造函数实现；\n- 正确为B项。\n\n二、知识点解析\n1. 类 vs 接口核心对照：\n   - 接口（interface）：抽象契约，只声明“有什么”，不能 `new`，支持多继承；\n   - 类（class）：具体模板，包含属性初始化、构造函数与方法体，可以 `new` 创建实例，支持单继承+多实现。"
+   }
+  },
+  {
+   "id": "mobile-internet-150",
+   "type": "single",
+   "topic": "线上学习测试1",
+   "examTag": "线上学习测试1",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试1（2027-01-01导出）",
+   "stem": "在类型系统约束上，ArkTS和标准TS存在一定差异，下列说法符合ArkTS设计规则的是？",
+   "options": [
+    {
+     "key": "A",
+     "text": "ArkTS不支持TS中的联合类型、泛型等高级类型特性"
+    },
+    {
+     "key": "B",
+     "text": "ArkTS比TS的类型约束更宽松，支持任意隐式类型转换"
+    },
+    {
+     "key": "C",
+     "text": "ArkTS完全取消了类型系统，和JavaScript一样采用动态类型"
+    },
+    {
+     "key": "D",
+     "text": "ArkTS为了提升运行性能，采用更严格的静态类型校验，限制了TS中部分灵活的动态类型写法"
+    }
+   ],
+   "correctAnswer": "D",
+   "answerFormats": {
+    "points": [],
+    "brief": "ArkTS 为提升运行性能采用更严格的静态类型校验，限制了 TS 中部分灵活的动态类型写法（D）。",
+    "detail": "一、纠错分析\n- A项（不支持联合类型和泛型）错误，ArkTS 完整支持联合类型、泛型等静态高级类型；\n- B项（约束更宽松、支持任意隐式转换）错误，恰好相反，ArkTS 比标准 TS 约束更严格；\n- C项（取消类型系统采用动态类型）错误，ArkTS 恰恰强化了编译期静态类型检查；\n- 正确为D项。\n\n二、知识点解析\n1. 严格静态类型的收益：让方舟编译器（ArkCompiler）在编译期确定对象内存布局与类型信息，显著减少运行时类型检查开销，提升鸿蒙应用启动与渲染流畅度。"
+   }
+  },
+  {
+   "id": "mobile-internet-151",
+   "type": "judge",
+   "topic": "线上学习测试1",
+   "examTag": "线上学习测试1",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试1（2027-01-01导出）",
+   "stem": "在ArkTS中，使用let关键字声明的变量一旦被赋值后，后续代码中就不能再修改它的值。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "F",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干错误（F）：let 声明的是可变变量，后续允许重新赋值；赋值后不可再修改的是 const 声明的常量。",
+    "detail": "一、纠错分析\n- 题干把 `let` 和 `const` 混淆了：使用 `let` 声明的变量后续完全可以重新修改其值；一旦赋值后不能再重新赋值的是 `const` 常量，因此判断为错误（F）。\n\n二、知识点解析\n1. 对比记忆：`let` = 可变变量（块级作用域，可改值）；`const` = 常量（块级作用域，不可重新赋值）。"
+   }
+  },
+  {
+   "id": "mobile-internet-152",
+   "type": "judge",
+   "topic": "线上学习测试1",
+   "examTag": "线上学习测试1",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试1（2027-01-01导出）",
+   "stem": "ArkTS中的空值合并运算符??，当左侧操作数为null或undefined时，会返回右侧操作数的值，否则返回左侧操作数的值。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "T",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干表述正确（T）：空值合并运算符 ?? 仅在左侧为 null 或 undefined 时返回右侧操作数，否则返回左侧值。",
+    "detail": "一、纠错分析\n- 题干表述准确无误，判断为正确（T）。\n- 常见误区：再次注意 `??` 不会把 `0`、`false`、`''` 当成空值，与 `||` 逻辑或不同。\n\n二、知识点解析\n1. 常见用法：`const port = config.port ?? 8080`，当 `config.port` 缺失（`undefined`/`null`）时优雅回退至默认值 `8080`。"
+   }
+  },
+  {
+   "id": "mobile-internet-153",
+   "type": "judge",
+   "topic": "线上学习测试1",
+   "examTag": "线上学习测试1",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试1（2027-01-01导出）",
+   "stem": "ArkTS中接口可以继承其他接口，并且支持多继承，即一个接口可以继承多个父接口。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "T",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干表述正确（T）：ArkTS 中接口支持通过 extends 继承其他接口，且支持一个接口同时继承多个父接口。",
+    "detail": "一、纠错分析\n- 题干表述准确无误，判断为正确（T）。\n- 常见误区：不要把“类只能单继承”的限制错套到接口上——接口支持多继承，类支持单继承+多实现。\n\n二、知识点解析\n1. 语法示例：`interface SmartDevice extends Connectable, Rechargeable { ... }`，有利于按能力拆分细粒度接口并灵活组合。"
+   }
+  },
+  {
+   "id": "mobile-internet-154",
+   "type": "judge",
+   "topic": "线上学习测试1",
+   "examTag": "线上学习测试1",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试1（2027-01-01导出）",
+   "stem": "ArkTS中定义函数时，必须为所有参数和返回值显式声明类型，否则会直接编译报错。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "F",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干错误（F）：ArkTS 具备类型推断能力，函数返回值类型及部分带默认值/上下文推导的参数类型可由编译器自动推断，不必全部显式声明。",
+    "detail": "一、纠错分析\n- 题干说“必须为所有参数和返回值显式声明类型，否则直接编译报错”过于绝对：虽然参数通常建议显式标注类型，但函数返回值类型（如 `void` 或明确 return 表达式）以及具备默认值的参数等场景均可由 ArkTS 编译器自动推断，并非全部强制手写，因此判断为错误（F）。\n\n二、知识点解析\n1. 类型推断场景：无 return 自动推断返回 `void`，箭头函数回调参数可根据上下文自动推断，带初始值的变量/默认参数也可自动推断。"
+   }
+  },
+  {
+   "id": "mobile-internet-155",
+   "type": "judge",
+   "topic": "线上学习测试1",
+   "examTag": "线上学习测试1",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试1（2027-01-01导出）",
+   "stem": "在ArkTS中，函数的可选参数必须放在参数列表的末尾，且调用时可以选择是否传入该参数。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "T",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干表述正确（T）：函数的可选参数（带 ?）必须放在必选参数之后（参数列表末尾），调用时可传可不传。",
+    "detail": "一、纠错分析\n- 题干表述准确无误，判断为正确（T）。\n- 常见误区：如果把可选参数写在必选参数前面，调用方只传一个实参时编译器无法判断对应哪个形参，因此语法严格禁止。\n\n二、知识点解析\n1. 语法示例：`function greet(name: string, title?: string)`；未传入 `title` 时其值为 `undefined`，函数体内需做好判空或用 `??` 兜底。"
+   }
+  },
+  {
+   "id": "mobile-internet-156",
+   "type": "judge",
+   "topic": "线上学习测试1",
+   "examTag": "线上学习测试1",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试1（2027-01-01导出）",
+   "stem": "在ArkTS中，使用const声明的对象类型常量，其内部的属性值是绝对不允许修改的。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "F",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干错误（F）：const 只限制对象变量的引用地址不能重新指向新对象，其内部属性值仍然允许修改。",
+    "detail": "一、纠错分析\n- 题干说“const声明的对象类型常量，其内部属性值绝对不允许修改”是错误的：`const` 锁定的是变量绑定的内存引用本身（不能 `obj = newObj`），但对象内部的属性值（如 `obj.name = '新值'`）或数组元素（`arr.push(1)`）完全可以修改，因此判断为错误（F）。\n\n二、知识点解析\n1. 不可变引用 vs 不可变属性：\n   - `const`：禁止给变量重新赋值；\n   - `readonly`：修饰类或接口的某个属性，才能禁止修改该属性值。"
+   }
+  },
+  {
+   "id": "mobile-internet-157",
+   "type": "judge",
+   "topic": "线上学习测试1",
+   "examTag": "线上学习测试1",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试1（2027-01-01导出）",
+   "stem": "在ArkTS中，默认情况下声明的变量不允许被赋值为null，若要使变量可存储null值，需要在类型后添加?将其声明为可空类型。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "T",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干表述正确（T）：ArkTS 空安全机制下默认变量不能赋 null，需显式声明为可空类型（如类型后加 ? 或联合 null）才能存 null。",
+    "detail": "一、纠错分析\n- 题干表述准确无误，判断为正确（T）。\n- 常见误区：与传统非严格模式 JS 不同，开启空安全后不能把 `null` 直接塞进普通 `string`/`number` 变量。\n\n二、知识点解析\n1. 空安全价值：把“可能为空”明确写进类型系统，强迫开发者在编译期处理空值分支，大幅降低线上 `NullPointerException` / `TypeError` 崩溃率。"
+   }
+  },
+  {
+   "id": "mobile-internet-158",
+   "type": "judge",
+   "topic": "线上学习测试1",
+   "examTag": "线上学习测试1",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试1（2027-01-01导出）",
+   "stem": "在ArkTS中，类实现接口时必须实现接口中定义的所有属性和方法，不能有任何遗漏。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "T",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干表述正确（T）：普通类 implements 接口时，必须完整实现接口中定义的所有必选属性和方法，不能遗漏。",
+    "detail": "一、纠错分析\n- 题干表述准确无误，判断为正确（T）。\n- 常见误区：若确实不想立即实现某些成员，接口定义中可将其标记为可选成员（`?`），或者将类声明为 `abstract` 抽象类交由子类实现。\n\n二、知识点解析\n1. 编译期校验：只要普通实现类漏掉接口的任意一个必选属性或方法，ArkTS 编译器就会立即报错，确保多态调用安全可靠。"
+   }
+  },
+  {
+   "id": "mobile-internet-159",
+   "type": "judge",
+   "topic": "线上学习测试1",
+   "examTag": "线上学习测试1",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试1（2027-01-01导出）",
+   "stem": "ArkTS作为TypeScript的扩展，支持string、number、boolean、array等基础数据类型，且具备静态类型检查能力，当给一个明确声明为number类型的变量赋值字符串时，编译阶段就会报错。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "T",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干表述正确（T）：ArkTS 支持静态类型检查，给明确声明为 number 类型的变量赋值字符串会在编译阶段直接报错。",
+    "detail": "一、纠错分析\n- 题干表述准确无误，判断为正确（T）。\n- 常见误区：相比动态语言 JavaScript（要到运行时才可能暴露类型错乱），静态类型检查能在写代码编译时就把类型错误提前消灭。\n\n二、知识点解析\n1. 静态类型优势：提前拦截拼写/类型错误、提升 IDE 智能补全体验、帮助方舟编译器生成更高效的机器码。"
+   }
+  },
+  {
+   "id": "mobile-internet-160",
+   "type": "judge",
+   "topic": "线上学习测试1",
+   "examTag": "线上学习测试1",
+   "tags": [
+    "移动互联网开发技术"
+   ],
+   "source": "学习通线上学习测试1（2027-01-01导出）",
+   "stem": "ArkTS中使用Array<number>声明的数组，在严格类型检查下不允许向其中添加字符串类型的元素。",
+   "options": [
+    {
+     "key": "T",
+     "text": "正确"
+    },
+    {
+     "key": "F",
+     "text": "错误"
+    }
+   ],
+   "correctAnswer": "T",
+   "answerFormats": {
+    "points": [],
+    "brief": "题干表述正确（T）：Array<number> 声明的是纯数字类型数组，严格类型检查下不允许向其中添加字符串元素。",
+    "detail": "一、纠错分析\n- 题干表述准确无误，判断为正确（T）。\n- 常见误区：无论是初始化字面量 `[1, 'a']` 还是后续调用 `arr.push('a')`，只要元素类型与泛型约束 `number` 不符，编译期都会直接拦截报错。\n\n二、知识点解析\n1. 泛型数组约束：`Array<T>` 保证集合内所有元素类型一致，遍历与计算时无需反复做运行时类型判断。"
+   }
+  }
+ ]
+}

@@ -254,6 +254,8 @@ const DEGRADED_PUBLIC_SUBJECT_IDS: ReadonlySet<string> = new Set([
   'javaee',
   'maogai',
   'cloud',
+  'mobile-internet',
+  'ids',
 ]);
 const DEGRADED_CATALOG_TTL_MS = 60_000;
 
