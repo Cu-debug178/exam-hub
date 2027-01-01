@@ -54,6 +54,8 @@ export interface ForceRefreshCallbacks {
   syncPendingCloud: () => Promise<{ ok: true } | { ok: false; reason: string }>;
   /** 向界面报告保存中 / 已中止失败 / 空闲状态。 */
   onStatusChange: (status: ForceRefreshStatus) => void;
+  /** 每次轮询 /api/ops/status 成功后回调，用于同步服务端降级档位与防抖间隔。 */
+  onOpsStatus?: (status: OpsStatusResponse) => void;
 }
 
 export interface ForceRefreshExecuteOptions {
@@ -462,6 +464,8 @@ export function startForceRefreshPoller(callbacks: ForceRefreshCallbacks): Force
             : 0;
         bootServerTime = data.serverTime - uptimeMs;
       }
+
+      callbacks.onOpsStatus?.(data as OpsStatusResponse);
 
       const command = isValidForceRefreshCommand(data.forceRefresh) ? data.forceRefresh : null;
       if (!command) {

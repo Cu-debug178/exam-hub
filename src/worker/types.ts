@@ -24,7 +24,7 @@ export interface AdminPrincipal {
   user: PublicUser | null;
 }
 
-export interface WorkerBindings extends Env {
+export interface WorkerBindings extends Pick<Env, 'DB' | 'ASSETS'> {
   /** Durable Object namespace for realtime PK battle rooms (`PkRoom`). */
   PK_ROOM: DurableObjectNamespace;
   /** Durable Object namespace for the global PK lobby (`PkLobby`, singleton). */
@@ -32,6 +32,15 @@ export interface WorkerBindings extends Env {
   /** Cloudflare KV namespace (`exam-hub-ops`) for ops switches such as `d1_budget_level` (D1 daily read budget tiering). */
   OPS_KV?: KVNamespace;
   BACKUP_COORDINATOR?: DurableObjectNamespace;
+  /** Workers Analytics Engine dataset for zero-D1-write telemetry & API monitoring. */
+  TELEMETRY_AE?: AnalyticsEngineDataset;
+  /** Non-secret Cloudflare account / D1 database identifiers for live GraphQL usage queries. */
+  CF_ACCOUNT_ID?: string;
+  CF_D1_DATABASE_ID?: string;
+  /** Optional Worker secret (`Account Analytics: Read` token) for live D1 GraphQL & AE SQL queries. */
+  CF_ANALYTICS_TOKEN?: string;
+  /** Optional Worker secret dedicated to HMAC-SHA256 stateless Web/device session signing. Falls back to ADMIN_SECRET. */
+  SESSION_SECRET?: string;
   /** Cloudflare send_email binding: new-feedback instant notification to Ache's Muse Mail. */
   FEEDBACK_MAIL?: {
     send(message: { from: string; to: string; subject: string; text: string }): Promise<{ messageId?: string }>;

@@ -17,6 +17,8 @@ const tables = [
   schema.userAccessGrants, schema.accessCodes, schema.accessCodeRedemptions,
   // 0025 共享题库、共创编辑审计、文案覆写与信任设置。
   schema.sharedBanks, schema.contentEdits, schema.siteCopyOverrides, schema.userEditOverrides,
+  // 0026 分桶题态主表与无状态会话吊销纪元：追加到底部保持游标稳定。
+  schema.userExamStates, schema.userSessionEpochs,
 ];
 
 export const backupTables = tables.map(table => ({
@@ -26,5 +28,6 @@ export const backupTables = tables.map(table => ({
   limit: table === schema.questionStates ? 3000
     : table === schema.adminBanks || table === schema.adminBankHistory || table === schema.legacyProgress || table === schema.sharedBanks ? 1
     : table === schema.quizCheckpoints ? 4
+    : table === schema.userExamStates ? 64
     : table === schema.adminConfig || table === schema.feedback || table === schema.userSettings || table === schema.contentEdits ? 32 : 500,
 }));

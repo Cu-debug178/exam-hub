@@ -131,6 +131,33 @@ export const questionStates = sqliteTable(
   ]
 );
 
+// 0026：按「用户×题库」分桶打包主表（零二级索引，每次更新仅计 1 行写入）
+export const userExamStates = sqliteTable(
+  'user_exam_states',
+  {
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    examId: text('exam_id').notNull(),
+    statesJson: text('states_json').notNull().default('{}'),
+    doneCount: integer('done_count').notNull().default(0),
+    correctCount: integer('correct_count').notNull().default(0),
+    mistakeCount: integer('mistake_count').notNull().default(0),
+    masteredCount: integer('mastered_count').notNull().default(0),
+    updatedAt: integer('updated_at').notNull().default(0),
+    version: integer('version').notNull().default(0),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.examId] })]
+);
+
+// 0026：无状态 HMAC 会话吊销纪元（仅在重置密码或强制下线时写入 1 行）
+export const userSessionEpochs = sqliteTable('user_session_epochs', {
+  userId: integer('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  validAfter: integer('valid_after').notNull().default(0),
+});
+
 // 阶段 3：管理员后台 D1 覆盖题库（优先于静态 /banks/*.json 返回，支持在线纠错与蓝图编辑）
 export const adminBanks = sqliteTable('admin_banks', {
   bankId: text('bank_id').primaryKey(),
@@ -206,24 +233,17 @@ export const adminAnnouncements = sqliteTable(
 );
 
 // 阶段 5：独立访客设备与 IP 多账号关联统计（同时覆盖未登录匿名访客与已登录用户）
-export const visitorDevices = sqliteTable(
-  'visitor_devices',
-  {
-    clientId: text('client_id').primaryKey(),
-    lastUserId: integer('last_user_id'),
-    userIdsJson: text('user_ids_json').notNull().default('[]'),
-    lastIp: text('last_ip').notNull().default(''),
-    ipsJson: text('ips_json').notNull().default('[]'),
-    uaSummary: text('ua_summary').notNull().default(''),
-    firstSeenAt: integer('first_seen_at').notNull(),
-    lastSeenAt: integer('last_seen_at').notNull(),
-    visitCount: integer('visit_count').notNull().default(1),
-  },
-  (table) => [
-    index('idx_visitor_devices_last_seen').on(table.lastSeenAt),
-    index('idx_visitor_devices_last_ip').on(table.lastIp),
-  ]
-);
+export const visitorDevices = sqliteTable('visitor_devices', {
+  clientId: text('client_id').primaryKey(),
+  lastUserId: integer('last_user_id'),
+  userIdsJson: text('user_ids_json').notNull().default('[]'),
+  lastIp: text('last_ip').notNull().default(''),
+  ipsJson: text('ips_json').notNull().default('[]'),
+  uaSummary: text('ua_summary').notNull().default(''),
+  firstSeenAt: integer('first_seen_at').notNull(),
+  lastSeenAt: integer('last_seen_at').notNull(),
+  visitCount: integer('visit_count').notNull().default(1),
+});
 
 // AI 功能：题目讲解缓存（同题讲解全班复用，避免重复调用上游模型）
 export const aiCache = sqliteTable('ai_cache', {
@@ -311,7 +331,6 @@ export const bankLoadMetrics = sqliteTable(
   },
   (table) => [
     primaryKey({ columns: [table.day, table.bankId, table.loadSource] }),
-    index('idx_bank_load_metrics_day').on(table.day),
   ]
 );
 

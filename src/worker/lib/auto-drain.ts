@@ -27,7 +27,7 @@ export async function armAutoDrain(env: WorkerBindings): Promise<void> {
  * Exits with 0 storage writes when nothing is pending.
  */
 export async function kickAutoDrain(env: WorkerBindings): Promise<void> {
-  await triggerManualDrain(env);
+  await triggerManualDrain(env, true);
 }
 
 /**
@@ -35,11 +35,11 @@ export async function kickAutoDrain(env: WorkerBindings): Promise<void> {
  * (`POST /api/admin/ops/drain` and hourly cron safety net).
  * Returns true if a drain alarm was scheduled, false if coordinator unbound or nothing pending.
  */
-export async function triggerManualDrain(env: WorkerBindings): Promise<boolean> {
+export async function triggerManualDrain(env: WorkerBindings, auto = false): Promise<boolean> {
   const stub = fallbackCoordinator(env);
   if (!stub) return false;
   try {
-    const res = await stub.fetch('https://backup/drain/kick', { method: 'POST' });
+    const res = await stub.fetch(`https://backup/drain/kick${auto ? '?auto=1' : ''}`, { method: 'POST' });
     if (!res.ok) return false;
     const data = (await res.json()) as { scheduled?: boolean };
     return Boolean(data.scheduled);

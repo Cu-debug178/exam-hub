@@ -3,10 +3,12 @@ import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { CHECKPOINT_BYTES } from '../shared/checkpoints';
 import type {
+  AdminApiRouteMetric,
   AutoDrainStatus,
   AutoDrainSummary,
   BackupProvider,
   BackupProviderResult,
+  BankLoadSource,
   CheckpointSlot,
   CheckpointSummary,
   FullBackupFile,
@@ -33,6 +35,7 @@ import {
 import { backupTables } from './lib/backup-tables';
 import { getD1BudgetState } from './lib/d1-budget';
 import { logWorkerError } from './lib/error-log';
+import type { StoredApiMetric, StoredBankLoadMetric, StoredDeviceMetric } from './lib/ops-metrics';
 import { applySyncWrites } from './sync/write';
 import type { PublicUser, WorkerBindings } from './types';
 
@@ -218,13 +221,12 @@ export async function adminFallbackClear(
 
 export async function scheduled(event: { scheduledTime: number }, env: WorkerBindings) {
   const budget = await getD1BudgetState(env);
-  // 兜底自动排空：独立于全量备份开关运行；D1 额度紧张时跳过，无待回写数据时零写入立即返回。
-  if (budget.level < 2) {
+  // 兜底自动排空与定时全量备份：60% 省流档或 90% 本地保命档一律跳过，零 D1 额外消耗。
+  if (budget.degrade.effectiveMode === 'normal' && budget.level < 2) {
     await kickAutoDrain(env).catch((err) => logWorkerError('backup-replay', err, 'cron-auto-drain'));
   }
   if (!env.OPS_KV || !(await loadBackupConfig(env.OPS_KV)).full?.intervalHours) return;
-  // 关闭时每小时只读一次配置，不增加任何用户请求或 D1 读写。
-  if (budget.level >= 2) return;
+  if (budget.degrade.effectiveMode !== 'normal' || budget.level >= 2) return;
   const res = await coordinator(env)?.fetch('https://backup/cron', { method: 'POST', body: String(event.scheduledTime) });
   if (!res?.ok) throw new Error('未能调度全量备份');
 }
@@ -246,7 +248,8 @@ export class BackupCoordinator extends DurableObject<WorkerBindings> {
     if (path === '/fallback-user-data') return this.fallbackUserData(request, url);
     if (path === '/fallback-status') return this.fallbackStatus(request);
     if (path === '/drain/arm') return this.drainArm(request);
-    if (path === '/drain/kick') return this.drainKick(request);
+    if (path === '/drain/kick') return this.drainKick(request, url);
+    if (path.startsWith('/metrics/')) return this.handleMetrics(request, url);
 
     if (request.method === 'GET') {
       const state = await this.state();
@@ -729,24 +732,33 @@ export class BackupCoordinator extends DurableObject<WorkerBindings> {
     return Response.json({ ok: true, scheduled: true });
   }
 
-  private async drainKick(request: Request): Promise<Response> {
+  private async drainKick(request: Request, url?: URL): Promise<Response> {
     if (request.method !== 'POST') return fail('无效操作', 400);
-    const [syncs, checkpoints, existing] = await Promise.all([
+    const isAuto = url?.searchParams.get('auto') === '1';
+    const [syncs, checkpoints, existing, lastStatus] = await Promise.all([
       this.ctx.storage.list<AdminFallbackState>({ prefix: 'admin_fallback:', limit: 1 }),
       this.ctx.storage.list<CheckpointFallbackMeta>({ prefix: 'cp_fb_meta:', limit: 1 }),
       this.ctx.storage.get<DrainState>('drain'),
+      this.ctx.storage.get<AutoDrainStatus & { skippedOnly?: boolean }>('drain_status'),
     ]);
     let hasKvStash = false;
     if (syncs.size === 0 && checkpoints.size === 0 && this.env.OPS_KV) {
       const page = await this.env.OPS_KV.list({ prefix: 'backup_stash:', limit: 1 }).catch(() => null);
       hasKvStash = Boolean(page && page.keys.length > 0);
+      if (isAuto && hasKvStash && lastStatus?.skippedOnly && lastStatus.lastAttemptAt && !existing?.pending) {
+        const lastStash = await this.env.OPS_KV
+          .get<{ at?: number }>('backup_last_stash_v1', 'json')
+          .catch(() => null);
+        if (!lastStash?.at || lastStash.at <= lastStatus.lastAttemptAt) {
+          return Response.json({ ok: true, scheduled: false });
+        }
+      }
     }
     // 没有任何待排空数据且未武装时，直接返回，不写任何 DO key、不设 alarm（保证全量备份测试存储干净）。
     if (syncs.size === 0 && checkpoints.size === 0 && !hasKvStash && !existing?.pending) {
       return Response.json({ ok: true, scheduled: false });
     }
     const now = Date.now();
-    const lastStatus = await this.ctx.storage.get<AutoDrainStatus>('drain_status');
     const next: DrainState = {
       pending: true,
       nextAlarmAt: now,
@@ -823,14 +835,14 @@ export class BackupCoordinator extends DurableObject<WorkerBindings> {
   private async runDrainTick(drain: DrainState): Promise<void> {
     const now = Date.now();
     const budget = await getD1BudgetState(this.env, { fresh: true });
-    if (budget.level >= 2) {
-      const delay = budget.level >= 3 ? 15 * 60_000 : 10 * 60_000;
+    if (budget.degrade.effectiveMode !== 'normal' || budget.level >= 2) {
+      const delay = budget.degrade.effectiveMode === 'local_only' || budget.level >= 3 ? 15 * 60_000 : 10 * 60_000;
       const next: DrainState = {
         ...drain,
         pending: true,
         nextAlarmAt: now + delay,
         lastAttemptAt: now,
-        lastError: 'D1 额度紧张，延迟排空',
+        lastError: budget.degrade.effectiveMode === 'local_only' ? '本地保命档，延迟排空' : 'D1 额度紧张，延迟排空',
       };
       await this.ctx.storage.put('drain', next);
       await this.ctx.storage.put('drain_status', toPublicDrainStatus(next));
@@ -905,7 +917,7 @@ export class BackupCoordinator extends DurableObject<WorkerBindings> {
             resetGeneration: stored.resetGeneration,
             changes: stored.changes.map((c) => ({ ...c })),
             ...(stored.settings ? { settings: { ...stored.settings } } : {}),
-          });
+          }, this.env);
           const cur = await this.ctx.storage.get<AdminFallbackState>(key);
           if (cur && (cur.rev ?? 0) === drainedRev) {
             await this.ctx.storage.delete([key]);
@@ -923,7 +935,7 @@ export class BackupCoordinator extends DurableObject<WorkerBindings> {
             since: 0,
             resetGeneration: stored.resetGeneration,
             changes: batchChanges.map((c) => ({ ...c })),
-          });
+          }, this.env);
           const drainedMap = new Map(
             batchChanges.map((c) => [JSON.stringify([c.examId, c.qid]), c.updatedAt])
           );
@@ -1066,7 +1078,7 @@ export class BackupCoordinator extends DurableObject<WorkerBindings> {
         });
         for (const { name } of page.keys) {
           try {
-            const outcome = await restoreStashedEntry(db, this.env.OPS_KV, name);
+            const outcome = await restoreStashedEntry(db, this.env.OPS_KV, name, this.env);
             if (outcome === 'succeeded') summary.kvReplayed++;
             else if (outcome === 'obsolete') summary.kvObsolete++;
           } catch (err) {
@@ -1134,7 +1146,13 @@ export class BackupCoordinator extends DurableObject<WorkerBindings> {
     }
 
     // 全部排空（或仅剩永久跳过的冲突条目）：停下 alarm 避免空转，待每小时 cron 兜底复查。
-    const finished: AutoDrainStatus = {
+    const skippedOnly =
+      summary.kvSkipped > 0 &&
+      summary.kvReplayed === 0 &&
+      summary.kvObsolete === 0 &&
+      summary.syncedUsers === 0 &&
+      summary.syncedCheckpoints === 0;
+    const finished: AutoDrainStatus & { skippedOnly?: boolean } = {
       pending: false,
       nextAlarmAt: null,
       backoffStep: 0,
@@ -1142,9 +1160,288 @@ export class BackupCoordinator extends DurableObject<WorkerBindings> {
       lastSuccessAt: now,
       lastError: null,
       lastSummary: summary,
+      ...(skippedOnly ? { skippedOnly: true } : {}),
     };
     await this.ctx.storage.put('drain_status', finished);
     await this.ctx.storage.delete(['drain']);
+  }
+
+  /**
+   * Zero-D1-write operational metrics aggregator (`ops-metrics-v1` singleton).
+   * Stores daily D1 meta estimates, device visit/account tracking (6h visit dedup),
+   * bank load latencies, and batched API route health stats inside DO storage.
+   */
+  private async handleMetrics(request: Request, url: URL): Promise<Response> {
+    const path = url.pathname;
+    if (path === '/metrics/d1-est') {
+      if (request.method === 'GET') {
+        const date = url.searchParams.get('date') || new Date().toISOString().slice(0, 10);
+        const stored = await this.ctx.storage.get<{
+          date: string;
+          rowsRead: number;
+          rowsWritten: number;
+          readQueries: number;
+          writeQueries: number;
+          updatedAt: number;
+        }>(`d1_est:${date}`);
+        return Response.json(
+          stored ?? { date, rowsRead: 0, rowsWritten: 0, readQueries: 0, writeQueries: 0, updatedAt: 0 }
+        );
+      }
+      if (request.method === 'POST') {
+        const body = (await request.json().catch(() => null)) as {
+          date?: string;
+          rowsRead?: number;
+          rowsWritten?: number;
+          readQueries?: number;
+          writeQueries?: number;
+        } | null;
+        if (!body || typeof body.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(body.date)) {
+          return fail('无效日期', 400);
+        }
+        const key = `d1_est:${body.date}`;
+        const cur = (await this.ctx.storage.get<{
+          date: string;
+          rowsRead: number;
+          rowsWritten: number;
+          readQueries: number;
+          writeQueries: number;
+          updatedAt: number;
+        }>(key)) ?? {
+          date: body.date,
+          rowsRead: 0,
+          rowsWritten: 0,
+          readQueries: 0,
+          writeQueries: 0,
+          updatedAt: 0,
+        };
+        const safeNum = (v: unknown) =>
+          typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
+        const next = {
+          date: body.date,
+          rowsRead: cur.rowsRead + safeNum(body.rowsRead),
+          rowsWritten: cur.rowsWritten + safeNum(body.rowsWritten),
+          readQueries: cur.readQueries + safeNum(body.readQueries),
+          writeQueries: cur.writeQueries + safeNum(body.writeQueries),
+          updatedAt: Date.now(),
+        };
+        await this.ctx.storage.put(key, next);
+        return Response.json({ ok: true });
+      }
+      return fail('无效操作', 405);
+    }
+
+    if (path === '/metrics/device' && request.method === 'POST') {
+      const body = (await request.json().catch(() => null)) as {
+        type?: 'visit' | 'auth';
+        clientId?: string;
+        authUserId?: number | null;
+        ip?: string;
+        uaSummary?: string;
+        now?: number;
+      } | null;
+      if (!body || !body.clientId || (body.type !== 'visit' && body.type !== 'auth')) {
+        return fail('无效设备指标', 400);
+      }
+      const key = `dev:${body.clientId}`;
+      const now = typeof body.now === 'number' && Number.isFinite(body.now) ? body.now : Date.now();
+      const ip = typeof body.ip === 'string' ? body.ip.trim().slice(0, 64) : '';
+      const uaSummary = typeof body.uaSummary === 'string' ? body.uaSummary.trim().slice(0, 64) : '';
+      const uid =
+        typeof body.authUserId === 'number' && Number.isInteger(body.authUserId) && body.authUserId > 0
+          ? body.authUserId
+          : null;
+      const existing = await this.ctx.storage.get<StoredDeviceMetric>(key);
+      const isNewUser = uid !== null && (!existing || !existing.userIds.includes(uid));
+      const isNewIp = Boolean(ip) && (!existing || !existing.ips.includes(ip));
+      const userChanged = uid !== null && existing?.lastUserId !== uid;
+      const ipChanged = Boolean(ip) && existing?.lastIp !== ip;
+      const SIX_HOURS_MS = 6 * 3_600_000;
+
+      // Dedup repeat visits from the same user & IP within 6h to save DO writes.
+      if (
+        existing &&
+        body.type === 'visit' &&
+        !isNewUser &&
+        !isNewIp &&
+        !userChanged &&
+        !ipChanged &&
+        now - existing.lastSeenAt < SIX_HOURS_MS
+      ) {
+        return Response.json({ ok: true, deduped: true });
+      }
+
+      const userIds = existing ? [...existing.userIds] : [];
+      if (uid !== null && !userIds.includes(uid)) {
+        if (userIds.length >= 20) userIds.shift();
+        userIds.push(uid);
+      }
+      const ips = existing ? [...existing.ips] : [];
+      if (ip) {
+        const idx = ips.indexOf(ip);
+        if (idx >= 0) ips.splice(idx, 1);
+        ips.unshift(ip);
+        if (ips.length > 10) ips.length = 10;
+      }
+
+      const next: StoredDeviceMetric = {
+        clientId: body.clientId,
+        lastUserId: uid ?? existing?.lastUserId ?? null,
+        userIds,
+        lastIp: ip || existing?.lastIp || '',
+        ips,
+        uaSummary: uaSummary || existing?.uaSummary || '',
+        firstSeenAt: existing?.firstSeenAt ?? now,
+        lastSeenAt: existing ? Math.max(existing.lastSeenAt, now) : now,
+        visitCount: (existing?.visitCount ?? 0) + (body.type === 'visit' ? 1 : existing ? 0 : 1),
+      };
+      await this.ctx.storage.put(key, next);
+      return Response.json({ ok: true });
+    }
+
+    if (path === '/metrics/bank-load' && request.method === 'POST') {
+      const body = (await request.json().catch(() => null)) as {
+        day?: string;
+        bankId?: string;
+        loadSource?: BankLoadSource;
+        waitMs?: number;
+        preloadHit?: boolean;
+      } | null;
+      if (
+        !body ||
+        typeof body.day !== 'string' ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(body.day) ||
+        typeof body.bankId !== 'string' ||
+        !body.bankId ||
+        (body.loadSource !== 'memory' &&
+          body.loadSource !== 'idb' &&
+          body.loadSource !== 'static' &&
+          body.loadSource !== 'api')
+      ) {
+        return fail('无效加载指标', 400);
+      }
+      const waitMs =
+        typeof body.waitMs === 'number' && Number.isFinite(body.waitMs) && body.waitMs >= 0
+          ? Math.min(120_000, Math.round(body.waitMs))
+          : 0;
+      const key = `bl:${body.day}:${body.bankId}:${body.loadSource}`;
+      const existing = await this.ctx.storage.get<StoredBankLoadMetric>(key);
+      const next: StoredBankLoadMetric = existing
+        ? {
+            ...existing,
+            loadCount: existing.loadCount + 1,
+            totalWaitMs: existing.totalWaitMs + waitMs,
+            maxWaitMs: Math.max(existing.maxWaitMs, waitMs),
+            preloadHitCount: existing.preloadHitCount + (body.preloadHit ? 1 : 0),
+          }
+        : {
+            day: body.day,
+            bankId: body.bankId,
+            loadSource: body.loadSource,
+            loadCount: 1,
+            totalWaitMs: waitMs,
+            maxWaitMs: waitMs,
+            preloadHitCount: body.preloadHit ? 1 : 0,
+          };
+      await this.ctx.storage.put(key, next);
+      return Response.json({ ok: true });
+    }
+
+    if (path === '/metrics/api-batch' && request.method === 'POST') {
+      const body = (await request.json().catch(() => null)) as {
+        items?: Array<{
+          day?: string;
+          route?: string;
+          requests?: number;
+          errors4xx?: number;
+          errors5xx?: number;
+          totalDurationMs?: number;
+        }>;
+      } | null;
+      const items = Array.isArray(body?.items) ? body.items : [];
+      if (!items.length) return Response.json({ ok: true });
+
+      const keysToRead: string[] = [];
+      const validItems: StoredApiMetric[] = [];
+      for (const item of items.slice(0, 64)) {
+        if (
+          !item ||
+          typeof item.day !== 'string' ||
+          !/^\d{4}-\d{2}-\d{2}$/.test(item.day) ||
+          typeof item.route !== 'string' ||
+          !item.route ||
+          item.route.length > 32
+        ) {
+          continue;
+        }
+        const safeInt = (v: unknown) =>
+          typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
+        const reqs = safeInt(item.requests);
+        if (reqs === 0) continue;
+        validItems.push({
+          day: item.day,
+          route: item.route,
+          requests: reqs,
+          errors4xx: safeInt(item.errors4xx),
+          errors5xx: safeInt(item.errors5xx),
+          totalDurationMs: safeInt(item.totalDurationMs),
+        });
+        keysToRead.push(`api:${item.day}:${item.route}`);
+      }
+      if (!validItems.length) return Response.json({ ok: true });
+
+      for (let i = 0; i < validItems.length; i++) {
+        const key = keysToRead[i];
+        const inc = validItems[i];
+        const prev = await this.ctx.storage.get<StoredApiMetric>(key);
+        const merged: StoredApiMetric = prev
+          ? {
+              day: inc.day,
+              route: inc.route,
+              requests: prev.requests + inc.requests,
+              errors4xx: prev.errors4xx + inc.errors4xx,
+              errors5xx: prev.errors5xx + inc.errors5xx,
+              totalDurationMs: prev.totalDurationMs + inc.totalDurationMs,
+            }
+          : inc;
+        await this.ctx.storage.put(key, merged);
+      }
+      return Response.json({ ok: true });
+    }
+
+    if (path === '/metrics/snapshot' && request.method === 'GET') {
+      const sinceDay = url.searchParams.get('sinceDay') || '0000-01-01';
+      const [devMap, blMap, apiMap] = await Promise.all([
+        this.ctx.storage.list<StoredDeviceMetric>({ prefix: 'dev:' }),
+        this.ctx.storage.list<StoredBankLoadMetric>({ prefix: 'bl:' }),
+        this.ctx.storage.list<StoredApiMetric>({ prefix: 'api:' }),
+      ]);
+      const devices = [...devMap.values()];
+      const bankLoads = [...blMap.values()].filter((m) => m.day >= sinceDay);
+      const apiAgg = new Map<string, { requests: number; errors4xx: number; errors5xx: number; totalDurationMs: number }>();
+      for (const m of apiMap.values()) {
+        if (m.day < sinceDay) continue;
+        const cur = apiAgg.get(m.route) ?? { requests: 0, errors4xx: 0, errors5xx: 0, totalDurationMs: 0 };
+        cur.requests += m.requests;
+        cur.errors4xx += m.errors4xx;
+        cur.errors5xx += m.errors5xx;
+        cur.totalDurationMs += m.totalDurationMs;
+        apiAgg.set(m.route, cur);
+      }
+      const apiMetrics: AdminApiRouteMetric[] = [...apiAgg.entries()]
+        .map(([route, s]) => ({
+          route,
+          requests: s.requests,
+          errors4xx: s.errors4xx,
+          errors5xx: s.errors5xx,
+          avgDurationMs: s.requests > 0 ? Math.round(s.totalDurationMs / s.requests) : 0,
+        }))
+        .sort((a, b) => b.requests - a.requests);
+
+      return Response.json({ devices, bankLoads, apiMetrics });
+    }
+
+    return fail('未知指标接口', 404);
   }
 
   private stream(start: number, end: number) {

@@ -41,6 +41,8 @@ export const contentRoutes = new Hono<WorkerAppEnv>()
     const payload: OpsStatusResponse = {
       serverTime: Date.now(),
       d1BudgetLevel: d1Budget.level,
+      degradeMode: d1Budget.degrade.effectiveMode,
+      syncDebounceMs: d1Budget.degrade.syncDebounceMs,
       forceRefresh,
     };
     return c.json(payload, 200);

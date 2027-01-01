@@ -1,7 +1,8 @@
 import { eq, sql } from 'drizzle-orm';
 import type { DrizzleD1Database } from 'drizzle-orm/d1';
 import type { QuestionStateRecord } from '../../shared/types';
-import { userSync } from '../db/schema';
+import { userExamStates, userSync } from '../db/schema';
+import { mergeBucketChanges, serializeBucketStates } from './bucket';
 import { questionWrites } from './questions';
 import { isPlainObject, MAX_ID_LENGTH } from './validation';
 
@@ -51,14 +52,9 @@ function legacyQuestions(row: LegacyProgressRow): QuestionStateRecord[] {
   });
 }
 
-export async function migrateLegacyProgressIfNeeded(db: DrizzleD1Database, userId: number): Promise<void> {
-  const existing = await db.select({ id: userSync.userId }).from(userSync)
-    .where(eq(userSync.userId, userId)).get();
-  if (existing) return;
-
-  let legacyRows: LegacyProgressRow[];
+async function readLegacyRows(db: DrizzleD1Database, userId: number): Promise<LegacyProgressRow[]> {
   try {
-    legacyRows = await db.all<LegacyProgressRow>(
+    return await db.all<LegacyProgressRow>(
       sql`SELECT exam_id, payload, updated_at FROM user_progress WHERE user_id = ${userId}`
     );
   } catch (err) {
@@ -68,11 +64,57 @@ export async function migrateLegacyProgressIfNeeded(db: DrizzleD1Database, userI
       sql`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'user_progress'`
     );
     if (legacyTable) throw err;
-    legacyRows = [];
+    return [];
   }
+}
+
+export async function migrateLegacyProgressIfNeeded(
+  db: DrizzleD1Database,
+  userId: number,
+  mode: 'bucket' | 'legacy' = 'legacy'
+): Promise<void> {
+  const existing = await db.select({ id: userSync.userId }).from(userSync)
+    .where(eq(userSync.userId, userId)).get();
+  if (existing) return;
+
+  const legacyRows = await readLegacyRows(db, userId);
+  const imported = legacyRows.flatMap(legacyQuestions);
+
+  if (mode === 'bucket') {
+    const byExam = new Map<string, QuestionStateRecord[]>();
+    for (const item of imported) {
+      let arr = byExam.get(item.examId);
+      if (!arr) {
+        arr = [];
+        byExam.set(item.examId, arr);
+      }
+      arr.push(item);
+    }
+    let nextVersion = 0;
+    const bucketInserts = [];
+    for (const [examId, items] of byExam) {
+      const merged = mergeBucketChanges(new Map(), items, nextVersion, { legacy: true });
+      nextVersion = merged.nextVersion;
+      if (merged.doneCount === 0) continue;
+      bucketInserts.push(
+        db.insert(userExamStates).select(sql`
+          SELECT ${userId}, ${examId}, ${serializeBucketStates(merged.map)},
+                 ${merged.doneCount}, ${merged.correctCount}, ${merged.mistakeCount},
+                 ${merged.masteredCount}, ${merged.updatedAt}, ${merged.version}
+          FROM ${userSync} WHERE user_id = ${userId} AND reset_generation = 0
+        `).onConflictDoNothing()
+      );
+    }
+    await db.batch([
+      db.insert(userSync).values({ userId, version: nextVersion }).onConflictDoNothing(),
+      ...bucketInserts,
+    ]);
+    return;
+  }
+
   // 空旧库也记完成。若读完旧表之后已清空，插入标记不会覆盖代次，代次 0 的所有写入均失效。
   await db.batch([
     db.insert(userSync).values({ userId }).onConflictDoNothing(),
-    ...questionWrites(db, userId, 0, legacyRows.flatMap(legacyQuestions), true),
+    ...questionWrites(db, userId, 0, imported, true),
   ]);
 }

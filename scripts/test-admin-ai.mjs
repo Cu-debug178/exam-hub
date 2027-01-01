@@ -217,28 +217,51 @@ test('概览空表补零，错题榜只取命中库，用户详情不取正文�
   for (const expires of [now - 1, now, now + 1000, now + 2000]) session.run(randomUUID(), student.id, expires);
   const day = 86400000;
   const start = Math.floor((now + 8 * 3600000) / day) * day - 8 * 3600000;
-  const state = sqlite.prepare(`INSERT INTO question_states
-    (user_id,exam_id,qid,is_mistake,is_mastered,updated_at) VALUES (?,?,?,?,?,?)`);
-  state.run(student.id, bank.id, 'q1', 1, 0, start - 1);
-  state.run(inactive.id, bank.id, 'q1', 0, 1, start);
-  state.run(student.id, bank.id, 'q2', 1, 1, start - 2);
-  state.run(student.id, 'removed', 'unknown', 1, 0, start - 3);
+  const seedBucket = (userId, examId, entries) => {
+    const map = {};
+    let correct = 0;
+    let mistakes = 0;
+    let mastered = 0;
+    let maxUpdated = 0;
+    let maxVer = 0;
+    for (const [qid, r, m, d, updatedAt, version] of entries) {
+      map[qid] = [r, m, d, updatedAt, version];
+      if (r === 1) correct += 1;
+      if (m === 1) mistakes += 1;
+      if (d === 1) mastered += 1;
+      if (updatedAt > maxUpdated) maxUpdated = updatedAt;
+      if (version > maxVer) maxVer = version;
+    }
+    sqlite.prepare(`INSERT INTO user_exam_states
+      (user_id, exam_id, states_json, done_count, correct_count, mistake_count, mastered_count, updated_at, version)
+      VALUES (?,?,?,?,?,?,?,?,?)`)
+      .run(userId, examId, JSON.stringify(map), entries.length, correct, mistakes, mastered, maxUpdated, maxVer);
+  };
+  seedBucket(student.id, bank.id, [
+    ['q1', 0, 1, 0, start - 1, 1],
+    ['q2', 0, 1, 1, start - 2, 2],
+  ]);
+  seedBucket(inactive.id, bank.id, [['q1', 0, 0, 1, start, 1]]);
+  seedBucket(student.id, 'removed', [['unknown', 0, 1, 0, start - 3, 3]]);
   const raw = JSON.parse(readFileSync('public' + untouched.file, 'utf8'));
-  state.run(student.id, untouched.id, raw.questions[0].id, 1, 0, start - 4);
-  state.run(student.id, untouched.id, raw.questions[1].id, 1, 0, start - 5);
+  seedBucket(student.id, untouched.id, [
+    [raw.questions[0].id, 0, 1, 0, start - 4, 4],
+    [raw.questions[1].id, 0, 1, 0, start - 5, 5],
+  ]);
   sqlite.prepare('INSERT INTO user_settings(user_id, updated_at, last_exam_id) VALUES (?, ?, ?)').run(student.id, now, bank.id);
   resetReads();
   const overview = await json('/api/admin/overview');
   assert.deepEqual(assets, [staticPath, untouched.file]);
   assert.equal(bodyQueries().length, 1);
-  assert.equal(statements.filter(({ sql }) => /\bquestion_states\b/i.test(sql)).length, 4);
+  assert.equal(statements.filter(({ sql }) => /\b(?:FROM|JOIN)\s+"?question_states"?\b/i.test(sql)).length, 0);
+  assert.equal(statements.filter(({ sql }) => /\buser_exam_states\b/i.test(sql)).length, 3);
   assert.equal(overview.stats.totalQuestions, totalBundled - original.questionCount + 3);
   assert.equal(overview.stats.totalBanks, entries.length + privateEntries.length);
   assert.equal(overview.stats.overriddenBanks, 1);
   assert.equal(overview.stats.activeSessions, 4);
-  for (const [field, filter] of [['totalQuestionStates', '1'], ['totalMistakeMarks', 'is_mistake=1'], ['totalMasteredMarks', 'is_mastered=1']]) {
-    assert.equal(overview.stats[field], sqlite.prepare('SELECT count(*) AS n FROM question_states WHERE ' + filter).get().n);
-  }
+  assert.equal(overview.stats.totalQuestionStates, 6);
+  assert.equal(overview.stats.totalMistakeMarks, 5);
+  assert.equal(overview.stats.totalMasteredMarks, 2);
   assert.deepEqual(overview.activity.slice(-2), [
     { dayStart: start - day, records: 5, users: 1 }, { dayStart: start, records: 1, users: 1 },
   ]);
@@ -257,18 +280,21 @@ test('概览空表补零，错题榜只取命中库，用户详情不取正文�
   assert.equal(detail.exams.find((r) => r.examId === 'removed').bankQuestionCount, null);
   resetReads();
   const { users } = await json('/api/admin/users');
-  const pages = statements.filter(({ sql }) => /\bquestion_states\b/i.test(sql));
-  assert.equal(pages.length, 1);
-  const details = plan(pages[0]);
-  assert.match(details, /SEARCH s USING COVERING INDEX idx_sessions_user_expires \(user_id=\? AND expires_at>\?\)/);
-  assert.doesNotMatch(details, /CORRELATED SCALAR SUBQUERY|SCAN s\b/);
+  assert.equal(statements.filter(({ sql }) => /\b(?:FROM|JOIN)\s+"?question_states"?\b/i.test(sql)).length, 0);
+  const userPages = statements.filter(({ sql }) => /\buser_exam_states\b/i.test(sql));
+  assert.equal(userPages.length, 1);
+  const sessionQuery = statements.find(({ sql }) => /\bFROM sessions\b/i.test(sql) && /\bGROUP BY user_id\b/i.test(sql));
+  assert.ok(sessionQuery, 'expected grouped active-sessions query');
+  const details = plan(sessionQuery);
+  assert.match(details, /SEARCH sessions USING COVERING INDEX idx_sessions_user_expires \(user_id=\? AND expires_at>\?\)/);
+  assert.doesNotMatch(details, /CORRELATED SCALAR SUBQUERY|SCAN sessions\b/);
   const previous = sqlite.prepare(`SELECT u.id, u.username, u.display_name AS displayName, u.role, u.created_at AS createdAt,
     (SELECT COUNT(*) FROM sessions s WHERE s.user_id=u.id AND s.expires_at>?) AS activeSessions,
-    COUNT(DISTINCT qs.exam_id) AS syncedExams, COUNT(qs.qid) AS questionStates,
-    SUM(CASE WHEN qs.is_mistake=1 THEN 1 ELSE 0 END) AS mistakeCount,
-    SUM(CASE WHEN qs.is_mastered=1 THEN 1 ELSE 0 END) AS masteredCount,
-    MAX(COALESCE(MAX(qs.updated_at),0), COALESCE(MAX(us.updated_at),0)) AS lastSyncAt
-    FROM users u LEFT JOIN question_states qs ON qs.user_id=u.id LEFT JOIN user_settings us ON us.user_id=u.id
+    COUNT(ues.exam_id) AS syncedExams, COALESCE(SUM(ues.done_count), 0) AS questionStates,
+    COALESCE(SUM(ues.mistake_count), 0) AS mistakeCount,
+    COALESCE(SUM(ues.mastered_count), 0) AS masteredCount,
+    MAX(COALESCE(MAX(ues.updated_at),0), COALESCE(MAX(us.updated_at),0)) AS lastSyncAt
+    FROM users u LEFT JOIN user_exam_states ues ON ues.user_id=u.id LEFT JOIN user_settings us ON us.user_id=u.id
     GROUP BY u.id ORDER BY u.id ASC LIMIT 500`).all(now).map((row) => {
     const isSuper = row.username === 'zhoushoutong';
     return {

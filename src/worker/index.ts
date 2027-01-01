@@ -8,7 +8,8 @@ import { KeyRateLimitError, SubjectKeyStoreUnavailableError } from './lib/key-st
 import { adminRoutes } from './routes/admin';
 import { aiRoutes } from './routes/ai';
 import { authRoutes } from './routes/auth';
-import { getD1BudgetState } from './lib/d1-budget';
+import { getD1BudgetState, isBudgetCacheCold } from './lib/d1-budget';
+import { recordApiMetric } from './lib/ops-metrics';
 import { PRIVATE_STATIC_PATHS } from './lib/private-banks';
 import { checkpointRoutes } from './routes/checkpoints';
 import { studyLabelRoutes } from './routes/study-labels';
@@ -58,6 +59,7 @@ app.onError((err, c) => {
 const api = app
   .basePath('/api')
   .use('*', async (c, next) => {
+    const startedAt = Date.now();
     c.header('Cache-Control', 'no-store');
     // 与 public/_headers 同口径：静态资源走 _headers，/api/* 走 Worker 在此补齐。
     c.header('X-Content-Type-Options', 'nosniff');
@@ -75,9 +77,24 @@ const api = app
         /(?:^|;\s*)(?:exam_sid|eh_admin_sid)=/.test(c.req.header('Cookie') ?? '')) {
       return c.json({ error: '跨站请求已被拒绝' }, 403);
     }
-    // 后台和管理员答案仅供同源 Web 使用，预检和实际请求都跳过跨域处理。
-    if (!origin || !appOrigins.has(origin) || /^\/api\/admin(?:\/|$)/.test(c.req.path) ||
-        /^\/api\/pk\/[^/]+\/answer-key\/?$/.test(c.req.path)) return next();
+    const skipCors = !origin || !appOrigins.has(origin) || /^\/api\/admin(?:\/|$)/.test(c.req.path) ||
+      /^\/api\/pk\/[^/]+\/answer-key\/?$/.test(c.req.path);
+    const waitUntil = (p: Promise<unknown>) => {
+      try { c.executionCtx.waitUntil(p); } catch { void p; }
+    };
+    if (c.req.path !== '/api/health' && isBudgetCacheCold(c.env)) {
+      await getD1BudgetState(c.env).catch(() => {});
+    }
+    const trackMetric = () => {
+      if (c.req.method !== 'OPTIONS' && c.req.path !== '/api/telemetry/beacon' && c.res.status !== 101) {
+        recordApiMetric(c.env, c.req.path, c.res.status, Date.now() - startedAt, waitUntil);
+      }
+    };
+    if (skipCors) {
+      await next();
+      trackMetric();
+      return;
+    }
 
     // App 只用 Bearer，不放行跨源 cookie。预检必须在所有路由鉴权之前结束。
     const preflight = c.req.method === 'OPTIONS' && c.req.header('Access-Control-Request-Method');
@@ -85,6 +102,7 @@ const api = app
       await next();
       // Hono 在修改响应头时会重建 Response，升级后的 WebSocket 必须原样返回。
       if (c.res.status === 101) return;
+      trackMetric();
     }
     c.header('Access-Control-Allow-Origin', origin);
     if (c.req.path === '/api/banks-manifest') c.header('Access-Control-Expose-Headers', 'ETag');

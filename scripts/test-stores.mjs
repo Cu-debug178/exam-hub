@@ -3872,16 +3872,16 @@ async function runTests() {
       try {
         await sync.login('20', 'test');
         anchor('q1');
-        await tick(8000);
+        await tick(30_000);
         assert.equal(remote.lastQid, 'q1');
         anchor('q2');
-        await tick(10000);
+        await tick(10_000);
         assert.equal(requests.length, 2, '锚点单独待传时不空拉取');
         remote = { ...remote, theme: 'dark', updatedAt: Date.now() };
         sync.updateQuestionState('demo', 'q2', { result: 'correct' });
-        await tick(7000);
+        await tick(29_000);
         anchor('q3');
-        await tick(1000);
+        await tick(1_000);
         assert.equal(requests.length, 3, '切题不能推迟原有题态防抖');
         assert.equal(requests.at(-1).changes.length, 1);
         assert.equal(requests.at(-1).settings, undefined);
@@ -3893,16 +3893,16 @@ async function runTests() {
         assert.equal(reopened.settings.lastQid, 'q3');
         assert.ok(reopened.hasPendingSync);
         reopened.destroy();
-        await tick(41_999);
+        await tick(259_999);
         anchor('q4');
         assert.equal(requests.length, 3);
         await tick(1);
         assert.equal(requests.at(-1).settings.lastQid, 'q4');
-        assert.equal(requests.at(-1).settingsBase, 118_000);
+        assert.equal(requests.at(-1).settingsBase, 140_000);
         assert.equal(sync.hasPendingSync, false);
         anchor('q5');
         sync.updateSettings({ theme: 'eink' });
-        await tick(8000);
+        await tick(30_000);
         assert.equal(remote.theme, 'eink');
         assert.equal(remote.lastQid, 'q5');
         anchor('q6');
@@ -3917,16 +3917,61 @@ async function runTests() {
         fail = false;
         anchor('q8');
         await tick(30_000);
-        assert.equal(remote.lastQid, 'q8', '重试不受一分钟窗口推迟');
+        assert.equal(remote.lastQid, 'q8', '重试不受五分钟窗口推迟');
         await sync.login('21', 'test');
         anchor('another');
-        await tick(8000);
+        await tick(30_000);
         assert.equal(remote.lastQid, 'another', '账号之间不共享节流窗口');
       } finally {
         sync.destroy();
         mock.timers.reset();
       }
       console.log('✓ Test 46 passed: throttled anchors, independent questions, rebase, explicit flush, retry and switch');
+    }
+
+    // Test 51: local_only 暂停自动同步并保留待传队列，恢复 normal 后自动补传
+    {
+      const storage = new MemoryStorage();
+      const requests = [];
+      const sync = createSyncStore({
+        storage,
+        autoAttachListeners: false,
+        fetch: async (url, init) => {
+          const body = JSON.parse(init.body);
+          if (url.endsWith('/login')) {
+            return jsonResponse({ user: { id: 99, username: 'degrade_u', role: 'user' } });
+          }
+          requests.push(body);
+          return jsonResponse(syncPage(body, body.changes, null));
+        },
+      });
+      mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 500_000 });
+      const tick = async ms => {
+        mock.timers.tick(ms);
+        await new Promise(resolve => setImmediate(resolve));
+      };
+      try {
+        await sync.login('degrade_u', 'test');
+        assert.equal(requests.length, 1);
+        sync.applyServerDegradeState('local_only', 0);
+        sync.updateQuestionState('demo', 'q-local-1', { result: 'correct' });
+        await tick(300_000);
+        assert.equal(requests.length, 1, 'local_only 期间不得自动上报');
+        assert.equal(sync.degradeMode, 'local_only');
+        assert.ok(sync.hasPendingSync);
+
+        // 恢复 normal 后自动触发补传（默认防抖 30s 内或立即）
+        sync.applyServerDegradeState('normal', 30_000);
+        await tick(30_000);
+        assert.equal(sync.degradeMode, 'normal');
+        assert.equal(requests.length, 2, '恢复 normal 后应自动补传待传队列');
+        assert.deepEqual(requests.at(-1).changes.map(c => c.qid), ['q-local-1']);
+        assert.equal(sync.hasPendingSync, false);
+      } finally {
+        sync.destroy();
+        mock.timers.reset();
+      }
+      console.log('✓ Test 51 passed: local_only pauses auto-sync and auto-replays on recovery');
     }
 
     // Test 50: 以实际单选草稿构造 486 题全答节点，按 Worker 的 UTF-8 字节上限核对。

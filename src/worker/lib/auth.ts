@@ -4,7 +4,7 @@ import { createMiddleware } from 'hono/factory';
 import { HTTPException } from 'hono/http-exception';
 import deviceTokenSchema from '../../../drizzle/migrations/0018_device_tokens.sql';
 import { tableInitializer } from '../db/ensure-tables';
-import { deviceTokens, sessions, userAccessGrants, users } from '../db/schema';
+import { deviceTokens, sessions, userAccessGrants, users, userSessionEpochs } from '../db/schema';
 import { ADMIN_PERMISSIONS, type AdminPermission, type UserRole } from '../../shared/types';
 import { normalizeAdminPermissions } from '../../shared/visibility';
 import type { AuthUser, PublicUser, WorkerAppEnv, WorkerBindings } from '../types';
@@ -15,7 +15,16 @@ import {
   upsertFallbackUserSnapshot,
 } from './admin-fallback-session';
 import { randomHex, verifyPassword } from './crypto';
+import { isSaverOrWorse } from './d1-budget';
 import { sha256 } from './key-store';
+import {
+  getSessionSecret,
+  isStatelessDeviceToken,
+  isStatelessSessionToken,
+  signStatelessSessionToken,
+  verifyStatelessDeviceToken,
+  verifyStatelessSessionToken,
+} from './session-token';
 import { sanitizeNickname } from '../../shared/nickname';
 
 export const ensureDeviceTokensTable = tableInitializer(deviceTokenSchema);
@@ -36,10 +45,6 @@ export interface PublicUserInput {
   fallbackEnabled?: boolean | number | null;
 }
 
-/**
- * 严格判定唯一超级管理员（指定用户名 `zhoushoutong` 且角色为 `super_admin` 或旧版 `admin`）。
- * 兼容 0024 迁移前及既有测试把 `zhoushoutong` 设为 `role='admin'` 的情况。
- */
 export function isSuperAdminUser(
   user: { username: string; role?: string | null } | null | undefined
 ): boolean {
@@ -50,10 +55,6 @@ export function isSuperAdminUser(
   );
 }
 
-/**
- * 判定用户是否有权使用 D1 额度耗尽时的 DO 备用通道（登录/同步/存档）：
- * 仅超级管理员或经一次性特权码/超管显式授权的用户可用；普通子管理员默认无此权限。
- */
 export function canUseFallback(
   user: { username: string; role?: string | null; fallbackEnabled?: boolean | number | null } | null | undefined
 ): boolean {
@@ -66,11 +67,11 @@ export function normalizeUserRole(user: { username: string; role?: string | null
   return 'user';
 }
 
-function isMissingGrantsTableError(err: unknown): boolean {
+function isMissingExtensionTableError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err ?? '');
   const cause =
     err instanceof Error && 'cause' in err ? String((err as { cause?: unknown }).cause ?? '') : '';
-  return /no such table:\s*user_access_grants/i.test(`${msg} ${cause}`);
+  return /no such table:\s*(user_access_grants|user_session_epochs)/i.test(`${msg} ${cause}`);
 }
 
 function parseCookie(request: Request, name: string): string {
@@ -98,8 +99,6 @@ function shouldSetSecureCookie(request: Request): boolean {
   try {
     const url = new URL(request.url);
     if (url.protocol === 'https:') return true;
-    // Omit `Secure` only on plain loopback HTTP so local `wrangler dev` + `curl` cookie jars work;
-    // any deployed or non-loopback origin always receives `Secure`.
     const host = url.hostname.toLowerCase();
     return host !== 'localhost' && host !== '127.0.0.1' && host !== '[::1]';
   } catch {
@@ -131,25 +130,53 @@ export async function prepareSession(userId: number, request: Request) {
   const now = Date.now();
   const expiresAt = now + SESSION_MAX_AGE_SECONDS * 1000;
   return {
-    // 与设备令牌同口径：D1 只存摘要，数据库副本不能直接当 cookie 用。
     values: { token: await sha256(token), userId, expiresAt, createdAt: new Date(now).toISOString() },
     cookie: buildSessionCookieHeader(token, SESSION_MAX_AGE_SECONDS, request),
   };
 }
 
+/**
+ * Issues a Web `exam_sid` cookie.
+ * - When `SESSION_SECRET` or `ADMIN_SECRET` is configured (production), mints a
+ *   stateless HMAC-SHA256 `ehs2.*` cookie with **0 D1 writes** so logins always work
+ *   even when D1 daily write limits are exhausted.
+ * - When no signing secret is present (legacy offline tests), falls back to DB `sessions`.
+ */
 export async function createSessionCookie(
   db: DrizzleD1Database,
   userId: number,
-  request: Request
+  request: Request,
+  env?: WorkerBindings,
+  userSummary?: { username: string; displayName: string }
 ): Promise<string> {
+  const secret = getSessionSecret(env);
+  if (secret) {
+    let summary = userSummary;
+    if (!summary) {
+      const row = await db
+        .select({ username: users.username, displayName: users.displayName })
+        .from(users)
+        .where(eq(users.id, userId))
+        .get()
+        .catch(() => undefined);
+      summary = row ?? { username: `user${userId}`, displayName: `用户${userId}` };
+    }
+    const { token } = await signStatelessSessionToken(secret, {
+      id: userId,
+      username: summary.username,
+      displayName: summary.displayName,
+    });
+    return buildSessionCookieHeader(token, SESSION_MAX_AGE_SECONDS, request);
+  }
   const session = await prepareSession(userId, request);
   await db.insert(sessions).values(session.values);
   return session.cookie;
 }
 
 export async function deleteSession(d1: D1Database, token: string): Promise<void> {
+  // Stateless cookies expire client-side via Max-Age=0 (0 D1 writes).
+  if (isStatelessSessionToken(token)) return;
   const db = drizzle(d1);
-  // 兼容哈希化之前的明文行，退出时两种存法都清掉。
   await db.delete(sessions).where(inArray(sessions.token, [token, await sha256(token)]));
 }
 
@@ -173,12 +200,89 @@ export function toPublicUser(user: PublicUserInput): PublicUser {
   return out;
 }
 
-// 后台 resolveAdminPrincipal 也调用这里。必须只认 cookie，不能让管理员的设备令牌进入后台。
+async function loadUserWithEpoch(db: DrizzleD1Database, userId: number) {
+  try {
+    return await db
+      .select({
+        id: users.id,
+        username: users.username,
+        displayName: users.displayName,
+        role: users.role,
+        permissions: userAccessGrants.permissionsJson,
+        fallbackEnabled: userAccessGrants.fallbackEnabled,
+        validAfter: userSessionEpochs.validAfter,
+      })
+      .from(users)
+      .leftJoin(userAccessGrants, eq(userAccessGrants.userId, users.id))
+      .leftJoin(userSessionEpochs, eq(userSessionEpochs.userId, users.id))
+      .where(eq(users.id, userId))
+      .get();
+  } catch (err) {
+    if (!isMissingExtensionTableError(err)) throw err;
+    const base = await db
+      .select({
+        id: users.id,
+        username: users.username,
+        displayName: users.displayName,
+        role: users.role,
+      })
+      .from(users)
+      .where(eq(users.id, userId))
+      .get();
+    return base ? { ...base, permissions: null, fallbackEnabled: null, validAfter: null } : undefined;
+  }
+}
+
 export async function getAuthUser(request: Request, env: WorkerBindings, { readOnly = false } = {}): Promise<AuthUser | null> {
   if (!env?.DB) return null;
   const token = parseCookie(request, SESSION_COOKIE);
   if (!token) return null;
 
+  // 1) Stateless HMAC-SHA256 Web cookie (`ehs2.*`) — 0 D1 writes!
+  if (isStatelessSessionToken(token)) {
+    const secret = getSessionSecret(env);
+    const payload = await verifyStatelessSessionToken(secret, token);
+    if (!payload) return null;
+    const db = drizzle(env.DB);
+    try {
+      const row = await loadUserWithEpoch(db, payload.uid);
+      if (!row) return null;
+      if (row.validAfter !== null && payload.iat < Number(row.validAfter)) {
+        return null;
+      }
+      return { ...toPublicUser(row), token, authMethod: 'cookie' };
+    } catch {
+      // D1 reads unavailable: check DO mirror for privileged identities, otherwise degrade safely to plain `user`.
+      const mirror = await getFallbackUserSnapshot(env, payload.u);
+      if (mirror && mirror.id === payload.uid && mirror.fallbackEnabled) {
+        const isSuper = mirror.username.toLowerCase() === SUPER_ADMIN_USERNAME;
+        return {
+          ...toPublicUser({
+            id: mirror.id,
+            username: mirror.username,
+            displayName: mirror.displayName,
+            role: isSuper ? 'super_admin' : 'user',
+            fallbackEnabled: true,
+          }),
+          token,
+          authMethod: 'cookie',
+        };
+      }
+      return {
+        ...toPublicUser({
+          id: payload.uid,
+          username: payload.u,
+          displayName: payload.d,
+          role: 'user',
+          fallbackEnabled: false,
+        }),
+        token,
+        authMethod: 'cookie',
+      };
+    }
+  }
+
+  // 2) Legacy opaque DB session (`sessions` table, 64-hex)
   const db = drizzle(env.DB);
   const tokenHash = await sha256(token);
   const findByStoredToken = async (stored: string) => {
@@ -199,8 +303,7 @@ export async function getAuthUser(request: Request, env: WorkerBindings, { readO
         .where(eq(sessions.token, stored))
         .get();
     } catch (err) {
-      // 兼容 0024 尚未迁移的旧库或精简迁移测试库，避免因缺扩展表误判为 D1 故障。
-      if (!isMissingGrantsTableError(err)) throw err;
+      if (!isMissingExtensionTableError(err)) throw err;
       const base = await db
         .select({
           id: users.id,
@@ -216,11 +319,7 @@ export async function getAuthUser(request: Request, env: WorkerBindings, { readO
       return base ? { ...base, permissions: null, fallbackEnabled: null } : undefined;
     }
   };
-  // 先按摘要查；查不到再认哈希化之前的明文行，命中后原地升级为摘要，
-  // 存量登录不中断，明文行随使用逐步消失。
-  // D1 读额度用完时查询直接抛错（2026-12-31 凌晨实测：读额度也耗尽，
-  // 管理员备用会话明明在 DO 里却被这一步打成 500）——抛错与查无此行
-  // 同样落到下面的备用 DO 回查，普通会话此时只能等额度恢复。
+
   let row: Awaited<ReturnType<typeof findByStoredToken>>;
   let legacy = false;
   try {
@@ -233,7 +332,6 @@ export async function getAuthUser(request: Request, env: WorkerBindings, { readO
   }
 
   if (!row) {
-    // D1 写/读额度用完时，超级管理员与具备备用通道特权用户的会话落在备用 DO。
     if (/^[a-f0-9]{64}$/.test(token)) {
       const fallback = await getAdminFallbackSession(env, tokenHash);
       if (fallback && canUseFallback(fallback.user)) {
@@ -243,25 +341,25 @@ export async function getAuthUser(request: Request, env: WorkerBindings, { readO
     return null;
   }
 
+  const saverActive = isSaverOrWorse();
   if (Number(row.expiresAt) <= Date.now()) {
-    // 过期清理写失败（额度用完）不能把鉴权打成 500，反正已判定未登录。
-    if (!readOnly) await db.delete(sessions).where(eq(sessions.token, legacy ? token : tokenHash)).catch(() => {});
+    if (!readOnly && !saverActive) {
+      await db.delete(sessions).where(eq(sessions.token, legacy ? token : tokenHash)).catch(() => {});
+    }
     return null;
   }
-  if (legacy && !readOnly) {
+  if (legacy && !readOnly && !saverActive) {
     await db.update(sessions).set({ token: tokenHash }).where(eq(sessions.token, token)).catch(() => {});
   }
 
   return { ...toPublicUser(row), token, authMethod: 'cookie' };
 }
 
-// 重置密码要在消费重置码的同一批事务里插入设备，先生成凭证再由调用方提交。
 export async function prepareDeviceToken(userId: number, rawLabel?: string) {
   const label = Array.from(rawLabel?.trim() || 'App 设备').slice(0, 64).join('');
   const token = randomHex(32);
   const now = Date.now();
   const expiresAt = now + DEVICE_TTL_MS;
-  // 明文只随本次登录返回。D1 只存摘要，避免数据库副本直接成为登录凭据。
   return { token, values: { userId, tokenHash: await sha256(token), label, createdAt: now, lastSeenAt: now, expiresAt } };
 }
 
@@ -281,13 +379,11 @@ export async function revokeDeviceToken(d1: D1Database, userId: number, deviceId
   const owned = and(eq(deviceTokens.id, deviceId), eq(deviceTokens.userId, userId));
   const revoked = await db.update(deviceTokens).set({ revokedAt: Date.now() })
     .where(and(owned, isNull(deviceTokens.revokedAt))).returning({ id: deviceTokens.id }).get();
-  // 重复吊销保留最初的时间。他人的设备和不存在的设备一律查不到。
   return Boolean(revoked || await db.select({ id: deviceTokens.id }).from(deviceTokens).where(owned).get());
 }
 
 export function readBearerToken(request: Request): string | null {
   const header = request.headers.get('Authorization');
-  // 空 Bearer 也是一次失败的令牌认证，只有缺少该方案才允许使用 cookie。
   const match = header?.match(/^Bearer(?:\s+(.*))?$/i);
   return match ? match[1] ?? '' : null;
 }
@@ -295,7 +391,43 @@ export function readBearerToken(request: Request): string | null {
 export async function resolveAuthUser(request: Request, env: WorkerBindings, { readOnly = false } = {}): Promise<AuthUser | null> {
   const token = readBearerToken(request);
   if (token === null) return getAuthUser(request, env, { readOnly });
-  if (!env?.DB || !/^[a-f0-9]{64}$/.test(token)) throw new HTTPException(401, { message: '请先登录' });
+  if (!env?.DB) throw new HTTPException(401, { message: '请先登录' });
+
+  // Stateless fallback device bearer token (`ehd2.*`, issued when D1 write unavailable or local_only)
+  if (isStatelessDeviceToken(token)) {
+    const secret = getSessionSecret(env);
+    const payload = await verifyStatelessDeviceToken(secret, token);
+    if (!payload) throw new HTTPException(401, { message: '请先登录' });
+    const db = drizzle(env.DB);
+    try {
+      const row = await loadUserWithEpoch(db, payload.uid);
+      if (!row || (row.validAfter !== null && payload.iat < Number(row.validAfter))) {
+        throw new HTTPException(401, { message: '请先登录' });
+      }
+      return {
+        ...toPublicUser(row),
+        authMethod: 'bearer',
+        deviceTokenId: 990_000_000 + (payload.uid % 9_000_000),
+        token: '',
+      };
+    } catch (err) {
+      if (err instanceof HTTPException) throw err;
+      return {
+        ...toPublicUser({
+          id: payload.uid,
+          username: payload.u,
+          displayName: payload.d,
+          role: 'user',
+          fallbackEnabled: false,
+        }),
+        authMethod: 'bearer',
+        deviceTokenId: 990_000_000 + (payload.uid % 9_000_000),
+        token: '',
+      };
+    }
+  }
+
+  if (!/^[a-f0-9]{64}$/.test(token)) throw new HTTPException(401, { message: '请先登录' });
 
   const db = drizzle(env.DB);
   const now = Date.now();
@@ -307,9 +439,9 @@ export async function resolveAuthUser(request: Request, env: WorkerBindings, { r
     deviceTokenId: number; lastSeenAt: number;
   } | undefined;
   try {
-    // 建表 DDL 是写操作，写额度用完时先抛错；表在生产早已存在，
-    // 建表失败不能挡住后面的只读校验，更不能挡备用设备令牌。
-    await ensureDeviceTokensTable(env.DB).catch(() => {});
+    if (!isSaverOrWorse()) {
+      await ensureDeviceTokensTable(env.DB).catch(() => {});
+    }
     try {
       row = await db.select({
         id: users.id, username: users.username, displayName: users.displayName, role: users.role,
@@ -320,7 +452,7 @@ export async function resolveAuthUser(request: Request, env: WorkerBindings, { r
         .leftJoin(userAccessGrants, eq(userAccessGrants.userId, users.id))
         .where(and(eq(deviceTokens.tokenHash, tokenHash), active)).get();
     } catch (err) {
-      if (!isMissingGrantsTableError(err)) throw err;
+      if (!isMissingExtensionTableError(err)) throw err;
       const base = await db.select({
         id: users.id, username: users.username, displayName: users.displayName, role: users.role,
         deviceTokenId: deviceTokens.id, lastSeenAt: deviceTokens.lastSeenAt,
@@ -330,7 +462,6 @@ export async function resolveAuthUser(request: Request, env: WorkerBindings, { r
       row = base ? { ...base, permissions: null, fallbackEnabled: null } : undefined;
     }
   } catch {
-    // D1 读额度用完（2026-12-31 凌晨）：落到备用 DO 设备令牌回查。
     row = undefined;
   }
   if (!row) {
@@ -344,11 +475,8 @@ export async function resolveAuthUser(request: Request, env: WorkerBindings, { r
     throw new HTTPException(401, { message: '请先登录' });
   }
 
-  // 12-26 写额度事故：同步等高频请求不能逐次写 D1。满 24 小时才续期，
-  // 写入时再检查时间和吊销状态，避免并发重复写或给已吊销的设备续期。
-  // 续期写失败（额度用完）不能把已通过的鉴权打成 500。
   const cutoff = now - DAY_MS;
-  if (!readOnly && row.lastSeenAt <= cutoff) {
+  if (!readOnly && !isSaverOrWorse() && row.lastSeenAt <= cutoff) {
     await db.update(deviceTokens).set({ lastSeenAt: now, expiresAt: now + DEVICE_TTL_MS })
       .where(and(eq(deviceTokens.id, row.deviceTokenId), active, lte(deviceTokens.lastSeenAt, cutoff)))
       .catch(() => {});
@@ -356,11 +484,6 @@ export async function resolveAuthUser(request: Request, env: WorkerBindings, { r
   return { ...toPublicUser(row), authMethod: 'bearer', deviceTokenId: row.deviceTokenId, token: '' };
 }
 
-/**
- * Strictly delegates to `isSuperAdminUser` (`zhoushoutong` with `super_admin`/`admin`)
- * so legacy callers (PK answer-key, timetable admin, reset, etc.) never accidentally
- * elevate delegated sub-admins (`role === 'admin'`).
- */
 export function isAdminUser(
   user: { username: string; role?: string | null } | null | undefined
 ): boolean {
@@ -376,13 +499,6 @@ export const requireAuth = createMiddleware<WorkerAppEnv>(async (c, next) => {
   await next();
 });
 
-/**
- * D1 读额度耗尽时的备用镜像验密（供 `verifyLogin` 在 D1 `users` 查询抛错后调用）：
- * 从 `admin-fallback-v1` DO 查询已登记的 PBKDF2 盐+哈希镜像并验密。
- * - `zhoushoutong` 保持 `super_admin`；其他特权用户强制返回 `role: 'user'` + `fallbackEnabled: true`
- *   （绝不提权为 `admin` 或免密钥访问隐藏题库）。
- * - 返回 `'not_found'` 表示无镜像，`'invalid_password'` 表示密码错误，或 `{ user }` 表示验密通过。
- */
 export async function verifyFallbackLoginUser(
   env: WorkerBindings,
   username: string,
@@ -409,9 +525,6 @@ export async function verifyFallbackLoginUser(
   };
 }
 
-/**
- * 正常 D1 登录/改密/改名成功后，为具备备用通道权限的账号同步刷新 DO 认证镜像（仅存 PBKDF2 盐+哈希）。
- */
 export async function syncFallbackUserMirror(
   env: WorkerBindings,
   user: {

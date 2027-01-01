@@ -39,6 +39,8 @@ import {
   verifyFallbackLoginUser,
 } from '../lib/auth';
 import { hashPassword, randomHex, verifyPassword } from '../lib/crypto';
+import { recordD1MetaSample } from '../lib/d1-analytics';
+import { isLocalOnlyMode } from '../lib/d1-budget';
 import { changeDisplayName, readDisplayName } from '../lib/display-name';
 import { resolveUserEditCapabilities } from '../lib/governance';
 import { sha256 } from '../lib/key-store';
@@ -49,6 +51,12 @@ import {
   RESET_CODE_MAX_ATTEMPTS,
 } from '../lib/password-reset';
 import { clientIp, ipRateLimit, rateLimitAll } from '../lib/rate-limit';
+import {
+  bumpUserSessionEpochStatement,
+  getSessionSecret,
+  signStatelessDeviceToken,
+  signStatelessSessionToken,
+} from '../lib/session-token';
 import type { WorkerAppEnv } from '../types';
 
 export interface RegisterRequestBody {
@@ -310,9 +318,11 @@ export const authRoutes = new Hono<WorkerAppEnv>()
         }
         const user = toPublicUser({ id: result.userId, username, displayName, role: 'user' });
         if (deviceLabel !== undefined) {
+          recordD1MetaSample(c.env, 2, 4, (p) => scheduleBestEffort(c, p));
           return c.json({ user, ...await issueDeviceToken(c.env.DB, user.id, deviceLabel) }, 201);
         }
-        c.header('Set-Cookie', await createSessionCookie(db, result.userId, c.req.raw));
+        recordD1MetaSample(c.env, 1, getSessionSecret(c.env) ? 3 : 4, (p) => scheduleBestEffort(c, p));
+        c.header('Set-Cookie', await createSessionCookie(db, result.userId, c.req.raw, c.env, { username, displayName }));
         return c.json({ user }, 201);
       }
 
@@ -346,18 +356,36 @@ export const authRoutes = new Hono<WorkerAppEnv>()
       if (!created) return c.json({ error: usernameConflict }, 409);
       const user = toPublicUser({ id: created.id, username, displayName, role: 'user' });
       if (deviceLabel !== undefined) {
+        recordD1MetaSample(c.env, 1, 4, (p) => scheduleBestEffort(c, p));
         return c.json({ user, ...await issueDeviceToken(c.env.DB, user.id, deviceLabel) }, 201);
       }
-      c.header('Set-Cookie', await createSessionCookie(db, created.id, c.req.raw));
+      recordD1MetaSample(c.env, 1, getSessionSecret(c.env) ? 3 : 4, (p) => scheduleBestEffort(c, p));
+      c.header('Set-Cookie', await createSessionCookie(db, created.id, c.req.raw, c.env, { username, displayName }));
       return c.json({ user }, 201);
     }
   )
   .post('/login', limitAuthBody, validateLogin, async (c) => {
     const login = await verifyLogin(c, c.req.valid('json'));
     if (login instanceof Response) return login;
+    const secret = getSessionSecret(c.env);
+    // Stateless HMAC-SHA256 login (0 D1 writes) works even when D1 write quota is completely exhausted,
+    // except during a D1 outage mirror login (`login.fromFallback === true`), which must stay on a
+    // revocable DO fallback session so session caps and immediate revocations keep working.
+    if (secret && !login.fromFallback) {
+      recordD1MetaSample(c.env, 2, 0, (p) => scheduleBestEffort(c, p));
+      c.header(
+        'Set-Cookie',
+        await createSessionCookie(login.db, login.user.id, c.req.raw, c.env, {
+          username: login.user.username,
+          displayName: login.user.displayName,
+        })
+      );
+      return c.json({ user: login.user }, 200);
+    }
     if (!login.fromFallback) {
       try {
-        c.header('Set-Cookie', await createSessionCookie(login.db, login.user.id, c.req.raw));
+        c.header('Set-Cookie', await createSessionCookie(login.db, login.user.id, c.req.raw, c.env));
+        recordD1MetaSample(c.env, 2, 1, (p) => scheduleBestEffort(c, p));
         return c.json({ user: login.user }, 200);
       } catch {
         // D1 写额度耗尽，下方对超管与特权用户回落 DO 备用会话。
@@ -380,12 +408,13 @@ export const authRoutes = new Hono<WorkerAppEnv>()
     const input = c.req.valid('json');
     const login = await verifyLogin(c, input);
     if (login instanceof Response) return login;
-    if (!login.fromFallback) {
+    if (!login.fromFallback && !isLocalOnlyMode()) {
       try {
         const issued = await issueDeviceToken(c.env.DB, login.user.id, input.label);
+        recordD1MetaSample(c.env, 2, 1, (p) => scheduleBestEffort(c, p));
         return c.json({ user: login.user, ...issued }, 200);
       } catch {
-        // D1 写额度耗尽，下方对超管与特权用户回落 DO 备用设备令牌。
+        // D1 写额度耗尽，下方回落 DO 备用或无状态签名设备令牌。
       }
     }
     if (canUseFallback(login.user)) {
@@ -401,6 +430,22 @@ export const authRoutes = new Hono<WorkerAppEnv>()
         expiresAt: prepared.values.expiresAt,
       });
       if (stored) return c.json({ user: login.user, token: prepared.token, device }, 200);
+    }
+    // Zero-D1-write stateless device bearer fallback so App users can always sign in during write outages.
+    const secret = getSessionSecret(c.env);
+    if (secret) {
+      const issued = await signStatelessDeviceToken(secret, {
+        id: login.user.id,
+        username: login.user.username,
+        displayName: login.user.displayName,
+      });
+      const label = Array.from(input.label?.trim() || 'App 设备').slice(0, 64).join('');
+      const device = {
+        id: 990_000_000 + (login.user.id % 9_000_000),
+        label,
+        expiresAt: issued.expiresAt,
+      };
+      return c.json({ user: login.user, token: issued.token, device }, 200);
     }
     return c.json({ error: '登录服务繁忙，请稍后再试' }, 503, { 'Retry-After': '300' });
   })
@@ -607,6 +652,9 @@ export const authRoutes = new Hono<WorkerAppEnv>()
         eq(passwordResetCodes.usedAt, claimedAt), eq(passwordResetCodes.codeHash, marker)
       );
       const claimedHere = exists(db.select({ id: passwordResetCodes.id }).from(passwordResetCodes).where(mine));
+      const hasEpochTable = Boolean(
+        await db.get(sql`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'user_session_epochs'`)
+      );
       const changes = [
         db.update(passwordResetCodes).set({ usedAt: claimedAt, codeHash: marker })
           .where(usableAt(claimedAt)).returning({ id: passwordResetCodes.id }),
@@ -615,6 +663,7 @@ export const authRoutes = new Hono<WorkerAppEnv>()
         db.delete(sessions).where(and(eq(sessions.userId, user.id), claimedHere)),
         db.update(deviceTokens).set({ revokedAt: claimedAt })
           .where(and(eq(deviceTokens.userId, user.id), isNull(deviceTokens.revokedAt), claimedHere)),
+        ...(hasEpochTable ? [bumpUserSessionEpochStatement(db, user.id, claimedAt, claimedHere)] : []),
       ] as const;
 
       const syncMirrorAfterReset = async () => {
@@ -642,24 +691,40 @@ export const authRoutes = new Hono<WorkerAppEnv>()
         }).from(passwordResetCodes).where(mine)).returning({
           id: deviceTokens.id, label: deviceTokens.label, expiresAt: deviceTokens.expiresAt,
         });
-        const [claimed, , , , [device]] = await db.batch([...changes, insert]);
+        const batchRes = await db.batch([...changes, insert]);
+        const claimed = batchRes[0] as { id: number }[];
+        const [device] = batchRes[batchRes.length - 1] as { id: number; label: string; expiresAt: number }[];
         if (!claimed.length || !device) return invalid();
         await scheduleBestEffort(c, syncMirrorAfterReset());
         return c.json({ ok: true, user: toPublicUser(user), token, device }, 200);
       }
       const { values, cookie } = credential;
-      const [claimed] = await db.batch([
-        ...changes,
-        db.insert(sessions).select(db.select({
-          token: sql<string>`${values.token}`.as('token'),
-          userId: passwordResetCodes.userId,
-          expiresAt: sql<number>`${values.expiresAt}`.as('expires_at'),
-          createdAt: sql<string>`${values.createdAt}`.as('created_at'),
-        }).from(passwordResetCodes).where(mine)),
-      ]);
+      const secret = getSessionSecret(c.env);
+      const batchRes = secret
+        ? await db.batch([...changes])
+        : await db.batch([
+            ...changes,
+            db.insert(sessions).select(db.select({
+              token: sql<string>`${values.token}`.as('token'),
+              userId: passwordResetCodes.userId,
+              expiresAt: sql<number>`${values.expiresAt}`.as('expires_at'),
+              createdAt: sql<string>`${values.createdAt}`.as('created_at'),
+            }).from(passwordResetCodes).where(mine)),
+          ]);
+      const claimed = batchRes[0] as { id: number }[];
       if (!claimed.length) return invalid();
+      recordD1MetaSample(c.env, 3, 4, (p) => scheduleBestEffort(c, p));
       await scheduleBestEffort(c, syncMirrorAfterReset());
-      c.header('Set-Cookie', cookie);
+      let nextCookie = cookie;
+      if (secret) {
+        const minted = await signStatelessSessionToken(
+          secret,
+          { id: user.id, username: user.username, displayName: user.displayName },
+          Math.max(Date.now(), claimedAt + 1)
+        );
+        nextCookie = buildSessionCookieHeader(minted.token, 30 * 86400, c.req.raw);
+      }
+      c.header('Set-Cookie', nextCookie);
       return c.json({ ok: true, user: toPublicUser(user) }, 200);
     }
   )

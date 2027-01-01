@@ -795,7 +795,7 @@ test('Full RBAC permission matrix: super_admin immutability, sub-admin scoping, 
   assert.equal(qnJson.d1.reachable, true);
 
   // Sub-admin does NOT auto-get DO fallback during D1 write outage!
-  await fx.blockTableWrite('question_states');
+  await fx.blockTableWrite('user_exam_states');
   const subSync = await fx.req('/api/sync', {
     method: 'POST',
     cookie: bankEditor.cookie,
@@ -805,7 +805,7 @@ test('Full RBAC permission matrix: super_admin immutability, sub-admin scoping, 
     },
   });
   assert.equal(subSync.status, 503, 'Sub-admin without privilege MUST NOT auto-get DO fallback');
-  await fx.unblockTableWrite('question_states');
+  await fx.unblockTableWrite('user_exam_states');
 });
 
 test('D1 outage fallback: mirror login (never escalates to admin), chunked checkpoints (>150 KiB), normal-user 503 & small-batch LWW auto-drain', async (t) => {
@@ -978,7 +978,7 @@ test('D1 outage fallback: mirror login (never escalates to admin), chunked check
   // Restore D1 reads, block ONLY D1 writes to test normal user 503 on checkpoints & KV staging on sync
   fx.setD1Broken(false);
   await fx.blockTableWrite('quiz_checkpoints');
-  await fx.blockTableWrite('question_states');
+  await fx.blockTableWrite('user_exam_states');
 
   const normCpPut = await fx.req('/api/checkpoints/1?expected=0', {
     method: 'PUT',
@@ -1010,7 +1010,7 @@ test('D1 outage fallback: mirror login (never escalates to admin), chunked check
 
   // Unblock D1 writes so recovery can run!
   await fx.unblockTableWrite('quiz_checkpoints');
-  await fx.unblockTableWrite('question_states');
+  await fx.unblockTableWrite('user_exam_states');
 
   // While D1 budget level is 2, auto-drain defers without touching D1
   const today = new Date().toISOString().slice(0, 10);
@@ -1029,21 +1029,26 @@ test('D1 outage fallback: mirror login (never escalates to admin), chunked check
   }
   assert.equal(fbDo.alarmAt, null, 'Auto-drain must terminate cleanly without spin loop');
 
-  // Verify Phase A: q-newer-in-d1 & settings NOT overwritten; q-from-fallback drained!
-  const d1Newer = await fx.db
-    .prepare("SELECT result, is_mastered, updated_at FROM question_states WHERE user_id=? AND qid='q-newer-in-d1'")
-    .bind(privUser.user.id)
-    .first();
-  assert.equal(d1Newer.updated_at, 500);
-  assert.equal(d1Newer.result, 'correct');
-  assert.equal(d1Newer.is_mastered, 1);
+  const readBucketMap = async (uid, examId = 'sqt-401') => {
+    const raw = await fx.db
+      .prepare('SELECT states_json FROM user_exam_states WHERE user_id = ? AND exam_id = ?')
+      .bind(uid, examId)
+      .first('states_json');
+    return raw ? JSON.parse(raw) : {};
+  };
 
-  const d1FromFb = await fx.db
-    .prepare("SELECT result, updated_at FROM question_states WHERE user_id=? AND qid='q-from-fallback'")
-    .bind(privUser.user.id)
-    .first();
-  assert.equal(d1FromFb.updated_at, 700);
-  assert.equal(d1FromFb.result, 'correct');
+  // Verify Phase A: q-newer-in-d1 & settings NOT overwritten; q-from-fallback drained!
+  const privBucket = await readBucketMap(privUser.user.id);
+  const d1Newer = privBucket['q-newer-in-d1'];
+  assert.ok(d1Newer);
+  assert.equal(d1Newer[3], 500);
+  assert.equal(d1Newer[0], 1);
+  assert.equal(d1Newer[2], 1);
+
+  const d1FromFb = privBucket['q-from-fallback'];
+  assert.ok(d1FromFb);
+  assert.equal(d1FromFb[3], 700);
+  assert.equal(d1FromFb[0], 1);
 
   const d1Settings = await fx.db
     .prepare('SELECT theme, updated_at FROM user_settings WHERE user_id=?')
@@ -1068,11 +1073,10 @@ test('D1 outage fallback: mirror login (never escalates to admin), chunked check
   assert.equal(JSON.parse(cpRows[2].summary_json).name, 'd1-newer-slot3');
 
   // Verify Phase C: normal user's KV entry replayed to D1 & deleted, broken entry skipped & retained
-  const d1Normal = await fx.db
-    .prepare("SELECT result, updated_at FROM question_states WHERE user_id=? AND qid='q-normal-kv'")
-    .bind(normalUser.user.id)
-    .first();
-  assert.equal(d1Normal.updated_at, 900);
+  const normBucket = await readBucketMap(normalUser.user.id);
+  const d1Normal = normBucket['q-normal-kv'];
+  assert.ok(d1Normal);
+  assert.equal(d1Normal[3], 900);
   assert.deepEqual(fx.kv.stash, ['backup_stash:broken']);
 
   // Verify Quota Inspection reflects clean drained state + read/write metrics
@@ -1334,7 +1338,7 @@ test('Edge invariants: privilege rate-limit & cap race, key-locked subject isola
 
   // 6) Drain transient error triggers backoff without losing KV stash, then succeeds on recovery
   fx.setD1Broken(false);
-  await fx.blockTableWrite('question_states');
+  await fx.blockTableWrite('user_exam_states');
   assert.equal(
     (await fx.req('/api/sync', {
       method: 'POST',
@@ -1352,14 +1356,14 @@ test('Edge invariants: privilege rate-limit & cap race, key-locked subject isola
   assert.ok(fbDo.alarmAt !== null);
 
   // Unblock D1 -> next alarm drains cleanly and clears KV stash!
-  await fx.unblockTableWrite('question_states');
+  await fx.unblockTableWrite('user_exam_states');
   await fbDo.runAlarm();
   assert.equal(fx.kv.stash.length, 0);
   assert.equal(fbDo.alarmAt, null);
-  const drainedRow = await fx.db
-    .prepare("SELECT updated_at FROM question_states WHERE user_id = ? AND qid = 'q-backoff'")
+  const drainedJson = await fx.db
+    .prepare("SELECT states_json FROM user_exam_states WHERE user_id = ? AND exam_id = 'sqt-401'")
     .bind(uA.user.id)
-    .first();
-  assert.equal(drainedRow.updated_at, 1234);
+    .first('states_json');
+  assert.equal(JSON.parse(drainedJson)['q-backoff'][3], 1234);
 });
 

@@ -3,8 +3,10 @@ import type {
   AccessCodeKind,
   AccessCodeStatus,
   AdminQuotaInspectionResponse,
+  D1DegradePolicyMode,
   D1QuotaMetric,
   QuotaAlertLevel,
+  SyncStorageMode,
 } from '../../shared/types';
 import {
   countPrivilegeUsers,
@@ -27,11 +29,18 @@ import {
 import { getFallbackStatus } from '../lib/admin-fallback-session';
 import { triggerManualDrain } from '../lib/auto-drain';
 import { getBackupStatus } from '../lib/backup-stash';
-import { getD1BudgetState } from '../lib/d1-budget';
+import {
+  getD1BudgetState,
+  getSyncStorageModeInfo,
+  setDegradeOverride,
+  setSyncStorageMode,
+} from '../lib/d1-budget';
 import type { AdminPrincipal, WorkerAppEnv } from '../types';
 
 const VALID_CODE_KINDS = new Set<string>(['all', 'invite', 'privilege']);
 const VALID_CODE_STATUSES = new Set<string>(['all', 'active', 'exhausted', 'expired', 'revoked']);
+const VALID_DEGRADE_MODES = new Set<string>(['auto', 'normal', 'saver', 'local_only']);
+const VALID_STORAGE_MODES = new Set<string>(['bucket', 'legacy']);
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -337,10 +346,14 @@ export const adminCodesRoutes = new Hono<WorkerAppEnv>()
   // Ops Quota Inspection & Manual Auto-Drain Trigger (Never 500 when D1 down!)
   // -------------------------------------------------------------------------
   .get('/ops/quota', requireAdminPermission('ops:refresh'), async (c) => {
-    const budget = await getD1BudgetState(c.env, { fresh: true });
+    const refreshGraphQL = c.req.query('refresh') === '1';
+    const [budget, storageInfo] = await Promise.all([
+      getD1BudgetState(c.env, { fresh: true, refreshGraphQL }),
+      getSyncStorageModeInfo(c.env, { fresh: true }),
+    ]);
 
     let reachable: boolean | null = null;
-    if (budget.level < 3) {
+    if (budget.level < 3 && budget.degrade.effectiveMode !== 'local_only') {
       try {
         if (c.env.DB) {
           await c.env.DB.prepare('SELECT 1').first();
@@ -372,7 +385,7 @@ export const adminCodesRoutes = new Hono<WorkerAppEnv>()
     ]);
 
     let privilegeUsersBound = fbStatus?.mirrorUsers ?? 0;
-    if (reachable !== false && budget.level < 3 && c.env.DB) {
+    if (reachable !== false && budget.level < 3 && budget.degrade.effectiveMode !== 'local_only' && c.env.DB) {
       try {
         privilegeUsersBound = await countPrivilegeUsers(c.env.DB);
       } catch {
@@ -409,6 +422,12 @@ export const adminCodesRoutes = new Hono<WorkerAppEnv>()
         budgetLevel: budget.level,
         read: readMetric,
         write: writeMetric,
+        source: budget.source,
+        degrade: budget.degrade,
+        storageMode: storageInfo.mode,
+        storageUpdatedAt: storageInfo.updatedAt,
+        storageUpdatedBy: storageInfo.updatedBy,
+        graphqlConfigured: budget.graphqlConfigured,
       },
       staging: {
         kvBound: staging.kvBound,
@@ -439,6 +458,41 @@ export const adminCodesRoutes = new Hono<WorkerAppEnv>()
       },
     };
     return c.json(payload, 200);
+  })
+  .put('/ops/degrade', requireSuperAdmin, async (c) => {
+    const body: unknown = await c.req.json().catch(() => null);
+    if (!isPlainRecord(body) || typeof body.mode !== 'string' || !VALID_DEGRADE_MODES.has(body.mode)) {
+      return c.json({ error: '无效的降级档位（可选 auto / normal / saver / local_only）' }, 400);
+    }
+    try {
+      const budget = await setDegradeOverride(
+        c.env,
+        body.mode as D1DegradePolicyMode,
+        c.get('adminPrincipal').label
+      );
+      return c.json({ ok: true, degrade: budget.degrade, budgetLevel: budget.level }, 200);
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : '保存降级档位失败' }, 503);
+    }
+  })
+  .put('/ops/storage-mode', requireSuperAdmin, async (c) => {
+    const body: unknown = await c.req.json().catch(() => null);
+    if (!isPlainRecord(body) || typeof body.mode !== 'string' || !VALID_STORAGE_MODES.has(body.mode)) {
+      return c.json({ error: '无效的存储引擎（可选 bucket / legacy）' }, 400);
+    }
+    try {
+      const info = await setSyncStorageMode(
+        c.env,
+        body.mode as SyncStorageMode,
+        c.get('adminPrincipal').label
+      );
+      return c.json(
+        { ok: true, storageMode: info.mode, updatedAt: info.updatedAt, updatedBy: info.updatedBy },
+        200
+      );
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : '切换存储引擎失败' }, 503);
+    }
   })
   .post('/ops/drain', requireSuperAdmin, async (c) => {
     const scheduled = await triggerManualDrain(c.env);

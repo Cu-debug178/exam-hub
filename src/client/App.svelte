@@ -141,6 +141,13 @@
   let catalogDegraded = $state(false);
   let catalogBudgetLevel = $state(0);
   let degradedBannerDismissed = $state(readDegradedBannerDismissed());
+  let localOnlyBannerDismissed = $state(false);
+
+  $effect(() => {
+    if (syncStore.degradeMode !== 'local_only' && localOnlyBannerDismissed) {
+      localOnlyBannerDismissed = false;
+    }
+  });
 
   function dismissDegradedBanner() {
     degradedBannerDismissed = true;
@@ -1288,6 +1295,11 @@
       onStatusChange: (status) => {
         forceRefreshStatus = status;
       },
+      onOpsStatus: (status) => {
+        if (status.degradeMode) {
+          syncStore.applyServerDegradeState(status.degradeMode, status.syncDebounceMs);
+        }
+      },
     });
 
     // 直达指南时不再用首次使用引导遮住正文，也不写入「不再提示」。
@@ -1547,6 +1559,43 @@
             {syncStore.storageRepairing ? '修复中…' : '修复本机记录'}
           </button>
         {/if}
+      </div>
+    </aside>
+  {/if}
+  {#if syncStore.degradeMode === 'local_only' && !localOnlyBannerDismissed && !(catalogDegraded && !degradedBannerDismissed)}
+    <aside class="eh-ann-banner is-level-warning" role="status" aria-live="polite">
+      <div class="eh-ann-banner-inner" style="align-items: flex-start;">
+        <div
+          class="eh-ann-banner-copy"
+          style="align-items: flex-start; min-width: 0; flex: 1; overflow: visible;"
+        >
+          <span
+            class="eh-ann-level-tag is-level-warning"
+            style="flex-shrink: 0; margin-top: 2px;"
+          >
+            本地保存
+          </span>
+          <span style="white-space: normal; line-height: 1.55; word-break: break-word;">
+            当前云端写入额度紧张，进度已安全保存在本机，次日额度重置后将自动补传。
+          </span>
+        </div>
+        <div class="eh-ann-banner-actions" style="flex-shrink: 0;">
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm"
+            onclick={() => void syncStore.syncNow('manual')}
+          >
+            立即重试
+          </button>
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm eh-ann-dismiss-btn"
+            aria-label="关闭本地保存提示"
+            onclick={() => (localOnlyBannerDismissed = true)}
+          >
+            ×
+          </button>
+        </div>
       </div>
     </aside>
   {/if}

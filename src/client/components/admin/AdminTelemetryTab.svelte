@@ -304,6 +304,50 @@
         </div>
       {/if}
     </div>
+    <div class="adm-section">
+      <div class="adm-section-head">
+        <div class="adm-section-title-group">
+          <h2 class="adm-section-title">
+            接口健康与耗时监控
+            {#if report.source === 'do_hybrid'}
+              <span class="adm-pill is-ok">Analytics Engine / DO 零写聚合</span>
+            {:else}
+              <span class="adm-pill">历史 D1 只读</span>
+            {/if}
+          </h2>
+          <span class="adm-muted">按接口分组实时统计请求量、4xx/5xx 错误与平均耗时，不消耗 D1 写入额度</span>
+        </div>
+      </div>
+
+      {#if !report.apiMetrics || report.apiMetrics.length === 0}
+        <p class="adm-empty">暂无接口监控采样（请求产生后会按批聚合显示）</p>
+      {:else}
+        <div class="adm-table-wrap">
+          <table class="adm-table">
+            <thead>
+              <tr>
+                <th>接口分组</th>
+                <th class="is-num">请求数</th>
+                <th class="is-num">4xx</th>
+                <th class="is-num">5xx</th>
+                <th class="is-end">平均耗时</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each report.apiMetrics as row (row.route)}
+                <tr class:is-row-warn={row.errors5xx > 0}>
+                  <td><code class="adm-mono">/api/{row.route}</code></td>
+                  <td class="is-num"><span class="adm-num">{row.requests.toLocaleString('zh-CN')}</span></td>
+                  <td class="is-num"><span class="adm-num" class:adm-muted={row.errors4xx === 0}>{row.errors4xx}</span></td>
+                  <td class="is-num"><span class="adm-num" class:adm-txt-danger={row.errors5xx > 0} class:adm-muted={row.errors5xx === 0}>{row.errors5xx}</span></td>
+                  <td class="is-end"><span class="adm-num">{formatWaitMs(row.avgDurationMs)}</span></td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      {/if}
+    </div>
   {:else if loading}
     <div class="adm-skeleton-grid" aria-busy="true">
       <div class="adm-skeleton-bar" style="block-size: 72px;"></div>

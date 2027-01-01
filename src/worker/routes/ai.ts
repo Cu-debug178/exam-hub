@@ -9,6 +9,7 @@ import { resolvePublicBank } from '../lib/bank-store';
 import { AiUnavailableError, aiChat, aiChatStream, hasAiProvider, type AiChatMessage } from '../lib/ai-provider';
 import { consumeAiQuota, getAiLimits, getAiUsageToday, refundAiQuota } from '../lib/ai-quota';
 import { isFeatureEnabled } from '../lib/feature-flags';
+import { isSaverOrWorse } from '../lib/d1-budget';
 import { consumeGovernanceQuota, refundGovernanceQuota } from '../lib/governance';
 import { getSharedBankById, SHARED_BANK_ID_RE, validateSharedQuestion } from '../lib/shared-banks-store';
 import { ipRateLimit, rateLimitAll } from '../lib/rate-limit';
@@ -209,12 +210,14 @@ export const aiRoutes = new Hono<WorkerAppEnv>()
 
     try {
       const { text, provider } = await aiChat(c.env, messages, { maxTokens: 900 });
-      // 缓存写失败不能吞掉已生成的讲解（更不能让用户白扣一次配额）。
-      await db
-        .insert(aiCache)
-        .values({ cacheKey, responseText: text, provider, createdAt: Date.now() })
-        .onConflictDoNothing()
-        .catch(() => {});
+      // 60% 省流档或 90% 本地保命档跳过非核心 ai_cache 写入。
+      if (!isSaverOrWorse()) {
+        await db
+          .insert(aiCache)
+          .values({ cacheKey, responseText: text, provider, createdAt: Date.now() })
+          .onConflictDoNothing()
+          .catch(() => {});
+      }
       return c.json({ text, provider, cached: false });
     } catch (err) {
       await refundAiQuota(c.env, user.id, 'explain').catch(() => {});

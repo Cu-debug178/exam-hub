@@ -49,7 +49,9 @@ async function localWorker(bindings) {
   crypto.subtle.timingSafeEqual ??= timingSafeEqual;
   // 每个临时库配独立模块实例，目录等模块级缓存不能从前一个测试泄漏。
   if (!instance) registerWorkerImports();
-  const { default: app } = await import('../src/worker/index.ts?worker=' + ++instance);
+  const scope = ++instance;
+  const workerMod = await import('../src/worker/index.ts?worker=' + scope);
+  const { default: app, BackupCoordinator } = workerMod;
   const sqlite = new DatabaseSync(':memory:');
   for (const name of readdirSync('drizzle/migrations').filter(f => f.endsWith('.sql')).sort()) {
     sqlite.exec(readFileSync('drizzle/migrations/' + name, 'utf8'));
@@ -85,7 +87,50 @@ async function localWorker(bindings) {
       }
     },
   };
-  const env = { DB: db, ASSETS: localAssets(), ...bindings };
+  const env = { DB: db, ASSETS: localAssets() };
+  const doInstances = new Map();
+  env.BACKUP_COORDINATOR = {
+    idFromName: (name) => name,
+    get: (name) => {
+      let inst = doInstances.get(name);
+      if (!inst) {
+        const storage = new Map();
+        let alarmAt = null;
+        inst = new BackupCoordinator();
+        inst.env = env;
+        inst.ctx = {
+          blockConcurrencyWhile: (task) => task(),
+          storage: {
+            async get(k) {
+              if (Array.isArray(k)) return new Map(k.filter((key) => storage.has(key)).map((key) => [key, structuredClone(storage.get(key))]));
+              return structuredClone(storage.get(k));
+            },
+            async put(k, v) { storage.set(k, structuredClone(v)); },
+            async delete(k) {
+              if (Array.isArray(k)) {
+                let n = 0;
+                for (const item of k) if (storage.delete(item)) n += 1;
+                return n;
+              }
+              return storage.delete(k);
+            },
+            async list({ prefix = '', limit } = {}) {
+              const entries = [...storage.entries()].filter(([key]) => key.startsWith(prefix));
+              return new Map((typeof limit === 'number' ? entries.slice(0, limit) : entries).map(([k, v]) => [k, structuredClone(v)]));
+            },
+            async setAlarm(ts) { alarmAt = ts; },
+            async getAlarm() { return alarmAt; },
+            async deleteAlarm() { alarmAt = null; },
+          },
+        };
+        doInstances.set(name, inst);
+      }
+      return {
+        fetch: (url, init) => inst.fetch(new Request(url, init)),
+      };
+    },
+  };
+  Object.assign(env, bindings);
   const worker = {
     async fetch(url, init) {
       const pending = [];

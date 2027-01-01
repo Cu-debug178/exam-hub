@@ -49,6 +49,14 @@ interface Env {
   ASSETS: Fetcher;
 }
 
+interface AnalyticsEngineDataset {
+  writeDataPoint(event?: {
+    blobs?: (string | ArrayBuffer | null)[];
+    doubles?: number[];
+    indexes?: (string | ArrayBuffer | null)[];
+  }): void;
+}
+
 interface SubtleCrypto {
   timingSafeEqual(a: ArrayBufferView | ArrayBuffer, b: ArrayBufferView | ArrayBuffer): boolean;
 }

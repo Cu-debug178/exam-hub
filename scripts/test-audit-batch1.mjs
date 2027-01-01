@@ -161,7 +161,8 @@ test('入口、遥测和异步通知日志只包含白名单字段，不泄露�
     assert.ok(Object.keys(entry).every((k) => ['event', 'route', 'status', 'category'].includes(k)));
     return entry;
   });
-  assert.deepEqual(entries.map((e) => e.event), ['worker-error', 'telemetry-write', 'feedback-notify']);
+  // Telemetry is 0-D1-write (Analytics Engine + DO), so broken D1 emits no telemetry-write error.
+  assert.deepEqual(entries.map((e) => e.event), ['worker-error', 'feedback-notify']);
   assert.equal(entries[0].route, '/api/auth/register');
   assert.equal(entries[0].status, 500);
 });

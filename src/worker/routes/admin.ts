@@ -23,11 +23,7 @@ import {
   aiQuota,
   aiUsage,
   deviceTokens,
-  legacyProgress,
-  userSync,
   passwordResetCodes,
-  questionStates,
-  quizCheckpoints,
   sessions,
   userAccessGrants,
   userSettings,
@@ -104,8 +100,17 @@ import {
   resetSubjectAccess, revokeLimitedSubjectKey, setSubjectKey,
 } from '../lib/subject-key-admin';
 import { randomKeyPart } from '../../shared/key-format';
+import { recordD1MetaSample } from '../lib/d1-analytics';
+import { isLocalOnlyMode } from '../lib/d1-budget';
 import { claimSlot, KeyRateLimitError, withKeyStore } from '../lib/key-store';
 import { clientIp, rateLimitAll } from '../lib/rate-limit';
+import { bumpUserSessionEpochStatement } from '../lib/session-token';
+import {
+  getQuestionStateRepository,
+  type ActivityDbRow,
+  type AdminUserSummaryDbRow,
+  type TopMistakeDbRow,
+} from '../sync/repository';
 import type { AdminPrincipal, WorkerAppEnv, WorkerBindings } from '../types';
 import { adminCodesRoutes } from './admin-codes';
 import { adminGovernanceRoutes } from './admin-governance';
@@ -114,44 +119,10 @@ import { adminVisibilityRoutes, validateSubAdminVisibilityMutation } from './adm
 import { adminBackupRoutes } from './backup';
 import { adminFeedbackRoutes } from './feedback';
 
-interface AdminUserSummaryRow {
-  id: number;
-  username: string;
-  display_name: string;
-  role: string;
-  created_at: string;
-  permissions_json?: string | null;
-  fallback_enabled?: number | null;
-  fallback_granted_at?: number | null;
-  fallback_code_id?: string | null;
-  synced_exams: number | null;
-  question_states: number | null;
-  mistake_count: number | null;
-  mastered_count: number | null;
-  last_sync_at: number | null;
-  active_sessions?: number | null;
-}
+const ADMIN_OVERVIEW_AGG_CACHE_KEY = 'ops:admin_overview_agg_v1';
+const ADMIN_OVERVIEW_AGG_TTL_MS = 10 * 60_000;
 
-// 概览与用户列表共用同一统计口径。先按用户汇总题目，再关联会话，避免两侧多行相乘。
-const userSummarySql = (where = '') => `SELECT u.id, u.username, u.display_name, u.role, u.created_at,
-       g.permissions_json,
-       g.fallback_enabled,
-       g.fallback_granted_at,
-       g.fallback_code_id,
-       COUNT(DISTINCT qs.exam_id) AS synced_exams,
-       COUNT(qs.qid) AS question_states,
-       SUM(CASE WHEN qs.is_mistake = 1 THEN 1 ELSE 0 END) AS mistake_count,
-       SUM(CASE WHEN qs.is_mastered = 1 THEN 1 ELSE 0 END) AS mastered_count,
-       MAX(COALESCE(MAX(qs.updated_at), 0), COALESCE(MAX(us.updated_at), 0)) AS last_sync_at
-FROM users u
-LEFT JOIN user_access_grants g ON g.user_id = u.id
-LEFT JOIN user_settings us ON us.user_id = u.id
-LEFT JOIN question_states qs ON qs.user_id = u.id
-${where}
-GROUP BY u.id
-ORDER BY u.id ASC`;
-
-function userSummary(row: AdminUserSummaryRow) {
+function userSummary(row: AdminUserSummaryDbRow) {
   const lastSyncAt = Number(row.last_sync_at || 0);
   const role = normalizeUserRole({ username: row.username, role: row.role });
   const permissions: AdminPermission[] =
@@ -199,14 +170,6 @@ function isStringListMap(value: unknown): value is Record<string, string[]> {
   return isPlainObject(value) && Object.values(value).every(isStringArray);
 }
 
-interface TopMistakeRow {
-  exam_id: string;
-  qid: string;
-  mistake_users: number | null;
-  total_attempts: number | null;
-  last_updated: number | null;
-}
-
 /** 固定卷引用的题目不许删/改 id：整库上传校验引用完整性，单题 CRUD 也须守同一口径，
  * 否则固定卷静默少题、满分虚高。返回引用了这些题的固定卷标题。 */
 function presetPaperTitlesReferencing(bank: ExamBank, qids: ReadonlySet<string>): string[] {
@@ -235,8 +198,10 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     await ensureAccessControlTables(c.env.DB);
     const db = drizzle(c.env.DB);
     const now = Date.now();
+    const forceRefresh = c.req.query('refresh') === '1';
+    const repo = await getQuestionStateRepository(c.env);
 
-    const [catalogData, dbStats, activeAnnouncements] = await Promise.all([
+    const [catalogData, dbStats, stateTotals, activeAnnouncements] = await Promise.all([
       loadAdminBankIndex(c.req.raw, c.env),
       db.batch([
         db.select({ count: sql<number>`count(*)` }).from(users),
@@ -244,25 +209,23 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
           .select({ count: sql<number>`count(*)` })
           .from(sessions)
           .where(gt(sessions.expiresAt, now)),
-        db.select({
-          total: sql<number>`count(*)`,
-          mistakes: sql<number>`coalesce(sum(${questionStates.isMistake} = 1), 0)`,
-          mastered: sql<number>`coalesce(sum(${questionStates.isMastered} = 1), 0)`,
-        }).from(questionStates),
       ]),
+      repo.getGlobalTotals(db),
       listActivePublicAnnouncements(c.env, now),
     ]);
 
-    const [totalUsersRes, activeSessionsRes, [stateTotals]] = dbStats;
+    const [totalUsersRes, activeSessionsRes] = dbStats;
 
     let totalProgressRows = 0;
-    try {
-      const legacyCount = await c.env.DB.prepare(
-        "SELECT COUNT(*) AS cnt FROM user_progress WHERE exam_id NOT LIKE '\\_eh\\_%' ESCAPE '\\'"
-      ).first<{ cnt: number }>();
-      totalProgressRows = Number(legacyCount?.cnt || 0);
-    } catch {
-      totalProgressRows = 0;
+    if (!isLocalOnlyMode()) {
+      try {
+        const legacyCount = await c.env.DB.prepare(
+          "SELECT COUNT(*) AS cnt FROM user_progress WHERE exam_id NOT LIKE '\\_eh\\_%' ESCAPE '\\'"
+        ).first<{ cnt: number }>();
+        totalProgressRows = Number(legacyCount?.cnt || 0);
+      } catch {
+        totalProgressRows = 0;
+      }
     }
 
     // 近 14 天活跃度：按北京时间（UTC+8）切日，用户群体在中国大陆，避免凌晨数据被算到前一天。
@@ -272,33 +235,50 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     const todayIdx = Math.floor((now + TZ_OFFSET_MS) / DAY_MS);
     const activitySince = (todayIdx - (ACTIVITY_DAYS - 1)) * DAY_MS - TZ_OFFSET_MS;
 
-    const [topMistakeRows, userRows, activityRows] = await Promise.all([
-      c.env.DB.prepare(
-        `SELECT exam_id, qid,
-                SUM(CASE WHEN is_mistake = 1 THEN 1 ELSE 0 END) AS mistake_users,
-                COUNT(*) AS total_attempts,
-                MAX(updated_at) AS last_updated
-         FROM question_states
-         GROUP BY exam_id, qid
-         HAVING mistake_users > 0
-         ORDER BY mistake_users DESC, last_updated DESC
-         LIMIT 10`
-      ).all<TopMistakeRow>(),
-      c.env.DB.prepare(`${userSummarySql()} LIMIT 200`).all<AdminUserSummaryRow>(),
-      c.env.DB.prepare(
-        `SELECT CAST((updated_at + ?1) / ?2 AS INTEGER) AS day_idx,
-                COUNT(*) AS records,
-                COUNT(DISTINCT user_id) AS active_users
-         FROM question_states
-         WHERE updated_at >= ?3
-         GROUP BY day_idx`
-      )
-        .bind(TZ_OFFSET_MS, DAY_MS, activitySince)
-        .all<{ day_idx: number; records: number; active_users: number }>(),
-    ]);
+    interface OverviewAggCache {
+      cachedAt: number;
+      mode: string;
+      topMistakes: TopMistakeDbRow[];
+      activityRows: ActivityDbRow[];
+    }
+
+    let aggData: { topMistakes: TopMistakeDbRow[]; activityRows: ActivityDbRow[] } | null = null;
+    if (c.env.OPS_KV && !forceRefresh) {
+      try {
+        const cached = (await c.env.OPS_KV.get(ADMIN_OVERVIEW_AGG_CACHE_KEY, 'json')) as OverviewAggCache | null;
+        if (
+          cached &&
+          cached.mode === repo.mode &&
+          (isLocalOnlyMode() || now - cached.cachedAt < ADMIN_OVERVIEW_AGG_TTL_MS)
+        ) {
+          aggData = { topMistakes: cached.topMistakes || [], activityRows: cached.activityRows || [] };
+        }
+      } catch {
+        // Ignore cache read error.
+      }
+    }
+
+    const userRowsPromise = repo.getAllUserSummaries(c.env.DB, '', 200);
+    if (!aggData) {
+      if (isLocalOnlyMode()) {
+        aggData = { topMistakes: [], activityRows: [] };
+      } else {
+        aggData = await repo.getActivityAndTopMistakes(c.env.DB, TZ_OFFSET_MS, DAY_MS, activitySince);
+        if (c.env.OPS_KV) {
+          const payload: OverviewAggCache = {
+            cachedAt: now,
+            mode: repo.mode,
+            topMistakes: aggData.topMistakes,
+            activityRows: aggData.activityRows,
+          };
+          await c.env.OPS_KV.put(ADMIN_OVERVIEW_AGG_CACHE_KEY, JSON.stringify(payload)).catch(() => {});
+        }
+      }
+    }
+    const userRows = await userRowsPromise;
 
     const activityMap = new Map<number, { records: number; users: number }>();
-    for (const row of activityRows.results || []) {
+    for (const row of aggData.activityRows) {
       activityMap.set(Number(row.day_idx), {
         records: Number(row.records || 0),
         users: Number(row.active_users || 0),
@@ -320,7 +300,7 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
 
     // 只加载榜单涉及且仍在目录中的题库。同库多题一次解析，保留最多十条题目引用。
     const wanted = new Map<string, Set<string>>();
-    for (const { exam_id, qid } of topMistakeRows.results) {
+    for (const { exam_id, qid } of aggData.topMistakes) {
       if (!wanted.has(exam_id)) wanted.set(exam_id, new Set());
       wanted.get(exam_id)!.add(qid);
     }
@@ -333,7 +313,7 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       }
     }
 
-    const topMistakes = (topMistakeRows.results || []).map((row) => {
+    const topMistakes = aggData.topMistakes.map((row) => {
       const q = questionLookup.get(`${row.exam_id}\u001f${row.qid}`);
       return {
         bankId: row.exam_id,
@@ -348,6 +328,9 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       };
     });
 
+    recordD1MetaSample(c.env, repo.mode === 'bucket' ? 80 : 500, 0, (p) => {
+      try { c.executionCtx.waitUntil(p); } catch { void p; }
+    });
     return c.json(
       {
         admin: principal.user,
@@ -359,15 +342,15 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
           overriddenBanks,
           totalUsers: Number(totalUsersRes[0]?.count || 0),
           totalProgressRows,
-          totalQuestionStates: Number(stateTotals.total || 0),
-          totalMistakeMarks: Number(stateTotals.mistakes || 0),
-          totalMasteredMarks: Number(stateTotals.mastered || 0),
+          totalQuestionStates: stateTotals.total,
+          totalMistakeMarks: stateTotals.mistakes,
+          totalMasteredMarks: stateTotals.mastered,
           activeSessions: Number(activeSessionsRes[0]?.count || 0),
           activeAnnouncements: activeAnnouncements.length,
         },
         topMistakes,
         activity,
-        users: userRows.results.map(userSummary),
+        users: userRows.map(userSummary),
       },
       200
     );
@@ -1170,26 +1153,38 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
     const page = hasPagination ? Math.max(1, Math.floor(Number(rawPage || 1) || 1)) : 1;
     const offset = (page - 1) * pageSize;
 
-    // 只对本页用户按 (user_id, expires_at) 查询有效会话。零会话用户保留，COUNT 忽略 NULL。
-    const [rows, totalRow] = await Promise.all([
-      c.env.DB.prepare(
-        `WITH page AS (${userSummarySql(where)} LIMIT ? OFFSET ?)
-         SELECT p.*, COUNT(s.user_id) AS active_sessions
-         FROM page p
-         LEFT JOIN sessions s ON s.user_id = p.id AND s.expires_at > ?
-         GROUP BY p.id
-         ORDER BY p.id ASC`
-      ).bind(...params, pageSize, offset, Date.now()).all<AdminUserSummaryRow>(),
+    const repo = await getQuestionStateRepository(c.env);
+    // 只对本页用户按 (user_id, expires_at) 查询有效会话。零会话用户保留。
+    const [pageUsers, totalRow] = await Promise.all([
+      repo.getAllUserSummaries(c.env.DB, where, pageSize, params, offset),
       c.env.DB.prepare(
         `SELECT COUNT(*) AS n
          FROM users u
          LEFT JOIN user_access_grants g ON g.user_id = u.id
          ${where}`
       )
-        .bind(...params).first<{ n: number }>(),
+        .bind(...params)
+        .first<{ n: number }>(),
     ]);
+
+    const activeMap = new Map<number, number>();
+    if (pageUsers.length > 0) {
+      const placeholders = pageUsers.map(() => '?').join(', ');
+      const sessRows = await c.env.DB.prepare(
+        `SELECT user_id, COUNT(*) AS cnt
+         FROM sessions
+         WHERE user_id IN (${placeholders}) AND expires_at > ?
+         GROUP BY user_id`
+      )
+        .bind(...pageUsers.map((u) => u.id), Date.now())
+        .all<{ user_id: number; cnt: number }>();
+      for (const s of sessRows.results || []) {
+        activeMap.set(Number(s.user_id), Number(s.cnt || 0));
+      }
+    }
+
     return c.json({
-      users: rows.results.map((row) => ({ ...userSummary(row), activeSessions: Number(row.active_sessions || 0) })),
+      users: pageUsers.map((row) => ({ ...userSummary(row), activeSessions: activeMap.get(row.id) ?? 0 })),
       total: Number(totalRow?.n || 0),
     });
   })
@@ -1341,28 +1336,9 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       return c.json({ error: '未找到指定用户' }, 404);
     }
 
+    const repo = await getQuestionStateRepository(c.env);
     const [examRows, settingsRow, sessionRow, catalogData] = await Promise.all([
-      c.env.DB.prepare(
-        `SELECT exam_id,
-                COUNT(*) AS total,
-                SUM(CASE WHEN result = 'correct' THEN 1 ELSE 0 END) AS correct,
-                SUM(CASE WHEN is_mistake = 1 THEN 1 ELSE 0 END) AS mistakes,
-                SUM(CASE WHEN is_mastered = 1 THEN 1 ELSE 0 END) AS mastered,
-                MAX(updated_at) AS last_updated
-         FROM question_states
-         WHERE user_id = ?1
-         GROUP BY exam_id
-         ORDER BY last_updated DESC`
-      )
-        .bind(userId)
-        .all<{
-          exam_id: string;
-          total: number;
-          correct: number;
-          mistakes: number;
-          mastered: number;
-          last_updated: number;
-        }>(),
+      repo.getUserExamBreakdown(c.env.DB, userId),
       db
         .select({
           lastExamId: userSettings.lastExamId,
@@ -1420,7 +1396,7 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
               updatedAt: settingsRow.updatedAt,
             }
           : null,
-        exams: (examRows.results || []).map((row) => ({
+        exams: examRows.map((row) => ({
           examId: row.exam_id,
           examTitle: examTitle(row.exam_id),
           bankQuestionCount: bankMeta.get(row.exam_id)?.questionCount ?? null,
@@ -1454,10 +1430,16 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       return c.json({ error: '未找到指定用户' }, 404);
     }
     await ensureDeviceTokensTable(c.env.DB);
+    const epochTable = await db.get(
+      sql`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'user_session_epochs'`
+    );
+    const now = Date.now();
     const [removed, revoked] = await db.batch([
       db.delete(sessions).where(eq(sessions.userId, userId)),
-      db.update(deviceTokens).set({ revokedAt: Date.now() })
+      db.update(deviceTokens).set({ revokedAt: now })
         .where(and(eq(deviceTokens.userId, userId), isNull(deviceTokens.revokedAt))),
+      // 推进无状态会话代次，使所有旧 ehs2.* / ehd2.* 签发令牌立即失效。
+      ...(epochTable ? [bumpUserSessionEpochStatement(db, userId, now)] : []),
     ]);
     await purgeFallbackUser(c.env, userId, { keepMirror: true }).catch(() => {});
     const count = Number(removed.meta.changes) + Number(revoked.meta.changes);
@@ -1481,29 +1463,9 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
       return c.json({ error: '未找到指定用户' }, 404);
     }
 
-    const legacy = await db.get(
-      sql`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'user_progress'`
-    );
-    // 节点快照含重置前的题态/错题/掌握标记，不清掉则用户恢复节点即可把旧进度带回
-    // 新代次（答题落账时 overlay 状态随之写入），与「已清空」口径矛盾。表未建时跳过。
-    const checkpointTable = await db.get(
-      sql`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'quiz_checkpoints'`
-    );
     const resetAt = Date.now();
-    // 只有明确缺表才略过旧库。任一句失败时整个清空（含代次）回滚。
-    const [deleted, [reset]] = await db.batch([
-      db.delete(questionStates).where(eq(questionStates.userId, userId)),
-      db.insert(userSync).values({ userId, resetGeneration: 1, resetAt }).onConflictDoUpdate({
-        target: userSync.userId,
-        set: { resetGeneration: sql`${userSync.resetGeneration} + 1`, resetAt },
-      }).returning({ resetGeneration: userSync.resetGeneration }),
-      db.update(userSettings).set({
-        lastExamId: null, lastMode: null, lastQid: null,
-        updatedAt: sql`MAX(${userSettings.updatedAt} + 1, ${resetAt})`,
-      }).where(eq(userSettings.userId, userId)),
-      ...(legacy ? [db.delete(legacyProgress).where(eq(legacyProgress.userId, userId))] : []),
-      ...(checkpointTable ? [db.delete(quizCheckpoints).where(eq(quizCheckpoints.userId, userId))] : []),
-    ]);
+    const repo = await getQuestionStateRepository(c.env);
+    const { clearedStates, resetGeneration } = await repo.resetUserProgress(c.env.DB, db, userId, resetAt);
 
     await clearUserFallbackData(c.env, userId).catch(() => {});
 
@@ -1512,8 +1474,8 @@ const protectedAdminRoutes = new Hono<WorkerAppEnv>()
         ok: true,
         userId: target.id,
         username: target.username,
-        clearedStates: deleted.meta.changes,
-        resetGeneration: reset.resetGeneration,
+        clearedStates,
+        resetGeneration,
         resetAt,
       },
       200

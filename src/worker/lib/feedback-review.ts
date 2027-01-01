@@ -101,11 +101,14 @@ async function checkWithAi(env: WorkerBindings, userId: number, input: FeedbackI
   const result = JSON.parse(text);
   const review = parseReview(result, input);
   if (review?.questions.length && !signal.aborted) {
-    const values = {
-      cacheKey, provider, createdAt: Date.now(),
-      responseText: JSON.stringify({ fingerprint, result: { type: result.type, missing: result.missing } }),
-    };
-    await db.insert(aiCache).values(values).onConflictDoUpdate({ target: aiCache.cacheKey, set: values });
+    const { isSaverOrWorse } = await import('./d1-budget');
+    if (!isSaverOrWorse()) {
+      const values = {
+        cacheKey, provider, createdAt: Date.now(),
+        responseText: JSON.stringify({ fingerprint, result: { type: result.type, missing: result.missing } }),
+      };
+      await db.insert(aiCache).values(values).onConflictDoUpdate({ target: aiCache.cacheKey, set: values }).catch(() => {});
+    }
   }
   return review;
 }

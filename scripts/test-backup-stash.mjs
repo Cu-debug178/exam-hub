@@ -41,7 +41,13 @@ const data = { resetGeneration: 0, changes: [change('q1')], settingsBase: 0,
 async function fixture(t, bound = true) {
   const kv = bound ? new MemoryKV() : undefined;
   const token = randomUUID();
-  const ns = { idFromName: name => name, get: () => ({ fetch: (url, init) => instance.fetch(new Request(url, init)) }) };
+  const ns = {
+    idFromName: name => name,
+    get: name => {
+      if (name === 'ops-metrics-v1') return { fetch: async () => Response.json({ ok: true, devices: [], bankLoads: [], apiMetrics: [] }) };
+      return { fetch: (url, init) => instance.fetch(new Request(url, init)) };
+    },
+  };
   const env = { OPS_KV: kv, BACKUP_TOKEN: token, BACKUP_COORDINATOR: ns };
   const { db, worker, close } = await localWorker(env);
   const { BackupCoordinator, default: app } = await import('../src/worker/index.ts');
@@ -97,7 +103,7 @@ async function fixture(t, bound = true) {
     assert.equal(res.status, 200);
     return res.json();
   };
-  const block = (table = 'question_states') => db.prepare(`CREATE TRIGGER reject_write BEFORE INSERT ON ${table}
+  const block = (table = 'user_exam_states') => db.prepare(`CREATE TRIGGER reject_write BEFORE INSERT ON ${table}
     BEGIN SELECT RAISE(ABORT, 'simulated D1 limit'); END`).run();
   const unblock = () => db.prepare('DROP TRIGGER reject_write').run();
   return { api, kv, token, user, admin, db, request, sync, config, probe, replay, block, unblock, scheduled, tick, finish };
@@ -206,7 +212,7 @@ test('逐条搬回，故障保留、成功删除、重复播放和删除失败�
   assert.equal((await replay()).failed, 2);
   assert.equal(kv.stash.length, 2);
   await unblock();
-  await db.prepare("CREATE TRIGGER reject_write BEFORE INSERT ON question_states WHEN NEW.qid='bad' BEGIN SELECT RAISE(ABORT, 'rollback'); END").run();
+  await db.prepare("CREATE TRIGGER reject_write BEFORE UPDATE ON user_exam_states WHEN NEW.states_json LIKE '%\"bad\"%' BEGIN SELECT RAISE(ABORT, 'rollback'); END").run();
   const partial = await replay();
   assert.equal(partial.failed, 1);
   assert.equal(partial.succeeded, 1);
@@ -231,17 +237,29 @@ test('逐条搬回，故障保留、成功删除、重复播放和删除失败�
   assert.equal((await (await sync({})).json()).changes.find(q => q.qid === 'bad').updatedAt, 88);
 });
 
-test('设置基版冲突保留，旧代次不能复活，错误账号与损坏的 KV 记录不能误删', async t => {
+test('设置基版冲突安全恢复不死循环，旧代次不能复活，错误账号与损坏的 KV 记录不能误删', async t => {
   const { sync, kv, block, unblock, request, admin, user, replay } = await fixture(t);
   await block('user_settings');
   assert.equal((await sync({ settings: data.settings, settingsBase: 0 })).status, 503);
   await unblock();
   await sync({ settings: { theme: 'dark', updatedAt: 20 } });
-  assert.equal((await replay()).failed, 1);
-  assert.equal(kv.stash.length, 1);
-  assert.equal((await (await sync({})).json()).settings.lastQid, null);
-  await sync({ settings: data.settings, settingsBase: 20 });
+  // 纯续做锚点冲突安全补写锚点并清理 KV，绝不覆盖用户主题偏好 dark
   assert.equal((await replay()).succeeded, 1);
+  assert.equal(kv.stash.length, 0);
+  const afterAnchor = (await (await sync({})).json()).settings;
+  assert.equal(afterAnchor.theme, 'dark');
+  assert.equal(afterAnchor.lastQid, 'q2');
+  // 含偏好字段且 settingsBase 冲突时标记 obsolete 清理，不覆盖已有主题 dark
+  const prefId = randomUUID();
+  const prefAt = 3000;
+  await kv.put(`backup_stash:${user.id}:${prefAt}:${prefId}`, JSON.stringify({
+    kind: 'sync', version: 1, id: prefId, at: prefAt, userId: user.id, resetGeneration: 0,
+    changes: [], settingsBase: 0, settings: { theme: 'light', updatedAt: 99 },
+  }));
+  const prefOutcome = await replay();
+  assert.equal(prefOutcome.obsolete, 1);
+  assert.equal(kv.stash.length, 0);
+  assert.equal((await (await sync({})).json()).settings.theme, 'dark');
   await block();
   await sync(data);
   await unblock();
@@ -360,7 +378,7 @@ test('全库 JSON 复用 D1 读取，KV 与 HTTPS 内容一致，排除会话和
   assert.equal(event.keep, 1);
   const { tables } = event;
   assert.deepEqual(Object.keys(tables).sort(), (await db.prepare(`SELECT name FROM sqlite_master WHERE type='table'
-    AND name NOT IN ('sessions','password_reset_codes','activation_rate_limits','admin_bank_catalog','ai_cache','sqlite_sequence') ORDER BY name`)
+    AND name NOT IN ('sessions','password_reset_codes','activation_rate_limits','admin_bank_catalog','ai_cache','governance_daily_usage','sqlite_sequence') ORDER BY name`)
     .all()).results.map(r => r.name));
   assert.ok(tables.users[0].password_hash && tables.users[0].password_salt);
   assert.equal(tables.user_settings[0].last_qid, 'q2');
@@ -375,10 +393,10 @@ test('全库 JSON 复用 D1 读取，KV 与 HTTPS 内容一致，排除会话和
   });
   assert.equal(restored.prepare('SELECT bank_json FROM admin_banks').get().bank_json, json);
   assert.equal(restored.prepare('SELECT count(*) AS n FROM admin_bank_catalog').get().n, 1);
-  assert.equal(restored.prepare('SELECT qid FROM question_states').get().qid, 'q1');
+  assert.ok(Object.hasOwn(JSON.parse(restored.prepare('SELECT states_json FROM user_exam_states').get().states_json), 'q1'));
   assert.equal(restored.prepare('SELECT enabled FROM feature_flags').get().enabled, 1);
   assert.deepEqual(restored.prepare('PRAGMA foreign_key_check').all(), []);
-  event.tables.user_sync[0].version = 0;
+  event.tables.user_exam_states[0].version = 0;
   assert.throws(() => writeImportSql(event, () => {}), /同步版本/);
 });
 

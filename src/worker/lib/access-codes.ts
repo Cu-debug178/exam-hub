@@ -168,7 +168,7 @@ export async function getAuthPolicy(
     policy = await readPolicyFromKv(env);
     if (!policy) {
       const budget = await getD1BudgetState(env);
-      if (budget.level < 3) {
+      if (budget.level < 2) {
         policy = await readPolicyFromD1(env);
       }
     }

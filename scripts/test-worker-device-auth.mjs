@@ -357,15 +357,22 @@ test('节点列表使用设备身份和所属账号，预检允许 X-Checkpoint-
 test('遥测按认证方式关联用户，无效 Bearer 即使混带 Cookie 也只记匿名访问', async () => {
   const account = await register('app-beacon');
   const { headers } = await login(account);
-  for (const [type, auth, id] of [
-    ['auth', headers, account.user.id], ['visit', account.cookie, account.user.id],
-    ['visit', { ...account.cookie, ...bearer('invalid') }, null], ['visit', {}, null],
-  ]) {
+  const cases = [
+    ['auth', headers, account.user.id],
+    ['visit', account.cookie, account.user.id],
+    ['visit', { ...account.cookie, ...bearer('invalid') }, null],
+    ['visit', {}, null],
+  ];
+  const before = await (await get('/api/admin/telemetry?days=1', admin.cookie)).json();
+  for (const [type, auth] of cases) {
     const clientId = randomUUID();
     const res = await post('/api/telemetry/beacon', { type, clientId }, auth);
     assert.equal(res.status, 200);
-    const stored = await db.prepare('SELECT last_user_id, user_ids_json FROM visitor_devices WHERE client_id=?').bind(clientId).first();
-    assert.equal(stored.last_user_id, id);
-    assert.deepEqual(JSON.parse(stored.user_ids_json), id ? [id] : []);
+    assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM visitor_devices WHERE client_id=?').bind(clientId).first('n'), 0);
   }
+  const after = await (await get('/api/admin/telemetry?days=1', admin.cookie)).json();
+  assert.equal(after.summary.uniqueDevices - before.summary.uniqueDevices, 4);
+  assert.equal(after.summary.anonymousOnlyDevices - before.summary.anonymousOnlyDevices, 2);
+  assert.equal(after.summary.loggedInUsers - before.summary.loggedInUsers, 1);
+  assert.equal(after.multiAccountAlerts.length, before.multiAccountAlerts.length);
 });

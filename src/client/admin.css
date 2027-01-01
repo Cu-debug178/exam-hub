@@ -2000,11 +2000,21 @@
   }
 
   .adm-meter-track {
+    position: relative;
     inline-size: 100%;
     block-size: 8px;
     border-radius: 999px;
     background: var(--surface-2);
     overflow: hidden;
+  }
+
+  .adm-meter-tick {
+    position: absolute;
+    inset-block: 0;
+    inline-size: 1px;
+    background: var(--border-strong);
+    pointer-events: none;
+    opacity: 0.75;
   }
 
   .adm-meter-fill {
@@ -2021,6 +2031,34 @@
 
   .adm-meter-fill.is-warn {
     background: var(--red);
+  }
+
+  .adm-ops-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding-block-start: 14px;
+    border-block-start: 1px solid var(--border);
+  }
+
+  .adm-ops-control-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+  }
+
+  .adm-ops-control-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-inline-size: 0;
+  }
+
+  .adm-ops-control-meta strong {
+    font-size: 0.875rem;
+    font-weight: 600;
   }
 
   .adm-scope-bar {

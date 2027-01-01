@@ -728,11 +728,21 @@ export interface AdminBankLoadMetricRow {
   sourceAvgWaitMs: Record<BankLoadSource, number>;
 }
 
+export interface AdminApiRouteMetric {
+  route: string;
+  requests: number;
+  errors4xx: number;
+  errors5xx: number;
+  avgDurationMs: number;
+}
+
 export interface AdminTelemetryResponse {
   serverTime: number;
+  source?: 'analytics_engine' | 'do_hybrid' | 'd1_legacy';
   summary: AdminTelemetrySummary;
   multiAccountAlerts: AdminMultiAccountAlert[];
   bankMetrics: AdminBankLoadMetricRow[];
+  apiMetrics?: AdminApiRouteMetric[];
 }
 
 // ---------------------------------------------------------------------------
@@ -1448,6 +1458,20 @@ export interface AdminUserRoleUpdatePayload {
 
 export type D1BudgetLevel = 0 | 1 | 2 | 3;
 export type QuotaAlertLevel = 'normal' | 'elevated' | 'tight' | 'critical' | 'exhausted';
+export type SyncStorageMode = 'bucket' | 'legacy';
+export type D1DegradeMode = 'normal' | 'saver' | 'local_only';
+export type D1DegradePolicyMode = 'auto' | D1DegradeMode;
+export type D1UsageSource = 'graphql' | 'kv_external' | 'estimated' | 'none';
+
+export interface D1DegradeState {
+  effectiveMode: D1DegradeMode;
+  manualOverride: D1DegradePolicyMode;
+  reason: string;
+  syncDebounceMs: number;
+  quotaErrorTrippedAt: number | null;
+  updatedAt: number | null;
+  updatedBy: string;
+}
 
 export interface ForceRefreshCommand {
   commandId: string;
@@ -1460,6 +1484,8 @@ export interface ForceRefreshCommand {
 export interface OpsStatusResponse {
   serverTime: number;
   d1BudgetLevel: D1BudgetLevel;
+  degradeMode?: D1DegradeMode;
+  syncDebounceMs?: number;
   forceRefresh: ForceRefreshCommand | null;
 }
 
@@ -1505,6 +1531,12 @@ export interface AdminQuotaInspectionResponse {
     budgetLevel: D1BudgetLevel;
     read: D1QuotaMetric;
     write: D1QuotaMetric;
+    source?: D1UsageSource;
+    degrade?: D1DegradeState;
+    storageMode?: SyncStorageMode;
+    storageUpdatedAt?: number | null;
+    storageUpdatedBy?: string;
+    graphqlConfigured?: boolean;
   };
   staging: {
     kvBound: boolean;

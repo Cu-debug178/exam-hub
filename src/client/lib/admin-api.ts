@@ -27,6 +27,8 @@ import type {
   BackupProviderResult,
   BackupReplayResult,
   BankLoadMode,
+  D1DegradePolicyMode,
+  D1DegradeState,
   ExamBank,
   ExamBlueprint,
   FeatureFlagKey,
@@ -43,6 +45,7 @@ import type {
   QuestionType,
   RegistrationMode,
   SubjectKeyOverview,
+  SyncStorageMode,
   UserRole,
 } from '../../shared/types';
 import { invalidateBankCache } from './banks';
@@ -842,8 +845,26 @@ export function clearForceRefresh(): Promise<{ ok: boolean }> {
   });
 }
 
-export function fetchQuotaInspection(): Promise<AdminQuotaInspectionResponse> {
-  return requestJson<AdminQuotaInspectionResponse>('/api/admin/ops/quota');
+export function fetchQuotaInspection(refresh = false): Promise<AdminQuotaInspectionResponse> {
+  return requestJson<AdminQuotaInspectionResponse>(`/api/admin/ops/quota${refresh ? '?refresh=1' : ''}`);
+}
+
+export function setAdminDegradeMode(
+  mode: D1DegradePolicyMode
+): Promise<{ ok: boolean; degrade: D1DegradeState; budgetLevel: number }> {
+  return requestJson('/api/admin/ops/degrade', {
+    method: 'PUT',
+    body: JSON.stringify({ mode }),
+  });
+}
+
+export function setAdminStorageMode(
+  mode: SyncStorageMode
+): Promise<{ ok: boolean; storageMode: SyncStorageMode; updatedAt: number | null; updatedBy: string }> {
+  return requestJson('/api/admin/ops/storage-mode', {
+    method: 'PUT',
+    body: JSON.stringify({ mode }),
+  });
 }
 
 export function triggerManualDrain(): Promise<{ ok: boolean; scheduled: boolean }> {

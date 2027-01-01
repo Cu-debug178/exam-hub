@@ -8,10 +8,14 @@
     type BackupProvider,
     type BackupProviderResult,
     type BackupReplayResult,
+    type D1DegradeMode,
+    type D1DegradePolicyMode,
     type D1QuotaMetric,
+    type D1UsageSource,
     type FullBackupConfig,
     type FullBackupStatus,
     type QuotaAlertLevel,
+    type SyncStorageMode,
   } from '../../../shared/types';
   import {
     clearForceRefresh,
@@ -21,6 +25,8 @@
     fetchQuotaInspection,
     replayAdminBackup,
     saveAdminBackupConfig,
+    setAdminDegradeMode,
+    setAdminStorageMode,
     startFullBackup,
     testAdminBackup,
     triggerForceRefresh,
@@ -47,6 +53,26 @@
     exhausted: { label: '已耗尽', cls: 'is-warn' },
   };
 
+  const USAGE_SOURCE_META: Record<D1UsageSource, { label: string; cls: string }> = {
+    graphql: { label: 'GraphQL 实测', cls: 'is-ok' },
+    kv_external: { label: '外部 KV', cls: 'is-primary' },
+    estimated: { label: '本地估算', cls: 'is-amber' },
+    none: { label: '暂无遥测', cls: '' },
+  };
+
+  const DEGRADE_MODE_META: Record<D1DegradeMode, { label: string; cls: string }> = {
+    normal: { label: '正常', cls: 'is-ok' },
+    saver: { label: '60% 省流档', cls: 'is-amber' },
+    local_only: { label: '90% 本地保命档', cls: 'is-warn' },
+  };
+
+  const DEGRADE_OPTIONS: ReadonlyArray<{ mode: D1DegradePolicyMode; label: string }> = [
+    { mode: 'auto', label: '自动' },
+    { mode: 'normal', label: '强制正常' },
+    { mode: 'saver', label: '60% 省流' },
+    { mode: 'local_only', label: '90% 本地保命' },
+  ];
+
   // ==================== Section 1: Force Global Refresh ====================
   let refreshStatus = $state<AdminForceRefreshStatusResponse | null>(null);
   let refreshLoading = $state(false);
@@ -62,6 +88,8 @@
   let quotaLoading = $state(false);
   let quotaError = $state('');
   let drainingManual = $state(false);
+  let savingDegrade = $state(false);
+  let savingStorage = $state(false);
 
   // ==================== Section 3: Super Admin Backup & Providers ====================
   let data = $state<AdminBackupStatus | null>(null);
@@ -119,16 +147,46 @@
     }
   }
 
-  async function loadQuota() {
+  async function loadQuota(refresh = false) {
     if (!canOpsRefresh) return;
     quotaLoading = true;
     quotaError = '';
     try {
-      quota = await fetchQuotaInspection();
+      quota = await fetchQuotaInspection(refresh);
     } catch (err) {
       quotaError = err instanceof Error ? err.message : '加载额度巡检数据失败';
     } finally {
       quotaLoading = false;
+    }
+  }
+
+  async function handleSetDegrade(mode: D1DegradePolicyMode) {
+    if (!isSuperAdmin || savingDegrade) return;
+    savingDegrade = true;
+    quotaError = '';
+    try {
+      await setAdminDegradeMode(mode);
+      showToast('已更新分级兜底档位');
+      await loadQuota();
+    } catch (err) {
+      quotaError = err instanceof Error ? err.message : '更新分级兜底档位失败';
+    } finally {
+      savingDegrade = false;
+    }
+  }
+
+  async function handleSetStorageMode(mode: SyncStorageMode) {
+    if (!isSuperAdmin || savingStorage || quota?.d1.storageMode === mode) return;
+    savingStorage = true;
+    quotaError = '';
+    try {
+      await setAdminStorageMode(mode);
+      showToast(mode === 'legacy' ? '已手动回滚至旧表 question_states' : '已切换至分桶表 user_exam_states');
+      await loadQuota();
+    } catch (err) {
+      quotaError = err instanceof Error ? err.message : '切换存储引擎失败';
+    } finally {
+      savingStorage = false;
     }
   }
 
@@ -488,6 +546,16 @@
               <span class="adm-pill {ALERT_LEVEL_META[quota.alertLevel].cls}">
                 {ALERT_LEVEL_META[quota.alertLevel].label}
               </span>
+              {#if quota.d1.source}
+                <span class="adm-pill {USAGE_SOURCE_META[quota.d1.source].cls}">
+                  {USAGE_SOURCE_META[quota.d1.source].label}
+                </span>
+              {/if}
+              {#if quota.d1.degrade}
+                <span class="adm-pill {DEGRADE_MODE_META[quota.d1.degrade.effectiveMode].cls}">
+                  {DEGRADE_MODE_META[quota.d1.degrade.effectiveMode].label}
+                </span>
+              {/if}
               {#if quota.d1.reachable === true}
                 <span class="adm-pill is-ok">D1 可达</span>
               {:else if quota.d1.reachable === false}
@@ -500,7 +568,9 @@
           {#if quota}
             <span class="adm-muted">
               统计日 {quota.d1.date || '—'} · 档位 L{quota.d1.budgetLevel}
+              {#if quota.d1.degrade?.reason} · {quota.d1.degrade.reason}{/if}
               {#if quota.d1.updatedAt} · 更新于 {time(quota.d1.updatedAt)}{/if}
+              {#if quota.d1.graphqlConfigured === false} · 未配置 CF_ANALYTICS_TOKEN，当前回退本地估算{/if}
             </span>
           {/if}
         </div>
@@ -520,7 +590,7 @@
             type="button"
             class="adm-btn adm-btn-sm"
             disabled={quotaLoading}
-            onclick={() => void loadQuota()}
+            onclick={() => void loadQuota(true)}
           >
             <AdminIcon name="refresh" size={14} class={quotaLoading ? 'adm-spin' : ''} />
             <span>{quotaLoading ? '巡检中…' : '刷新巡检'}</span>
@@ -534,7 +604,7 @@
           <div>{quotaError}</div>
         </div>
       {:else if quota}
-        <!-- D1 读/写用量计量条 -->
+        <!-- D1 读/写用量计量条（带 60% 省流 / 90% 本地保命刻度线） -->
         <div class="adm-quota-meters">
           <div class="adm-meter-row">
             <div class="adm-meter-head">
@@ -542,7 +612,7 @@
               {#if quota.d1.read.known}
                 <span class="adm-num">
                   {formatCount(quota.d1.read.used)} / {formatCount(quota.d1.read.limit)}
-                  <span class="adm-muted">({meterPercent(quota.d1.read).toFixed(1)}%)</span>
+                  <span class="adm-muted">({meterPercent(quota.d1.read).toFixed(1)}% · 60% 省流 / 90% 本地保命)</span>
                 </span>
               {:else}
                 <span class="adm-muted">暂无读额度遥测（limit {formatCount(quota.d1.read.limit)}）</span>
@@ -553,6 +623,8 @@
                 class="adm-meter-fill {meterTone(quota.d1.read)}"
                 style="inline-size: {meterPercent(quota.d1.read)}%;"
               ></span>
+              <span class="adm-meter-tick" style="inset-inline-start: 60%;" aria-hidden="true"></span>
+              <span class="adm-meter-tick" style="inset-inline-start: 90%;" aria-hidden="true"></span>
             </div>
           </div>
 
@@ -562,7 +634,7 @@
               {#if quota.d1.write.known}
                 <span class="adm-num">
                   {formatCount(quota.d1.write.used)} / {formatCount(quota.d1.write.limit)}
-                  <span class="adm-muted">({meterPercent(quota.d1.write).toFixed(1)}%)</span>
+                  <span class="adm-muted">({meterPercent(quota.d1.write).toFixed(1)}% · 60% 省流 / 90% 本地保命)</span>
                 </span>
               {:else}
                 <span class="adm-muted">暂无写额度遥测（limit {formatCount(quota.d1.write.limit)}）</span>
@@ -573,9 +645,65 @@
                 class="adm-meter-fill {meterTone(quota.d1.write)}"
                 style="inline-size: {meterPercent(quota.d1.write)}%;"
               ></span>
+              <span class="adm-meter-tick" style="inset-inline-start: 60%;" aria-hidden="true"></span>
+              <span class="adm-meter-tick" style="inset-inline-start: 90%;" aria-hidden="true"></span>
             </div>
           </div>
         </div>
+
+        {#if isSuperAdmin}
+          <div class="adm-ops-controls">
+            <div class="adm-ops-control-row">
+              <div class="adm-ops-control-meta">
+                <strong>分级兜底档位</strong>
+                <span class="adm-muted">默认「自动」按 60% / 90% 水位及超额报错触发；支持一键强制切换</span>
+              </div>
+              <div class="adm-seg" role="group" aria-label="分级兜底档位">
+                {#each DEGRADE_OPTIONS as opt (opt.mode)}
+                  <button
+                    type="button"
+                    class="adm-seg-btn"
+                    class:is-active={(quota.d1.degrade?.manualOverride ?? 'auto') === opt.mode}
+                    disabled={savingDegrade}
+                    onclick={() => void handleSetDegrade(opt.mode)}
+                  >
+                    {opt.label}
+                  </button>
+                {/each}
+              </div>
+            </div>
+
+            <div class="adm-ops-control-row">
+              <div class="adm-ops-control-meta">
+                <strong>题态存储引擎（手动回滚开关）</strong>
+                <span class="adm-muted">
+                  仅限管理员手动切换，绝不随额度自动切换；旧表 question_states 只读保留用于应急回滚
+                  {#if quota.d1.storageUpdatedAt} · 最近切换 {time(quota.d1.storageUpdatedAt)}{/if}
+                </span>
+              </div>
+              <div class="adm-seg" role="group" aria-label="题态存储引擎">
+                <button
+                  type="button"
+                  class="adm-seg-btn"
+                  class:is-active={(quota.d1.storageMode ?? 'bucket') === 'bucket'}
+                  disabled={savingStorage}
+                  onclick={() => void handleSetStorageMode('bucket')}
+                >
+                  分桶表 user_exam_states（推荐）
+                </button>
+                <button
+                  type="button"
+                  class="adm-seg-btn"
+                  class:is-active={quota.d1.storageMode === 'legacy'}
+                  disabled={savingStorage}
+                  onclick={() => void handleSetStorageMode('legacy')}
+                >
+                  旧表 question_states（只读回滚）
+                </button>
+              </div>
+            </div>
+          </div>
+        {/if}
 
         <!-- 普通用户 KV 暂存与 DO 备用通道指标条（复用单层 KPI 风格，零嵌套卡片） -->
         <div class="adm-kpi-strip" aria-label="暂存与备用通道汇总">

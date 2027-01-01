@@ -4,6 +4,7 @@ import type {
   AdminPermission,
   AnswerFormat,
   CheckpointFilter,
+  D1DegradeMode,
   DisplayNameStatus,
   FilterConfig,
   FilterQuestionType,
@@ -101,7 +102,7 @@ export interface SyncStoreOptions {
   documentTarget?: Pick<Document, 'addEventListener' | 'removeEventListener' | 'visibilityState'> | null;
   /** Custom window target for `pageshow` testing. */
   windowTarget?: Pick<Window, 'addEventListener' | 'removeEventListener'> | null;
-  /** Debounce window in ms before pushing local mutations (default 8000ms; throttled to reduce D1 row reads without affecting immediate pagehide/visibilitychange flush). */
+  /** Debounce window in ms before pushing local mutations (default 30_000ms; throttled to lower D1 writes while pagehide/visibilitychange flush immediately). */
   debounceMs?: number;
   /** Minimum gap in ms to coalesce back-to-back visibilitychange/pageshow pulls (default 30_000ms; 切回前台拉取合并窗口，省 D1 行读取). */
   foregroundCoalesceMs?: number;
@@ -112,10 +113,10 @@ export interface SyncStoreOptions {
 }
 
 const SAVE_ERROR = '学习记录未保存到本机，未同步的更改在刷新后会丢失。';
-// 为降低 D1 行读取而降频至 8s；pagehide/visibilitychange 即时 flush 不受影响。
-const DEFAULT_DEBOUNCE_MS = 8000;
-// 连续答题时，独立的续做位置变更每分钟最多随自动同步发送一次。本地每次仍立即保存。
-const ANCHOR_INTERVAL_MS = 60_000;
+// 为大幅降低 D1 写入与读取，常规防抖提升至 30s（60% 省流档由服务端下发 4 分钟）；pagehide/visibilitychange 即时 flush 不受影响。
+const DEFAULT_DEBOUNCE_MS = 30_000;
+// 连续答题时，独立的续做位置变更每 5 分钟最多随自动同步发送一次。本地每次仍立即保存。
+const ANCHOR_INTERVAL_MS = 300_000;
 // 切回前台（visibilitychange/pageshow）拉取合并窗口，设为 30s 以减少切屏触发的 D1 行读取。
 const DEFAULT_FOREGROUND_COALESCE_MS = 30_000;
 // 同步失败指数退避参数（30s → 60s → 120s → 240s → 上限 300s），避免 D1 宕机时重试风暴刷额度。
@@ -490,6 +491,8 @@ export class SyncStore {
   resetNotice = $state<string | null>(null);
   /** 本机记录修复进行中（横幅按钮禁用态，避免连点并发修复）。 */
   storageRepairing = $state(false);
+  /** 服务端下发的 D1 分级兜底模式（normal / saver / local_only）。 */
+  degradeMode = $state<D1DegradeMode>('normal');
   #autoRepairTried = false;
 
   isAuthenticated = $derived(this.user !== null);
@@ -570,6 +573,8 @@ export class SyncStore {
   readonly #doc: Pick<Document, 'addEventListener' | 'removeEventListener' | 'visibilityState'> | null;
   readonly #win: Pick<Window, 'addEventListener' | 'removeEventListener'> | null;
   readonly #debounceMs: number;
+  readonly #explicitDebounceMs: number | null;
+  #serverDebounceMs: number | null = null;
   readonly #foregroundCoalesceMs: number;
   readonly #now: () => number;
 
@@ -627,6 +632,7 @@ export class SyncStore {
         : typeof window !== 'undefined'
           ? window
           : null;
+    this.#explicitDebounceMs = options.debounceMs !== undefined ? options.debounceMs : null;
     this.#debounceMs = options.debounceMs ?? DEFAULT_DEBOUNCE_MS;
     this.#foregroundCoalesceMs = options.foregroundCoalesceMs ?? DEFAULT_FOREGROUND_COALESCE_MS;
     this.#now = options.now ?? (() => Date.now());
@@ -1337,11 +1343,62 @@ export class SyncStore {
     if (this.user && this.hasPendingSync) void this.syncNow('pagehide');
   };
 
+  #effectiveDebounceMs(): number {
+    return this.#explicitDebounceMs ?? this.#serverDebounceMs ?? this.#debounceMs;
+  }
+
+  /**
+   * Applies server-reported D1 degrade state (from `/api/ops/status` or `/api/sync` headers).
+   * - Entering `local_only` pauses background auto-pushes while keeping local IndexedDB saves intact.
+   * - Recovering from `local_only` to `normal`/`saver` auto-flushes queued local changes.
+   */
+  applyServerDegradeState(mode: D1DegradeMode, debounceMs?: number): void {
+    const prevMode = this.degradeMode;
+    this.degradeMode = mode;
+    if (typeof debounceMs === 'number' && Number.isFinite(debounceMs) && debounceMs >= 1000) {
+      this.#serverDebounceMs = Math.floor(debounceMs);
+    } else if (mode === 'normal') {
+      this.#serverDebounceMs = null;
+    }
+
+    if (mode === 'local_only') {
+      this.#clearSyncTimer();
+      return;
+    }
+
+    if (prevMode === 'local_only' && this.user && this.hasPendingSync) {
+      this.#resetSyncBackoff();
+      void this.syncNow('manual');
+      return;
+    }
+
+    if (prevMode !== mode && this.#syncTimer !== null) {
+      this.#scheduleSync();
+    }
+  }
+
+  #readSyncDegradeHeaders(res: Response): void {
+    const rawMode = res.headers.get('X-ExamHub-Degrade')?.trim();
+    const rawDebounce = res.headers.get('X-ExamHub-Sync-Debounce')?.trim();
+    const parsedDebounce = rawDebounce ? Number(rawDebounce) : NaN;
+    if (rawMode === 'normal' || rawMode === 'saver' || rawMode === 'local_only') {
+      this.degradeMode = rawMode;
+      if (Number.isFinite(parsedDebounce) && parsedDebounce >= 1000) {
+        this.#serverDebounceMs = Math.floor(parsedDebounce);
+      } else if (rawMode === 'normal') {
+        this.#serverDebounceMs = null;
+      }
+    } else if (res.ok && this.degradeMode === 'local_only') {
+      this.degradeMode = 'normal';
+      this.#serverDebounceMs = null;
+    }
+  }
+
   #triggerForegroundPull(trigger: 'visibility' | 'pageshow'): void {
     const now = this.#now();
-    if (!this.user || now < this.#nextAutoSyncAllowedAt ||
+    if (!this.user || this.degradeMode === 'local_only' || now < this.#nextAutoSyncAllowedAt ||
         (!this.hasPendingSync && now - this.#lastForegroundSyncAt < this.#foregroundCoalesceMs)) {
-      // 匿名、退避期或网络拉取合并期间也要看到其他标签的本地提交。
+      // 匿名、本地保命档、退避期或网络拉取合并期间也要看到其他标签的本地提交。
       if (!this.#inFlightSync) void this.ready.then(() => this.#refreshLocal());
       return;
     }
@@ -1356,6 +1413,10 @@ export class SyncStore {
 
   #scheduleSync(anchorEdit = false): void {
     if (!this.user || !this.hasPendingSync) return;
+    if (this.degradeMode === 'local_only') {
+      this.#clearSyncTimer();
+      return;
+    }
     // 共用原来的计时器。切题不能延后已排好的题态、偏好、锚点或故障重试。
     const remaining = this.#nextAutoSyncAllowedAt - this.#now();
     if ((remaining > 0 || anchorEdit) && this.#syncTimer !== null) return;
@@ -1363,10 +1424,10 @@ export class SyncStore {
     this.#clearSyncTimer();
     this.#syncTimer = setTimeout(() => {
       this.#syncTimer = null;
-      if (!this.user || !this.hasPendingSync) return;
+      if (!this.user || !this.hasPendingSync || this.degradeMode === 'local_only') return;
       if (this.#now() < this.#nextAutoSyncAllowedAt) this.#scheduleSync();
       else void this.syncNow('debounce');
-    }, remaining > 0 ? remaining : anchorDelay || this.#debounceMs);
+    }, remaining > 0 ? remaining : anchorDelay || this.#effectiveDebounceMs());
   }
 
   #clearSyncTimer(): void {
@@ -1479,9 +1540,17 @@ export class SyncStore {
           this.#syncError = '登录已过期';
           return false;
         }
+        this.#readSyncDegradeHeaders(res);
         if (!res.ok) {
-          const message = await extractErrorMessage(res, '同步失败');
-          if (current()) this.#failSync(message);
+          const details = await extractErrorDetails(res, '同步失败');
+          if ((res.status as number) === 503 && details.code === 'd1_local_only') {
+            this.degradeMode = 'local_only';
+            this.#clearSyncTimer();
+            this.syncStatus = 'idle';
+            this.#syncError = null;
+            return false;
+          }
+          if (current()) this.#failSync(details.error);
           return false;
         }
         const data: unknown = await res.json().catch(() => null);

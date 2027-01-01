@@ -5,18 +5,39 @@ import { backupTables } from '../src/worker/lib/backup-tables.ts';
 
 export function writeImportSql(backup, emit) {
   const { tables } = backup;
-  const newTables = ['study_labels', 'study_label_links'];
-  // 早期全量备份是同一格式版本，两张标签表从 0022 起一起出现。
-  const legacyLabels = tables && newTables.every(name => !Object.hasOwn(tables, name));
-  const sourceTables = legacyLabels ? backupTables.filter(t => !newTables.includes(t.name)) : backupTables;
+  const optionalGroups = [
+    ['study_labels', 'study_label_links'],
+    ['user_access_grants', 'access_codes', 'access_code_redemptions'],
+    ['shared_banks', 'content_edits', 'site_copy_overrides', 'user_edit_overrides'],
+    ['user_exam_states', 'user_session_epochs'],
+  ];
+  const omitted = new Set();
+  if (tables) {
+    for (const group of optionalGroups) {
+      if (group.every(name => !Object.hasOwn(tables, name))) {
+        for (const name of group) omitted.add(name);
+      }
+    }
+  }
+  const sourceTables = backupTables.filter(t => !omitted.has(t.name));
   if (backup.kind !== 'full' || backup.version !== 1 || !tables ||
       Object.keys(tables).length !== sourceTables.length ||
       !sourceTables.every(t => Object.hasOwn(tables, t.name) && Array.isArray(tables[t.name]))) {
     throw new Error('全量备份格式或表清单无效');
   }
   const versions = new Map(tables.user_sync.map(row => [row.user_id, row.version]));
+  const hasBucketTable = !omitted.has('user_exam_states');
   for (const row of tables.question_states) {
-    if (row.version <= 0 || row.version > (versions.get(row.user_id) ?? 0)) throw new Error('同步版本不一致');
+    if (row.version <= 0 || (!hasBucketTable && row.version > (versions.get(row.user_id) ?? 0))) {
+      throw new Error('同步版本不一致');
+    }
+  }
+  if (hasBucketTable) {
+    for (const row of tables.user_exam_states) {
+      if (!Number.isSafeInteger(row.version) || row.version < 0 || (row.done_count > 0 && row.version <= 0)) {
+        throw new Error('分桶同步版本无效');
+      }
+    }
   }
   // 只从代码白名单生成标识符。十六进制文本避开 SQL 分隔符、换行和 NUL，留足 100 KB 语句上限。
   let staging = false;

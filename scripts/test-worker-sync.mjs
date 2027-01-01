@@ -59,14 +59,14 @@ test('a failed legacy import rolls back and retries alongside pending device cha
   await db.prepare('INSERT INTO user_progress (user_id, exam_id, payload, updated_at) VALUES (?, ?, ?, ?)')
     .bind(userId, 'old', JSON.stringify({ mistakes }), 10).run();
   // The last question lies beyond the first normal 500-row sync batch.
-  await db.prepare(`CREATE TRIGGER fail_import BEFORE INSERT ON question_states
-    WHEN NEW.qid = 'q500' BEGIN SELECT RAISE(ABORT, 'simulated import failure'); END`).run();
+  await db.prepare(`CREATE TRIGGER fail_import BEFORE INSERT ON user_exam_states
+    WHEN NEW.exam_id = 'old' BEGIN SELECT RAISE(ABORT, 'simulated import failure'); END`).run();
 
   const incoming = { examId: 'sqt-401', qid: 'q1', result: 'correct', isMistake: false, isMastered: true, updatedAt: 20 };
   const body = { since: 0, changes: [incoming] };
   const failed = await post('/api/sync', body, cookie);
   assert.equal(failed.status, 503);
-  assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM question_states WHERE user_id = ?').bind(userId).first('n'), 0);
+  assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM user_exam_states WHERE user_id = ?').bind(userId).first('n'), 0);
 
   await db.prepare('DROP TRIGGER fail_import').run();
   const retried = await post('/api/sync', body, cookie);
@@ -293,10 +293,13 @@ test('批尾失败回滚版本、题态和设置，重试从原版本继续', as
   const batch = { sinceVersion: start.version, resetGeneration: 0,
     changes: Array.from({ length: 251 }, (_, i) => question('chunk' + i, 10)),
     settings: { theme: 'dark', updatedAt: 51 } };
-  await db.prepare("CREATE TRIGGER reject_tail BEFORE INSERT ON question_states WHEN NEW.qid='chunk250' BEGIN SELECT RAISE(ABORT, 'tail'); END").run();
+  await db.prepare("CREATE TRIGGER reject_tail BEFORE UPDATE ON user_exam_states BEGIN SELECT RAISE(ABORT, 'tail'); END").run();
   try {
     assert.equal((await post('/api/sync', batch, cookie)).status, 503);
-    assert.equal(await db.prepare('SELECT version FROM user_sync WHERE user_id=?').bind(userId).first('version'), start.version);
+    assert.equal(
+      await db.prepare("SELECT version FROM user_exam_states WHERE user_id=? AND exam_id='sqt-401'").bind(userId).first('version'),
+      start.version
+    );
     const before = await sync(cookie);
     assert.deepEqual(before.changes, start.changes);
     assert.equal(before.settings, null);
@@ -413,7 +416,10 @@ test('examId 白名单：虚构题库丢弃不落库，管理员题库放行，�
   const res = await sync(cookie, { changes: [fake, real] });
   assert.equal(res.processedChanges, 2, '丢弃也确认，客户端清队列不重试');
   assert.deepEqual(res.changes.map(q => q.qid), ['wl-1']);
-  assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM question_states WHERE user_id = ?').bind(userId).first('n'), 1);
+  assert.equal(
+    await db.prepare('SELECT COALESCE(SUM(done_count), 0) AS n FROM user_exam_states WHERE user_id = ?').bind(userId).first('n'),
+    1
+  );
   // 管理员上传题库的 examId 动态放行。
   await db.prepare(`INSERT INTO admin_banks (bank_id, subject_id, title, bank_json, question_count, version, updated_at, updated_by)
     VALUES ('custom-bank', 'custom', '自定义', '{}', 1, 1, 1, 'admin')`).run();
@@ -440,16 +446,29 @@ test('每用户行数上限：超限丢新增、已有行更新照常', async ()
   const { cookie, userId } = await register('sync-rowcap');
   await sync(cookie, { changes: [question('cap-keep', 10)] });
   // 直接灌到上限（6000），模拟虚构 qid 历史存量。
-  await db.prepare(`WITH RECURSIVE seq(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM seq WHERE i < 5998)
-    INSERT INTO question_states (user_id, exam_id, qid, result, is_mistake, is_mastered, updated_at, version)
-    SELECT ?, 'sqt-401', 'bulk-' || i, 'other', 0, 0, 1, i + 100 FROM seq`).bind(userId).run();
+  const existing = await db.prepare("SELECT states_json FROM user_exam_states WHERE user_id = ? AND exam_id = 'sqt-401'")
+    .bind(userId).first('states_json');
+  const map = JSON.parse(existing);
+  for (let i = 0; i < 5999; i++) {
+    map['bulk-' + i] = [0, 0, 0, 1, i + 100];
+  }
+  await db.prepare(`UPDATE user_exam_states
+    SET states_json = ?, done_count = 6000, updated_at = 10, version = 6099
+    WHERE user_id = ? AND exam_id = 'sqt-401'`)
+    .bind(JSON.stringify(map), userId).run();
   const res = await sync(cookie, { changes: [question('cap-new', 20), question('cap-keep', 20)] });
   assert.equal(res.processedChanges, 2);
-  assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM question_states WHERE user_id = ?').bind(userId).first('n'), 6000,
-    '缓存建立后从其他实例写满，仍应拦住下一批新增');
-  const rows = await db.prepare('SELECT qid, updated_at FROM question_states WHERE user_id = ? AND qid LIKE ?')
-    .bind(userId, 'cap-%').all();
-  assert.deepEqual(rows.results.map(row => ({ ...row })), [{ qid: 'cap-keep', updated_at: 20 }], '新增被丢、已有更新落库');
+  assert.equal(
+    await db.prepare('SELECT COALESCE(SUM(done_count), 0) AS n FROM user_exam_states WHERE user_id = ?').bind(userId).first('n'),
+    6000,
+    '缓存建立后从其他实例写满，仍应拦住下一批新增'
+  );
+  const afterMap = JSON.parse(
+    await db.prepare("SELECT states_json FROM user_exam_states WHERE user_id = ? AND exam_id = 'sqt-401'")
+      .bind(userId).first('states_json')
+  );
+  assert.equal(Object.hasOwn(afterMap, 'cap-new'), false, '新增被丢');
+  assert.equal(afterMap['cap-keep'][3], 20, '已有更新落库');
 });
 
 test('sync 超大 body 在解析前 413', async () => {
